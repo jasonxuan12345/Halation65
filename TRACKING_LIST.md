@@ -1,6 +1,6 @@
 # Halation65 项目开发与问题跟踪清单 (Tracking List)
 
-> **版本**：v1.3 (Step 2 .cube 解析 / 5 锚点嗅探 / 亚网格 Möbius 对齐开发与三模式门禁通过)  
+> **版本**：v1.4 (Step 2 专家评审修复：1D 官方布局重构 + 通用编码归一化层；strtof locale 取舍登记 ISSUE-M1-06)  
 > **基准文档**：`doc/节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md`  
 > **状态更新日期**：2026-11-30
 
@@ -11,7 +11,7 @@
 | 节点编号 | 模块名称 | 责任工程师 | 计划状态 | 当前进展 |
 | :--- | :--- | :--- | :--- | :--- |
 | **M0** | 真机硬件底牌打印与 10-bit HLG 上屏探针 | 阶段 A/B | 待启动 (后置回填) | 边界已通过 `ColorCalibrationConfig` 隔离解耦 |
-| **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 进行中 | **Step 1 已验收；Step 2 开发完成，三模式门禁全绿**；Step 3~5 待开发 |
+| **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 进行中 | **Step 1 已验收；Step 2 开发完成 + 专家评审修复（三.4），三模式门禁全绿**；Step 3~5 待开发 |
 | **M2** | GPU 空间三频段渲染管线与零旋转录制 | 阶段 B (渲染/系统) | 待启动 | 依赖 M1 3D LUT 数据契约冻结 |
 | **M3** | 录前高光优先测光、Auto-Motion 与实体键 | 阶段 C (光学控制) | 待启动 | - |
 | **M4** | 媒体资产持久化、Ultra HDR 封装与配方生态 | 阶段 D (媒体资产) | 待启动 | - |
@@ -53,7 +53,7 @@
 | 文件路径 | 模块类型 | 核心交付内容 |
 | :--- | :--- | :--- |
 | `entry/src/main/cpp/color/mobius_align.h/.cpp` | 中灰对齐算子 | 1. **10 大官方 Log 关键词表**（20 条目，高特异性优先：`flog2`→`flog`、`logc4/logc3`→`logc`、`slog3/slog2` 前置）；<br>2. **Level 2 亚网格拐点探测**：5 点中心差分平滑导数 + 三点抛物线顶点插值（δ 钳制 ±0.5，pivot 钳制 [0.30, 0.52]），消除 1/32 网格阶梯；<br>3. **一维 Möbius 有理对齐** `MapVLogToTargetLogPivot`（保端点 0→0 / 1→1，中灰钉扎 f(0.4210)=x_pivot，pivot≈x_std 直通保护）。 |
-| `entry/src/main/cpp/color/cube_parser.h/.cpp` | 解析清洗 + 分类 | 1. **流式健壮解析**：CRLF 兼容、注释/TITLE 乱序关键字、1D/3D 双模式（1D 自动升维 33³ 线性插值）、DOMAIN_MIN/MAX 单值与三值写法、尺寸上限 [2,129] 防 OOM、256MB 文件上限、9 类错误码零异常零崩溃；<br>2. **5 锚点特征嗅探分类器**：黑位亮度 / V-Log 与 709 中灰双锚点 / 中间调增益 G_mid / 高光软肩 G_hi / 50% 饱和度色度扩张率 R_chroma；判决 = 关键词命中（且无 `709 to ` 逆向标识）或三特征 AND（G_mid>1.45 ∧ G_hi<0.65 ∧ R_chroma>1.25）；<br>3. **解析完成即特征化**：自动回填 `detected_role` 与 `detected_mid_grey_pivot`。 |
+| `entry/src/main/cpp/color/cube_parser.h/.cpp` | 解析清洗 + 分类 | 1. **流式健壮解析**：CRLF 兼容、注释/TITLE 乱序关键字、1D/3D 双模式（1D 按 Adobe 官方布局 M 行×3 值解析并自动升维 33³ 线性插值）、DOMAIN_MIN/MAX 单值与三值写法、尺寸上限 [2,129] 防 OOM、256MB 文件上限、9 类错误码零异常零崩溃；<br>2. **入口通用编码归一化层**（三.4 评审修复）：UTF-8 BOM 剥离 / UTF-16 双端 BOM 转码 / 无 BOM 端序启发式推断 / 前导控制噪声剥离，不写死单一魔数；<br>3. **5 锚点特征嗅探分类器**：黑位亮度 / V-Log 与 709 中灰双锚点 / 中间调增益 G_mid / 高光软肩 G_hi / 50% 饱和度色度扩张率 R_chroma；判决 = 关键词命中（且无 `709 to ` 逆向标识）或三特征 AND（G_mid>1.45 ∧ G_hi<0.65 ∧ R_chroma>1.25）；<br>4. **解析完成即特征化**：自动回填 `detected_role` 与 `detected_mid_grey_pivot`。 |
 | `tests/native_color_unit/test_cube_5anchor_sniffer.cpp` | 验收压测 | 7 道门禁：22 款合成语料分类 100%（10 官方品牌 + 无名技术曲线 + 11 创意 Look 含逆向标识语料）、10 款恶意畸形零崩溃 + 精确错误码、头指纹三源拼接、1D 升维、非标准 Domain、文件级解析 IO 错误、特征量数值抽检。全程 CRLF 语料。 |
 | `tests/native_color_unit/test_mobius_subgrid_pinning.cpp` | 验收压测 | 5 道门禁：Level 1 二十关键词全命中 + 4 组特异性优先级对抗、Level 2 九款官方风格无名曲线亚网格精度、80 步拐点连续平移扫描（无 0.03125 阶梯）、Möbius 保端点/钉扎/单调/光滑、两级调度完整性。 |
 
@@ -69,6 +69,18 @@
 | 构建（Debug /W4 / Release LTO / ASan） | 0 Warning 0 Error | 三模式 0 告警，3 套件全部 ACCEPTED | PASS ✅ |
 
 > **验收期发现的测试设计修正记录**：线性对比 1.7 的"伪 Bleach Bypass"在 0.95 处削波，削波等效软肩使 G_hi 误达标——已改用真实配方（50% 去饱和 + 1.4 对比，色度收缩路径不达标）；NaN/Inf 与乱码 token 错误码合并问题已拆分为三态解析（`kErrNotFinite` / `kErrBadToken`）；1D LUT 单值行需按模式分支解析。
+
+### 三.4 Step 2 专家评审修复记录 (2026-11-30)
+
+评审结论：算法架构符合 v5.1 规格且设计先进（两级探测 + 亚网格抛物线 + Möbius 为业界领先方案），但发现 2 个正确性缺陷与 1 个设计取舍，处置如下：
+
+| 编号 | 严重度 | 发现 | 处置 |
+| :--- | :--- | :--- | :--- |
+| R1 | P1 正确性 | 1D LUT 曾按"3M 行 × 单值"解析，与 Adobe 官方 .cube 规范（M 行 × 3 值，第 i 行为三曲线第 i 采样点 RGB 输出）不符；真实达芬奇/Adobe 导出文件会被误判 `kErrTruncated` | **已修复**：数据结构重构为单表 `M × Vec3f`，三曲线按通道独立插值；测试 Gate 4 重写为规范布局语料（恒等 + R/G/B 三曲线解耦 + 截断用例）。**布局选型决策已登记 `doc/DECISIONS.md` DR-001** |
+| R2 | P1 健壮性 | UTF-8 BOM 文件首 token 污染导致 `kErrMissingSize`（Windows 记事本/部分调色软件常带 BOM） | **已修复**：入口增加**通用编码归一化层**（非单一魔数写死）：① UTF-8 BOM 剥离；② UTF-16 双端 BOM 全量转码（非 ASCII 码元映射 '?'，对规范 ASCII 内容零损耗）；③ 无 BOM 端序启发式（首 64 字节零字节奇/偶偏置 ≥8 推断 UTF-16 端序）；④ 前导控制噪声剥离兜底。新增测试 Gate 8 覆盖 5 类编码场景 |
+| R3 | P2 设计取舍 | `strtof` 尊重 C locale 十进制分隔符，宿主 `setlocale(LC_ALL, "")` 到逗号小数点区域会静默错乱；`std::from_chars` 可 locale 无关 + 提速 2~3× | **保留 strtof（用户决策）**，风险与迁移方案登记至 ISSUE-M1-06 跟踪 |
+
+修复后回归：Debug / Release-LTO / ASan 三模式 0 告警，3 套件全部 ACCEPTED，ASan 零 sanitizer 报告（含全部编码归一化与恶意语料场景）。
 
 ---
 
@@ -135,3 +147,12 @@
 - **描述**：在 `ParsedCubeLut` 中已预留 `domain_inv_span` 与 `UpdateDomainInvSpan()`。后续在编写 Step 2 `cube_parser.cpp` 时，必须在完成 `DOMAIN_MIN` / `DOMAIN_MAX` 的解析赋值后显式调用一次 `out_lut.UpdateDomainInvSpan()`，以使后续 Step 4/Step 5 的四面体查表热循环无缝激活零除法乘法快路径。
 - **状态**：`CLOSED (IMPLEMENTED_AND_TESTED)` (2026-11-30)
 - **履行证据**：`cube_parser.cpp` 在 DOMAIN 解析后显式调用 `UpdateDomainInvSpan()`；`test_cube_5anchor_sniffer.cpp` Gate 5 验证单值/三值两种写法下 `domain_inv_span` 数值正确、`has_custom_domain` 置位、且非默认域采样经 Step 1 恒等 LUT 压测确认零除法快路径精度（5.96e-08）。
+
+### ISSUE-M1-06: [跟踪/设计保留] strtof locale 依赖与 std::from_chars 现代化迁移选项
+- **类型**：已知设计取舍记录 (Accepted Trade-off / Tech Debt)
+- **背景**：Step 2 专家评审（三.4 R3）指出：`ParseFloatToken` 采用的 `strtof` 尊重当前 C locale 的十进制分隔符。若宿主进程（HarmonyOS 应用框架或测试环境）执行过 `setlocale(LC_ALL, "")` 且区域设置为逗号小数点（德/法/俄等），全部 `.cube` 数值解析将静默错乱。指导书 Step 2 §3 原文指定 strtof，当前按规格保留。
+- **风险特征**：静默失败（不崩溃、不报错、数值被截断在首个分隔符处）→ 触发时表现为解析错误码或 LUT 数据污染，难定位。
+- **现代化选项**：C++17 `std::from_chars` 浮点重载——locale 无关、无 errno、直接在 token 内存跨度解析（可删除 64 字节栈拷贝，解析提速约 2~3×）。MSVC 14.51 / NDK clang / GCC 11+ 均支持，满足零平台依赖红线。
+- **状态**：`TRACKED_AS_ACCEPTED` (2026-11-30，用户决策保留 strtof)
+- **重审触发条件**：① 真机或 CI 出现 locale 相关解析异常；② 接入多区域海外市场前；③ Step 5 烘焙器需解析大规模外部数值文本时。满足任一条件即评估迁移 `std::from_chars`，改动面限定在 `ParseFloatToken` 单函数。
+- **缓解现状**：HarmonyOS NDK 进程默认 C locale 为 "C"（小数点），当前无触发路径；解析器对错乱数值会经 `kErrBadToken`（全 token 消耗校验）兜底拒绝，不会静默产出坏 LUT。

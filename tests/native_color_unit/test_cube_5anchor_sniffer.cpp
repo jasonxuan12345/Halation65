@@ -470,23 +470,18 @@ int main() {
     }
 
     // ---------------------------------------------------------------
-    // [Gate 4] 1D LUT 升维采样为 33^3
+    // [Gate 4] 1D LUT 官方布局 (M 行 × 3 值) 升维采样为 33^3
     // ---------------------------------------------------------------
-    std::printf("[Gate 4] 1D LUT expansion to 33^3\n");
+    std::printf("[Gate 4] 1D LUT (spec layout: M rows x 3 values) expansion\n");
     {
-        // 恒等 1D：t[i] = i/32
+        char row[96];
+        // 恒等 1D：第 i 行 = (i/32, i/32, i/32)
         std::string text = "LUT_1D_SIZE 33\r\n";
-        char row[64];
         for (uint32_t i = 0u; i < 33u; ++i) {
-            std::snprintf(row, sizeof(row), "%.6f\r\n", static_cast<double>(i) / 32.0);
-            text += row;
-        }
-        for (uint32_t i = 0u; i < 33u; ++i) {
-            std::snprintf(row, sizeof(row), "%.6f\r\n", static_cast<double>(i) / 32.0);
-            text += row;
-        }
-        for (uint32_t i = 0u; i < 33u; ++i) {
-            std::snprintf(row, sizeof(row), "%.6f\r\n", static_cast<double>(i) / 32.0);
+            std::snprintf(row, sizeof(row), "%.6f %.6f %.6f\r\n",
+                          static_cast<double>(i) / 32.0,
+                          static_cast<double>(i) / 32.0,
+                          static_cast<double>(i) / 32.0);
             text += row;
         }
         ParsedCubeLut lut;
@@ -495,24 +490,39 @@ int main() {
         CheckMsg(st == CubeParseStatus::kOk && lut.dimension == 33u
                  && std::fabs(out.r - 0.5f) < 1e-6f && std::fabs(out.g - 0.5f) < 1e-6f
                  && std::fabs(out.b - 0.5f) < 1e-6f,
-                 "1D identity expands to 33^3 diagonal identity",
+                 "1D identity (spec layout) expands to 33^3 diagonal identity",
                  CubeParseStatusToString(st));
 
-        // gamma 0.5 1D（节点精确命中处零误差）
-        std::string text_g = "LUT_1D_SIZE 33\r\n";
-        for (uint32_t pass = 0u; pass < 3u; ++pass) {
-            for (uint32_t i = 0u; i < 33u; ++i) {
-                const float v = std::sqrt(static_cast<float>(i) / 32.0f);
-                std::snprintf(row, sizeof(row), "%.6f\r\n", static_cast<double>(v));
-                text_g += row;
-            }
+        // 分通道 1D：R=x, G=sqrt(x), B=x^2（验证三曲线独立解耦）
+        std::string text_c = "LUT_1D_SIZE 33\r\n";
+        for (uint32_t i = 0u; i < 33u; ++i) {
+            const float t = static_cast<float>(i) / 32.0f;
+            const float fr = t;
+            const float fg = std::sqrt(t);
+            const float fb = t * t;
+            std::snprintf(row, sizeof(row), "%.6f %.6f %.6f\r\n",
+                          static_cast<double>(fr), static_cast<double>(fg),
+                          static_cast<double>(fb));
+            text_c += row;
         }
-        ParsedCubeLut lut_g;
-        const CubeParseStatus st_g = ParseText(text_g, "gamma_1d.cube", lut_g);
-        const Vec3f out_g = SampleLutTetrahedral(lut_g, Vec3f(0.25f, 0.25f, 0.25f));
-        CheckMsg(st_g == CubeParseStatus::kOk && std::fabs(out_g.r - 0.5f) < 1e-6f,
-                 "1D gamma 0.5 node-accurate (0.25 -> 0.5)",
-                 CubeParseStatusToString(st_g));
+        ParsedCubeLut lut_c;
+        const CubeParseStatus st_c = ParseText(text_c, "per_channel_1d.cube", lut_c);
+        const Vec3f out_c = SampleLutTetrahedral(lut_c, Vec3f(0.25f, 0.25f, 0.25f));
+        CheckMsg(st_c == CubeParseStatus::kOk
+                 && std::fabs(out_c.r - 0.25f) < 1e-6f
+                 && std::fabs(out_c.g - 0.5f) < 1e-6f
+                 && std::fabs(out_c.b - 0.0625f) < 1e-6f,
+                 "1D three independent curves (x, sqrt, x^2) node-accurate",
+                 CubeParseStatusToString(st_c));
+
+        // 截断 1D：声明 M=4 仅给 2 行 -> kErrTruncated
+        ParsedCubeLut lut_t;
+        const CubeParseStatus st_t = ParseText(
+            "LUT_1D_SIZE 4\r\n0.0 0.0 0.0\r\n0.3 0.3 0.3\r\n",
+            "truncated_1d.cube", lut_t);
+        CheckMsg(st_t == CubeParseStatus::kErrTruncated && lut_t.dimension == 0u,
+                 "1D truncated rows -> kErrTruncated",
+                 CubeParseStatusToString(st_t));
     }
 
     // ---------------------------------------------------------------
@@ -622,6 +632,85 @@ int main() {
             && fi.chroma_expansion > 0.99f && fi.chroma_expansion < 1.01f
             && fi.y_black_origin == 0.0f;
         CheckMsg(id_pass, "identity features are unity", detail);
+    }
+
+    // ---------------------------------------------------------------
+    // [Gate 8] 编码归一化：BOM 家族 / UTF-16 双端 / 无 BOM 启发式 / 非 ASCII
+    // ---------------------------------------------------------------
+    std::printf("[Gate 8] Encoding normalization (BOM family / UTF-16)\n");
+    {
+        const auto make_utf16 = [](const std::string& ascii, bool little_endian) noexcept -> std::string {
+            std::string wide;
+            wide.reserve(ascii.size() * 2u);
+            for (const char c : ascii) {
+                const unsigned char lo = static_cast<unsigned char>(c);
+                if (little_endian) {
+                    wide.push_back(static_cast<char>(lo));
+                    wide.push_back('\x00');
+                } else {
+                    wide.push_back('\x00');
+                    wide.push_back(static_cast<char>(lo));
+                }
+            }
+            return wide;
+        };
+        const auto make_base_text = []() noexcept -> std::string {
+            CubeTextOptions opt;
+            opt.title = "SONY S-Log3 Base Conversion";
+            return MakeCubeText(
+                5u,
+                [](const Vec3f& c) noexcept { return c; },
+                opt);
+        };
+
+        // UTF-8 BOM
+        const std::string utf8_bom = "\xEF\xBB\xBF" + make_base_text();
+        ParsedCubeLut lut_u8;
+        const CubeParseStatus st_u8 = ParseText(utf8_bom, "bom_u8.cube", lut_u8);
+        CheckMsg(st_u8 == CubeParseStatus::kOk && lut_u8.dimension == 5u
+                 && lut_u8.detected_role == LutRoleType::kTechnicalBaseLog
+                 && std::fabs(lut_u8.detected_mid_grey_pivot - 0.410f) < 1e-6f,
+                 "UTF-8 BOM stripped and parsed",
+                 CubeParseStatusToString(st_u8));
+
+        // UTF-16LE BOM
+        const std::string utf16le = "\xFF\xFE" + make_utf16(make_base_text(), true);
+        ParsedCubeLut lut_le;
+        const CubeParseStatus st_le = ParseText(utf16le, "bom_le.cube", lut_le);
+        CheckMsg(st_le == CubeParseStatus::kOk && lut_le.dimension == 5u
+                 && std::fabs(lut_le.detected_mid_grey_pivot - 0.410f) < 1e-6f,
+                 "UTF-16LE BOM transcoded and parsed",
+                 CubeParseStatusToString(st_le));
+
+        // UTF-16BE BOM
+        const std::string utf16be = "\xFE\xFF" + make_utf16(make_base_text(), false);
+        ParsedCubeLut lut_be;
+        const CubeParseStatus st_be = ParseText(utf16be, "bom_be.cube", lut_be);
+        CheckMsg(st_be == CubeParseStatus::kOk && lut_be.dimension == 5u,
+                 "UTF-16BE BOM transcoded and parsed",
+                 CubeParseStatusToString(st_be));
+
+        // 无 BOM UTF-16LE（启发式端序推断）
+        const std::string bomless = make_utf16(make_base_text(), true);
+        ParsedCubeLut lut_bl;
+        const CubeParseStatus st_bl = ParseText(bomless, "bomless_le.cube", lut_bl);
+        CheckMsg(st_bl == CubeParseStatus::kOk && lut_bl.dimension == 5u,
+                 "BOM-less UTF-16LE inferred by zero-byte heuristic",
+                 CubeParseStatusToString(st_bl));
+
+        // UTF-16 + 非 ASCII TITLE（转码 '?' 后头指纹剥离，不影响 ASCII 关键词命中）
+        CubeTextOptions opt_cn;
+        opt_cn.title = "SONY S-Log3 \xE5\x9F\xBA\xE7\xA1\x80\xE8\xBF\x98\xE5\x8E\x9F";
+        const std::string cn_text = MakeCubeText(
+            5u, [](const Vec3f& c) noexcept { return c; }, opt_cn);
+        const std::string utf16_cn = "\xFF\xFE" + make_utf16(cn_text, true);
+        ParsedCubeLut lut_cn;
+        const CubeParseStatus st_cn = ParseText(utf16_cn, "nonascii_title.cube", lut_cn);
+        CheckMsg(st_cn == CubeParseStatus::kOk
+                 && lut_cn.detected_role == LutRoleType::kTechnicalBaseLog
+                 && std::fabs(lut_cn.detected_mid_grey_pivot - 0.410f) < 1e-6f,
+                 "non-ASCII UTF-16 TITLE survives, ASCII keyword still hits",
+                 CubeParseStatusToString(st_cn));
     }
 
     std::printf("\n=== Verdict: %s (%d failed check(s)) ===\n",

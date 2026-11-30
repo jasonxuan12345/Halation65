@@ -59,11 +59,13 @@ LutRoleType ClassifyLutRole5Anchor(
  * @brief 从内存缓冲解析 .cube 并完成特征化（分类 + 中灰拐点回填）
  *
  * 兼容 Windows \r\n、头部乱序关键字、1D/3D 标识、非标准 DOMAIN_MIN/MAX
- * （支持单值与三值两种写法）；成功路径保证调用
- * out_lut.UpdateDomainInvSpan()（ISSUE-M1-05 契约）并回填
+ * （支持单值与三值两种写法）；入口执行通用编码归一化（UTF-8 BOM / UTF-16
+ * 双端 BOM 与无 BOM 启发式 / 前导控制噪声剥离）；1D LUT 按 Adobe 官方布局
+ * 解析（M 行，每行 = 三曲线第 i 采样点的 RGB 输出）并自动升维 33^3。
+ * 成功路径保证调用 out_lut.UpdateDomainInvSpan()（ISSUE-M1-05 契约）并回填
  * detected_role / detected_mid_grey_pivot。
  *
- * @param buffer           .cube 文本全量内容（UTF-8 / ASCII，容忍 \r\n）
+ * @param buffer           .cube 文本全量内容（容忍 BOM / \r\n）
  * @param file_name_hint   文件名（仅取字符做小写拼接头指纹，可空）
  * @param out_lut          输出对象；失败时被置为无效态 (dimension = 0)
  * @return kOk 或对应错误码；失败时 out_lut 不可使用

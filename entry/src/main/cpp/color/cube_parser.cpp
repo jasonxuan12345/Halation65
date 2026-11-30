@@ -65,6 +65,11 @@ enum class TokenParseResult : uint8_t {
 
 /**
  * @brief 解析单个数值 token（strtof 严格全 token 消耗 + 十六进制拒绝 + 非有限值甄别）
+ *
+ * 【已知设计取舍 · 见 TRACKING_LIST ISSUE-M1-06】：strtof 尊重当前 C locale 的
+ * 十进制分隔符，若宿主进程执行过 setlocale(LC_ALL, "") 到逗号小数点区域会静默
+ * 错乱；按指导书规格保留 strtof，迁移 std::from_chars（locale 无关 + 2~3x 提速）
+ * 的方案已登记待后续统一决策。
  */
 TokenParseResult ParseFloatToken(const char* begin, const char* end, float& out_value) noexcept {
     const size_t len = static_cast<size_t>(end - begin);
@@ -174,37 +179,167 @@ bool ParseDomainLine(const char* line_begin, const char* line_end, Vec3f& out_do
 }
 
 /**
- * @brief 1D LUT 升维：R/G/B 三条曲线按通道展开为 33^3 网格（线性插值采样）
+ * @brief 1D LUT 升维：官方布局单表 (M 行，每行 = 三条曲线在第 i 采样点的 RGB 输出)
+ *        按通道展开为 33^3 网格（线性插值采样）
  */
-void Expand1dTo3dGrid(const std::vector<float>& table_r,
-                      const std::vector<float>& table_g,
-                      const std::vector<float>& table_b,
+void Expand1dTo3dGrid(const std::vector<Vec3f>& table,
                       uint32_t m, ParsedCubeLut& out_lut) noexcept {
     constexpr uint32_t kDim = kExpanded3dSize;
     const float m_minus_1 = static_cast<float>(m - 1u);
     const float dim_minus_1 = static_cast<float>(kDim - 1u);
 
-    const auto sample_curve = [m, m_minus_1](const std::vector<float>& table, float t) noexcept -> float {
-        const float pos = t * m_minus_1;
-        const uint32_t i0 = static_cast<uint32_t>(pos);
-        const uint32_t i1 = (i0 + 1u < m) ? (i0 + 1u) : (m - 1u);
-        const float frac = pos - static_cast<float>(i0);
-        return table[i0] * (1.0f - frac) + table[i1] * frac;
+    const auto sample_channel = [m, m_minus_1](float v0, float v1, float frac) noexcept -> float {
+        return v0 * (1.0f - frac) + v1 * frac;
     };
 
     out_lut.grid.resize(static_cast<size_t>(kDim) * kDim * kDim);
     for (uint32_t ib = 0u; ib < kDim; ++ib) {
         for (uint32_t ig = 0u; ig < kDim; ++ig) {
             for (uint32_t ir = 0u; ir < kDim; ++ir) {
+                // 三个通道各自的插值锚点（Red 轴最快变化的 .cube 网格语义）
+                const float pos_r = (static_cast<float>(ir) / dim_minus_1) * m_minus_1;
+                const float pos_g = (static_cast<float>(ig) / dim_minus_1) * m_minus_1;
+                const float pos_b = (static_cast<float>(ib) / dim_minus_1) * m_minus_1;
+                const uint32_t i0r = static_cast<uint32_t>(pos_r);
+                const uint32_t i0g = static_cast<uint32_t>(pos_g);
+                const uint32_t i0b = static_cast<uint32_t>(pos_b);
+                const uint32_t i1r = (i0r + 1u < m) ? (i0r + 1u) : (m - 1u);
+                const uint32_t i1g = (i0g + 1u < m) ? (i0g + 1u) : (m - 1u);
+                const uint32_t i1b = (i0b + 1u < m) ? (i0b + 1u) : (m - 1u);
+                const Vec3f& node_r0 = table[i0r];
+                const Vec3f& node_r1 = table[i1r];
+                const Vec3f& node_g0 = table[i0g];
+                const Vec3f& node_g1 = table[i1g];
+                const Vec3f& node_b0 = table[i0b];
+                const Vec3f& node_b1 = table[i1b];
                 const size_t idx = (static_cast<size_t>(ib) * kDim + ig) * kDim + ir;
                 out_lut.grid[idx] = Vec3f(
-                    sample_curve(table_r, static_cast<float>(ir) / dim_minus_1),
-                    sample_curve(table_g, static_cast<float>(ig) / dim_minus_1),
-                    sample_curve(table_b, static_cast<float>(ib) / dim_minus_1));
+                    sample_channel(node_r0.r, node_r1.r, pos_r - static_cast<float>(i0r)),
+                    sample_channel(node_g0.g, node_g1.g, pos_g - static_cast<float>(i0g)),
+                    sample_channel(node_b0.b, node_b1.b, pos_b - static_cast<float>(i0b)));
             }
         }
     }
     out_lut.dimension = kDim;
+}
+
+/**
+ * @brief UTF-16 -> ASCII 兼容字节流转码（双端序；非 ASCII 码元映射为 '?'）
+ * 奇数尾字节忽略；代理对不拆解（非 ASCII 一律 '?'），保证零崩溃且对规范内容零损耗
+ */
+void TranscodeUtf16(const char* data, size_t size, bool little_endian, std::string& out) noexcept {
+    out.clear();
+    out.reserve(size / 2u + 1u);
+    const size_t unit_count = size / 2u;
+    for (size_t i = 0u; i < unit_count; ++i) {
+        const unsigned char b0 = static_cast<unsigned char>(data[i * 2u]);
+        const unsigned char b1 = static_cast<unsigned char>(data[i * 2u + 1u]);
+        const unsigned int unit = little_endian
+            ? (static_cast<unsigned int>(b0) | (static_cast<unsigned int>(b1) << 8u))
+            : (static_cast<unsigned int>(b1) | (static_cast<unsigned int>(b0) << 8u));
+        out.push_back(unit <= 0x7Fu ? static_cast<char>(unit) : '?');
+    }
+}
+
+/**
+ * @brief 剥离起始处的控制噪声字节 (<0x20 或 0x7F)，容忍导出器头部杂散填充
+ */
+void StripLeadingControlNoise(std::string& s) noexcept {
+    size_t lead = 0u;
+    const size_t size = s.size();
+    while (lead < size) {
+        const unsigned char c = static_cast<unsigned char>(s[lead]);
+        if (c < 0x20u || c == 0x7Fu) {
+            ++lead;
+        } else {
+            break;
+        }
+    }
+    if (lead > 0u) {
+        s.erase(0u, lead);
+    }
+}
+
+/**
+ * @brief 编码归一化层（评审修复：不写死单一 BOM 跳过，按编码家族通用处理）
+ *
+ * 处理策略（按优先级）：
+ *  1. UTF-8 BOM (EF BB BF)       -> 剥离前导，其余原样；
+ *  2. UTF-16 BOM (FF FE / FE FF) -> 按端序全量转码为 ASCII 兼容字节流
+ *     （.cube 规范内容为 ASCII；非 ASCII 码元映射为 '?'，头指纹层本就剥离高位字节，
+ *      数值区不可能出现非 ASCII，故对合法内容零损耗、对恶意流零崩溃）；
+ *  3. 无 BOM 启发式：首 64 字节内零字节呈奇/偶偏置 (>=8 个) -> 判定为无 BOM 的
+ *     UTF-16 并按推断端序转码（覆盖异构工具导出）；否则视为 ASCII 兼容；
+ *  4. 兜底：剥离起始控制噪声字节，容忍导出器头部杂散填充。
+ *
+ * @return true 表示 out 持有归一化副本；false 表示无需变换，直接使用原缓冲
+ */
+bool NormalizeEncoding(const std::string& in, std::string& out) noexcept {
+    const char* data = in.data();
+    const size_t size = in.size();
+
+    // 1) UTF-8 BOM
+    if (size >= 3u
+        && static_cast<unsigned char>(data[0]) == 0xEFu
+        && static_cast<unsigned char>(data[1]) == 0xBBu
+        && static_cast<unsigned char>(data[2]) == 0xBFu) {
+        out.assign(data + 3, size - 3u);
+        StripLeadingControlNoise(out);
+        return true;
+    }
+
+    // 2) UTF-16 BOM (LE: FF FE / BE: FE FF)
+    bool bom_utf16_le = false;
+    bool bom_utf16_be = false;
+    if (size >= 2u) {
+        bom_utf16_le = static_cast<unsigned char>(data[0]) == 0xFFu
+                    && static_cast<unsigned char>(data[1]) == 0xFEu;
+        bom_utf16_be = !bom_utf16_le
+                    && static_cast<unsigned char>(data[0]) == 0xFEu
+                    && static_cast<unsigned char>(data[1]) == 0xFFu;
+    }
+    if (bom_utf16_le || bom_utf16_be) {
+        TranscodeUtf16(data + 2, size - 2u, bom_utf16_le, out);
+        StripLeadingControlNoise(out);
+        return true;
+    }
+
+    // 3) 无 BOM 启发式：零字节奇/偶偏置检测（UTF-16LE ASCII 零在高字节=奇偏移）
+    const size_t scan_end = size < 64u ? size : 64u;
+    size_t zero_even = 0u;
+    size_t zero_odd = 0u;
+    for (size_t i = 0u; i < scan_end; ++i) {
+        if (data[i] == '\0') {
+            if ((i & 1u) == 0u) {
+                ++zero_even;
+            } else {
+                ++zero_odd;
+            }
+        }
+    }
+    const bool looks_utf16le = zero_odd >= 8u && zero_odd > zero_even;
+    const bool looks_utf16be = zero_even >= 8u && zero_even > zero_odd;
+    if (looks_utf16le || looks_utf16be) {
+        TranscodeUtf16(data, size, looks_utf16le, out);
+        StripLeadingControlNoise(out);
+        return true;
+    }
+
+    // 4) ASCII 兼容直通 + 前导控制噪声剥离
+    size_t lead = 0u;
+    while (lead < size) {
+        const unsigned char c = static_cast<unsigned char>(data[lead]);
+        if (c < 0x20u || c == 0x7Fu) {
+            ++lead;
+        } else {
+            break;
+        }
+    }
+    if (lead > 0u) {
+        out.assign(data + lead, size - lead);
+        return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -296,6 +431,16 @@ CubeParseStatus ParseCubeFromBuffer(
         return CubeParseStatus::kErrEmptyInput;
     }
 
+    // 编码归一化（BOM 家族 / UTF-16 转码 / 前导噪声），归一化失败安全
+    std::string normalized_buffer;
+    const std::string* active = &buffer;
+    if (NormalizeEncoding(buffer, normalized_buffer)) {
+        if (normalized_buffer.empty()) {
+            return CubeParseStatus::kErrEmptyInput;
+        }
+        active = &normalized_buffer;
+    }
+
     // 头指纹 = 文件名 + TITLE + 前 30 行注释，统一 ASCII 小写
     std::string header_lower;
     AppendLowerAscii(header_lower, file_name_hint.data(), file_name_hint.size());
@@ -306,26 +451,28 @@ CubeParseStatus ParseCubeFromBuffer(
     bool domain_max_seen = false;
     bool size_declared = false;
 
-    std::vector<float> table1d[3];
+    // 1D 官方布局：M 行，每行 = 三条曲线第 i 采样点的 RGB 输出（单表存储）
+    std::vector<Vec3f> table1d;
     std::vector<Vec3f> grid3d;
     uint32_t rows3d = 0u;
     uint32_t rows1d = 0u;
     uint32_t comment_line_count = 0u;
     CubeParseStatus failure = CubeParseStatus::kOk;
 
-    const size_t total = buffer.size();
+    const std::string& scan = *active;
+    const size_t total = scan.size();
     size_t pos = 0u;
     while (pos <= total && failure == CubeParseStatus::kOk) {
         if (pos == total) {
             break;
         }
-        size_t line_end = buffer.find('\n', pos);
+        size_t line_end = scan.find('\n', pos);
         if (line_end == std::string::npos) {
             line_end = total;
         }
         // 裁掉行尾 \r（Windows CRLF 兼容）
-        const char* line_begin = buffer.data() + pos;
-        const char* line_end_ptr = buffer.data() + line_end;
+        const char* line_begin = scan.data() + pos;
+        const char* line_end_ptr = scan.data() + line_end;
         while (line_end_ptr > line_begin
                && (line_end_ptr[-1] == '\r' || line_end_ptr[-1] == ' '
                    || line_end_ptr[-1] == '\t')) {
@@ -415,9 +562,7 @@ CubeParseStatus ParseCubeFromBuffer(
             }
             lut1d_size = static_cast<uint32_t>(parsed);
             size_declared = true;
-            table1d[0].reserve(lut1d_size);
-            table1d[1].reserve(lut1d_size);
-            table1d[2].reserve(lut1d_size);
+            table1d.reserve(lut1d_size);
             continue;
         }
         if (TokenEqualsLower(token_starts[0], token_lengths[0], "lut_3d_input_size")
@@ -446,63 +591,50 @@ CubeParseStatus ParseCubeFromBuffer(
             continue;
         }
 
-        // 数据行：按 3D（三值行）与 1D（单值行）分别解析
+        // 数据行：3D 为 N^3 个三值行；1D 按官方规范同为 M 个三值行
+        // （第 i 行 = 三条曲线在第 i 采样点的 R/G/B 输出）
         if (!size_declared) {
             // 数据先于尺寸声明：按残损文件处理，绝不猜测
             failure = CubeParseStatus::kErrMissingSize;
             break;
         }
 
+        float r = 0.0f;
+        float g = 0.0f;
+        float b = 0.0f;
+        if (token_count < 3u) {
+            failure = CubeParseStatus::kErrBadToken;
+            break;
+        }
+        const TokenParseResult rr =
+            ParseFloatToken(token_starts[0], token_starts[0] + token_lengths[0], r);
+        const TokenParseResult rg =
+            ParseFloatToken(token_starts[1], token_starts[1] + token_lengths[1], g);
+        const TokenParseResult rb =
+            ParseFloatToken(token_starts[2], token_starts[2] + token_lengths[2], b);
+        // NaN/Inf 优先于乱码错误码（验收语义区分）
+        if (rr == TokenParseResult::kNotFinite || rg == TokenParseResult::kNotFinite
+            || rb == TokenParseResult::kNotFinite) {
+            failure = CubeParseStatus::kErrNotFinite;
+            break;
+        }
+        if (rr == TokenParseResult::kBadToken || rg == TokenParseResult::kBadToken
+            || rb == TokenParseResult::kBadToken) {
+            failure = CubeParseStatus::kErrBadToken;
+            break;
+        }
+
         if (lut3d_size > 0u) {
-            float r = 0.0f;
-            float g = 0.0f;
-            float b = 0.0f;
-            if (token_count < 3u) {
-                failure = CubeParseStatus::kErrBadToken;
-                break;
-            }
-            const TokenParseResult rr =
-                ParseFloatToken(token_starts[0], token_starts[0] + token_lengths[0], r);
-            const TokenParseResult rg =
-                ParseFloatToken(token_starts[1], token_starts[1] + token_lengths[1], g);
-            const TokenParseResult rb =
-                ParseFloatToken(token_starts[2], token_starts[2] + token_lengths[2], b);
-            // NaN/Inf 优先于乱码错误码（验收语义区分）
-            if (rr == TokenParseResult::kNotFinite || rg == TokenParseResult::kNotFinite
-                || rb == TokenParseResult::kNotFinite) {
-                failure = CubeParseStatus::kErrNotFinite;
-                break;
-            }
-            if (rr == TokenParseResult::kBadToken || rg == TokenParseResult::kBadToken
-                || rb == TokenParseResult::kBadToken) {
-                failure = CubeParseStatus::kErrBadToken;
-                break;
-            }
             if (rows3d < lut3d_size * lut3d_size * lut3d_size) {
                 grid3d.push_back(Vec3f(r, g, b));
             }
             // 超出 N^3 的多余行宽容忽略
             ++rows3d;
         } else {
-            float v = 0.0f;
-            if (token_count < 1u) {
-                failure = CubeParseStatus::kErrBadToken;
-                break;
+            if (rows1d < lut1d_size) {
+                table1d.push_back(Vec3f(r, g, b));
             }
-            const TokenParseResult rv =
-                ParseFloatToken(token_starts[0], token_starts[0] + token_lengths[0], v);
-            if (rv == TokenParseResult::kNotFinite) {
-                failure = CubeParseStatus::kErrNotFinite;
-                break;
-            }
-            if (rv == TokenParseResult::kBadToken) {
-                failure = CubeParseStatus::kErrBadToken;
-                break;
-            }
-            const uint32_t table_idx = rows1d / lut1d_size;
-            if (table_idx < 3u && rows1d < lut1d_size * 3u) {
-                table1d[table_idx].push_back(v);
-            }
+            // 超出 M 的多余行宽容忽略
             ++rows1d;
         }
     }
@@ -513,7 +645,7 @@ CubeParseStatus ParseCubeFromBuffer(
     }
 
     if (!size_declared) {
-        return (buffer.find_first_not_of(" \t\r\n") == std::string::npos)
+        return (scan.find_first_not_of(" \t\r\n") == std::string::npos)
             ? CubeParseStatus::kErrEmptyInput
             : CubeParseStatus::kErrMissingSize;
     }
@@ -526,11 +658,11 @@ CubeParseStatus ParseCubeFromBuffer(
         out_lut.dimension = lut3d_size;
         out_lut.grid.swap(grid3d);
     } else {
-        if (rows1d < lut1d_size * 3u) {
+        if (rows1d < lut1d_size) {
             out_lut = ParsedCubeLut();
             return CubeParseStatus::kErrTruncated;
         }
-        Expand1dTo3dGrid(table1d[0], table1d[1], table1d[2], lut1d_size, out_lut);
+        Expand1dTo3dGrid(table1d, lut1d_size, out_lut);
     }
 
     if (out_lut.dimension < 2u) {
