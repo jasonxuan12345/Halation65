@@ -13,6 +13,8 @@ endif()
 # 纯 C++17 确定性色彩科学引擎静态库
 add_library(lut_color_engine STATIC
     tetrahedral_ref.cpp
+    mobius_align.cpp
+    cube_parser.cpp
 )
 
 target_include_directories(lut_color_engine PUBLIC

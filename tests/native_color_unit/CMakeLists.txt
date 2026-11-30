@@ -54,6 +54,37 @@ else()
     )
 endif()
 
+# =============================================================
+# Step 2 验收压测: .cube 解析 / 5 锚点嗅探 / 亚网格 Möbius 对齐
+# =============================================================
+add_executable(test_cube_5anchor_sniffer
+    test_cube_5anchor_sniffer.cpp
+)
+target_link_libraries(test_cube_5anchor_sniffer PRIVATE lut_color_engine)
+add_test(NAME cube_5anchor_sniffer COMMAND test_cube_5anchor_sniffer)
+
+add_executable(test_mobius_subgrid_pinning
+    test_mobius_subgrid_pinning.cpp
+)
+target_link_libraries(test_mobius_subgrid_pinning PRIVATE lut_color_engine)
+add_test(NAME mobius_subgrid_pinning COMMAND test_mobius_subgrid_pinning)
+
+if(MSVC)
+    target_compile_options(test_cube_5anchor_sniffer PRIVATE
+        /W4 /permissive- /EHsc /utf-8 /wd4324
+    )
+    target_compile_options(test_mobius_subgrid_pinning PRIVATE
+        /W4 /permissive- /EHsc /utf-8 /wd4324
+    )
+else()
+    target_compile_options(test_cube_5anchor_sniffer PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+    )
+    target_compile_options(test_mobius_subgrid_pinning PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+    )
+endif()
+
 enable_testing()
 add_test(NAME identity_lut_accuracy COMMAND test_identity_lut_accuracy)
 
