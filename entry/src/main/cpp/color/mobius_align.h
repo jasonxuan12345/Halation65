@@ -7,8 +7,10 @@
 
 namespace lut_engine::color {
 
-/// 标准 V-Log 18% 线性中灰在 V-Log 编码域的精确锚点 (42.1% IRE)
-inline constexpr float kVlogMidGreyStd = 0.4210f;
+/// 标准 V-Log 18% 线性中灰在 V-Log 编码域的精确锚点
+/// （官方白皮书数学值 0.241514·log10(0.18+0.00873)+0.598206 = 0.4233，即 42.3% IRE；
+///   原 v5.1 规格的 0.4210 为笔误，见 DR-002）
+inline constexpr float kVlogMidGreyStd = 0.4233f;
 
 /// 亚网格拐点最终钳制窗口 (指导书 Step 2 规范)
 inline constexpr float kPivotClampMin = 0.30f;
@@ -27,7 +29,7 @@ struct KnownLogPivotEntry {
 };
 
 inline constexpr KnownLogPivotEntry kKnownLogPivotTable[] = {
-    {"v-log", 0.421f},      {"vlog", 0.421f},
+    {"v-log", 0.4233f},     {"vlog", 0.4233f},
     {"s-log3", 0.410f},     {"slog3", 0.410f},
     {"s-log2", 0.320f},     {"slog2", 0.320f},
     {"f-log2", 0.390f},     {"flog2", 0.390f},

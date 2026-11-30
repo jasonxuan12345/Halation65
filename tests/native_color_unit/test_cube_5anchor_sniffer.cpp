@@ -269,7 +269,7 @@ int main() {
         const CorpusItem corpus[] = {
             {"Panasonic_V-Log_VGamut_Base.cube",
              [](const Vec3f& c) noexcept { LogRenderCurve cur(0.421f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
-             LutRoleType::kTechnicalBaseLog, 0.421f},
+             LutRoleType::kTechnicalBaseLog, 0.4233f},
             {"Sony_SLog3_SGamut3Cine.cube",
              [](const Vec3f& c) noexcept { LogRenderCurve cur(0.410f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
              LutRoleType::kTechnicalBaseLog, 0.410f},

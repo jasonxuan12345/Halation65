@@ -6,7 +6,7 @@
  *  2. 抹除文件名的合成 S-Log3 / F-Log2 / Apple Log 还原曲线：三点抛物线求得的
  *     x_pivot 与真实拐点绝对误差 < 0.003；
  *  3. 拐点连续平移扫描（0.34 -> 0.50，步长 0.002）输出连续光滑、无 0.03125 阶梯跳变；
- *  4. Möbius 有理映射保端点 (0->0, 1->1)、中灰钉扎 f(0.4210)=x_pivot、严格单调光滑。
+ *  4. Möbius 有理映射保端点 (0->0, 1->1)、中灰钉扎 f(kVlogMidGreyStd)=x_pivot、严格单调光滑。
  */
 #include "mobius_align.h"
 #include "tetrahedral_ref.h"
@@ -162,8 +162,8 @@ int main() {
               "'slog3' outranks 'slog2' (0.410)");
         const ParsedCubeLut lut_vlog =
             MakeHeaderOnlyLut("panasonic v-log cine package.cube");
-        Check(std::fabs(DetectLogLutMidGreyPivot(lut_vlog) - 0.421f) < 1e-6f,
-              "'v-log' hyphenated form hit (0.421)");
+        Check(std::fabs(DetectLogLutMidGreyPivot(lut_vlog) - 0.4233f) < 1e-6f,
+              "'v-log' hyphenated form hit (0.4233, DR-002)");
     }
 
     // ---------------------------------------------------------------
@@ -175,7 +175,7 @@ int main() {
             0.410f, // S-Log3
             0.390f, // F-Log2
             0.480f, // Apple Log
-            0.421f, // V-Log
+            0.4233f, // V-Log (official whitepaper anchor, DR-002)
             0.459f, // F-Log
             0.398f, // D-Log
             0.391f, // LogC3
@@ -264,7 +264,7 @@ int main() {
             }
         }
         Check(endpoints_ok, "endpoints preserved (0->0, 1->1)");
-        Check(pinning_ok, "mid-grey pinned f(0.4210) == x_pivot");
+        Check(pinning_ok, "mid-grey pinned f(kVlogMidGreyStd) == x_pivot");
 
         bool monotonic_ok = true;
         bool smooth_ok = true;
@@ -285,8 +285,8 @@ int main() {
         Check(monotonic_ok, "strictly monotonic increasing");
         Check(smooth_ok, "smooth, no step jumps");
 
-        // 直通保护：pivot ≈ 0.4210 时原样返回
-        const float passthrough = MapVLogToTargetLogPivot(0.1234f, 0.4210f);
+        // 直通保护：pivot ≈ kVlogMidGreyStd 时原样返回
+        const float passthrough = MapVLogToTargetLogPivot(0.1234f, 0.4233f);
         Check(std::fabs(passthrough - 0.1234f) < 1e-6f, "passthrough when pivot == x_std");
     }
 
@@ -295,10 +295,10 @@ int main() {
     // ---------------------------------------------------------------
     std::printf("[Gate E] Two-level dispatch integrity\n");
     {
-        // 命名表优先：即便曲线本身拐点在别处，命中 vlog 关键词 -> 0.421
+        // 命名表优先：即便曲线本身拐点在别处，命中 vlog 关键词 -> 0.4233
         ParsedCubeLut named = MakeSyntheticLogLut(0.480f);
         named.header_and_name_lower = "panasonic v-log filmbox grade.cube";
-        Check(std::fabs(DetectLogLutMidGreyPivot(named) - 0.421f) < 1e-6f,
+        Check(std::fabs(DetectLogLutMidGreyPivot(named) - 0.4233f) < 1e-6f,
               "keyword overrides curve geometry (Level 1 first)");
 
         // 无名回退：入口结果与 Level 2 独立调用一致

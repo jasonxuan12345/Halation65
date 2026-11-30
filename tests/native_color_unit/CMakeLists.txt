@@ -69,6 +69,21 @@ add_executable(test_mobius_subgrid_pinning
 target_link_libraries(test_mobius_subgrid_pinning PRIVATE lut_color_engine)
 add_test(NAME mobius_subgrid_pinning COMMAND test_mobius_subgrid_pinning)
 
+# =============================================================
+# Step 3 验收压测: IDT 双路径场景线性化 / V-Log 与 OKLab 桥接
+# =============================================================
+add_executable(test_idt_scene_linearization
+    test_idt_scene_linearization.cpp
+)
+target_link_libraries(test_idt_scene_linearization PRIVATE lut_color_engine)
+add_test(NAME idt_scene_linearization COMMAND test_idt_scene_linearization)
+
+add_executable(test_vlog_oklab_bridge
+    test_vlog_oklab_bridge.cpp
+)
+target_link_libraries(test_vlog_oklab_bridge PRIVATE lut_color_engine)
+add_test(NAME vlog_oklab_bridge COMMAND test_vlog_oklab_bridge)
+
 if(MSVC)
     target_compile_options(test_cube_5anchor_sniffer PRIVATE
         /W4 /permissive- /EHsc /utf-8 /wd4324
@@ -76,11 +91,23 @@ if(MSVC)
     target_compile_options(test_mobius_subgrid_pinning PRIVATE
         /W4 /permissive- /EHsc /utf-8 /wd4324
     )
+    target_compile_options(test_idt_scene_linearization PRIVATE
+        /W4 /permissive- /EHsc /utf-8 /wd4324
+    )
+    target_compile_options(test_vlog_oklab_bridge PRIVATE
+        /W4 /permissive- /EHsc /utf-8 /wd4324
+    )
 else()
     target_compile_options(test_cube_5anchor_sniffer PRIVATE
         -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
     )
     target_compile_options(test_mobius_subgrid_pinning PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+    )
+    target_compile_options(test_idt_scene_linearization PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+    )
+    target_compile_options(test_vlog_oklab_bridge PRIVATE
         -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
     )
 endif()

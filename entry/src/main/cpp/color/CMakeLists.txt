@@ -15,6 +15,7 @@ add_library(lut_color_engine STATIC
     tetrahedral_ref.cpp
     mobius_align.cpp
     cube_parser.cpp
+    cst_transform.cpp
 )
 
 target_include_directories(lut_color_engine PUBLIC
