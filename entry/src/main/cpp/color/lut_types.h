@@ -10,6 +10,7 @@ namespace lut_engine::color {
 
 /**
  * @brief 16字节对齐的3分量单精度浮点向量
+ * 四分量同构算术设计，确保编译器直接生成单条 128-bit SIMD (NEON/SSE) 向量指令
  */
 struct alignas(16) Vec3f {
     float r = 0.0f;
@@ -18,28 +19,30 @@ struct alignas(16) Vec3f {
     float _pad = 0.0f;
 
     constexpr Vec3f() noexcept = default;
-    constexpr Vec3f(float r_, float g_, float b_) noexcept : r(r_), g(g_), b(b_), _pad(0.0f) {}
+    constexpr Vec3f(float r_, float g_, float b_, float pad_ = 0.0f) noexcept
+        : r(r_), g(g_), b(b_), _pad(pad_) {}
 
     constexpr Vec3f operator+(const Vec3f& o) const noexcept {
-        return {r + o.r, g + o.g, b + o.b};
+        return {r + o.r, g + o.g, b + o.b, _pad + o._pad};
     }
 
     constexpr Vec3f operator-(const Vec3f& o) const noexcept {
-        return {r - o.r, g - o.g, b - o.b};
+        return {r - o.r, g - o.g, b - o.b, _pad - o._pad};
     }
 
     constexpr Vec3f operator*(float s) const noexcept {
-        return {r * s, g * s, b * s};
+        return {r * s, g * s, b * s, _pad * s};
     }
 
     constexpr Vec3f operator*(const Vec3f& o) const noexcept {
-        return {r * o.r, g * o.g, b * o.b};
+        return {r * o.r, g * o.g, b * o.b, _pad * o._pad};
     }
 
     Vec3f& operator+=(const Vec3f& o) noexcept {
         r += o.r;
         g += o.g;
         b += o.b;
+        _pad += o._pad;
         return *this;
     }
 };
@@ -96,7 +99,22 @@ struct ParsedCubeLut {
     float detected_mid_grey_pivot = 0.421f;          ///< 两级探测得到的 x_pivot
     Vec3f domain_min{0.0f, 0.0f, 0.0f};
     Vec3f domain_max{1.0f, 1.0f, 1.0f};
+    Vec3f domain_inv_span{1.0f, 1.0f, 1.0f};         ///< 预计算 1 / (domain_max - domain_min)，热循环零除法缓存
+    bool has_custom_domain = false;                  ///< 标记是否由解析器显式更新过非默认 domain_inv_span
     std::vector<Vec3f> grid;                         ///< 长度 N^3, Red 最快变化: idx = (ib * N + ig) * N + ir
+
+    /**
+     * @brief 解析器在设置完 domain_min / domain_max 后调用，预计算倒数跨度以消灭查表热循环除法
+     */
+    constexpr void UpdateDomainInvSpan() noexcept {
+        const float sr = domain_max.r - domain_min.r;
+        const float sg = domain_max.g - domain_min.g;
+        const float sb = domain_max.b - domain_min.b;
+        domain_inv_span.r = (sr > 1e-6f) ? (1.0f / sr) : 0.0f;
+        domain_inv_span.g = (sg > 1e-6f) ? (1.0f / sg) : 0.0f;
+        domain_inv_span.b = (sb > 1e-6f) ? (1.0f / sb) : 0.0f;
+        has_custom_domain = true;
+    }
 };
 
 /**
@@ -130,9 +148,15 @@ struct alignas(64) BakedLut33 {
 };
 
 /**
- * @brief IEEE 754 FP32 转 FP16（纯位运算无依赖实现，偶数舍入 Round-to-Nearest-Even）
+ * @brief IEEE 754 FP32 转 FP16（支持 ARM 硬件单指令快路径与纯位运算 Round-to-Nearest-Even 软路径）
  */
 inline uint16_t Float32ToFloat16(float value) noexcept {
+#if defined(__ARM_FP16_FORMAT_IEEE) && (defined(__aarch64__) || defined(__arm__))
+    __fp16 h = static_cast<__fp16>(value);
+    uint16_t bits = 0;
+    std::memcpy(&bits, &h, sizeof(uint16_t));
+    return bits;
+#else
     uint32_t f32_bits = 0;
     std::memcpy(&f32_bits, &value, sizeof(float));
 
@@ -143,12 +167,10 @@ inline uint16_t Float32ToFloat16(float value) noexcept {
     // 1. 处理 NaN 或 Infinity
     if (exp32 == 255u) {
         if (mant32 != 0u) {
-            // NaN: 保留有效载荷且不为 0
             uint16_t mant16 = static_cast<uint16_t>(mant32 >> 13);
-            if (mant16 == 0) mant16 = 1;
+            if (mant16 == 0u) mant16 = 1u;
             return static_cast<uint16_t>(sign | 0x7C00u | mant16);
         }
-        // Infinity
         return static_cast<uint16_t>(sign | 0x7C00u);
     }
 
@@ -158,80 +180,75 @@ inline uint16_t Float32ToFloat16(float value) noexcept {
     }
 
     // 3. 次正规数（Subnormal）或下溢归零
+    // 注意：exp32 == 102 (127 - 25) 且 mant32 > 0 时大于 2^-25 中点，偶数舍入需进位至 0x0001
     if (exp32 < 127u - 14u) {
-        if (exp32 < 127u - 24u) {
-            // 完全下溢归零
+        if (exp32 < 127u - 25u) {
             return static_cast<uint16_t>(sign);
         }
-        // 规格化 32 位转次正规 16 位，隐式最高位补 1
         const uint32_t full_mant = mant32 | 0x800000u;
-        const int32_t shift = static_cast<int32_t>((127u - 14u) - exp32 + 13u);
+        const uint32_t shift = (127u - 14u) - exp32 + 13u; // 范围 [14, 24]
 
         uint32_t mant16 = full_mant >> shift;
         const uint32_t remainder = full_mant & ((1u << shift) - 1u);
-        const uint32_t half_way = 1u << (shift - 1);
-        if (remainder > half_way || (remainder == half_way && (mant16 & 1u))) {
+        const uint32_t half_way = 1u << (shift - 1u);
+        if (remainder > half_way || (remainder == half_way && (mant16 & 1u) != 0u)) {
             mant16++;
         }
         return static_cast<uint16_t>(sign | mant16);
     }
 
-    // 4. 正常规格化半精度浮点
+    // 4. 正常规格化半精度浮点 (Round-to-Nearest-Even)
     const uint32_t exp16 = exp32 - 127u + 15u;
     uint32_t mant16 = mant32 >> 13;
     const uint32_t remainder = mant32 & 0x1FFFu;
-    // 偶数舍入 (Round-to-Nearest-Even)
-    if (remainder > 0x1000u || (remainder == 0x1000u && (mant16 & 1u))) {
+    if (remainder > 0x1000u || (remainder == 0x1000u && (mant16 & 1u) != 0u)) {
         mant16++;
-        if (mant16 >= 0x400u) { // 尾数溢出进位至指数
+        if (mant16 >= 0x400u) {
             return static_cast<uint16_t>(sign | ((exp16 + 1u) << 10));
         }
     }
 
     return static_cast<uint16_t>(sign | (exp16 << 10) | mant16);
+#endif
 }
 
 /**
- * @brief IEEE 754 FP16 转 FP32（纯位运算无依赖实现）
+ * @brief IEEE 754 FP16 转 FP32（支持 ARM 硬件单指令快路径与零循环魔数归一化软路径）
  */
 inline float Float16ToFloat32(uint16_t h) noexcept {
-    const uint32_t sign = (static_cast<uint32_t>(h) & 0x8000u) << 16;
-    const uint32_t exp16 = (h >> 10) & 0x1Fu;
-    const uint32_t mant16 = h & 0x3FFu;
+#if defined(__ARM_FP16_FORMAT_IEEE) && (defined(__aarch64__) || defined(__arm__))
+    __fp16 fp16_val;
+    std::memcpy(&fp16_val, &h, sizeof(uint16_t));
+    return static_cast<float>(fp16_val);
+#else
+    constexpr uint32_t kShiftedExp = 0x7C00u << 13;
+    uint32_t o = (static_cast<uint32_t>(h) & 0x7FFFu) << 13;
+    const uint32_t exp = kShiftedExp & o;
+    o += (127u - 15u) << 23;
 
-    uint32_t f32_bits = 0;
-
-    if (exp16 == 0u) {
-        if (mant16 == 0u) {
-            f32_bits = sign;
-        } else {
-            // FP16 次正规数转 FP32 规格化数
-            uint32_t m = mant16;
-            int32_t e = -14;
-            while ((m & 0x400u) == 0) {
-                m <<= 1;
-                e--;
-            }
-            m &= 0x3FFu; // 去除隐式 1
-            const uint32_t exp32 = static_cast<uint32_t>(e + 127);
-            const uint32_t mant32 = m << 13;
-            f32_bits = sign | (exp32 << 23) | mant32;
-        }
-    } else if (exp16 == 31u) {
+    if (exp == kShiftedExp) {
         // Inf / NaN
-        const uint32_t exp32 = 0xFFu << 23;
-        const uint32_t mant32 = (mant16 != 0u) ? (static_cast<uint32_t>(mant16) << 13 | 1u) : 0u;
-        f32_bits = sign | exp32 | mant32;
-    } else {
-        // 规格化数
-        const uint32_t exp32 = (exp16 - 15u + 127u) << 23;
-        const uint32_t mant32 = static_cast<uint32_t>(mant16) << 13;
-        f32_bits = sign | exp32 | mant32;
+        o += (128u - 16u) << 23;
+        if ((o & 0x7FFFFFu) != 0u) {
+            o |= 0x400000u; // 确保静默 NaN 载荷非零
+        }
+    } else if (exp == 0u) {
+        // Zero / Subnormal: 利用硬件浮点减法消去 2^-14 魔数完成零循环前导零归一化
+        o += 1u << 23;
+        constexpr uint32_t kMagicBits = 113u << 23;
+        float f_val = 0.0f;
+        float f_magic = 0.0f;
+        std::memcpy(&f_val, &o, sizeof(float));
+        std::memcpy(&f_magic, &kMagicBits, sizeof(float));
+        f_val -= f_magic;
+        std::memcpy(&o, &f_val, sizeof(float));
     }
 
+    o |= (static_cast<uint32_t>(h) & 0x8000u) << 16;
     float result = 0.0f;
-    std::memcpy(&result, &f32_bits, sizeof(float));
+    std::memcpy(&result, &o, sizeof(float));
     return result;
+#endif
 }
 
 } // namespace lut_engine::color

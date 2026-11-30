@@ -10,7 +10,7 @@ option(ENABLE_ASAN_UBSAN "Enable Address and Undefined Behavior Sanitizers" OFF)
 
 if(ENABLE_ASAN_UBSAN AND NOT MSVC)
     message(STATUS "[ColorUnitTests] Enabling Address and Undefined Sanitizers (-fsanitize=address,undefined)")
-    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-optimize-sibling-calls -O1 -g)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
