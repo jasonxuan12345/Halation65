@@ -1,8 +1,8 @@
 # Halation65 项目开发与问题跟踪清单 (Tracking List)
 
-> **版本**：v1.1 (包含 Step 1 微架构优化与质量加固)  
+> **版本**：v1.2 (Step 1 PC 端三模式构建自检与精度压测验收通过)  
 > **基准文档**：`doc/节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md`  
-> **状态更新日期**：2026-11-30  
+> **状态更新日期**：2026-11-30
 
 ---
 
@@ -11,7 +11,7 @@
 | 节点编号 | 模块名称 | 责任工程师 | 计划状态 | 当前进展 |
 | :--- | :--- | :--- | :--- | :--- |
 | **M0** | 真机硬件底牌打印与 10-bit HLG 上屏探针 | 阶段 A/B | 待启动 (后置回填) | 边界已通过 `ColorCalibrationConfig` 隔离解耦 |
-| **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 进行中 | **Step 1 开发与微架构加固完成 (待验收)**；Step 2~5 待开发 |
+| **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 进行中 | **Step 1 已通过 PC 三模式验收 (Debug/Release/ASan + 精度压测)**；Step 2~5 待开发 |
 | **M2** | GPU 空间三频段渲染管线与零旋转录制 | 阶段 B (渲染/系统) | 待启动 | 依赖 M1 3D LUT 数据契约冻结 |
 | **M3** | 录前高光优先测光、Auto-Motion 与实体键 | 阶段 C (光学控制) | 待启动 | - |
 | **M4** | 媒体资产持久化、Ultra HDR 封装与配方生态 | 阶段 D (媒体资产) | 待启动 | - |
@@ -21,7 +21,7 @@
 
 ## 二、 节点 M1 分步执行状态
 
-- [x] **Step 1（Day 1）**：跨平台工程脚手架、核心数据契约与 CPU 无分支四面体插值基座 (**源码与微架构加固已就绪，按指示暂不验收**)
+- [x] **Step 1（Day 1）**：跨平台工程脚手架、核心数据契约与 CPU 无分支四面体插值基座 (**已通过 PC 三模式构建自检与恒等 LUT 精度压测验收，2026-11-30**)
 - [ ] **Step 2（Day 2）**：完备 `.cube` 解析器、5 锚点色彩特征嗅探与两级亚网格 Möbius 中灰对齐
 - [ ] **Step 3（Day 3）**：纯净场景线性化 IDT（双底片路径）、V-Log 桥接与 OKLab 空间基元
 - [ ] **Step 4（Day 4）**：LMT 电影色彩科学四件套与可插拔 ODT 模块
@@ -39,27 +39,54 @@
 | `entry/src/main/cpp/color/CMakeLists.txt` | 构建脚手架 | 采用生成器表达式区分 Debug（`-O0 -g`）与 Release（`-O3` / `/O2`），并在 Release 模式下开启 `INTERPROCEDURAL_OPTIMIZATION` (LTO 跨模块内联)。 |
 | `tests/native_color_unit/CMakeLists.txt` | 测试脚手架 | 当开启 `ENABLE_ASAN_UBSAN=ON` 时追加 `-fno-optimize-sibling-calls -O1 -g`，确保获得精准无歧义的符号堆栈回溯。 |
 
+### 三.1 Step 1 PC 三模式验收产出 (2026-11-30)
+
+| 文件路径 / 项 | 模块类型 | 验收产出与验收期加固内容 |
+| :--- | :--- | :--- |
+| `tests/native_color_unit/test_identity_lut_accuracy.cpp` | 验收压测 | ISSUE-M1-02 全量用例：7 道门禁（网格节点位级精确性 / 10 万随机点 / 对角线+三四面体分界面靶向集 / 连续性与单调性扫描 / NaN-Inf 健壮性 / 非默认与退化 Domain / FP16 转换 65536 位型穷举回环+已知向量+单调性），固定随机种子可复现，退出码门禁化。 |
+| `entry/src/main/cpp/color/CMakeLists.txt` | 验收期加固 | MSVC 分支追加 `/utf-8`（修复 CP936 下 UTF-8 中文注释被吞换行引发的 C4819 与语法级联）、`/wd4324`（`alignas(16)/(64)` 填充属设计意图）、`/W3→/W4` 缓存层替换（消除 D9025 重叠告警）。 |
+| `tests/native_color_unit/CMakeLists.txt` | 验收期加固 | 注册 `test_identity_lut_accuracy` 目标与 CTest 条目；同步应用 MSVC `/W4 /utf-8 /wd4324` 严格告警链。 |
+| 验收环境 | 记录 | Windows 10 x64 + CMake 4.3.3 + Ninja + MSVC BuildTools (VS18, `VCToolsVersion=14.51.36231`) + Windows SDK 10.0.26100.0。 |
+
 ---
 
 ## 四、 Step 1 遗留问题与待验收工作项 (Open Issues)
 
-### ISSUE-M1-01: [待验收] PC 端 Debug(ASan/UBSan)/Release 双模式构建与严格警告自检
+### ISSUE-M1-01: [已验收] PC 端 Debug(ASan/UBSan)/Release 双模式构建与严格警告自检
 - **类型**：工程构建验收 (Verification)
 - **描述**：需要在本地 PC 环境（Clang / GCC / MSVC）下配置执行 CMake 构建，分别核验两个模式：
   1. **Debug / Sanitizer 模式**：开启 `-DENABLE_ASAN_UBSAN=ON`，校验 `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow` 编译参数，确认 **0 Warning、0 Error**，确认无符号污染与栈帧丢失；
   2. **Release 模式**：开启 `-O3` 与 LTO 优化，确认跨编译单元链接成功。
-- **状态**：`OPEN` (挂起待统一验收)
-- **触发时机**：M1 各步骤编写完成后或用户指示统一进入验证阶段时。
+- **状态**：`CLOSED (VERIFIED_ON_MSVC)` (2026-11-30)
+- **验收结论**（MSVC BuildTools VS18, VCToolsVersion=14.51.36231, CMake 4.3.3 + Ninja）：
+  1. **Debug (`/W4 /permissive-` 全新重建)**：0 Warning / 0 Error ✅；修复过程中追加 `/utf-8`（CP936 下 UTF-8 中文注释吞换行导致 C4819 与语法级联）、`/wd4324`（alignas 填充属设计意图）、`/W3→/W4` 缓存替换（消除 D9025）；
+  2. **Release (`/O2` + `/GL` + `lib.exe /LTCG`)**：LTO 实际生效，跨编译单元链接成功，0 Warning ✅；
+  3. **ASan 消毒运行**（MSVC `/fsanitize=address`，插桩运行时 `clang_rt.asan_dynamic-x86_64` 确认链接）：全量压测执行无任何 sanitizer 报告，干净退出 ✅。
+- **遗留备注**：本机无 GCC/Clang，`ENABLE_ASAN_UBSAN=ON` 的 GCC/Clang 分支（`-fsanitize=address,undefined` + 六项严格告警旗标）配置保留、未在本机执行；后续若有 Clang/GCC 环境可按同一 CMake 开关做交叉复验，不阻塞 Step 2。
 
-### ISSUE-M1-02: [待验收] 恒等 (Identity) 33³ LUT 100,000 点插值误差与对角线连续性压测
+### ISSUE-M1-02: [已验收] 恒等 (Identity) 33³ LUT 100,000 点插值误差与对角线连续性压测
 - **类型**：算法精度验收 (Numerical Verification)
 - **描述**：
   1. 构造标准单位恒等 $33^3$ 3D LUT（即各节点色彩值严格等于节点归一化空间网格坐标）；
   2. 随机采样 100,000 个归一化 RGB 浮点坐标（特别覆盖全对角线 $R=G=B$ 以及四面体分界面 $R=G, G=B, B=R$ 边界点与极端 NaN/Inf 输入）；
   3. 验证 `SampleLutTetrahedral`（FP32）最大绝对误差 $< 10^{-6}$；
   4. 验证 `SampleBakedLut33Tetrahedral`（FP16）最大绝对误差 $< 5 \times 10^{-4}$，确保半精度编解码与递推差分 FMA 算子无阶跃跳变。
-- **状态**：`OPEN` (挂起待统一验收)
-- **后续动作**：在 `tests/native_color_unit/` 下编写独立测试可执行用例执行全量验证。
+- **状态**：`CLOSED (PASSED)` (2026-11-30，测试可执行 `tests/native_color_unit/test_identity_lut_accuracy.cpp`，固定种子可复现)
+- **实测结果**（Debug / Release-LTO / ASan 三模式结果一致）：
+
+| 门禁 | 实测 | 门限 | 结论 |
+| :--- | :--- | :--- | :--- |
+| 网格节点 (35,937 点) 位级精确性 | FP32 与 FP16 均逐位相等 | 0 漂移 | PASS ✅ |
+| 100,000 均匀随机点 | FP32 max err = 0（逐位精确）；FP16 max err = 0 | $<10^{-6}$ / $<5\times10^{-4}$ | PASS ✅ |
+| 对角线 + 三分界面靶向集 (4×20,000 点) | FP32 / FP16 max err 均为 0 | 同上 | PASS ✅ |
+| 对角线/分界面连续性 (2×10⁶ 步扫描 + 20,000 跨界对) | 单调非降、无阶跃、步差 $\le 6\times10^{-4}$ | 无跳变 | PASS ✅ |
+| NaN/±Inf/极端有限值 | 输出有限且被钳制于 [0,1] | 无 UB/无 NaN 泄漏 | PASS ✅ |
+| 非默认 Domain [-1,2] (50,000 点) | max err = $5.96\times10^{-8}$ | $<10^{-6}$ | PASS ✅ |
+| 退化 Domain (零跨度) | `inv_span` 归零透传，零除法、无 NaN | 无 UB | PASS ✅ |
+| FP16 转换 65,536 位型穷举回环 | 全位型位级一致（NaN 载荷允许静默化） | 0 错位 | PASS ✅ |
+| 次正规偶数舍入已知向量 (`2^{-25}` 平局→0、`1.5·2^{-25}`→进位、`65520`→Inf) | 全部符合 IEEE 754 RNE | — | PASS ✅ |
+
+> **注**：标准域恒等 LUT 误差为逐位 0 并非侥幸——恒等 LUT 每通道输出 $c_{000} + f_{axis}\cdot\frac{1}{32}$ 的各加法项均可被 FP32/FP16 精确表示，四面体路径每轴仅贡献一次本轴分数，故逐位精确；非默认 Domain（步长 1/33 非二进制可精）实测 $5.96\times10^{-8}$ 亦远优于门限。
 
 ### ISSUE-M1-03: [待回填] `ColorCalibrationConfig` M0 硬件探针实测数据回填契约
 - **类型**：真机数据依赖 (M0 Backfill Contract)
@@ -79,6 +106,7 @@
   - 在 x86/通用 PC 软实现中已落地 IEEE 754 零循环魔数归一化，消除了所有 `while` 循环与分支开销；
   - 后续在真机（arm64-v8a）构建时需确认编译器已生成单条硬件转换指令（如 `fcvt`）。
 - **状态**：`RESOLVED_IN_CODE` (代码已加固，待后续真机汇编审计)
+- **验收补充 (2026-11-30)**：x86 软路径已通过 65,536 全位型穷举回环（位级一致）、次正规 RNE 平局边界向量与正数域单调性三重验证（见 ISSUE-M1-02 Gate 6）；ARM 硬件快路径的 `fcvt` 汇编审计仍留待真机构建。
 
 ### ISSUE-M1-05: [架构联动/待实现] Step 2 cube_parser 与 domain_inv_span 零除法快路径对接契约
 - **类型**：模块间接口契约 (Interface Contract)

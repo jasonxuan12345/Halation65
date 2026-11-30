@@ -14,6 +14,11 @@ if(ENABLE_ASAN_UBSAN AND NOT MSVC)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
+if(MSVC)
+    # MSVC 默认 CMAKE_CXX_FLAGS 携带 /W3，此处直接替换为 /W4，避免 D9025 重叠告警
+    string(REPLACE "/W3" "/W4" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+endif()
+
 # 引入纯 C++17 色彩引擎静态库
 set(COLOR_ENGINE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../entry/src/main/cpp/color")
 add_subdirectory("${COLOR_ENGINE_SOURCE_DIR}" color_engine_build)
@@ -21,6 +26,36 @@ add_subdirectory("${COLOR_ENGINE_SOURCE_DIR}" color_engine_build)
 include_directories(
     ${COLOR_ENGINE_SOURCE_DIR}
 )
+
+# =============================================================
+# Step 1 验收压测 (ISSUE-M1-02): 恒等 33^3 LUT 插值误差与连续性
+# =============================================================
+add_executable(test_identity_lut_accuracy
+    test_identity_lut_accuracy.cpp
+)
+target_link_libraries(test_identity_lut_accuracy PRIVATE lut_color_engine)
+
+if(MSVC)
+    target_compile_options(test_identity_lut_accuracy PRIVATE
+        /W4
+        /permissive-
+        /EHsc
+        /utf-8
+        /wd4324
+    )
+else()
+    target_compile_options(test_identity_lut_accuracy PRIVATE
+        -Wall
+        -Wextra
+        -Wpedantic
+        -Wconversion
+        -Wsign-conversion
+        -Wshadow
+    )
+endif()
+
+enable_testing()
+add_test(NAME identity_lut_accuracy COMMAND test_identity_lut_accuracy)
 
 # 后续 Step 2 ~ Step 5 将在此处添加测试可执行目标:
 # - test_cube_5anchor_sniffer (Step 2)

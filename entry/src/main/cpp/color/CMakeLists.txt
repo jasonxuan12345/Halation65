@@ -5,6 +5,11 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if(MSVC)
+    # MSVC 默认 CMAKE_CXX_FLAGS 携带 /W3，此处直接替换为 /W4，避免 D9025 重叠告警
+    string(REPLACE "/W3" "/W4" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+endif()
+
 # 纯 C++17 确定性色彩科学引擎静态库
 add_library(lut_color_engine STATIC
     tetrahedral_ref.cpp
@@ -20,6 +25,9 @@ if(MSVC)
         /W4
         /permissive-
         /EHsc
+        /utf-8
+        # C4324: alignas(16) SIMD 同构化与 alignas(64) 缓存行对齐属设计意图，定向豁免
+        /wd4324
         $<$<CONFIG:Release>:/O2>
     )
 else()
