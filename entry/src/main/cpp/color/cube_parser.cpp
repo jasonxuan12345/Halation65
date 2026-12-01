@@ -65,12 +65,7 @@ enum class TokenParseResult : uint8_t {
 };
 
 /**
- * @brief 解析单个数值 token（strtof 严格全 token 消耗 + 十六进制拒绝 + 非有限值甄别）
- *
- * 【已知设计取舍 · 见 TRACKING_LIST ISSUE-M1-06】：strtof 尊重当前 C locale 的
- * 十进制分隔符，若宿主进程执行过 setlocale(LC_ALL, "") 到逗号小数点区域会静默
- * 错乱；按指导书规格保留 strtof，迁移 std::from_chars（locale 无关 + 2~3x 提速）
- * 的方案已登记待后续统一决策。
+ * @brief 解析单个数值 token（Locale 无关，零拷贝）
  */
 TokenParseResult ParseFloatToken(const char* begin, const char* end, float& out_value) noexcept {
     const size_t len = static_cast<size_t>(end - begin);
@@ -94,6 +89,7 @@ TokenParseResult ParseFloatToken(const char* begin, const char* end, float& out_
         return TokenParseResult::kBadToken;
     }
 
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
     float value = 0.0f;
     const std::from_chars_result res =
         std::from_chars(cursor, end, value, std::chars_format::general);
@@ -109,6 +105,27 @@ TokenParseResult ParseFloatToken(const char* begin, const char* end, float& out_
     }
     out_value = value;
     return TokenParseResult::kOk;
+#else
+    // 回退路径：严格无 locale 依赖的十进制解析（仅认 '.'，拒绝 ','）
+    char buf[64];
+    for (size_t i = 0u; i < len; ++i) {
+        if (begin[i] == ',') {
+            return TokenParseResult::kBadToken;
+        }
+        buf[i] = begin[i];
+    }
+    buf[len] = '\0';
+    char* parse_end = nullptr;
+    const float value = std::strtof(buf, &parse_end);
+    if (parse_end == buf || *parse_end != '\0') {
+        return TokenParseResult::kBadToken;
+    }
+    if (!std::isfinite(value)) {
+        return TokenParseResult::kNotFinite;
+    }
+    out_value = value;
+    return TokenParseResult::kOk;
+#endif
 }
 
 /**
@@ -176,13 +193,17 @@ bool ParseInputRangeLine(const char* line_begin, const char* line_end,
 bool HasReverse709ToLogMarker(const std::string& s) noexcept {
     static constexpr const char* kReversePatterns[] = {
         "709 to ", "709_to_", "709-to-", "709to",
-        "srgb to ", "srgb_to_", "srgb-to-"
+        "v709 to ", "v709_to_", "v709-to-", "v709to",
+        "srgb to ", "srgb_to_", "srgb-to-", "srgbto"
     };
     for (const char* pat : kReversePatterns) {
         const size_t p = s.find(pat);
         if (p != std::string::npos) {
-            // 确认 "to" 之后确实跟了 log / vlog / slog / flog / logc / dlog / nlog
-            const size_t after = p + 4u;
+            size_t pat_len = 0u;
+            while (pat[pat_len] != '\0') {
+                ++pat_len;
+            }
+            const size_t after = p + pat_len;
             if (s.find("log", after) != std::string::npos) {
                 return true;
             }
@@ -477,6 +498,9 @@ CubeParseStatus ParseCubeFromBuffer(
     if (buffer.empty()) {
         return CubeParseStatus::kErrEmptyInput;
     }
+    if (buffer.size() > kMaxFileBytes) {
+        return CubeParseStatus::kErrTooLarge;
+    }
 
     // 编码归一化（BOM 家族 / UTF-16 转码 / 前导噪声），归一化失败安全
     std::string normalized_buffer;
@@ -491,6 +515,7 @@ CubeParseStatus ParseCubeFromBuffer(
     // 头指纹 = 文件名 + TITLE + 前 30 行注释，统一 ASCII 小写
     std::string header_lower;
     AppendLowerAscii(header_lower, file_name_hint.data(), file_name_hint.size());
+    header_lower.push_back(' ');
 
     uint32_t lut3d_size = 0u;
     uint32_t lut1d_size = 0u;
@@ -509,24 +534,26 @@ CubeParseStatus ParseCubeFromBuffer(
     const std::string& scan = *active;
     const size_t total = scan.size();
     size_t pos = 0u;
-    while (pos <= total && failure == CubeParseStatus::kOk) {
-        if (pos == total) {
-            break;
+    while (pos < total && failure == CubeParseStatus::kOk) {
+        size_t line_end = pos;
+        while (line_end < total && scan[line_end] != '\r' && scan[line_end] != '\n') {
+            ++line_end;
         }
-        size_t line_end = scan.find('\n', pos);
-        if (line_end == std::string::npos) {
-            line_end = total;
-        }
-        // 裁掉行尾 \r（Windows CRLF 兼容）
         const char* line_begin = scan.data() + pos;
         const char* line_end_ptr = scan.data() + line_end;
+
+        if (line_end < total && scan[line_end] == '\r' && line_end + 1u < total && scan[line_end + 1u] == '\n') {
+            pos = line_end + 2u;
+        } else {
+            pos = line_end + 1u;
+        }
+
+        // 裁掉行尾空白与控制符
         while (line_end_ptr > line_begin
                && (line_end_ptr[-1] == '\r' || line_end_ptr[-1] == ' '
                    || line_end_ptr[-1] == '\t')) {
             --line_end_ptr;
         }
-
-        pos = line_end + 1u;
 
         // 跳过空行
         const char* trimmed = line_begin;
@@ -748,8 +775,15 @@ CubeParseStatus ParseCubeFromBuffer(
     }
 
     // 【ISSUE-M1-05 契约】DOMAIN 解析完成后必须显式预计算倒数跨度，
-    // 激活四面体查表热循环的零除法快路径
+    // 激活四面体查表热循环的零除法快路径（必须严格校验跨度为正，拒绝逆序与零跨度）
     if (domain_min_seen || domain_max_seen) {
+        constexpr float kMinValidSpan = 1e-6f;
+        if (!(out_lut.domain_max.r - out_lut.domain_min.r > kMinValidSpan)
+            || !(out_lut.domain_max.g - out_lut.domain_min.g > kMinValidSpan)
+            || !(out_lut.domain_max.b - out_lut.domain_min.b > kMinValidSpan)) {
+            out_lut = ParsedCubeLut();
+            return CubeParseStatus::kErrBadToken;
+        }
         out_lut.UpdateDomainInvSpan();
     }
 

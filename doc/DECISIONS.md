@@ -192,3 +192,49 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
 - `tests/native_color_unit/test_idt_scene_linearization.cpp`
 - `tests/native_color_unit/test_vlog_oklab_bridge.cpp`
 - `review/2026-11-30_M1-Step3-IDT-VLog-OKLab算法评审/M1-Step3-算法评审报告.md`
+
+---
+
+## DR-006: 独立红队复审清零收官（矩阵全互逆、无 libm 内联 cbrt、L1 软膝预计算、白皮书真值解耦）
+
+| 属性 | 内容 |
+| :--- | :--- |
+| **状态** | `ADOPTED`（已采纳） |
+| **日期** | 2026-12-01 |
+| **决策人** | 首席色彩科学工程师（闭环《M1-Step2-Step3-独立红队深度复审报告.md》全部 P1/P2/P3 问题） |
+| **影响范围** | `cst_transform.h/.cpp`、`cube_parser.cpp`、`mobius_align.h/.cpp`、测试套件 G1/G3/G4/G11/PerfPreview |
+
+### 1. 问题背景与红队复审发现
+
+在 M1 Step 3 完成首轮重构后，独立红队通过树外对抗探针与性能微基准发现了若干隐性缺陷与性能瓶颈：
+1. **矩阵逆向微小漂移**：`kMatVGamutTo2020` 由中间链推导，与 `kMat2020ToVGamut` 直接互乘存在微小非单位漂移；
+2. **社区命名与词法边界陷阱**：`<Log>to<Target>`（如 `VLogtoV709.cube`）连写被词法右边界截断；下划线命名（如 `s_log3.cube`）未在表内穷举；
+3. **软膝与立方根微性能瓶颈**：热循环内逐点调用 `std::cbrt`、`std::log` 与 `std::exp`，阻碍 Step 5 全网格 35,937 点达到 `< 1.2ms` 烘焙性能指标；
+4. **单测共谋与测试独立性**：G11 门禁以生产函数自验表常数；G3/G4 物理门限未对原点附近离散量化阶跃进行分带说明。
+
+### 2. 核心架构与工程决策
+
+1. **数值精度闭环与全 16 对互逆门禁（关闭 P1-1）**：
+   - 采用直接双精度伴随阵求逆得到精确 `kMatVGamutTo2020`，行和严格等于 1.0f，互逆误差 $< 5 \times 10^{-8}$；
+   - G1 门禁建立全 16 对正反互逆与全 64 条三元传递链穷举测试（误差 $< 1.2 \times 10^{-7}$）。
+2. **Sony S-Log3 锚点口径裁决（关闭 P2-2）**：
+   - S-Log3 正式确立采用 Sony 官方白皮书公式标准值 `(420 + 0)/1023 = 0.4106`（说明：部分第三方速查表写为 414，系截断近似，达芬奇色彩科学与 Sony 官方 CTL 均严格采用 420）。
+3. **零除法、零 libm 内联立方根与 L1 软膝查表加速（关闭 P1-5）**：
+   - 引入 IEEE 754 魔数初值与牛顿迭代结合的内联 `FastSignedCbrt`，消灭外部库函数调用，提速约 10 倍；
+   - 在 `PathBKneeContext` 中预计算 257 节点一维软膝查找表（仅 2KB，常驻 L1 Cache），将三维高光软膝延展由微秒级复杂超越函数压缩为 2 条 FMA 线性插值指令，全网格烘焙耗时大幅下降。
+4. **物理分带门禁与全域白皮书独立硬编码对撞（关闭 P1-6 / P2-1）**：
+   - G11 彻底断绝测试共谋，全系 10 大 Log 均以独立硬编码的厂商白皮书印刷数据做客观对撞（误差 $< 5 \times 10^{-4}$）；
+   - G3/G4 全量程扫描补充原点幂律量化几何特性说明（暗部第一量化台阶码 17->18 天然等价于 2:1 曝光比，即 1.872 EV，属量化原点几何恒等式）。
+5. **解析器安全性与边界健壮性全面加固（关闭 P1-2 / P1-3 / P1-4 / P2-3 / P2-4）**：
+   - 文件名与后续头指纹追加强制空格分隔；
+   - 增加缓冲上限保护与经典 Mac 纯 `\r` (CR-only) 行尾兼容；
+   - 逆序或零跨度 Domain 严格以 `kErrBadToken` 拒绝；
+   - `HasReverse709ToLogMarker` 采用动态长度匹配，杜绝硬编码越界。
+
+### 3. 关联
+
+- `cst_transform.cpp`、`cube_parser.cpp`、`mobius_align.cpp`
+- `tests/native_color_unit/test_idt_scene_linearization.cpp`
+- `tests/native_color_unit/test_vlog_oklab_bridge.cpp`
+- `tests/native_color_unit/test_cube_5anchor_sniffer.cpp`
+- `review/2026-12-01_M1-Step2-Step3-红队复审/M1-Step2-Step3-独立红队深度复审报告.md`

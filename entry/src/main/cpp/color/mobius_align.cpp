@@ -29,7 +29,19 @@ bool ContainsBoundedKeyword(const std::string& text, const char* kw) noexcept {
     while (pos != std::string::npos) {
         const bool left_ok = !check_left || pos == 0u || !IsAsciiAlpha(text[pos - 1u]);
         const size_t end = pos + kw_len;
-        const bool right_ok = !check_right || end >= text.size() || !IsAsciiAlphaNum(text[end]);
+        bool right_ok = !check_right || end >= text.size() || !IsAsciiAlphaNum(text[end]);
+
+        // 右边界放行连写转换词 "to"（如 VLogtoV709, SLog3toRec709）
+        if (!right_ok && end + 2u <= text.size() && text.compare(end, 2u, "to") == 0) {
+            const size_t after_to = end + 2u;
+            if (after_to >= text.size() || !IsAsciiAlpha(text[after_to])
+                || text.compare(after_to, 1u, "v") == 0
+                || text.compare(after_to, 3u, "rec") == 0
+                || text.compare(after_to, 2u, "bt") == 0) {
+                right_ok = true;
+            }
+        }
+
         if (left_ok && right_ok) {
             return true;
         }
@@ -39,9 +51,20 @@ bool ContainsBoundedKeyword(const std::string& text, const char* kw) noexcept {
 }
 
 bool HasPanasonicVlogContext(const std::string& text) noexcept {
-    // 明确的视频博客生活化命名特征直接否决关键词短路（交由物理曲线特征裁决）
+    // 优先级 1：松下硬件/专属色域强证据（全部通过 ContainsBoundedKeyword 有界匹配，直接返回 true，不受生活词否决）
+    static constexpr const char* kPanasonicHardwareIndicators[] = {
+        "panasonic", "lumix", "v-gamut", "v_gamut", "vgamut", "varicam", "eva1",
+        "gh5", "gh5s", "gh6", "gh7", "s1", "s1h", "s1r", "s5", "s5ii", "s5iix", "s9", "v709"
+    };
+    for (const char* ind : kPanasonicHardwareIndicators) {
+        if (ContainsBoundedKeyword(text, ind)) {
+            return true;
+        }
+    }
+
+    // 优先级 2：视频博客生活化词汇否决
     static constexpr const char* kVideoBlogRejectors[] = {
-        "vlogger", "vlogging", "daily", "travel", "lifestyle", "youtube", "tiktok", " aesthetic"
+        "vlogger", "vlogging", "daily", "travel", "lifestyle", "youtube", "tiktok", "bilibili", "aesthetic"
     };
     for (const char* rej : kVideoBlogRejectors) {
         if (text.find(rej) != std::string::npos) {
@@ -49,17 +72,13 @@ bool HasPanasonicVlogContext(const std::string& text) noexcept {
         }
     }
 
-    // 明确的松下硬件/色彩科学转换上下文特征
-    static constexpr const char* kPanasonicIndicators[] = {
-        "panasonic", "lumix", "v-gamut", "vgamut", "varicam", "eva1",
-        "gh5", "gh6", "gh7", "s1h", "s1r", "s5", "s9",
-        "to 709", "to_709", "to-709", "to rec709", "to_rec709", "to-rec709",
-        "to rec.709", "to bt709", "to bt.709",
-        "vlog to", "vlog_to", "vlog-to",
-        "base", "technical", "conversion", "transform", "cst"
+    // 优先级 3：通用色彩转换技术词（全部使用 ContainsBoundedKeyword 有界匹配，杜绝 database 误中 base）
+    static constexpr const char* kTechnicalIndicators[] = {
+        "vlogto", "vlogtov709", "to 709", "to_709", "to-709", "to rec709", "to_rec709", "to-rec709",
+        "to rec.709", "to bt709", "base", "technical", "conversion", "transform", "cst"
     };
-    for (const char* ind : kPanasonicIndicators) {
-        if (text.find(ind) != std::string::npos) {
+    for (const char* ind : kTechnicalIndicators) {
+        if (ContainsBoundedKeyword(text, ind)) {
             return true;
         }
     }

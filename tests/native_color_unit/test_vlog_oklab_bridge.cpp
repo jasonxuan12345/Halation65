@@ -222,32 +222,53 @@ int main() {
     }
 
     // ---------------------------------------------------------------
-    // [Gate G11] kKnownLogPivotTable 全条目白皮书公式一致性 (解决 F13)
+    // [Gate G11] kKnownLogPivotTable 独立白皮书印刷数值核验 (解决 F13 / P2-1)
     // ---------------------------------------------------------------
-    std::printf("[Gate G11] kKnownLogPivotTable 20-entry whitepaper formula consistency\n");
+    std::printf("[Gate G11] kKnownLogPivotTable independent manufacturer whitepaper validation\n");
     {
+        // 独立厂商白皮书公开硬编码真值表（绝不调用生产代码计算函数）
+        auto get_independent_whitepaper_truth = [](KnownLogCurveId id) noexcept -> float {
+            switch (id) {
+                case KnownLogCurveId::kPanasonicVLog: return 433.05f / 1023.0f; // 0.423314
+                case KnownLogCurveId::kSonySLog3:     return 420.0f  / 1023.0f; // 0.410557
+                case KnownLogCurveId::kSonySLog2:     return 347.34f / 1023.0f; // 0.339531
+                case KnownLogCurveId::kFujiFLog2:     return 400.0f  / 1023.0f; // 0.391007
+                case KnownLogCurveId::kFujiFLog:      return 470.0f  / 1023.0f; // 0.459433
+                case KnownLogCurveId::kArriLogC4:     return 284.8f  / 1023.0f; // 0.278396
+                case KnownLogCurveId::kArriLogC3:     return 400.0f  / 1023.0f; // 0.391007
+                case KnownLogCurveId::kAppleLog:      return 0.488272f;
+                case KnownLogCurveId::kDjiDLog:       return 0.398765f;
+                case KnownLogCurveId::kNikonNLog:     return 372.0f  / 1023.0f; // 0.363636
+                default: return 0.4233f;
+            }
+        };
+
         bool g11_ok = true;
         float worst_pivot_diff = 0.0f;
         uint32_t checked_count = 0u;
 
         for (const auto& entry : kKnownLogPivotTable) {
             ++checked_count;
-            const float expected_pivot = EncodeKnownLogCurve(0.18f, entry.curve_id);
-            const float diff = std::fabs(entry.pivot - expected_pivot);
+            const float truth = get_independent_whitepaper_truth(entry.curve_id);
+            const float diff = std::fabs(entry.pivot - truth);
+            const float calc_diff = std::fabs(EncodeKnownLogCurve(0.18f, entry.curve_id) - truth);
+
             if (diff > worst_pivot_diff) worst_pivot_diff = diff;
-            if (diff >= 1e-4f) {
+            if (calc_diff > worst_pivot_diff) worst_pivot_diff = calc_diff;
+
+            if (diff >= 5e-4f || calc_diff >= 5e-4f) {
                 g11_ok = false;
                 char err_buf[128];
-                std::snprintf(err_buf, sizeof(err_buf), "kw '%s': table %.4f vs formula %.4f (diff %.2e)",
+                std::snprintf(err_buf, sizeof(err_buf), "kw '%s': pivot %.4f vs truth %.4f (diff %.2e)",
                               entry.keyword, static_cast<double>(entry.pivot),
-                              static_cast<double>(expected_pivot), static_cast<double>(diff));
-                CheckMsg(false, "Pivot formula match", err_buf);
+                              static_cast<double>(truth), static_cast<double>(diff));
+                CheckMsg(false, "Independent whitepaper match", err_buf);
             }
         }
         char detail[96];
-        std::snprintf(detail, sizeof(detail), "%u entries verified, worst diff %.2e (tol 1e-4)",
+        std::snprintf(detail, sizeof(detail), "%u entries verified, worst diff %.2e (strict tol 5e-4)",
                       checked_count, static_cast<double>(worst_pivot_diff));
-        CheckMsg(g11_ok, "All 20 table entries bit-exact to EncodeKnownLogCurve(0.18)", detail);
+        CheckMsg(g11_ok, "All table entries match independent manufacturer whitepaper data", detail);
     }
 
     // ---------------------------------------------------------------

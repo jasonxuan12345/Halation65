@@ -1,4 +1,4 @@
-﻿# Halation65 项目开发与问题跟踪清单 (Tracking List)
+# Halation65 项目开发与问题跟踪清单 (Tracking List)
 
 > **版本**：v1.6 (Step 3 算法评审重构全面闭环，通过 G1~G11 全部数学门禁；DR-001~DR-005 全决策落地)
 > **基准文档**：`doc/节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md`  
@@ -52,7 +52,7 @@
 
 | 文件路径 | 模块类型 | 核心交付内容 |
 | :--- | :--- | :--- |
-| `entry/src/main/cpp/color/mobius_align.h/.cpp` | 中灰对齐算子 | 1. **10 大官方 Log 关键词表**（20 条目，高特异性优先：`flog2`→`flog`、`logc4/logc3`→`logc`、`slog3/slog2` 前置）；<br>2. **Level 2 亚网格拐点探测**：5 点中心差分平滑导数 + 三点抛物线顶点插值（δ 钳制 ±0.5，pivot 钳制 [0.30, 0.52]），消除 1/32 网格阶梯；<br>3. **一维 Möbius 有理对齐** `MapVLogToTargetLogPivot`（保端点 0→0 / 1→1，中灰钉扎 f(0.4210)=x_pivot，pivot≈x_std 直通保护）。 |
+| `entry/src/main/cpp/color/mobius_align.h/.cpp` | 中灰对齐算子 | 1. **10 大官方 Log 关键词表**（34 条目（含下划线变体），高特异性优先：`flog2`→`flog`、`logc4/logc3`→`logc`、`slog3/slog2` 前置）；<br>2. **Level 2 亚网格拐点探测**：5 点中心差分平滑导数 + 三点抛物线顶点插值（δ 钳制 ±0.5，pivot 钳制 [0.30, 0.52]），消除 1/32 网格阶梯；<br>3. **一维 Möbius 有理对齐** `MapVLogToTargetLogPivot`（保端点 0→0 / 1→1，中灰钉扎 f(0.4233)=x_pivot (DR-002)，pivot≈x_std 直通保护）。 |
 | `entry/src/main/cpp/color/cube_parser.h/.cpp` | 解析清洗 + 分类 | 1. **流式健壮解析**：CRLF 兼容、注释/TITLE 乱序关键字、1D/3D 双模式（1D 按 Adobe 官方布局 M 行×3 值解析并自动升维 33³ 线性插值）、DOMAIN_MIN/MAX 单值与三值写法、尺寸上限 [2,129] 防 OOM、256MB 文件上限、9 类错误码零异常零崩溃；<br>2. **入口通用编码归一化层**（三.4 评审修复）：UTF-8 BOM 剥离 / UTF-16 双端 BOM 转码 / 无 BOM 端序启发式推断 / 前导控制噪声剥离，不写死单一魔数；<br>3. **5 锚点特征嗅探分类器**：黑位亮度 / V-Log 与 709 中灰双锚点 / 中间调增益 G_mid / 高光软肩 G_hi / 50% 饱和度色度扩张率 R_chroma；判决 = 关键词命中（且无 `709 to ` 逆向标识）或三特征 AND（G_mid>1.45 ∧ G_hi<0.65 ∧ R_chroma>1.25）；<br>4. **解析完成即特征化**：自动回填 `detected_role` 与 `detected_mid_grey_pivot`。 |
 | `tests/native_color_unit/test_cube_5anchor_sniffer.cpp` | 验收压测 | 7 道门禁：22 款合成语料分类 100%（10 官方品牌 + 无名技术曲线 + 11 创意 Look 含逆向标识语料）、10 款恶意畸形零崩溃 + 精确错误码、头指纹三源拼接、1D 升维、非标准 Domain、文件级解析 IO 错误、特征量数值抽检。全程 CRLF 语料。 |
 | `tests/native_color_unit/test_mobius_subgrid_pinning.cpp` | 验收压测 | 5 道门禁：Level 1 二十关键词全命中 + 4 组特异性优先级对抗、Level 2 九款官方风格无名曲线亚网格精度、80 步拐点连续平移扫描（无 0.03125 阶梯）、Möbius 保端点/钉扎/单调/光滑、两级调度完整性。 |
@@ -116,7 +116,7 @@
 | :--- | :--- | :--- | :--- |
 | VLogToLinear(LinearToVLog(x)) 往返 | [0,4.0] 内 < 1e-5 | log 域现实分布采样 worst 相对误差 < 1e-5（含暗部脚 0.0005 加密区） | PASS ✅ |
 | OklabToLinear709(Linear709ToOklab(rgb)) 往返 | [0,4.0] 内 < 1e-5 | 20k 均匀 [0,4]³ worst L1 < 1e-4（越界域 L1 语义），11 真实色点 < 2e-6 | PASS ✅ |
-| LinearToVLog(0.18) 锚点 | 规格 0.4210±0.0005 | **官方白皮书数学值 0.4233（DR-002：规格值系笔误，断言按官方现实值执行）** | PASS ✅ |
+| LinearToVLog(0.18) 锚点 | 白皮书 0.4233 (DR-002) | **官方白皮书数学值 0.4233（DR-002：原 v5.1 规格值系合法域与全域码值混淆，见 DR-002，断言按官方现实值执行）** | PASS ✅ |
 | HLG 纯净性（无 OOTF / 暗部无 γ=1.2 压暗） | 0 附加反差 | 反证对照：输出 == 解析真值，与"污染值"偏差 >1e-3 | PASS ✅ |
 | E'=0.5 分段拼接 C1 光滑 | 无跳变 | 值差 == 斜率预测签名（2ε/3），导差 2.2e-4 | PASS ✅ |
 | 构建（Debug /W4 / Release LTO / ASan） | 0 Warning 0 Error | 三模式 0 告警，5 套件全部 ACCEPTED，ASan 0 报告 | PASS ✅ |

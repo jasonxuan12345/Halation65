@@ -715,12 +715,12 @@ int main() {
     }
 
     // ---------------------------------------------------------------
-    // [Gate 9] 专项防回归 (R2 深度加固补丁验证)
+    // [Gate 9] 专项防回归 (红队复审清零收官对抗门禁)
     // ---------------------------------------------------------------
-    std::printf("[Gate 9] R2 Deep Hardening Regression Prevention\n");
+    std::printf("[Gate 9] Red Team Clearance & Regression Prevention\n");
     {
         CubeTextOptions empty_opt;
-        // 1. 视频博客防误判
+        // 1. 视频博客防误判与松下强证据鉴权
         const std::string text_vlog1 = MakeCubeText(
             5u, [](const Vec3f& c) noexcept { return WrapChannel(CurveFadedLift, c); }, empty_opt);
         ParsedCubeLut lut_vlog1;
@@ -742,20 +742,71 @@ int main() {
         const std::string text_vlog4 = MakeCubeText(
             33u, [](const Vec3f& c) noexcept { LogRenderCurve cur(0.4233f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); }, empty_opt);
         ParsedCubeLut lut_vlog4;
-        ParseText(text_vlog4, "vlog.cube", lut_vlog4); // word token matched, but context rejected, falls back to physics
+        ParseText(text_vlog4, "vlog.cube", lut_vlog4);
         Check(lut_vlog4.detected_role == LutRoleType::kTechnicalBaseLog &&
               std::fabs(lut_vlog4.detected_mid_grey_pivot - 0.4233f) < 0.003f, "isolated vlog word falls back to physical physics classification");
 
-        // 2. 逆向标识全拦截
+        // 2. 红队 §4.2 专项对抗用例：连写、下划线、强证据与词边界
+        const std::string text_base = MakeCubeText(
+            5u, [](const Vec3f& c) noexcept { return c; }, empty_opt);
+
+        ParsedCubeLut lut_to1;
+        ParseText(text_base, "VLogtoV709.cube", lut_to1);
+        Check(lut_to1.detected_role == LutRoleType::kTechnicalBaseLog &&
+              std::fabs(lut_to1.detected_mid_grey_pivot - 0.4233f) < 1e-6f, "VLogtoV709 camelCase matched");
+
+        ParsedCubeLut lut_to2;
+        ParseText(text_base, "Panas_Union_VLogToV709.cube", lut_to2);
+        Check(lut_to2.detected_role == LutRoleType::kTechnicalBaseLog &&
+              std::fabs(lut_to2.detected_mid_grey_pivot - 0.4233f) < 1e-6f, "Panas_Union_VLogToV709 matched");
+
+        ParsedCubeLut lut_slog_under;
+        ParseText(text_base, "s_log3.cube", lut_slog_under);
+        Check(lut_slog_under.detected_role == LutRoleType::kTechnicalBaseLog &&
+              std::fabs(lut_slog_under.detected_mid_grey_pivot - 0.4106f) < 1e-6f, "s_log3 underscore matched");
+
+        ParsedCubeLut lut_nlog_under;
+        ParseText(text_base, "nikon_n_log_z9.cube", lut_nlog_under);
+        Check(lut_nlog_under.detected_role == LutRoleType::kTechnicalBaseLog &&
+              std::fabs(lut_nlog_under.detected_mid_grey_pivot - 0.3637f) < 1e-6f, "nikon_n_log_z9 matched");
+
+        ParsedCubeLut lut_iphone;
+        ParseText(text_base, "iphone_log.cube", lut_iphone);
+        Check(lut_iphone.detected_role == LutRoleType::kTechnicalBaseLog &&
+              std::fabs(lut_iphone.detected_mid_grey_pivot - 0.4883f) < 1e-6f, "iphone_log matched");
+
+        ParsedCubeLut lut_travel_lumix;
+        ParseText(text_base, "travel_vlog_lumix.cube", lut_travel_lumix);
+        Check(lut_travel_lumix.detected_role == LutRoleType::kTechnicalBaseLog &&
+              std::fabs(lut_travel_lumix.detected_mid_grey_pivot - 0.4233f) < 1e-6f, "travel_vlog_lumix accepted by lumix strong indicator");
+
+        ParsedCubeLut lut_class5;
+        ParseText(text_base, "class5_vlog_warm.cube", lut_class5);
+        Check(lut_class5.detected_role == LutRoleType::kCreativeLook709, "class5_vlog_warm not confused by s5");
+
+        ParsedCubeLut lut_database;
+        ParseText(text_base, "database_vlog_look.cube", lut_database);
+        Check(lut_database.detected_role == LutRoleType::kCreativeLook709, "database_vlog_look not confused by base");
+
+        CubeTextOptions title_opt;
+        title_opt.title = "V-Log to V709";
+        const std::string text_title = MakeCubeText(
+            5u, [](const Vec3f& c) noexcept { return c; }, title_opt);
+        ParsedCubeLut lut_title;
+        ParseText(text_title, "generic.cube", lut_title);
+        Check(lut_title.detected_role == LutRoleType::kTechnicalBaseLog &&
+              std::fabs(lut_title.detected_mid_grey_pivot - 0.4233f) < 1e-6f, "generic.cube with TITLE 'V-Log to V709' matched");
+
+        // 3. 逆向标识全拦截
         const char* rev_names[] = {"Rec709_to_SLog3_Encode.cube", "709-to-VLog.cube", "bt709toLogC3.cube"};
         for (const char* rev_name : rev_names) {
             const std::string text_rev = MakeCubeText(5u, GridTealOrange, empty_opt);
             ParsedCubeLut lut_rev;
             ParseText(text_rev, rev_name, lut_rev);
-            CheckMsg(lut_rev.detected_role == LutRoleType::kCreativeLook709, "reverse log maker rejected", rev_name);
+            CheckMsg(lut_rev.detected_role == LutRoleType::kCreativeLook709, "reverse log marker rejected", rev_name);
         }
 
-        // 3. DaVinci Resolve LUT_3D_INPUT_RANGE 兼容
+        // 4. DaVinci Resolve LUT_3D_INPUT_RANGE 正常与逆序拒绝测试
         const std::string text_davinci = "LUT_3D_INPUT_RANGE -0.5 1.5\r\nLUT_3D_SIZE 3\r\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n";
         ParsedCubeLut lut_davinci;
         CubeParseStatus st_davinci = ParseText(text_davinci, "davinci.cube", lut_davinci);
@@ -764,13 +815,24 @@ int main() {
               std::fabs(lut_davinci.domain_max.r - 1.5f) < 1e-6f &&
               std::fabs(lut_davinci.domain_inv_span.r - 0.5f) < 1e-6f, "DaVinci LUT_3D_INPUT_RANGE supported");
 
-        // 4. 1D Shaper + 3D LUT 混合拦截
+        const std::string text_inv_domain = "LUT_3D_INPUT_RANGE 1.0 0.0\r\nLUT_3D_SIZE 2\r\n0 0 0\n1 1 1\n0 0 0\n1 1 1\n0 0 0\n1 1 1\n0 0 0\n1 1 1\n";
+        ParsedCubeLut lut_inv;
+        CubeParseStatus st_inv = ParseText(text_inv_domain, "inv_domain.cube", lut_inv);
+        Check(st_inv == CubeParseStatus::kErrBadToken && lut_inv.dimension == 0u, "Inverted domain max < min rejected with kErrBadToken");
+
+        // 5. Classic Mac 纯 \r (CR-only) 换行支持
+        const std::string text_cr = "LUT_3D_SIZE 2\r0.0 0.0 0.0\r1.0 1.0 1.0\r0.0 0.0 0.0\r1.0 1.0 1.0\r0.0 0.0 0.0\r1.0 1.0 1.0\r0.0 0.0 0.0\r1.0 1.0 1.0\r";
+        ParsedCubeLut lut_cr;
+        CubeParseStatus st_cr = ParseText(text_cr, "cronly.cube", lut_cr);
+        Check(st_cr == CubeParseStatus::kOk && lut_cr.dimension == 2u, "Classic Mac CR-only line endings parsed cleanly");
+
+        // 6. 1D Shaper + 3D LUT 混合拦截
         const std::string text_shaper = "LUT_1D_SIZE 4\r\nLUT_3D_SIZE 2\r\n";
         ParsedCubeLut lut_shaper;
         CubeParseStatus st_shaper = ParseText(text_shaper, "mixed.cube", lut_shaper);
         Check(st_shaper == CubeParseStatus::kErrUnsupportedShaper && lut_shaper.dimension == 0u, "1D+3D mixed size declarations blocked");
 
-        // 5. 正号浮点数与 Locale 免疫
+        // 7. 正号浮点数与 Locale 免疫
         const std::string text_locale = "LUT_3D_SIZE 2\r\n+0.500000 +0.250000 -0.000000\r\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n";
         const char* old_locale = std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
         ParsedCubeLut lut_locale;

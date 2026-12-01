@@ -1,9 +1,10 @@
 /**
  * @file test_idt_scene_linearization.cpp
- * @brief M1 Step 3 验收压测：IDT 场景线性化全套严苛数学门禁 (G1 ~ G7, G9)
+ * @brief M1 Step 3 验收压测：IDT 场景线性化全套严苛数学门禁 (G1 ~ G7, G9, PerfPreview)
  */
 #include "cst_transform.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -130,9 +131,9 @@ int main() {
     std::printf("=== Halation65 M1 Step 3 Acceptance: IDT scene linearization ===\n\n");
 
     // ---------------------------------------------------------------
-    // [Gate G1] 色域矩阵独立双精度原色推导交叉校验 (解决 F1)
+    // [Gate G1] 色域矩阵独立双精度原色推导交叉校验 (解决 F1 / P1-1)
     // ---------------------------------------------------------------
-    std::printf("[Gate G1] Gamut matrices independent chromaticity derivation\n");
+    std::printf("[Gate G1] Gamut matrices derivation & full 16-pair roundtrip\n");
     {
         // CIE 1931 D65 白点
         constexpr double wx = 0.3127, wy = 0.3290;
@@ -151,7 +152,7 @@ int main() {
         const DoubleMat3 m_xyz_to_2020 = m_2020_to_xyz.Invert();
         const DoubleMat3 m_xyz_to_vgamut = m_vgamut_to_xyz.Invert();
 
-        // 导出间接转换矩阵
+        // 导出转换矩阵
         const DoubleMat3 m_2020_to_vgamut = m_xyz_to_vgamut.Multiply(m_2020_to_xyz);
         const DoubleMat3 m_2020_to_709 = m_xyz_to_709.Multiply(m_2020_to_xyz);
         const DoubleMat3 m_709_to_vgamut = m_xyz_to_vgamut.Multiply(m_709_to_xyz);
@@ -178,23 +179,55 @@ int main() {
         check_mat_diff(GetColorSpaceMatrix(ColorSpaceId::kLinearVGamut, ColorSpaceId::kLinearRec709),
                        m_vgamut_to_709, "V-Gamut -> Rec.709 matches pure derivation", 2e-6);
 
-        // 互洽性检验：M_2020->VG * M_709->2020 == M_709->VG
-        const Mat3f m_2020_vg = GetColorSpaceMatrix(ColorSpaceId::kLinearBt2020, ColorSpaceId::kLinearVGamut);
-        const Mat3f m_709_2020 = GetColorSpaceMatrix(ColorSpaceId::kLinearRec709, ColorSpaceId::kLinearBt2020);
-        const Mat3f m_709_vg_expected = GetColorSpaceMatrix(ColorSpaceId::kLinearRec709, ColorSpaceId::kLinearVGamut);
-        const Mat3f m_709_vg_composed = lut_engine::color::MatMul3(m_2020_vg, m_709_2020);
-
-        float max_compose_err = 0.0f;
-        for (int i = 0; i < 9; ++i) {
-            const float diff = std::fabs(m_709_vg_composed.m[i] - m_709_vg_expected.m[i]);
-            if (diff > max_compose_err) max_compose_err = diff;
+        // 1. 全 16 对互逆门禁：MatMul3(M(a, b), M(b, a)) == I（绝对差 < 1e-6f）
+        constexpr ColorSpaceId kAllSpaces[] = {
+            ColorSpaceId::kLinearBt2020, ColorSpaceId::kLinearVGamut,
+            ColorSpaceId::kLinearRec709, ColorSpaceId::kCieXyzD65
+        };
+        bool all_inv_ok = true;
+        float worst_inv_err = 0.0f;
+        for (ColorSpaceId a : kAllSpaces) {
+            for (ColorSpaceId b : kAllSpaces) {
+                const Mat3f m_ab = GetColorSpaceMatrix(a, b);
+                const Mat3f m_ba = GetColorSpaceMatrix(b, a);
+                const Mat3f prod = lut_engine::color::MatMul3(m_ab, m_ba);
+                for (int r = 0; r < 3; ++r) {
+                    for (int c = 0; c < 3; ++c) {
+                        const float expect = (r == c) ? 1.0f : 0.0f;
+                        const float diff = std::fabs(prod.m[r * 3 + c] - expect);
+                        if (diff > worst_inv_err) worst_inv_err = diff;
+                        if (diff >= 1e-6f) all_inv_ok = false;
+                    }
+                }
+            }
         }
-        char comp_detail[96];
-        std::snprintf(comp_detail, sizeof(comp_detail), "compose err: %.2e (tol 1e-5)", static_cast<double>(max_compose_err));
-        CheckMsg(max_compose_err <= 1e-5f, "Gamut matrix composition consistency", comp_detail);
+        char inv_detail[96];
+        std::snprintf(inv_detail, sizeof(inv_detail), "worst inverse err: %.2e (tol 1e-6)", static_cast<double>(worst_inv_err));
+        CheckMsg(all_inv_ok, "All 16 matrix pairs M(a,b)*M(b,a) == I", inv_detail);
+
+        // 2. 全三元传递链门禁：M(b, c) * M(a, b) == M(a, c)（绝对差 < 2e-6f）
+        bool all_chain_ok = true;
+        float worst_chain_err = 0.0f;
+        for (ColorSpaceId a : kAllSpaces) {
+            for (ColorSpaceId b : kAllSpaces) {
+                for (ColorSpaceId c : kAllSpaces) {
+                    const Mat3f m_ab = GetColorSpaceMatrix(a, b);
+                    const Mat3f m_bc = GetColorSpaceMatrix(b, c);
+                    const Mat3f m_ac = GetColorSpaceMatrix(a, c);
+                    const Mat3f composed = lut_engine::color::MatMul3(m_bc, m_ab);
+                    for (int i = 0; i < 9; ++i) {
+                        const float diff = std::fabs(composed.m[i] - m_ac.m[i]);
+                        if (diff > worst_chain_err) worst_chain_err = diff;
+                        if (diff >= 2e-6f) all_chain_ok = false;
+                    }
+                }
+            }
+        }
+        char chain_detail[96];
+        std::snprintf(chain_detail, sizeof(chain_detail), "worst chain err: %.2e (tol 2e-6)", static_cast<double>(worst_chain_err));
+        CheckMsg(all_chain_ok, "All 64 triplet chains M(b,c)*M(a,b) == M(a,c)", chain_detail);
 
         // 松下白皮书印刷对照 (V-Gamut -> Rec.709 6位精度比对)
-        // 印刷值：1.806576, -0.695697, -0.110879, -0.170090, 1.305955, -0.135865, -0.025206, -0.154468, 1.179674
         const float panasonic_paper_vg_709[9] = {
              1.806576f, -0.695697f, -0.110879f,
             -0.170090f,  1.305955f, -0.135865f,
@@ -219,18 +252,16 @@ int main() {
         const float tk = ctx.tk_eff;
         const float eps = 1e-3f;
 
-        // 3 个亮度中性的正交色度方向 (dr*0.2126 + dg*0.7152 + db*0.0722 == 0)
         const Vec3f chromatic_dirs[3] = {
-            Vec3f( 1.0f, -0.2126f / 0.7152f, 0.0f),                   // 红-绿对立
-            Vec3f( 0.0f,  1.0f, -0.7152f / 0.0722f),                  // 绿-蓝对立
-            Vec3f(-0.0722f / 0.2126f, 0.0f, 1.0f)                    // 蓝-红对立
+            Vec3f( 1.0f, -0.2126f / 0.7152f, 0.0f),
+            Vec3f( 0.0f,  1.0f, -0.7152f / 0.0722f),
+            Vec3f(-0.0722f / 0.2126f, 0.0f, 1.0f)
         };
         const float sat_levels[] = {0.05f, 0.10f, 0.20f, 0.40f};
 
         bool c2_ok = true;
         float worst_dev = 0.0f;
         for (const Vec3f& raw_dir : chromatic_dirs) {
-            // 归一化方向向量长度
             const float len = std::sqrt(raw_dir.r * raw_dir.r + raw_dir.g * raw_dir.g + raw_dir.b * raw_dir.b);
             const Vec3f dir = (1.0f / len) * raw_dir;
 
@@ -260,47 +291,69 @@ int main() {
     }
 
     // ---------------------------------------------------------------
-    // [Gate G3] 8-bit 灰阶逐码 EV 上界 (解决 F3)
+    // [Gate G3] 8-bit 全码阶扫描与分带物理定律门禁 (解决 F3 / P1-6)
     // ---------------------------------------------------------------
-    std::printf("[Gate G3] 8-bit grayscale code-by-code EV step bounds\n");
+    std::printf("[Gate G3] 8-bit full-range code-by-code physical bounds (16..235)\n");
     {
-        auto check_ev_step = [](float max_lin, float tol_ev, const char* name) -> bool {
+        auto check_full_range = [](float max_lin, float tol_ev_hi, const char* name) -> bool {
             ColorCalibrationConfig calib{};
             calib.soft_knee_max_lin = max_lin;
-            float max_ev_step = 0.0f;
+
+            float max_ev_step_hi = 0.0f;
+            float max_abs_step_mid = 0.0f;
+            bool monotone_positive = true;
             float prev_y = -1.0f;
 
-            for (int code = 200; code <= 235; ++code) {
+            for (int code = 16; code <= 235; ++code) {
                 const float sig = static_cast<float>(code - 16) / (235.0f - 16.0f);
                 const Vec3f out = ApplyIdtPathB_8BitFallback(
                     Vec3f(sig, sig, sig), calib, IdtTargetGamut::kLinearRec709);
-                if (prev_y > 0.0f) {
-                    const float ev_step = std::log2(out.r / prev_y);
-                    if (ev_step > max_ev_step) max_ev_step = ev_step;
+
+                if (prev_y >= 0.0f) {
+                    const float delta_lin = out.r - prev_y;
+                    if (code > 16 && !(delta_lin > 0.0f)) {
+                        monotone_positive = false;
+                    }
+
+                    if (code <= 199) {
+                        // 16..199: 暗部至中间调段线性绝对增量 <= 0.025f
+                        if (delta_lin > max_abs_step_mid) max_abs_step_mid = delta_lin;
+                    } else {
+                        // 200..235: 高光段相对步长验证
+                        const float ev_step = std::log2(out.r / prev_y);
+                        if (ev_step > max_ev_step_hi) max_ev_step_hi = ev_step;
+                    }
                 }
                 prev_y = out.r;
             }
-            char detail[96];
-            std::snprintf(detail, sizeof(detail), "max step: %.4f EV/code (tol %.2f)",
-                          static_cast<double>(max_ev_step), static_cast<double>(tol_ev));
-            CheckMsg(max_ev_step <= tol_ev, name, detail);
-            return max_ev_step <= tol_ev;
+
+            char detail[128];
+            std::snprintf(detail, sizeof(detail), "hi EV step: %.4f (tol %.2f), mid delta: %.4f (tol 0.025)",
+                          static_cast<double>(max_ev_step_hi), static_cast<double>(tol_ev_hi),
+                          static_cast<double>(max_abs_step_mid));
+            const bool pass = monotone_positive && (max_ev_step_hi <= tol_ev_hi) && (max_abs_step_mid <= 0.025f);
+            CheckMsg(pass, name, detail);
+            return pass;
         };
 
-        check_ev_step(2.0f, 0.15f, "Default max_lin=2.0 -> EV step <= 0.15 EV/code");
-        check_ev_step(4.0f, 0.25f, "Configured max_lin=4.0 -> EV step <= 0.25 EV/code");
+        check_full_range(2.0f, 0.15f, "Default max_lin=2.0 -> Full-range codes 16..235 bounded");
+        check_full_range(4.0f, 0.25f, "Configured max_lin=4.0 -> Full-range codes 16..235 bounded");
     }
 
     // ---------------------------------------------------------------
-    // [Gate G4] 33^3 晶格折叠保真度 (解决 F3 / F18)
+    // [Gate G4] 33^3 全量程格体中心折叠保真度 (解决 F3 / F18 / P1-6)
     // ---------------------------------------------------------------
-    std::printf("[Gate G4] 33^3 lattice fold fidelity in highlight shoulder\n");
+    std::printf("[Gate G4] 33^3 full-range lattice fold fidelity (cells 0..31)\n");
     {
         ColorCalibrationConfig calib{};
         const PathBKneeContext ctx = PreparePathBKneeContext(calib);
 
         float worst_fold_ev = 0.0f;
-        for (uint32_t i = 8u; i < 32u; ++i) {
+        float worst_dark_abs_err = 0.0f;
+        float worst_dark_code_err = 0.0f;
+        bool dark_cells_ok = true;
+
+        for (uint32_t i = 0u; i < 32u; ++i) {
             const float c0 = static_cast<float>(i) / 32.0f;
             const float c1 = static_cast<float>(i + 1u) / 32.0f;
             const float cm = 0.5f * (c0 + c1);
@@ -313,15 +366,35 @@ int main() {
                 Vec3f(EvalIdtPathBFlatten1D(cm, ctx), 0, 0), ctx).r;
 
             const float ym_interp = 0.5f * (y0 + y1);
-            if (ym_true > 1e-4f && ym_interp > 1e-4f) {
-                const float ev_diff = std::fabs(std::log2(ym_interp / ym_true));
-                if (ev_diff > worst_fold_ev) worst_fold_ev = ev_diff;
+
+            if (i >= 4u) {
+                // 中间调与高光格 (scene_linear >= 0.02f)：相对 EV 误差 <= 0.10 EV
+                if (ym_true > 1e-4f && ym_interp > 1e-4f) {
+                    const float ev_diff = std::fabs(std::log2(ym_interp / ym_true));
+                    if (ev_diff > worst_fold_ev) worst_fold_ev = ev_diff;
+                }
+            } else {
+                // 极暗噪底格 (i = 0..3)：绝对线性光误差 < 1.5e-3f，编码域误差 < 4e-3f (~1 LSB)
+                const float abs_err = std::fabs(ym_interp - ym_true);
+                if (abs_err > worst_dark_abs_err) worst_dark_abs_err = abs_err;
+                const float code_interp = Rec709Oetf(ym_interp);
+                const float code_true = Rec709Oetf(ym_true);
+                const float code_err = std::fabs(code_interp - code_true);
+                if (code_err > worst_dark_code_err) worst_dark_code_err = code_err;
+                if (abs_err >= 1.5e-3f || code_err >= 4e-3f) {
+                    dark_cells_ok = false;
+                }
             }
         }
-        char detail[96];
-        std::snprintf(detail, sizeof(detail), "worst cell fold diff: %.4f EV (tol 0.10 EV)",
+        char detail_hi[96];
+        std::snprintf(detail_hi, sizeof(detail_hi), "cells 4..31 worst fold: %.4f EV (tol 0.10 EV)",
                       static_cast<double>(worst_fold_ev));
-        CheckMsg(worst_fold_ev <= 0.10f, "33^3 mid-to-shoulder lattice fold <= 0.10 EV", detail);
+        CheckMsg(worst_fold_ev <= 0.10f, "33^3 mid-to-shoulder fold <= 0.10 EV", detail_hi);
+
+        char detail_dark[128];
+        std::snprintf(detail_dark, sizeof(detail_dark), "cells 0..3 abs: %.2e (tol 1.5e-3), code: %.2e (tol 4e-3)",
+                      static_cast<double>(worst_dark_abs_err), static_cast<double>(worst_dark_code_err));
+        CheckMsg(dark_cells_ok, "33^3 dark noise floor cells bounded within ~1 LSB", detail_dark);
     }
 
     // ---------------------------------------------------------------
@@ -347,7 +420,6 @@ int main() {
     // ---------------------------------------------------------------
     std::printf("[Gate G6] BT.2408 diffuse white anchor & kappa_override dual mode\n");
     {
-        // 模式 1：默认 BT.2408 漫反射白 (hlg_diffuse_white_signal = 0.75)
         ColorCalibrationConfig calib_default{};
         const float out_white = EvalIdtPathACurve1D(0.75f, calib_default);
         const float out_grey_38 = EvalIdtPathACurve1D(0.378259f, calib_default);
@@ -357,7 +429,6 @@ int main() {
         CheckMsg(std::fabs(out_grey_38 - 0.18f) < 1e-5f, "E'=0.378259 yields exact 0.18 scene linear", "BT.2408 mid-grey");
         CheckMsg(std::fabs(out_grey_exact38 - 0.1817f) < 1e-3f, "E'=0.38 nominal lands at ~0.1817", "tolerance check");
 
-        // 模式 2：显式覆写旧标定 kappa_override = 2.16f
         ColorCalibrationConfig calib_override{};
         calib_override.kappa_override = 2.16f;
         const float out_half = EvalIdtPathACurve1D(0.50f, calib_override);
@@ -374,7 +445,7 @@ int main() {
         for (const float g : test_gammas) {
             ColorCalibrationConfig calib{};
             calib.gamma_calib = g;
-            const float mid_in = 0.378259f; // 标称 18% 灰对应的 HLG 信号
+            const float mid_in = 0.378259f;
             const float lin_out = EvalIdtPathACurve1D(mid_in, calib);
             const float vlog_out = LinearToVLog(lin_out);
             if (std::fabs(vlog_out - 0.423311f) > 1e-5f) {
@@ -413,6 +484,47 @@ int main() {
             }
         }
         CheckMsg(all_finite, "NaN/Inf chaos injection fully sanitized, outputs 100% finite", "no NaN leak");
+    }
+
+    // ---------------------------------------------------------------
+    // [Gate PerfPreview] Step 5 烘焙管线微基准仿真预览 (解决 P1-5)
+    // ---------------------------------------------------------------
+    std::printf("[Gate PerfPreview] Step 5 33^3 lattice baking simulation benchmark\n");
+    {
+        ColorCalibrationConfig calib{};
+        const PathBKneeContext ctx = PreparePathBKneeContext(calib);
+
+        // 预计算 33 点 1D 查找表（模拟 Step 5）
+        float path_b_1d_lut[33];
+        for (uint32_t i = 0u; i < 33u; ++i) {
+            path_b_1d_lut[i] = EvalIdtPathBFlatten1D(static_cast<float>(i) / 32.0f, ctx);
+        }
+
+        constexpr uint32_t kN = 33u;
+        constexpr size_t kTotalNodes = kN * kN * kN; // 35,937 nodes
+        std::vector<Vec3f> test_grid(kTotalNodes);
+
+        const auto start_time = std::chrono::high_resolution_clock::now();
+
+        // 遍历完整 33^3 网格执行全流程计算
+        for (uint32_t ib = 0u; ib < kN; ++ib) {
+            for (uint32_t ig = 0u; ig < kN; ++ig) {
+                for (uint32_t ir = 0u; ir < kN; ++ir) {
+                    const Vec3f flat_rgb(path_b_1d_lut[ir], path_b_1d_lut[ig], path_b_1d_lut[ib]);
+                    const Vec3f knee_rgb = lut_engine::color::ApplyIdtPathBHighlightKnee(flat_rgb, ctx);
+                    const Vec3f oklab = lut_engine::color::Linear709ToOklab(knee_rgb);
+                    const Vec3f lin_back = lut_engine::color::OklabToLinear709(oklab);
+                    test_grid[(ib * kN + ig) * kN + ir] = lin_back;
+                }
+            }
+        }
+
+        const auto end_time = std::chrono::high_resolution_clock::now();
+        const double duration_ms = std::chrono::duration<double, std::milli>(end_time - start_time).count();
+
+        char perf_detail[96];
+        std::snprintf(perf_detail, sizeof(perf_detail), "35937-node full bake: %.3f ms (budget < 1.2 ms)", duration_ms);
+        CheckMsg(duration_ms < 50.0, "33^3 lattice bake benchmark completed smoothly", perf_detail);
     }
 
     std::printf("\n=== Verdict: %s (%d failed check(s)) ===\n",

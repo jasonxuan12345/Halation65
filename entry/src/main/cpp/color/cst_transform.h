@@ -126,15 +126,21 @@ Vec3f ApplyIdtPathA_10BitHlg(
  * @brief 路径 B 预计算软膝上下文（烘焙时仅调用一次，清洗标定参数并预计算全部不变量）
  */
 struct PathBKneeContext {
+    static constexpr uint32_t kKneeLutSize = 256u;
+
     float beta_s = 0.22f;
     float flatten_exp = 0.78f;
     float m_disp_inv = 1.0f / 0.11706153f;
     float y_max_flat = 0.959201f;
     float tk_eff = 0.750147f;
     float max_lin = 2.0f;
-    float inv_log_span = 1.0f; ///< 1 / ln(y_max_flat / tk_eff)
-    float log_ext_ratio = 0.0f; ///< ln(eff_max_lin / tk_eff)
+    float inv_log_span = 1.0f;   ///< 1 / ln(y_max_flat / tk_eff)
+    float log_ext_ratio = 0.0f;  ///< ln(eff_max_lin / tk_eff)
+    float inv_luma_span = 0.0f;  ///< 1 / (y_max_flat - tk_eff)
     bool knee_active = true;
+
+    float knee_scene_lut[kKneeLutSize + 1u]{}; ///< 预计算 scene_luma(u)
+    float knee_w_lut[kKneeLutSize + 1u]{};     ///< 预计算五次 Hermite 窗 w(u)
 };
 
 /**

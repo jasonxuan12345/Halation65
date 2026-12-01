@@ -31,26 +31,49 @@ struct KnownLogPivotEntry {
 };
 
 inline constexpr KnownLogPivotEntry kKnownLogPivotTable[] = {
-    {"v-log",     0.4233f, KnownLogCurveId::kPanasonicVLog, false},
-    {"vlog",      0.4233f, KnownLogCurveId::kPanasonicVLog, true},
-    {"s-log3",    0.4106f, KnownLogCurveId::kSonySLog3,     false},
-    {"slog3",     0.4106f, KnownLogCurveId::kSonySLog3,     false},
-    {"s-log2",    0.3395f, KnownLogCurveId::kSonySLog2,     false},
-    {"slog2",     0.3395f, KnownLogCurveId::kSonySLog2,     false},
-    {"f-log2",    0.3910f, KnownLogCurveId::kFujiFLog2,     false},
-    {"flog2",     0.3910f, KnownLogCurveId::kFujiFLog2,     false},
-    {"f-log",     0.4593f, KnownLogCurveId::kFujiFLog,      false},
-    {"flog",      0.4593f, KnownLogCurveId::kFujiFLog,      false},
-    {"logc4",     0.2784f, KnownLogCurveId::kArriLogC4,     false},
-    {"logc3",     0.3910f, KnownLogCurveId::kArriLogC3,     false},
-    {"logc",      0.3910f, KnownLogCurveId::kArriLogC3,     false},
-    {"apple log", 0.4883f, KnownLogCurveId::kAppleLog,      false},
-    {"apple_log", 0.4883f, KnownLogCurveId::kAppleLog,      false},
-    {"applelog",  0.4883f, KnownLogCurveId::kAppleLog,      false},
-    {"d-log",     0.3988f, KnownLogCurveId::kDjiDLog,       false},
-    {"dlog",      0.3988f, KnownLogCurveId::kDjiDLog,       false},
-    {"n-log",     0.3637f, KnownLogCurveId::kNikonNLog,     false},
-    {"nlog",      0.3637f, KnownLogCurveId::kNikonNLog,     false},
+    {"v-log",      0.4233f, KnownLogCurveId::kPanasonicVLog, false},
+    {"v_log",      0.4233f, KnownLogCurveId::kPanasonicVLog, false},
+    {"vlog",       0.4233f, KnownLogCurveId::kPanasonicVLog, true},
+
+    {"s-log3",     0.4106f, KnownLogCurveId::kSonySLog3,     false},
+    {"s_log3",     0.4106f, KnownLogCurveId::kSonySLog3,     false},
+    {"slog3",      0.4106f, KnownLogCurveId::kSonySLog3,     false},
+
+    {"s-log2",     0.3395f, KnownLogCurveId::kSonySLog2,     false},
+    {"s_log2",     0.3395f, KnownLogCurveId::kSonySLog2,     false},
+    {"slog2",      0.3395f, KnownLogCurveId::kSonySLog2,     false},
+
+    {"f-log2",     0.3910f, KnownLogCurveId::kFujiFLog2,     false},
+    {"f_log2",     0.3910f, KnownLogCurveId::kFujiFLog2,     false},
+    {"flog2",      0.3910f, KnownLogCurveId::kFujiFLog2,     false},
+
+    {"f-log",      0.4593f, KnownLogCurveId::kFujiFLog,      false},
+    {"f_log",      0.4593f, KnownLogCurveId::kFujiFLog,      false},
+    {"flog",       0.4593f, KnownLogCurveId::kFujiFLog,      false},
+
+    {"logc4",      0.2784f, KnownLogCurveId::kArriLogC4,     false},
+    {"log-c4",     0.2784f, KnownLogCurveId::kArriLogC4,     false},
+    {"log_c4",     0.2784f, KnownLogCurveId::kArriLogC4,     false},
+
+    {"logc3",      0.3910f, KnownLogCurveId::kArriLogC3,     false},
+    {"log-c3",     0.3910f, KnownLogCurveId::kArriLogC3,     false},
+    {"log_c3",     0.3910f, KnownLogCurveId::kArriLogC3,     false},
+    {"logc",       0.3910f, KnownLogCurveId::kArriLogC3,     false},
+
+    {"apple log",  0.4883f, KnownLogCurveId::kAppleLog,      false},
+    {"apple_log",  0.4883f, KnownLogCurveId::kAppleLog,      false},
+    {"apple-log",  0.4883f, KnownLogCurveId::kAppleLog,      false},
+    {"applelog",   0.4883f, KnownLogCurveId::kAppleLog,      false},
+    {"iphone log", 0.4883f, KnownLogCurveId::kAppleLog,      false},
+    {"iphone_log", 0.4883f, KnownLogCurveId::kAppleLog,      false},
+
+    {"d-log",      0.3988f, KnownLogCurveId::kDjiDLog,       false},
+    {"d_log",      0.3988f, KnownLogCurveId::kDjiDLog,       false},
+    {"dlog",       0.3988f, KnownLogCurveId::kDjiDLog,       false},
+
+    {"n-log",      0.3637f, KnownLogCurveId::kNikonNLog,     false},
+    {"n_log",      0.3637f, KnownLogCurveId::kNikonNLog,     false},
+    {"nlog",       0.3637f, KnownLogCurveId::kNikonNLog,     false},
 };
 
 /**
