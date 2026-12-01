@@ -52,6 +52,54 @@ inline constexpr Vec3f operator*(float s, const Vec3f& v) noexcept {
 }
 
 /**
+ * @brief 行优先 3x3 单精度浮点矩阵基元
+ * 供 Step 3 色域变换、Step 4 CAT16 白平衡、Step 5 外层矩阵预合并共用
+ */
+struct Mat3f {
+    float m[9] = {
+        1.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 1.0f
+    };
+
+    constexpr Vec3f Apply(const Vec3f& c) const noexcept {
+        return Vec3f(
+            m[0] * c.r + m[1] * c.g + m[2] * c.b,
+            m[3] * c.r + m[4] * c.g + m[5] * c.b,
+            m[6] * c.r + m[7] * c.g + m[8] * c.b);
+    }
+};
+
+inline constexpr Mat3f MatMul3(const Mat3f& a, const Mat3f& b) noexcept {
+    Mat3f out{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            out.m[r * 3 + c] = a.m[r * 3 + 0] * b.m[0 * 3 + c]
+                             + a.m[r * 3 + 1] * b.m[1 * 3 + c]
+                             + a.m[r * 3 + 2] * b.m[2 * 3 + c];
+        }
+    }
+    return out;
+}
+
+/**
+ * @brief 已知官方品牌 Log 曲线标识（用于官方白皮书精确数学曲线桥接）
+ */
+enum class KnownLogCurveId : uint8_t {
+    kUnknownWild   = 0, ///< 未知野生 Log LUT -> 回退一维 Möbius 有理对齐
+    kPanasonicVLog = 1,
+    kSonySLog3     = 2,
+    kSonySLog2     = 3,
+    kFujiFLog2     = 4,
+    kFujiFLog      = 5,
+    kArriLogC4     = 6,
+    kArriLogC3     = 7,
+    kAppleLog      = 8,
+    kDjiDLog       = 9,
+    kNikonNLog     = 10,
+};
+
+/**
  * @brief IDT 输入底片模式
  */
 enum class IdtBaseplateMode : uint8_t {
@@ -79,14 +127,16 @@ enum class LutRoleType : uint8_t {
 
 /**
  * @brief M0 待回填标定参数预留结构体（M0 Backfill Contract）
- * 在 M0 探针运行前使用 v5.1 理论推导默认值
+ * 在 M0 探针运行前使用 v5.1 / BT.2408 理论推导默认值
  */
 struct ColorCalibrationConfig {
-    float gamma_calib       = 1.0f;  ///< M0 待回填: 华为 ISP HLG 原厂微反差校正指数 [0.95, 1.05]
-    float kappa_scale       = 2.16f; ///< M0 待回填: HLG 场景线性中灰对齐缩放 (E'=0.5 -> 0.18)
-    float inv_s_contrast    = 0.22f; ///< M0/M2 待回填: 8-bit 反 S 曲线中间调压平强度
-    float soft_knee_tk      = 0.78f; ///< 8-bit 软膝起点
-    float soft_knee_max_lin = 4.0f;  ///< 8-bit 虚拟线性高光上限
+    float gamma_calib              = 1.0f;        ///< M0 待回填: 保中灰锚点幂微调指数 [0.95, 1.05]
+    float hlg_diffuse_white_signal = 0.75f;       ///< BT.2408 漫反射白 HLG 信号电平 (0.75 -> kappa≈3.7741)
+    float kappa_override           = 0.0f;        ///< >0 时覆写导出 kappa (如旧约定 2.16f)；<=0 时由漫反射白自动导出
+    float inv_s_contrast           = 0.22f;       ///< 8-bit 反 S 曲线压平强度 [0, 0.4]
+    float path_b_mid_grey_signal   = 0.40900773f; ///< 8-bit 18% 场景中灰对应信号电平 (默认 BT.709 OETF(0.18))
+    float soft_knee_tk             = 0.78f;       ///< 8-bit 软膝相对起点 [0.5, 0.95]
+    float soft_knee_max_lin        = 2.0f;        ///< 8-bit 虚拟线性高光上限 (默认 2.0f，可配 4.0f)
 };
 
 /**
@@ -96,7 +146,8 @@ struct ParsedCubeLut {
     uint32_t dimension = 0;                          ///< N (如 17, 33, 65)
     std::string header_and_name_lower;               ///< 全小写文件名 + TITLE + 注释
     LutRoleType detected_role = LutRoleType::kCreativeLook709;
-    float detected_mid_grey_pivot = 0.421f;          ///< 两级探测得到的 x_pivot
+    float detected_mid_grey_pivot = 0.4233f;         ///< 两级探测得到的 x_pivot (默认对齐 kVlogMidGreyStd)
+    KnownLogCurveId detected_curve_id = KnownLogCurveId::kUnknownWild; ///< 识别出的官方 Log 曲线 ID
     Vec3f domain_min{0.0f, 0.0f, 0.0f};
     Vec3f domain_max{1.0f, 1.0f, 1.0f};
     Vec3f domain_inv_span{1.0f, 1.0f, 1.0f};         ///< 预计算 1 / (domain_max - domain_min)，热循环零除法缓存

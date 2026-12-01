@@ -757,6 +757,11 @@ CubeParseStatus ParseCubeFromBuffer(
     out_lut.detected_role =
         ClassifyLutRole5Anchor(MeasureLutAnchors(out_lut), out_lut.header_and_name_lower);
     out_lut.detected_mid_grey_pivot = DetectLogLutMidGreyPivot(out_lut);
+    if (!HasReverse709ToLogMarker(out_lut.header_and_name_lower)) {
+        out_lut.detected_curve_id = DetectKnownLogCurveId(out_lut.header_and_name_lower);
+    } else {
+        out_lut.detected_curve_id = KnownLogCurveId::kUnknownWild;
+    }
     return CubeParseStatus::kOk;
 }
 

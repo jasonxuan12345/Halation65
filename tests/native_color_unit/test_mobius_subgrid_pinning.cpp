@@ -148,12 +148,9 @@ int main() {
                       static_cast<unsigned>(hit), static_cast<unsigned>(total));
         CheckMsg(hit == total, "Level 1 hit rate == 100%", detail);
 
-        // 视频博客对抗断言
+        // 视频博客对抗断言：daily_vlog 无松下上下文，必须被 Level 1 关键词判定拒绝短路
         const ParsedCubeLut lut_vlogger = MakeHeaderOnlyLut("daily_vlog_warm_709.cube");
-        // 因为 daily_vlog 没有提供松下技术转换上下文，所以不被判为 v-log，而是回退 Level 2 亚网格
-        // 对 MakeHeaderOnlyLut 构建的对角线直通数据，抛物线算法返回 kVlogMidGreyStd (0.4233)
-        // 这个断言仅仅是为了验证 MatchKnownLogPivot 短路被拒绝！
-        Check(std::fabs(DetectLogLutMidGreyPivot(lut_vlogger) - lut_engine::color::kVlogMidGreyStd) < 1e-5f,
+        Check(!lut_engine::color::HeaderContainsKnownLogKeyword(lut_vlogger.header_and_name_lower),
               "'vlog' token rejected when used as video-blog (no panasonic context)");
 
         // 特异性优先级：同一头文本含长短关键词时必须命中更特异者
@@ -185,15 +182,15 @@ int main() {
     std::printf("[Gate B] Level 2 subgrid parabola accuracy (< 0.003)\n");
     {
         const float brand_pivots[] = {
-            0.410f, // S-Log3
-            0.390f, // F-Log2
-            0.480f, // Apple Log
+            0.4106f, // S-Log3
+            0.3910f, // F-Log2
+            0.4883f, // Apple Log
             0.4233f, // V-Log (official whitepaper anchor, DR-002)
-            0.459f, // F-Log
-            0.398f, // D-Log
-            0.391f, // LogC3
-            0.352f, // N-Log
-            0.320f, // S-Log2
+            0.4593f, // F-Log
+            0.3988f, // D-Log
+            0.3910f, // LogC3
+            0.3637f, // N-Log
+            0.3395f, // S-Log2
         };
         uint32_t ok_count = 0u;
         for (const float pivot : brand_pivots) {

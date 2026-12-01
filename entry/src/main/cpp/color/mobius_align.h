@@ -25,21 +25,32 @@ inline constexpr float kPivotClampMax = 0.52f;
  */
 struct KnownLogPivotEntry {
     const char* keyword;
-    float pivot;
-    bool ambiguous_vlog_token; ///< true 仅用于无连字符 "vlog"，需排除 vlogger 且校验相机上下文或词边界
+    float pivot;                  ///< 官方白皮书 18% 灰全域归一化码值 (Full-Range CV/1023)
+    KnownLogCurveId curve_id;
+    bool ambiguous_vlog_token;    ///< true 仅用于无连字符 "vlog"，需排除 vlogger 且校验相机上下文或词边界
 };
 
 inline constexpr KnownLogPivotEntry kKnownLogPivotTable[] = {
-    {"v-log", 0.4233f, false},     {"vlog", 0.4233f, true},
-    {"s-log3", 0.4106f, false},    {"slog3", 0.4106f, false},
-    {"s-log2", 0.3200f, false},    {"slog2", 0.3200f, false},
-    {"f-log2", 0.3910f, false},    {"flog2", 0.3910f, false},
-    {"f-log", 0.4593f, false},     {"flog", 0.4593f, false},
-    {"logc4", 0.2784f, false},
-    {"logc3", 0.3910f, false},     {"logc", 0.3910f, false},
-    {"apple log", 0.4883f, false}, {"apple_log", 0.4883f, false}, {"applelog", 0.4883f, false},
-    {"d-log", 0.3852f, false},     {"dlog", 0.3852f, false},
-    {"n-log", 0.3637f, false},     {"nlog", 0.3637f, false},
+    {"v-log",     0.4233f, KnownLogCurveId::kPanasonicVLog, false},
+    {"vlog",      0.4233f, KnownLogCurveId::kPanasonicVLog, true},
+    {"s-log3",    0.4106f, KnownLogCurveId::kSonySLog3,     false},
+    {"slog3",     0.4106f, KnownLogCurveId::kSonySLog3,     false},
+    {"s-log2",    0.3395f, KnownLogCurveId::kSonySLog2,     false},
+    {"slog2",     0.3395f, KnownLogCurveId::kSonySLog2,     false},
+    {"f-log2",    0.3910f, KnownLogCurveId::kFujiFLog2,     false},
+    {"flog2",     0.3910f, KnownLogCurveId::kFujiFLog2,     false},
+    {"f-log",     0.4593f, KnownLogCurveId::kFujiFLog,      false},
+    {"flog",      0.4593f, KnownLogCurveId::kFujiFLog,      false},
+    {"logc4",     0.2784f, KnownLogCurveId::kArriLogC4,     false},
+    {"logc3",     0.3910f, KnownLogCurveId::kArriLogC3,     false},
+    {"logc",      0.3910f, KnownLogCurveId::kArriLogC3,     false},
+    {"apple log", 0.4883f, KnownLogCurveId::kAppleLog,      false},
+    {"apple_log", 0.4883f, KnownLogCurveId::kAppleLog,      false},
+    {"applelog",  0.4883f, KnownLogCurveId::kAppleLog,      false},
+    {"d-log",     0.3988f, KnownLogCurveId::kDjiDLog,       false},
+    {"dlog",      0.3988f, KnownLogCurveId::kDjiDLog,       false},
+    {"n-log",     0.3637f, KnownLogCurveId::kNikonNLog,     false},
+    {"nlog",      0.3637f, KnownLogCurveId::kNikonNLog,     false},
 };
 
 /**
@@ -48,6 +59,13 @@ inline constexpr KnownLogPivotEntry kKnownLogPivotTable[] = {
  * @return 命中返回 true（首个最长特异性关键词命中即返回）
  */
 bool HeaderContainsKnownLogKeyword(const std::string& header_and_name_lower) noexcept;
+
+/**
+ * @brief 识别头部文本中的官方 Log 曲线类型
+ * @param header_and_name_lower 已全小写拼接的文件名 + TITLE + 注释文本
+ * @return 命中返回对应的 KnownLogCurveId，未命中返回 kUnknownWild
+ */
+KnownLogCurveId DetectKnownLogCurveId(const std::string& header_and_name_lower) noexcept;
 
 /**
  * @brief Level 2：无标识野生 LUT 亚网格回退拐点探测
@@ -73,7 +91,7 @@ float DetectLogLutMidGreyPivot(const ParsedCubeLut& lut) noexcept;
  * 将标准 V-Log 信号（中灰 x_std = 0.4233 (kVlogMidGreyStd)）保端点（0->0, 1->1）严格单调映射至
  * 目标 LUT 的中灰拐点 x_pivot：
  *   f(x) = a*x / (1 + (a-1)*x),  a = x_pivot*(1-x_std) / (x_std*(1-x_pivot))
- * @note x_pivot ≈ x_std（<1e-4）时直通返回，避免数值退化
+ * @note x_pivot ≈ x_std（<1e-4）时直通返回，避免数值退化；内部提升为 double 计算消灭精度损失
  */
 inline float MapVLogToTargetLogPivot(float x_vlog, float x_pivot) noexcept {
     constexpr float kPivotLower = 0.02f;
@@ -87,9 +105,11 @@ inline float MapVLogToTargetLogPivot(float x_vlog, float x_pivot) noexcept {
     if (x_pivot > kVlogMidGreyStd - 1e-4f && x_pivot < kVlogMidGreyStd + 1e-4f) {
         return x_vlog;
     }
-    const float a = (x_pivot * (1.0f - kVlogMidGreyStd))
-                  / (kVlogMidGreyStd * (1.0f - x_pivot));
-    return (a * x_vlog) / (1.0f + (a - 1.0f) * x_vlog);
+    const double p = static_cast<double>(x_pivot);
+    const double std_p = static_cast<double>(kVlogMidGreyStd);
+    const double a = (p * (1.0 - std_p)) / (std_p * (1.0 - p));
+    const double x = static_cast<double>(x_vlog);
+    return static_cast<float>((a * x) / (1.0 + (a - 1.0) * x));
 }
 
 } // namespace lut_engine::color

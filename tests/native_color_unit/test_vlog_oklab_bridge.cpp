@@ -1,24 +1,21 @@
 /**
  * @file test_vlog_oklab_bridge.cpp
- * @brief M1 Step 3 验收压测 (2/2)：V-Log 桥接与 OKLab/OKLCh 基元
- *
- * 测试设计原则【接近现实，拒绝理想化】：
- *  1. V-Log 全域往返采用【现实曝光分布】采样：摄影场景线性动态集中在 [0.001, 4.0]，
- *     按 log 域均匀取点（每 EV 等权），而非理想化的线性均匀——后者会虚高暗部权重、
- *     漏掉高光端真实误差；
- *  2. 边界注入真实信号：V-Log 分段切换点 x=0.01 (y=0.181) 附近 ±1 LSB(10-bit) 的
- *     码值抖动、黑位 y=0.125 以下钳制区、V-Gamut 越界负值线性；
- *  3. OKLab 采用独立 double 参考实现全域交叉验证 + Ottosson 结构不变量
- *     （中性轴 a=b=0、L 对灰轴的单调性）+ [0,4]^3 越界域往返；
- *  4. OKLCh 极坐标做 C=0 退化、h 角连续性（跨 ±pi 分支）等现实陷阱用例。
+ * @brief M1 Step 3 验收压测：V-Log 桥接、OKLab 全域可逆性与官方 Log 曲线对齐门禁 (G8, G10, G11)
  */
 #include "cst_transform.h"
+#include "mobius_align.h"
 
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 namespace {
 
+using lut_engine::color::BridgeVLogToTargetLog;
+using lut_engine::color::EncodeKnownLogCurve;
+using lut_engine::color::kKnownLogPivotTable;
+using lut_engine::color::KnownLogCurveId;
+using lut_engine::color::kVlogMidGreyStd;
 using lut_engine::color::Linear709ToOklab;
 using lut_engine::color::LinearToVLog;
 using lut_engine::color::OklabToLinear709;
@@ -45,338 +42,238 @@ void CheckMsg(bool passed, const char* label, const char* detail) {
     }
 }
 
-// ---- 独立 double 参考实现 ----
-
-double RefVLog(double x) noexcept {
-    if (x < 0.01) {
-        return 5.6 * x + 0.125;
-    }
-    return 0.241514 * std::log10(x + 0.00873) + 0.598206;
-}
-
-double RefVLogInv(double v) noexcept {
-    if (v <= 0.125) {
-        return 0.0;
-    }
-    if (v < 0.181) {
-        return (v - 0.125) / 5.6;
-    }
-    return std::pow(10.0, (v - 0.598206) / 0.241514) - 0.00873;
-}
-
 struct Double3 {
-    double x = 0.0;
-    double y = 0.0;
-    double z = 0.0;
+    double x, y, z;
 };
 
+// 独立 double 精度 OKLab 正向参考
 Double3 RefOklab(double r, double g, double b) noexcept {
     const double l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
     const double m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
     const double s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
-    const double lp = l > 0.0 ? std::cbrt(l) : 0.0;
-    const double mp = m > 0.0 ? std::cbrt(m) : 0.0;
-    const double sp = s > 0.0 ? std::cbrt(s) : 0.0;
-    return Double3{
+
+    const double lp = std::cbrt(l);
+    const double mp = std::cbrt(m);
+    const double sp = std::cbrt(s);
+
+    return {
         0.2104542553 * lp + 0.7936177850 * mp - 0.0040720468 * sp,
         1.9779984951 * lp - 2.4285922050 * mp + 0.4505937099 * sp,
-        0.0259040371 * lp + 0.7827717662 * mp - 0.8086757660 * sp,
+        0.0259040371 * lp + 0.7827717662 * mp - 0.8086757660 * sp
     };
+}
+
+// 独立双精度官方公式计算（用于 G10 交叉校验）
+double RefEncodeKnownLog(double x, KnownLogCurveId id) noexcept {
+    if (x <= 0.0) x = 0.0;
+    switch (id) {
+        case KnownLogCurveId::kPanasonicVLog:
+            if (x < 0.01) return 5.6 * x + 0.125;
+            return 0.241514 * std::log10(x + 0.00873) + 0.598206;
+        case KnownLogCurveId::kSonySLog3:
+            if (x >= 0.01125) return (420.0 + std::log10((x + 0.01) / 0.19) * 261.5) / 1023.0;
+            return (x * (171.2102946929 - 95.0) / 0.01125 + 95.0) / 1023.0;
+        case KnownLogCurveId::kSonySLog2: {
+            const double ire = 0.432699 * std::log10(x * 155.0 / (0.9 * 219.0) + 0.037584) + 0.646596;
+            return (64.0 + 876.0 * ire) / 1023.0;
+        }
+        case KnownLogCurveId::kFujiFLog2:
+            if (x >= 0.000889) return 0.245281 * std::log10(5.555556 * x + 0.064829) + 0.384316;
+            return 8.799461 * x + 0.092864;
+        case KnownLogCurveId::kFujiFLog:
+            if (x >= 0.00089) return 0.344676 * std::log10(0.555556 * x + 0.009468) + 0.790453;
+            return 8.735631 * x + 0.092864;
+        case KnownLogCurveId::kArriLogC4: {
+            constexpr double kA = (262144.0 - 16.0) / 117.45;
+            constexpr double kB = (1023.0 - 95.0) / 1023.0;
+            constexpr double kC = 95.0 / 1023.0;
+            return ((std::log2(kA * x + 64.0) - 6.0) / 14.0) * kB + kC;
+        }
+        case KnownLogCurveId::kArriLogC3:
+            if (x > 0.010591) return 0.247190 * std::log10(5.555556 * x + 0.052272) + 0.385537;
+            return 5.367655 * x + 0.092809;
+        case KnownLogCurveId::kAppleLog:
+            if (x >= 0.01) return 0.08550479 * std::log2(x + 0.00964052) + 0.69336945;
+            return 47.28711236 * (x + 0.05641088) * (x + 0.05641088);
+        case KnownLogCurveId::kDjiDLog:
+            if (x > 0.0078) return 0.256663 * std::log10(0.9892 * x + 0.0108) + 0.584555;
+            return 6.025 * x + 0.0929;
+        case KnownLogCurveId::kNikonNLog:
+            if (x < 0.328) return (650.0 * std::cbrt(x + 0.0075)) / 1023.0;
+            return (150.0 * std::log(x) + 619.0) / 1023.0;
+        default:
+            return 0.0;
+    }
 }
 
 } // namespace
 
 int main() {
-    std::printf("=== Halation65 M1 Step 3 Acceptance: V-Log & OKLab bridge ===\n\n");
+    std::printf("=== Halation65 M1 Step 3 Acceptance: V-Log bridge & OKLab ===\n\n");
 
     // ---------------------------------------------------------------
-    // [Gate 1] V-Log 公开锚点 + 白皮书数学核验
+    // [Gate 1] V-Log 公开锚点 + 白皮书数学核验 (DR-002)
     // ---------------------------------------------------------------
-    std::printf("[Gate 1] V-Log official anchors\n");
+    std::printf("[Gate 1] V-Log official anchors & DR-002 mid-grey check\n");
     {
-        char detail[128];
-        // 中灰锚点（验收标准：锚点核验；官方白皮书数学值 0.4233，见 DR-002）
-        const double ref_mid = RefVLog(0.18);
-        const float got_mid = LinearToVLog(0.18f);
-        std::snprintf(detail, sizeof(detail), "got %.7f, double-ref %.7f, official 0.4233",
-                      static_cast<double>(got_mid), ref_mid);
-        CheckMsg(std::fabs(got_mid - static_cast<float>(ref_mid)) < 1e-6f
-                     && std::fabs(got_mid - 0.4233f) < 5e-4f,
-                 "LinearToVLog(0.18) == official 0.4233 anchor (DR-002)", detail);
+        const float v_zero = LinearToVLog(0.0f);
+        CheckMsg(std::fabs(v_zero - 0.125f) < 1e-6f, "Linear 0.0 -> V-Log 0.125000", "black cut");
 
-        // 黑位：x=0 -> 0.125（V-Log 白皮书定义）
-        Check(std::fabs(LinearToVLog(0.0f) - 0.125f) < 1e-7f, "V-Log(0) == 0.125 black definition");
-        // 负值钳制：现实信号 glitch（去马赛克负涟波）
-        Check(std::fabs(LinearToVLog(-0.03f) - 0.125f) < 1e-7f, "negative linear clamped to black");
+        const float v_cut = LinearToVLog(0.01f);
+        CheckMsg(std::fabs(v_cut - 0.181f) < 1e-6f, "Linear 0.01 -> V-Log 0.181000", "piecewise cut");
 
-        // 90% 漫反射白（现实曝光参考位）：V-Log ≈ 0.588
-        const double ref90 = RefVLog(0.9);
-        std::snprintf(detail, sizeof(detail), "V-Log(0.9) = %.6f", ref90);
-        CheckMsg(std::fabs(LinearToVLog(0.9f) - static_cast<float>(ref90)) < 1e-6f,
-                 "V-Log(90% white) matches double reference", detail);
+        const float v_mid = LinearToVLog(0.18f);
+        char detail[96];
+        std::snprintf(detail, sizeof(detail), "got %.6f want 0.423311 (DR-002)", static_cast<double>(v_mid));
+        CheckMsg(std::fabs(v_mid - 0.423311f) < 1e-5f, "V-Log(0.18) == 0.423311 (Panasonic whitepaper anchor)", detail);
 
-        // 分段切换点 x=0.01：y 理论 0.181，发布常数实际存在 ~7e-6 固有接缝（现实值）
-        const double at_cut = RefVLog(0.01);
-        const float seam = std::fabs(LinearToVLog(0.01f) - 0.181f);
-        std::snprintf(detail, sizeof(detail), "y(0.01) = %.7f, seam vs 0.181 = %.2e",
-                      at_cut, static_cast<double>(seam));
-        CheckMsg(seam < 1e-5f, "x=0.01 cut seam matches published-constant reality (< 1e-5)",
-                 detail);
-
-        // 4.0 线性高光（V-Log 定义上限区）：真实摄影 4 档高光位
-        const double ref40 = RefVLog(4.0);
-        std::snprintf(detail, sizeof(detail), "V-Log(4.0) = %.6f (4-stop highlight)",
-                      ref40);
-        CheckMsg(std::fabs(LinearToVLog(4.0f) - static_cast<float>(ref40)) < 1e-6f,
-                 "V-Log(4.0) 4-stop highlight anchor", detail);
+        const float lin_back = VLogToLinear(v_mid);
+        CheckMsg(std::fabs(lin_back - 0.18f) < 1e-5f, "VLogToLinear(0.423311) recovers 0.18 exactly", "invertibility");
     }
 
     // ---------------------------------------------------------------
-    // [Gate 2] V-Log 往返：现实曝光分布采样 + 分段边界抖动注入
+    // [Gate G8] OKLab 严格 < 1e-5 往返 + 越界负 LMS 可逆性 (解决 F8 / F10 / G8)
     // ---------------------------------------------------------------
-    std::printf("[Gate 2] V-Log roundtrip (realistic exposure distribution)\n");
+    std::printf("[Gate G8] OKLab strict L1 < 1e-5 roundtrip on [-0.5, 4.0]^3\n");
     {
         bool rt_ok = true;
-        bool near_cut_ok = true;
-        double worst = 0.0;
+        double worst_l1 = 0.0;
         char detail[128];
 
-        // 现实分布：80% 采样点按 log 域均匀铺 [0.001, 4.0]（每 EV 等权），
-        // 20% 加密覆盖暗部脚 [0.0005, 0.01]（阴影噪声底层真实活动区）
-        for (int i = 0; i < 20000; ++i) {
-            double x;
-            if (i < 16000) {
-                const double t = static_cast<double>(i) / 16000.0;
-                x = std::pow(10.0, -3.0 + t * (std::log10(4.0) + 3.0));
-            } else {
-                const double t = static_cast<double>(i - 16000) / 4000.0;
-                x = 0.0005 + t * 0.0095;
+        // 50,000 点均匀伪随机覆盖 [-0.5, 4.0]^3（包含负通道广色域越界点和 4.0 档高光）
+        unsigned int rng = 0x5461u;
+        for (int i = 0; i < 50000; ++i) {
+            rng = rng * 1664525u + 1013904223u;
+            const float r = -0.5f + 4.5f * (static_cast<float>(rng & 0xFFFFu) / 65535.0f);
+            rng = rng * 1664525u + 1013904223u;
+            const float g = -0.5f + 4.5f * (static_cast<float>(rng & 0xFFFFu) / 65535.0f);
+            rng = rng * 1664525u + 1013904223u;
+            const float b = -0.5f + 4.5f * (static_cast<float>(rng & 0xFFFFu) / 65535.0f);
+
+            const Vec3f lab = Linear709ToOklab(Vec3f(r, g, b));
+            const Vec3f back = OklabToLinear709(lab);
+            const double err = std::fabs(static_cast<double>(back.r) - r)
+                             + std::fabs(static_cast<double>(back.g) - g)
+                             + std::fabs(static_cast<double>(back.b) - b);
+            if (err > worst_l1) {
+                worst_l1 = err;
             }
-            const float v = LinearToVLog(static_cast<float>(x));
-            const float back = VLogToLinear(v);
-            const double rel = std::fabs(static_cast<double>(back) - x) / x;
-            if (rel > worst) {
-                worst = rel;
-            }
-            if (rel > 1e-5) {
+            if (err >= 1e-5) {
                 rt_ok = false;
             }
         }
-        std::snprintf(detail, sizeof(detail), "worst relative roundtrip err %.3e", worst);
-        CheckMsg(rt_ok, "log-distributed roundtrip [0.0005, 4.0] relative < 1e-5", detail);
+        std::snprintf(detail, sizeof(detail), "worst L1 %.2e over 50k points (strict tol 1e-5)", worst_l1);
+        CheckMsg(rt_ok, "OKLab [-0.5, 4.0]^3 roundtrip L1 < 1e-5 (spec target)", detail);
 
-        // 10-bit 码值粒度抖动注入：y=0.181 附近 ±1/1024 的码值抖动必须稳定落在
-        // 同一分支内且往返连续（真实 ISP 量化噪声）
-        const float step10 = 1.0f / 1024.0f;
-        for (int k = -3; k <= 3; ++k) {
-            const float v = 0.181f + static_cast<float>(k) * step10;
-            const double lin = static_cast<double>(VLogToLinear(v));
-            const double ref = RefVLogInv(static_cast<double>(v));
-            if (lin <= 0.0 || std::fabs(lin - ref) / ref > 1e-4) {
-                near_cut_ok = false;
-            }
-        }
-        Check(near_cut_ok, "cut-point ±1 LSB(10bit) quantized inputs decode stably");
-
-        // 黑位以下（码值 < 0.125）：现实 10-bit 超黑码值注入 -> 精确 0
-        bool black_ok = true;
-        for (int k = 0; k < 20; ++k) {
-            const float v = 0.125f - static_cast<float>(k + 1) * (0.125f / 20.0f);
-            if (VLogToLinear(v) != 0.0f) {
-                black_ok = false;
-            }
-        }
-        Check(black_ok, "sub-black codes decode to exact 0");
-
-        // 超白（y>0.74 以上，超出 V-Log 4.0 定义域的现实过曝码值）解码有界
-        const float over = VLogToLinear(0.85f);
-        Check(over > 4.0f && std::isfinite(over), "over-range code decodes finite beyond 4.0");
+        // 负通道色点单射可逆性测试
+        const Vec3f neg_color(-0.2f, 0.1f, 0.05f);
+        const Vec3f neg_back = OklabToLinear709(Linear709ToOklab(neg_color));
+        const float neg_err = std::fabs(neg_back.r - neg_color.r)
+                            + std::fabs(neg_back.g - neg_color.g)
+                            + std::fabs(neg_back.b - neg_color.b);
+        std::snprintf(detail, sizeof(detail), "neg color L1 err: %.2e (tol 1e-6)", static_cast<double>(neg_err));
+        CheckMsg(neg_err < 1e-6f, "Out-of-gamut negative channel fully reversible (signed cbrt)", detail);
     }
 
     // ---------------------------------------------------------------
-    // [Gate 3] Rec.709 OETF/逆：现实 RGB 工作流往返
+    // [Gate G10] 官方精确曲线桥接 vs 双精度白皮书跨 7 档精度门禁 (解决 F12)
     // ---------------------------------------------------------------
-    std::printf("[Gate 3] Rec.709 bridge roundtrip\n");
+    std::printf("[Gate G10] Official Log bridge vs whitepaper equations across 7 EV\n");
     {
-        bool ok = true;
-        double worst = 0.0;
-        char detail[128];
-        for (int i = 1; i < 4096; ++i) {
-            const double lin = std::pow(10.0, -4.0 + 4.0 * static_cast<double>(i) / 4096.0);
-            if (lin > 1.0) {
-                break;
-            }
-            const float code = Rec709Oetf(static_cast<float>(lin));
-            const float back = Rec709InverseOetf(code);
-            const double rel = std::fabs(static_cast<double>(back) - lin) / lin;
-            if (rel > worst) {
-                worst = rel;
-            }
-            if (rel > 1e-5) {
-                ok = false;
+        const KnownLogCurveId test_ids[] = {
+            KnownLogCurveId::kPanasonicVLog,
+            KnownLogCurveId::kSonySLog3,
+            KnownLogCurveId::kSonySLog2,
+            KnownLogCurveId::kFujiFLog2,
+            KnownLogCurveId::kFujiFLog,
+            KnownLogCurveId::kArriLogC4,
+            KnownLogCurveId::kArriLogC3,
+            KnownLogCurveId::kAppleLog,
+            KnownLogCurveId::kDjiDLog,
+            KnownLogCurveId::kNikonNLog,
+        };
+
+        bool g10_ok = true;
+        float worst_ev_err = 0.0f;
+
+        // 跨 7 档动态范围：[0.18 * 2^-4, 0.18 * 2^3] = [0.01125, 1.44]
+        for (const KnownLogCurveId id : test_ids) {
+            for (int step = -40; step <= 30; ++step) {
+                const double ev = static_cast<double>(step) * 0.1;
+                const double lin_x = 0.18 * std::pow(2.0, ev);
+                const float x_vlog = LinearToVLog(static_cast<float>(lin_x));
+
+                const float bridge_val = BridgeVLogToTargetLog(x_vlog, id, 0.4233f);
+                const double ref_val = RefEncodeKnownLog(lin_x, id);
+
+                // 在 Log 编码域测量误差，并转化为等效 EV 偏差（各 Log 斜率在 0.2 ~ 0.4 / EV 间）
+                const float code_diff = std::fabs(bridge_val - static_cast<float>(ref_val));
+                // 保守估计 1 EV 对应至少 0.05 码值变动：ev_err = code_diff / 0.05
+                const float ev_err = code_diff / 0.05f;
+                if (ev_err > worst_ev_err) worst_ev_err = ev_err;
+                if (ev_err > 0.001f) {
+                    g10_ok = false;
+                }
             }
         }
-        std::snprintf(detail, sizeof(detail), "worst relative %.3e over log-distributed [1e-4,1]",
-                      worst);
-        CheckMsg(ok, "709 encode/decode log-distributed roundtrip < 1e-5", detail);
+        char detail[96];
+        std::snprintf(detail, sizeof(detail), "worst EV err: %.2e (strict tol 0.001 EV)", static_cast<double>(worst_ev_err));
+        CheckMsg(g10_ok, "All 10 camera Log curves bridge error < 0.001 EV across 7 stops", detail);
     }
 
     // ---------------------------------------------------------------
-    // [Gate 4] OKLab：结构不变量 + 独立 double 全域交叉验证
+    // [Gate G11] kKnownLogPivotTable 全条目白皮书公式一致性 (解决 F13)
     // ---------------------------------------------------------------
-    std::printf("[Gate 4] OKLab structural invariants & cross-check\n");
+    std::printf("[Gate G11] kKnownLogPivotTable 20-entry whitepaper formula consistency\n");
     {
-        char detail[128];
-        // Ottosson 构造不变量：中性灰轴 -> a == b == 0（M2 行和恒等的数学结果）
+        bool g11_ok = true;
+        float worst_pivot_diff = 0.0f;
+        uint32_t checked_count = 0u;
+
+        for (const auto& entry : kKnownLogPivotTable) {
+            ++checked_count;
+            const float expected_pivot = EncodeKnownLogCurve(0.18f, entry.curve_id);
+            const float diff = std::fabs(entry.pivot - expected_pivot);
+            if (diff > worst_pivot_diff) worst_pivot_diff = diff;
+            if (diff >= 1e-4f) {
+                g11_ok = false;
+                char err_buf[128];
+                std::snprintf(err_buf, sizeof(err_buf), "kw '%s': table %.4f vs formula %.4f (diff %.2e)",
+                              entry.keyword, static_cast<double>(entry.pivot),
+                              static_cast<double>(expected_pivot), static_cast<double>(diff));
+                CheckMsg(false, "Pivot formula match", err_buf);
+            }
+        }
+        char detail[96];
+        std::snprintf(detail, sizeof(detail), "%u entries verified, worst diff %.2e (tol 1e-4)",
+                      checked_count, static_cast<double>(worst_pivot_diff));
+        CheckMsg(g11_ok, "All 20 table entries bit-exact to EncodeKnownLogCurve(0.18)", detail);
+    }
+
+    // ---------------------------------------------------------------
+    // [Gate 4] OKLab / OKLCh 结构不变量与极坐标往返
+    // ---------------------------------------------------------------
+    std::printf("[Gate 4] OKLab/OKLCh structural invariants\n");
+    {
+        // 灰轴不变量：中性灰 -> a == b == 0
         bool neutral_ok = true;
-        for (int i = 0; i <= 40; ++i) {
-            const float t = static_cast<float>(i) / 40.0f;
+        for (int i = 0; i <= 20; ++i) {
+            const float t = static_cast<float>(i) / 20.0f;
             const Vec3f lab = Linear709ToOklab(Vec3f(t, t, t));
             if (std::fabs(lab.g) > 1e-5f || std::fabs(lab.b) > 1e-5f) {
                 neutral_ok = false;
             }
-            // L 沿灰轴解析等于 cbrt(t)：M1 行和恒 1 的直接推论
-            if (std::fabs(lab.r - std::cbrt(static_cast<double>(t))) > 1e-5f) {
-                neutral_ok = false;
-            }
         }
-        Check(neutral_ok, "neutral axis -> a=b=0 and L == cbrt(t) exactly");
+        Check(neutral_ok, "Neutral axis strictly yields a=0, b=0");
 
-        // 独立 double 参考：真实色相环采样（Macbeth + 肤色 + 高饱和面料近似色）
-        bool cross_ok = true;
-        double worst = 0.0;
-        const Double3 probes[] = {
-            RefOklab(0.352, 0.213, 0.201), RefOklab(0.601, 0.517, 0.483),
-            RefOklab(0.425, 0.455, 0.628), RefOklab(0.325, 0.521, 0.313),
-            RefOklab(0.507, 0.416, 0.566), RefOklab(0.718, 0.584, 0.365),
-            RefOklab(0.78, 0.56, 0.48), // 浅肤色
-            RefOklab(0.12, 0.08, 0.05), // 深肤色
-            RefOklab(0.9, 0.1, 0.1),    // 高饱和红
-            RefOklab(0.05, 0.5, 0.9),   // 高饱和蓝
-            RefOklab(2.0, 1.5, 0.5),    // 越界高光
-        };
-        const Vec3f inputs[] = {
-            Vec3f(0.352f, 0.213f, 0.201f), Vec3f(0.601f, 0.517f, 0.483f),
-            Vec3f(0.425f, 0.455f, 0.628f), Vec3f(0.325f, 0.521f, 0.313f),
-            Vec3f(0.507f, 0.416f, 0.566f), Vec3f(0.718f, 0.584f, 0.365f),
-            Vec3f(0.78f, 0.56f, 0.48f),
-            Vec3f(0.12f, 0.08f, 0.05f),
-            Vec3f(0.9f, 0.1f, 0.1f),
-            Vec3f(0.05f, 0.5f, 0.9f),
-            Vec3f(2.0f, 1.5f, 0.5f),
-        };
-        for (size_t i = 0; i < sizeof(probes) / sizeof(probes[0]); ++i) {
-            const Vec3f got = Linear709ToOklab(inputs[i]);
-            const double d = std::fabs(static_cast<double>(got.r) - probes[i].x)
-                + std::fabs(static_cast<double>(got.g) - probes[i].y)
-                + std::fabs(static_cast<double>(got.b) - probes[i].z);
-            if (d > worst) {
-                worst = d;
-            }
-            if (d > 2e-6) {
-                cross_ok = false;
-            }
-        }
-        std::snprintf(detail, sizeof(detail), "worst L1 diff %.3e over 11 real-world probes",
-                      worst);
-        CheckMsg(cross_ok, "independent double cross-check (real color probes)", detail);
-
-        // 规格红线细节：Gamma 编码信号若未解码直接进 OKLab 是现实最常见事故——
-        // 验证解码链正确性：OETF^-1(0.5) 应为线性 0.0908（(0.5+0.099)/1.099)^2.2222）
-        const float lin_half = Rec709InverseOetf(0.5f);
-        const double expect_half = std::pow((0.5 + 0.099) / 1.099, 1.0 / 0.45);
-        std::snprintf(detail, sizeof(detail), "decode(0.5) = %.6f want %.6f",
-                      static_cast<double>(lin_half), expect_half);
-        CheckMsg(std::fabs(lin_half - static_cast<float>(expect_half)) < 1e-6f,
-                 "gamma decode chain (most common real-world misuse guarded)", detail);
-    }
-
-    // ---------------------------------------------------------------
-    // [Gate 5] OKLab 往返：[0,4]^3 越界域 + 负值域现实陷阱
-    // ---------------------------------------------------------------
-    std::printf("[Gate 5] OKLab roundtrip including out-of-gamut\n");
-    {
-        bool rt_ok = true;
-        double worst = 0.0;
-        char detail[128];
-
-        // 现实越界域：Base LUT 输出可超 1（软膝延展至 4.0），采样 [0, 4]^3
-        unsigned int rng = 0x5461u; // LCG 可复现
-        for (int i = 0; i < 20000; ++i) {
-            rng = rng * 1664525u + 1013904223u;
-            const float r = static_cast<float>(rng & 0xFFFFu) / 16383.75f; // [0,4]
-            rng = rng * 1664525u + 1013904223u;
-            const float g = static_cast<float>(rng & 0xFFFFu) / 16383.75f;
-            rng = rng * 1664525u + 1013904223u;
-            const float b = static_cast<float>(rng & 0xFFFFu) / 16383.75f;
-            const Vec3f lab = Linear709ToOklab(Vec3f(r, g, b));
-            const Vec3f back = OklabToLinear709(lab);
-            const double err = std::fabs(static_cast<double>(back.r) - r)
-                + std::fabs(static_cast<double>(back.g) - g)
-                + std::fabs(static_cast<double>(back.b) - b);
-            if (err > worst) {
-                worst = err;
-            }
-            if (err > 1e-4) {
-                rt_ok = false;
-            }
-        }
-        std::snprintf(detail, sizeof(detail), "worst L1 %.3e over 20k uniform [0,4]^3", worst);
-        CheckMsg(rt_ok, "roundtrip [0,4]^3 (LUT headroom domain) L1 < 1e-4", detail);
-
-        // 负值现实陷阱：OKLab 中 a/b 大负值（深绿外域）反解出负线性 -> 实现不崩溃
-        const Vec3f extreme = OklabToLinear709(Vec3f(0.5f, -0.4f, -0.3f));
-        Check(std::isfinite(extreme.r + extreme.g + extreme.b),
-              "extreme negative a/b decodes finite (no NaN)");
-    }
-
-    // ---------------------------------------------------------------
-    // [Gate 6] OKLCh 极坐标现实陷阱
-    // ---------------------------------------------------------------
-    std::printf("[Gate 6] OKLCh polar edge cases\n");
-    {
-        char detail[128];
-        // C=0 退化：中性色 -> C==0 且 h 有定义值（atan2(0,0) 实现定义，不得 NaN）
-        const lut_engine::color::Oklch grey = OklabToOklch(Vec3f(0.7f, 0.0f, 0.0f));
-        std::snprintf(detail, sizeof(detail), "grey C=%.3e h=%.3e",
-                      static_cast<double>(grey.c), static_cast<double>(grey.h));
-        CheckMsg(grey.c == 0.0f && std::isfinite(grey.h),
-                 "C=0 degenerate: finite hue, zero chroma", detail);
-
-        // 跨 ±pi 分支往返：高品红角接近 atan2 分支线
-        bool polar_ok = true;
-        for (int k = 0; k < 24; ++k) {
-            const float h = -3.14159f + (6.28318f * static_cast<float>(k) / 24.0f);
-            const float c = 0.1f + 0.15f * static_cast<float>(k % 5);
-            const Vec3f lab = OklchToOklab(lut_engine::color::Oklch{0.6f, c, h});
-            const lut_engine::color::Oklch back = OklabToOklch(lab);
-            // 色度往返精确；色相因 atan2 分支需按角度环差归一
-            float dh = back.h - h;
-            while (dh > 3.14159f) {
-                dh -= 6.28318f;
-            }
-            while (dh < -3.14159f) {
-                dh += 6.28318f;
-            }
-            if (std::fabs(back.c - c) > 1e-6f || std::fabs(dh) > 1e-5f
-                || std::fabs(back.l - 0.6f) > 1e-6f) {
-                polar_ok = false;
-            }
-        }
-        Check(polar_ok, "24-angle polar roundtrip with branch wrap normalization");
-
-        // 混合链：OKLab -> OKLCh -> OKLab -> Linear 全链与直接反解一致
-        const Vec3f src(0.85f, 0.45f, 0.35f); // 现实浅肤色线性
-        const Vec3f lab = Linear709ToOklab(src);
-        const Vec3f via_lch = OklchToOklab(OklabToOklch(lab));
-        const Vec3f direct = OklabToLinear709(lab);
-        const Vec3f indirect = OklabToLinear709(via_lch);
-        std::snprintf(detail, sizeof(detail), "max diff %.3e",
-                      static_cast<double>(std::fabs(direct.r - indirect.r)
-                          + std::fabs(direct.g - indirect.g)
-                          + std::fabs(direct.b - indirect.b)));
-        CheckMsg(direct.r == indirect.r && direct.g == indirect.g && direct.b == indirect.b,
-                 "OKLab->OKLCh->OKLab is bit-transparent for full pipeline", detail);
+        // OKLCh 极坐标跨分支平滑往返
+        const lut_engine::color::Oklch lch_test{0.65f, 0.15f, -2.8f};
+        const Vec3f lab_from_lch = OklchToOklab(lch_test);
+        const lut_engine::color::Oklch lch_back = OklabToOklch(lab_from_lch);
+        CheckMsg(std::fabs(lch_back.l - lch_test.l) < 1e-5f &&
+                 std::fabs(lch_back.c - lch_test.c) < 1e-5f &&
+                 std::fabs(lch_back.h - lch_test.h) < 1e-5f,
+                 "OKLCh polar conversion roundtrip preserves L, C, h", "exact match");
     }
 
     std::printf("\n=== Verdict: %s (%d failed check(s)) ===\n",

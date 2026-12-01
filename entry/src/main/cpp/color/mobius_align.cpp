@@ -66,7 +66,8 @@ bool HasPanasonicVlogContext(const std::string& text) noexcept {
     return false;
 }
 
-bool MatchKnownLogPivot(const std::string& header_and_name_lower, float& out_pivot) noexcept {
+bool MatchKnownLogPivot(const std::string& header_and_name_lower,
+                        float& out_pivot, KnownLogCurveId* out_curve_id = nullptr) noexcept {
     for (const KnownLogPivotEntry& entry : kKnownLogPivotTable) {
         if (!ContainsBoundedKeyword(header_and_name_lower, entry.keyword)) {
             continue;
@@ -75,6 +76,9 @@ bool MatchKnownLogPivot(const std::string& header_and_name_lower, float& out_piv
             continue;
         }
         out_pivot = entry.pivot;
+        if (out_curve_id != nullptr) {
+            *out_curve_id = entry.curve_id;
+        }
         return true;
     }
     return false;
@@ -85,6 +89,15 @@ bool MatchKnownLogPivot(const std::string& header_and_name_lower, float& out_piv
 bool HeaderContainsKnownLogKeyword(const std::string& header_and_name_lower) noexcept {
     float dummy_pivot = 0.0f;
     return MatchKnownLogPivot(header_and_name_lower, dummy_pivot);
+}
+
+KnownLogCurveId DetectKnownLogCurveId(const std::string& header_and_name_lower) noexcept {
+    float dummy_pivot = 0.0f;
+    KnownLogCurveId curve_id = KnownLogCurveId::kUnknownWild;
+    if (MatchKnownLogPivot(header_and_name_lower, dummy_pivot, &curve_id)) {
+        return curve_id;
+    }
+    return KnownLogCurveId::kUnknownWild;
 }
 
 float DetectPivotBySubgridParabola(const ParsedCubeLut& lut) noexcept {
