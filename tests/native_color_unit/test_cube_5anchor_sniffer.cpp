@@ -927,6 +927,73 @@ int main() {
             CheckMsg(ParseAsciiFloatLocaleIndependent(token, token + std::strlen(token), value) ==
                      TokenParseResult::kNotFinite, "non-finite or out-of-range token rejected", token);
         }
+
+        // 8. 跨品牌相机色域显式识别、曲线默认假设与来源置信状态 (DR-008 / F02)
+        const std::string id_cube_2 =
+            "LUT_3D_SIZE 2\r\n"
+            "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+        const std::string tech_cube_2 =
+            "LUT_3D_SIZE 2\r\n"
+            "0 0 0\n0.9 0 0\n0 0.9 0\n0.9 0.9 0\n0 0 0.9\n0.9 0 0.9\n0 0.9 0.9\n0.95 0.95 0.95\n";
+
+        using lut_engine::color::CameraGamutId;
+        using lut_engine::color::GamutDetectSource;
+        using lut_engine::color::ResolveBaseLutInputGamut;
+
+        ParsedCubeLut lut_sg3c;
+        Check(ParseText(id_cube_2, "Sony_SGamut3Cine_SLog3_to_709.cube", lut_sg3c) == CubeParseStatus::kOk &&
+              lut_sg3c.detected_curve_id == KnownLogCurveId::kSonySLog3 &&
+              lut_sg3c.detected_input_gamut == CameraGamutId::kSGamut3Cine &&
+              lut_sg3c.detected_gamut_source == GamutDetectSource::kExplicitKeyword,
+              "explicit S-Gamut3.Cine S-Log3 tagged as kExplicitKeyword");
+
+        ParsedCubeLut lut_sg3;
+        Check(ParseText(id_cube_2, "Sony_SGamut3_SLog3_to_709.cube", lut_sg3) == CubeParseStatus::kOk &&
+              lut_sg3.detected_curve_id == KnownLogCurveId::kSonySLog3 &&
+              lut_sg3.detected_input_gamut == CameraGamutId::kSGamut3 &&
+              lut_sg3.detected_gamut_source == GamutDetectSource::kExplicitKeyword,
+              "explicit S-Gamut3 S-Log3 tagged as kExplicitKeyword (distinct from Cine)");
+
+        ParsedCubeLut lut_slog3_default;
+        Check(ParseText(id_cube_2, "Generic_SLog3_Film.cube", lut_slog3_default) == CubeParseStatus::kOk &&
+              lut_slog3_default.detected_curve_id == KnownLogCurveId::kSonySLog3 &&
+              lut_slog3_default.detected_input_gamut == CameraGamutId::kSGamut3Cine &&
+              lut_slog3_default.detected_gamut_source == GamutDetectSource::kCurveDefaultAssumption,
+              "curve-only S-Log3 records default gamut as kCurveDefaultAssumption");
+
+        GamutDetectSource override_src = GamutDetectSource::kUnknownFallback;
+        const CameraGamutId overridden = ResolveBaseLutInputGamut(
+            lut_slog3_default, CameraGamutId::kSGamut3, &override_src);
+        Check(overridden == CameraGamutId::kSGamut3 && override_src == GamutDetectSource::kUserOverride,
+              "user override supersedes curve default assumption");
+
+        ParsedCubeLut lut_flog2c;
+        Check(ParseText(id_cube_2, "Fuji_FLog2C_to_709.cube", lut_flog2c) == CubeParseStatus::kOk &&
+              lut_flog2c.detected_curve_id == KnownLogCurveId::kFujiFLog2 &&
+              lut_flog2c.detected_input_gamut == CameraGamutId::kFGamutC &&
+              lut_flog2c.detected_gamut_source == GamutDetectSource::kExplicitKeyword,
+              "Fuji F-Log2C maps to FLog2 curve + explicit F-Gamut C");
+
+        ParsedCubeLut lut_apple;
+        Check(ParseText(id_cube_2, "AppleLog_Base.cube", lut_apple) == CubeParseStatus::kOk &&
+              lut_apple.detected_curve_id == KnownLogCurveId::kAppleLog &&
+              lut_apple.detected_input_gamut == CameraGamutId::kBt2020 &&
+              lut_apple.detected_gamut_source == GamutDetectSource::kCurveDefaultAssumption,
+              "Apple Log defaults to BT.2020 with kCurveDefaultAssumption");
+
+        // 无关键词纯特征判定为技术 LUT 时保持 kUnknownFallback 并解析为 kVGamut
+        ParsedCubeLut lut_wild;
+        lut_wild.dimension = 2u;
+        lut_wild.detected_role = LutRoleType::kTechnicalBaseLog;
+        lut_wild.detected_curve_id = KnownLogCurveId::kUnknownWild;
+        lut_wild.detected_input_gamut = CameraGamutId::kAutoOrUnknown;
+        lut_wild.detected_gamut_source = GamutDetectSource::kUnknownFallback;
+        GamutDetectSource wild_src = GamutDetectSource::kExplicitKeyword;
+        const CameraGamutId wild_gamut = ResolveBaseLutInputGamut(
+            lut_wild, CameraGamutId::kAutoOrUnknown, &wild_src);
+        Check(wild_gamut == CameraGamutId::kVGamut && wild_src == GamutDetectSource::kUnknownFallback,
+              "unknown wild technical LUT resolves to V-Gamut fallback");
+        (void)tech_cube_2;
     }
 
     std::printf("\n=== Verdict: %s (%d failed check(s)) ===\n",

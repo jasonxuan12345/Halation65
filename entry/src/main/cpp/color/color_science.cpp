@@ -20,10 +20,14 @@ inline constexpr double kMatCat16[9] = {
    -0.002079,  0.048952,  0.953127
 };
 
-// Rec.709 精确亮度权重（与 cst_transform.cpp kMat709ToXyz 第二行一致）
+// Rec.709 与 BT.2020 精确亮度权重（与 cst_transform.cpp kMat*ToXyz 第二行一致）
 inline constexpr float kLuma709R = 0.2126390059f;
 inline constexpr float kLuma709G = 0.7151686788f;
 inline constexpr float kLuma709B = 0.0721923154f;
+
+inline constexpr float kLuma2020R = 0.2627002120f;
+inline constexpr float kLuma2020G = 0.6779980715f;
+inline constexpr float kLuma2020B = 0.0593017165f;
 
 // H-K 减色法色相峰角：275°（蓝天 ~264° / 紫红 ~328° 高沉稳度，肤色 42° 附近自动收敛 < 1.0）
 // 预计算 cos(275°) 与 sin(275°)，彻底消除函数内 static 线程安全锁与运行时三角开销
@@ -47,7 +51,8 @@ inline float FastAcos(float x) noexcept {
     return (clamped < 0.0f) ? (kPiF - res) : res;
 }
 
-/// 三阶 sinc(x) = sin(x)/x 泰勒展开（以 x^2 为自变量，0~165° 误差均 < 1e-4）
+/// 三阶 sinc(x) = sin(x)/x 泰勒展开（以 x^2 为自变量；|x|<=1.25 rad 函数误差 <1e-4，165° 处约 -0.0121；
+/// 在 Sinc-SLERP 中仅作用于 w*theta 与 (1-w)*theta 且经 tau_ang 门控与向量归一化，|Δh|<=130° 全域色相误差 <0.03°）
 inline float FastSincFromSq(float x_sq) noexcept {
     return 1.0f - x_sq * ((1.0f / 6.0f) - x_sq * ((1.0f / 120.0f) - x_sq * (1.0f / 5040.0f)));
 }
@@ -194,6 +199,57 @@ inline Vec3f Clamp01Vec3(const Vec3f& v) noexcept {
     return Vec3f(Clamp01F(v.r), Clamp01F(v.g), Clamp01F(v.b));
 }
 
+inline Vec3f GamutCompressConstantHueWithLuma(
+    const Vec3f& lin, float wr, float wg, float wb) noexcept {
+    const float r = std::isfinite(lin.r) ? lin.r : 0.0f;
+    const float g = std::isfinite(lin.g) ? lin.g : 0.0f;
+    const float b = std::isfinite(lin.b) ? lin.b : 0.0f;
+
+    // 合法色域内部像素快速通道：零分支算术直通
+    if (r >= 0.0f && r <= 1.0f &&
+        g >= 0.0f && g <= 1.0f &&
+        b >= 0.0f && b <= 1.0f) {
+        return Vec3f(r, g, b);
+    }
+
+    const float y = wr * r + wg * g + wb * b;
+    if (y <= 0.0f) {
+        return Vec3f(0.0f, 0.0f, 0.0f);
+    }
+    if (y >= 1.0f) {
+        return Vec3f(1.0f, 1.0f, 1.0f);
+    }
+
+    // 沿线性空间等亮度射线朝中性灰轴 (y, y, y) 收缩至 [0, 1]^3 边界
+    float t = 1.0f;
+    const float channels[3] = {r, g, b};
+    for (float c : channels) {
+        if (c < 0.0f) {
+            const float denom = y - c;
+            if (denom > 1e-7f) {
+                const float ratio = y / denom;
+                if (ratio < t) t = ratio;
+            } else {
+                t = 0.0f;
+            }
+        } else if (c > 1.0f) {
+            const float denom = c - y;
+            if (denom > 1e-7f) {
+                const float ratio = (1.0f - y) / denom;
+                if (ratio < t) t = ratio;
+            } else {
+                t = 0.0f;
+            }
+        }
+    }
+    if (t < 0.0f) t = 0.0f;
+
+    return Vec3f(
+        Clamp01F(y + t * (r - y)),
+        Clamp01F(y + t * (g - y)),
+        Clamp01F(y + t * (b - y)));
+}
+
 } // namespace
 
 Mat3f PrecomputeCat16WbMatrix(
@@ -299,53 +355,11 @@ Vec3f BlendOklab(const Vec3f& lab_a, const Vec3f& lab_b, float alpha) noexcept {
 }
 
 Vec3f GamutCompressConstantHue709(const Vec3f& lin709) noexcept {
-    const float r = std::isfinite(lin709.r) ? lin709.r : 0.0f;
-    const float g = std::isfinite(lin709.g) ? lin709.g : 0.0f;
-    const float b = std::isfinite(lin709.b) ? lin709.b : 0.0f;
+    return GamutCompressConstantHueWithLuma(lin709, kLuma709R, kLuma709G, kLuma709B);
+}
 
-    // 95% 合法色域内部像素快速通道：零分支算术直通
-    if (r >= 0.0f && r <= 1.0f &&
-        g >= 0.0f && g <= 1.0f &&
-        b >= 0.0f && b <= 1.0f) {
-        return Vec3f(r, g, b);
-    }
-
-    const float y = kLuma709R * r + kLuma709G * g + kLuma709B * b;
-    if (y <= 0.0f) {
-        return Vec3f(0.0f, 0.0f, 0.0f);
-    }
-    if (y >= 1.0f) {
-        return Vec3f(1.0f, 1.0f, 1.0f);
-    }
-
-    // 沿恒定色相、恒定亮度向量朝中性灰轴 (y, y, y) 收缩至 [0, 1]^3 边界
-    float t = 1.0f;
-    const float channels[3] = {r, g, b};
-    for (float c : channels) {
-        if (c < 0.0f) {
-            const float denom = y - c;
-            if (denom > 1e-7f) {
-                const float ratio = y / denom;
-                if (ratio < t) t = ratio;
-            } else {
-                t = 0.0f;
-            }
-        } else if (c > 1.0f) {
-            const float denom = c - y;
-            if (denom > 1e-7f) {
-                const float ratio = (1.0f - y) / denom;
-                if (ratio < t) t = ratio;
-            } else {
-                t = 0.0f;
-            }
-        }
-    }
-    if (t < 0.0f) t = 0.0f;
-
-    return Vec3f(
-        Clamp01F(y + t * (r - y)),
-        Clamp01F(y + t * (g - y)),
-        Clamp01F(y + t * (b - y)));
+Vec3f GamutCompressConstantHue2020(const Vec3f& norm2020) noexcept {
+    return GamutCompressConstantHueWithLuma(norm2020, kLuma2020R, kLuma2020G, kLuma2020B);
 }
 
 Vec3f ApplyGentleHighlightShoulder709(const Vec3f& lin709) noexcept {
@@ -565,15 +579,17 @@ Vec3f ApplyPluggableOdt(
     const float b_raw = std::isfinite(lab_dense.b) ? lab_dense.b : 0.0f;
 
     if (params.odt_mode == OdtOutputMode::kHdrRec2020Hlg) {
-        // V2.0 HDR 直出: OKLab -> Linear 709 -> Linear BT.2020 -> 除 kappa 归一化 -> 正向 HLG OETF
+        // V2.0 HDR 直出: OKLab -> Linear 709 -> Linear BT.2020 -> 除 kappa 归一化 -> 2020 等亮度压缩 -> 正向 HLG OETF
         const Vec3f lin709 = OklabToLinear709(Vec3f(l_raw, a_raw, b_raw));
         const Vec3f lin2020 = TransformGamutRec709ToBt2020(lin709);
         const float kappa = ResolvePathAKappa(params.calib);
         const float inv_kappa = (kappa > 1e-6f) ? (1.0f / kappa) : 1.0f;
+        const Vec3f legal2020 = GamutCompressConstantHue2020(
+            Vec3f(lin2020.r * inv_kappa, lin2020.g * inv_kappa, lin2020.b * inv_kappa));
         return Vec3f(
-            HlgOetf(Clamp01F(lin2020.r * inv_kappa)),
-            HlgOetf(Clamp01F(lin2020.g * inv_kappa)),
-            HlgOetf(Clamp01F(lin2020.b * inv_kappa)));
+            HlgOetf(legal2020.r),
+            HlgOetf(legal2020.g),
+            HlgOetf(legal2020.b));
     }
 
     if (params.odt_mode == OdtOutputMode::kPureVLog10Bit) {
@@ -602,6 +618,45 @@ Vec3f ApplyPluggableOdt(
     return EncodeRec709Vec3(legal_lin709);
 }
 
+bool IsRecipeCombinationSupported(const DualLutRecipeParams& params) noexcept {
+    if (params.odt_mode == OdtOutputMode::kHdrRec2020Hlg) {
+        const bool has_active_base =
+            (params.base_lut != nullptr && params.base_lut->dimension >= 2u &&
+             SanitizeClamp(params.base_opacity, 0.0f, 1.0f, 1.0f) > 0.0f);
+        const bool has_active_look =
+            (params.look_lut != nullptr && params.look_lut->dimension >= 2u &&
+             SanitizeClamp(params.look_opacity, 0.0f, 1.0f, 1.0f) > 0.0f);
+        if (has_active_base || has_active_look) {
+            return false;
+        }
+    }
+    return true;
+}
+
+Vec3f ComputeBaseLogLookupCoordinate(
+    const Vec3f& c_wb,
+    ColorSpaceId working_space,
+    const ParsedCubeLut& base_lut,
+    CameraGamutId gamut_override) noexcept {
+    const CameraGamutId target_gamut =
+        ResolveBaseLutInputGamut(base_lut, gamut_override, nullptr);
+    const Mat3f& to_cam = GetWorkingToCameraGamutMatrix(working_space, target_gamut);
+    const Vec3f cam_lin = to_cam.Apply(c_wb);
+
+    if (base_lut.detected_curve_id != KnownLogCurveId::kUnknownWild) {
+        return Vec3f(
+            EncodeKnownLogCurve(cam_lin.r, base_lut.detected_curve_id),
+            EncodeKnownLogCurve(cam_lin.g, base_lut.detected_curve_id),
+            EncodeKnownLogCurve(cam_lin.b, base_lut.detected_curve_id));
+    }
+
+    // 未知野生 Log LUT：回退 V-Log 编码 + 一维 Möbius 中灰拐点对齐
+    return Vec3f(
+        Clamp01F(MapVLogToTargetLogPivot(LinearToVLog(cam_lin.r), base_lut.detected_mid_grey_pivot)),
+        Clamp01F(MapVLogToTargetLogPivot(LinearToVLog(cam_lin.g), base_lut.detected_mid_grey_pivot)),
+        Clamp01F(MapVLogToTargetLogPivot(LinearToVLog(cam_lin.b), base_lut.detected_mid_grey_pivot)));
+}
+
 Vec3f EvaluateLmtAndOdtFromSceneLinear(
     const Vec3f& c_wb, IdtTargetGamut working_gamut, const DualLutRecipeParams& params) noexcept {
     // V2.0 纯净 V-Log 模式：直接短路步骤 4~7，输出步骤 1~3 的纯净 V-Log / V-Gamut 信号
@@ -615,6 +670,10 @@ Vec3f EvaluateLmtAndOdtFromSceneLinear(
             Clamp01F(LinearToVLog(vgamut.b)));
     }
 
+    const ColorSpaceId working_space = (working_gamut == IdtTargetGamut::kLinearVGamut)
+        ? ColorSpaceId::kLinearVGamut
+        : ColorSpaceId::kLinearRec709;
+
     const Vec3f lin709_raw = (working_gamut == IdtTargetGamut::kLinearVGamut)
         ? TransformGamutVGamutToRec709(c_wb)
         : c_wb;
@@ -624,31 +683,25 @@ Vec3f EvaluateLmtAndOdtFromSceneLinear(
     const bool has_valid_look = (params.look_lut != nullptr && params.look_lut->dimension >= 2u &&
                                  SanitizeClamp(params.look_opacity, 0.0f, 1.0f, 1.0f) > 0.0f);
 
-    // 无 Base LUT（或 Base LUT 为 709 输入/混合基准路径）时：
-    // 在 SDR 模式或需要送入 709 域 Look LUT 时，对 >0.75 高光施加轻柔软肩压缩；
-    // 纯 HDR 直出且无 709 Look LUT 时保留完整 HDR 线性高光余量
-    const Vec3f lin709_ref = (!is_hdr_odt || has_valid_look)
-        ? ApplyGentleHighlightShoulder709(lin709_raw)
-        : lin709_raw;
+    // 基准参考仅由 ODT 模式决定：HDR 模式保留完整线性高光余量，SDR 模式施加 0.75+ 轻柔软肩，
+    // 彻底与 has_valid_look / base_opacity 解耦（关闭 F01）
+    const Vec3f lin709_ref = is_hdr_odt
+        ? lin709_raw
+        : ApplyGentleHighlightShoulder709(lin709_raw);
+
+    // V2.0 HDR 模式不支持直接混入显示域 [0,1] Rec.709 Base/Look LUT（详见 IsRecipeCombinationSupported 与 DR-008）
+    const bool has_effective_base = !is_hdr_odt && has_valid_base;
+    const bool has_effective_look = !is_hdr_odt && has_valid_look;
 
     Vec3f lab_base{};
-    if (has_valid_base) {
+    if (has_effective_base) {
         const ParsedCubeLut& base_lut = *params.base_lut;
         Vec3f base_in{};
         if (base_lut.detected_role == LutRoleType::kTechnicalBaseLog) {
-            const Vec3f vgamut = (working_gamut == IdtTargetGamut::kLinearVGamut)
-                ? c_wb
-                : TransformGamutRec709ToVGamut(c_wb);
-            const Vec3f vlog(
-                LinearToVLog(vgamut.r),
-                LinearToVLog(vgamut.g),
-                LinearToVLog(vgamut.b));
-            base_in = Vec3f(
-                BridgeVLogToTargetLog(vlog.r, base_lut.detected_curve_id, base_lut.detected_mid_grey_pivot),
-                BridgeVLogToTargetLog(vlog.g, base_lut.detected_curve_id, base_lut.detected_mid_grey_pivot),
-                BridgeVLogToTargetLog(vlog.b, base_lut.detected_curve_id, base_lut.detected_mid_grey_pivot));
+            base_in = ComputeBaseLogLookupCoordinate(
+                c_wb, working_space, base_lut, params.base_input_gamut_override);
         } else {
-            base_in = EncodeRec709Vec3(ApplyGentleHighlightShoulder709(lin709_raw));
+            base_in = EncodeRec709Vec3(lin709_ref);
         }
 
         const Vec3f base_out_709 = Clamp01Vec3(SampleLutTetrahedral(base_lut, base_in));
@@ -671,7 +724,7 @@ Vec3f EvaluateLmtAndOdtFromSceneLinear(
 
     // 步骤 5：Look LUT + 红枫 CCT 双照度暖偏解耦 + 夹心式自然肤色保护
     Vec3f lab_prot = lab_base;
-    if (has_valid_look) {
+    if (has_effective_look) {
         const float alpha2 = SanitizeClamp(params.look_opacity, 0.0f, 1.0f, 1.0f);
         const Vec3f look_in_lin = GamutCompressConstantHue709(OklabToLinear709(lab_base));
         const Vec3f look_in_709 = EncodeRec709Vec3(look_in_lin);

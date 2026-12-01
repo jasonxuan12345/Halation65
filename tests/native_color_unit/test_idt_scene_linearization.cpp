@@ -570,11 +570,23 @@ int main() {
 
         std::sort(std::begin(times_ms), std::end(times_ms));
         const double median_ms = times_ms[10];
-#ifdef NDEBUG
+#if defined(__SANITIZE_ADDRESS__)
+#define LUT_ENGINE_HAS_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define LUT_ENGINE_HAS_ASAN 1
+#else
+#define LUT_ENGINE_HAS_ASAN 0
+#endif
+#else
+#define LUT_ENGINE_HAS_ASAN 0
+#endif
+#if defined(NDEBUG) && !LUT_ENGINE_HAS_ASAN
         constexpr double kBudgetMs = 1.0;
 #else
         constexpr double kBudgetMs = 50.0;
 #endif
+#undef LUT_ENGINE_HAS_ASAN
         char perf_detail[128];
         std::snprintf(perf_detail, sizeof(perf_detail),
                       "35937-node median of 21 runs: %.3f ms (budget < %.1f ms)", median_ms, kBudgetMs);

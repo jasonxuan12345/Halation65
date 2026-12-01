@@ -96,6 +96,14 @@ float VLogToLinear(float vlog) noexcept;
  */
 const Mat3f& GetColorSpaceMatrix(ColorSpaceId from, ColorSpaceId to) noexcept;
 
+/**
+ * @brief 获取线性工作空间到目标相机原生色域的精确 D65 3x3 转换矩阵
+ * 支持 V-Gamut / S-Gamut3.Cine / S-Gamut3 / BT.2020 (F-Gamut/Apple/Nikon) /
+ * F-Gamut C / ARRI Wide Gamut 3 & 4 / DJI D-Gamut。
+ */
+const Mat3f& GetWorkingToCameraGamutMatrix(
+    ColorSpaceId working_space, CameraGamutId target_gamut) noexcept;
+
 Vec3f TransformGamutBt2020ToVGamut(const Vec3f& c) noexcept;
 Vec3f TransformGamutBt2020ToRec709(const Vec3f& c) noexcept;
 Vec3f TransformGamutRec709ToVGamut(const Vec3f& c) noexcept;
@@ -179,6 +187,8 @@ Vec3f ApplyIdtPathB_8BitFallback(
 
 /**
  * @brief 将场景线性光按指定官方相机白皮书公式精确编码为 Full-Range [0,1] Log 信号
+ * @note 遵循各厂商白皮书定义的负线性值分段/截断语义（V-Log / S-Log3 / F-Log / F-Log2 /
+ *       LogC3 / LogC4 / Apple Log / D-Log / N-Log），结果安全钳制于 [0, 1]
  */
 float EncodeKnownLogCurve(float scene_linear, KnownLogCurveId curve_id) noexcept;
 

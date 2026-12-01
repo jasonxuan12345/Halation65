@@ -163,6 +163,112 @@ inline constexpr Mat3f kMatXyzTo2020{{
     0.0176398574f, -0.0427706133f, 0.9421031212f,
 }};
 
+// ---------------------------------------------------------------------------
+// 跨品牌相机原色空间转换矩阵（D65 白点，CIE 1931 2° 厂商官方原色双精度推导）
+// ---------------------------------------------------------------------------
+
+// Sony S-Gamut3.Cine (Sony Technical Summary: R(0.766,0.275), G(0.225,0.800), B(0.089,-0.087))
+inline constexpr Mat3f kMatVGamutToSGamut3Cine{{
+    1.1199963494f, -0.1255117662f, 0.0055154168f,
+    0.0250613137f,  0.9076410343f, 0.0672976520f,
+    0.0237613333f,  0.0143341226f, 0.9619045441f,
+}};
+inline constexpr Mat3f kMat2020ToSGamut3Cine{{
+    1.0381440619f, -0.0954526920f, 0.0573086301f,
+    0.0479489221f,  0.7938618493f, 0.1581892286f,
+    0.0301320543f,  0.0408857929f, 0.9289821528f,
+}};
+inline constexpr Mat3f kMat709ToSGamut3Cine{{
+    0.6456794776f,  0.2591145470f, 0.0952059754f,
+    0.0875299915f,  0.7596995626f, 0.1527704459f,
+    0.0369574199f,  0.1292809048f, 0.8337616753f,
+}};
+
+// Sony S-Gamut3 / S-Gamut (R(0.730,0.280), G(0.140,0.855), B(0.100,-0.050))
+inline constexpr Mat3f kMatVGamutToSGamut3{{
+    0.9620114649f,  0.0397488077f, -0.0017602727f,
+    0.0000000000f,  0.9708359508f,  0.0291640492f,
+    0.0000000000f, -0.0079456937f,  1.0079456937f,
+}};
+inline constexpr Mat3f kMat2020ToSGamut3{{
+    0.8955729701f,  0.0465109687f,  0.0579160611f,
+    0.0260206535f,  0.8475529023f,  0.1264264441f,
+    0.0078121223f,  0.0225054781f,  0.9696823996f,
+}};
+inline constexpr Mat3f kMat709ToSGamut3{{
+    0.5660490800f,  0.3427630874f,  0.0911878326f,
+    0.0769613789f,  0.7990545001f,  0.1239841211f,
+    0.0223509133f,  0.1086120512f,  0.8690370356f,
+}};
+
+// Fujifilm F-Gamut C (R(0.7347,0.2653), G(0.0263,0.9737), B(0.1173,-0.0224))
+inline constexpr Mat3f kMatVGamutToFGamutC{{
+    0.8621239169f,  0.1687384714f, -0.0308623883f,
+    0.0198717737f,  0.9794364560f,  0.0006917703f,
+   -0.0085488563f, -0.0042352823f,  1.0127841386f,
+}};
+inline constexpr Mat3f kMat2020ToFGamutC{{
+    0.8058867660f,  0.1569224706f,  0.0371907634f,
+    0.0445003401f,  0.8544679635f,  0.1010316964f,
+    0.0000000000f,  0.0257770472f,  0.9742229528f,
+}};
+inline constexpr Mat3f kMat709ToFGamutC{{
+    0.5170690241f,  0.4129346756f,  0.0699963002f,
+    0.0886171617f,  0.8092631497f,  0.1021196886f,
+    0.0177500401f,  0.1094476209f,  0.8728023391f,
+}};
+
+// ARRI Wide Gamut 3 (R(0.6840,0.3130), G(0.2210,0.8480), B(0.0861,-0.1020))
+inline constexpr Mat3f kMatVGamutToAwg3{{
+    1.0920016475f, -0.1006737819f,  0.0086721344f,
+   -0.0726585155f,  0.9837735144f,  0.0888850012f,
+   -0.0149454831f,  0.0534258979f,  0.9615195851f,
+}};
+inline constexpr Mat3f kMat2020ToAwg3{{
+    1.0127979533f, -0.0740445751f,  0.0612466218f,
+   -0.0407221889f,  0.8596817839f,  0.1810404050f,
+   -0.0048243323f,  0.0744892660f,  0.9303350663f,
+}};
+inline constexpr Mat3f kMat709ToAwg3{{
+    0.6313210225f,  0.2708007273f,  0.0978782502f,
+    0.0368199337f,  0.7930369660f,  0.1701431002f,
+    0.0173697319f,  0.1487891849f,  0.8338410832f,
+}};
+
+// ARRI Wide Gamut 4 (R(0.7347,0.2653), G(0.1424,0.8576), B(0.0991,-0.0308))
+inline constexpr Mat3f kMatVGamutToAwg4{{
+    0.9619745111f,  0.0363119607f,  0.0017135282f,
+    0.0198751726f,  0.9795540949f,  0.0005707325f,
+   -0.0085488563f, -0.0042352823f,  1.0127841386f,
+}};
+inline constexpr Mat3f kMat2020ToAwg4{{
+    0.8954749660f,  0.0436145589f,  0.0609104751f,
+    0.0445056620f,  0.8545670680f,  0.1009272700f,
+    0.0000000000f,  0.0257770472f,  0.9742229528f,
+}};
+inline constexpr Mat3f kMat709ToAwg4{{
+    0.5658365405f,  0.3403309987f,  0.0938324608f,
+    0.0886256369f,  0.8093468418f,  0.1020275213f,
+    0.0177500401f,  0.1094476209f,  0.8728023391f,
+}};
+
+// DJI D-Gamut (R(0.7100,0.3100), G(0.2100,0.8800), B(0.0900,-0.0800))
+inline constexpr Mat3f kMatVGamutToDGamut{{
+    1.0622280939f, -0.0707563063f,  0.0085282125f,
+   -0.0485012371f,  0.9850786278f,  0.0634226093f,
+    0.0050824797f,  0.0638584360f,  0.9310590843f,
+}};
+inline constexpr Mat3f kMat2020ToDGamut{{
+    0.9859064252f, -0.0483248357f,  0.0624184105f,
+   -0.0184274350f,  0.8603751612f,  0.1580522738f,
+    0.0138334260f,  0.0829459784f,  0.9032205956f,
+}};
+inline constexpr Mat3f kMat709ToDGamut{{
+    0.6162455446f,  0.2856992755f,  0.0980551799f,
+    0.0504788512f,  0.7989925773f,  0.1505285716f,
+    0.0292155728f,  0.1603227226f,  0.8104617046f,
+}};
+
 inline float SanitizeParam(float val, float lo, float hi, float fallback) noexcept {
     if (!std::isfinite(val)) {
         return fallback;
@@ -210,6 +316,50 @@ const Mat3f& GetColorSpaceMatrix(ColorSpaceId from, ColorSpaceId to) noexcept {
                 case ColorSpaceId::kLinearRec709: return kMatXyzTo709;
                 default: break;
             }
+            break;
+    }
+    return kMatIdentity;
+}
+
+const Mat3f& GetWorkingToCameraGamutMatrix(
+    ColorSpaceId working_space, CameraGamutId target_gamut) noexcept {
+    switch (target_gamut) {
+        case CameraGamutId::kAutoOrUnknown:
+        case CameraGamutId::kVGamut:
+            return GetColorSpaceMatrix(working_space, ColorSpaceId::kLinearVGamut);
+        case CameraGamutId::kBt2020:
+            return GetColorSpaceMatrix(working_space, ColorSpaceId::kLinearBt2020);
+        case CameraGamutId::kSGamut3Cine:
+            if (working_space == ColorSpaceId::kLinearVGamut) return kMatVGamutToSGamut3Cine;
+            if (working_space == ColorSpaceId::kLinearBt2020) return kMat2020ToSGamut3Cine;
+            if (working_space == ColorSpaceId::kLinearRec709) return kMat709ToSGamut3Cine;
+            break;
+        case CameraGamutId::kSGamut3:
+            if (working_space == ColorSpaceId::kLinearVGamut) return kMatVGamutToSGamut3;
+            if (working_space == ColorSpaceId::kLinearBt2020) return kMat2020ToSGamut3;
+            if (working_space == ColorSpaceId::kLinearRec709) return kMat709ToSGamut3;
+            break;
+        case CameraGamutId::kFGamutC:
+            if (working_space == ColorSpaceId::kLinearVGamut) return kMatVGamutToFGamutC;
+            if (working_space == ColorSpaceId::kLinearBt2020) return kMat2020ToFGamutC;
+            if (working_space == ColorSpaceId::kLinearRec709) return kMat709ToFGamutC;
+            break;
+        case CameraGamutId::kArriWideGamut3:
+            if (working_space == ColorSpaceId::kLinearVGamut) return kMatVGamutToAwg3;
+            if (working_space == ColorSpaceId::kLinearBt2020) return kMat2020ToAwg3;
+            if (working_space == ColorSpaceId::kLinearRec709) return kMat709ToAwg3;
+            break;
+        case CameraGamutId::kArriWideGamut4:
+            if (working_space == ColorSpaceId::kLinearVGamut) return kMatVGamutToAwg4;
+            if (working_space == ColorSpaceId::kLinearBt2020) return kMat2020ToAwg4;
+            if (working_space == ColorSpaceId::kLinearRec709) return kMat709ToAwg4;
+            break;
+        case CameraGamutId::kDGamut:
+            if (working_space == ColorSpaceId::kLinearVGamut) return kMatVGamutToDGamut;
+            if (working_space == ColorSpaceId::kLinearBt2020) return kMat2020ToDGamut;
+            if (working_space == ColorSpaceId::kLinearRec709) return kMat709ToDGamut;
+            break;
+        default:
             break;
     }
     return kMatIdentity;
@@ -451,60 +601,85 @@ Vec3f ApplyIdtPathB_8BitFallback(
 }
 
 float EncodeKnownLogCurve(float scene_linear, KnownLogCurveId curve_id) noexcept {
-    const double x = (std::isfinite(scene_linear) && scene_linear > 0.0f)
-        ? static_cast<double>(scene_linear) : 0.0;
+    if (!std::isfinite(scene_linear)) {
+        return 0.0f;
+    }
+    const double x = static_cast<double>(scene_linear);
+    auto clamp01 = [](double v) noexcept -> float {
+        if (!(v > 0.0)) return 0.0f;
+        return (v < 1.0) ? static_cast<float>(v) : 1.0f;
+    };
 
     switch (curve_id) {
         case KnownLogCurveId::kPanasonicVLog:
-            return LinearToVLog(static_cast<float>(x));
+            if (x < static_cast<double>(kVlogXCut)) {
+                return clamp01(5.6 * x + 0.125);
+            }
+            return clamp01(static_cast<double>(kVlogD)
+                + static_cast<double>(kVlogC) * std::log10(x + static_cast<double>(kVlogB)));
         case KnownLogCurveId::kSonySLog3:
             if (x >= 0.01125) {
-                return static_cast<float>((420.0 + std::log10((x + 0.01) / 0.19) * 261.5) / 1023.0);
+                return clamp01((420.0 + std::log10((x + 0.01) / 0.19) * 261.5) / 1023.0);
             }
-            return static_cast<float>((x * (171.2102946929 - 95.0) / 0.01125 + 95.0) / 1023.0);
+            return clamp01((x * (171.2102946929 - 95.0) / 0.01125 + 95.0) / 1023.0);
         case KnownLogCurveId::kSonySLog2: {
+            if (x <= 0.0) {
+                return 0.0f;
+            }
             const double ire = 0.432699 * std::log10(x * 155.0 / (0.9 * 219.0) + 0.037584) + 0.646596;
-            return static_cast<float>((64.0 + 876.0 * ire) / 1023.0);
+            return clamp01((64.0 + 876.0 * ire) / 1023.0);
         }
         case KnownLogCurveId::kFujiFLog2:
             if (x >= 0.000889) {
-                return static_cast<float>(0.245281 * std::log10(5.555556 * x + 0.064829) + 0.384316);
+                return clamp01(0.245281 * std::log10(5.555556 * x + 0.064829) + 0.384316);
             }
-            return static_cast<float>(8.799461 * x + 0.092864);
+            return clamp01(8.799461 * x + 0.092864);
         case KnownLogCurveId::kFujiFLog:
             if (x >= 0.00089) {
-                return static_cast<float>(0.344676 * std::log10(0.555556 * x + 0.009468) + 0.790453);
+                return clamp01(0.344676 * std::log10(0.555556 * x + 0.009468) + 0.790453);
             }
-            return static_cast<float>(8.735631 * x + 0.092864);
+            return clamp01(8.735631 * x + 0.092864);
         case KnownLogCurveId::kArriLogC4: {
             constexpr double kA = (262144.0 - 16.0) / 117.45; // 2231.8263090677
             constexpr double kB = (1023.0 - 95.0) / 1023.0;
             constexpr double kC = 95.0 / 1023.0;
-            return static_cast<float>(((std::log2(kA * x + 64.0) - 6.0) / 14.0) * kB + kC);
+            // 官方定义在 x < t (~-0.018057) 时转为负斜率线性段；[0, 1] 规范化输出钳制为 0.0f
+            constexpr double kT = -0.01805699611991131;
+            if (x < kT) {
+                return 0.0f;
+            }
+            return clamp01(((std::log2(kA * x + 64.0) - 6.0) / 14.0) * kB + kC);
         }
         case KnownLogCurveId::kArriLogC3:
             if (x > 0.010591) {
-                return static_cast<float>(0.247190 * std::log10(5.555556 * x + 0.052272) + 0.385537);
+                return clamp01(0.247190 * std::log10(5.555556 * x + 0.052272) + 0.385537);
             }
-            return static_cast<float>(5.367655 * x + 0.092809);
+            return clamp01(5.367655 * x + 0.092809);
         case KnownLogCurveId::kAppleLog:
             if (x >= 0.01) {
-                return static_cast<float>(0.08550479 * std::log2(x + 0.00964052) + 0.69336945);
+                return clamp01(0.08550479 * std::log2(x + 0.00964052) + 0.69336945);
             }
-            return static_cast<float>(47.28711236 * (x + 0.05641088) * (x + 0.05641088));
+            if (x >= -0.05641088) {
+                const double t = x + 0.05641088;
+                return clamp01(47.28711236 * t * t);
+            }
+            return 0.0f;
         case KnownLogCurveId::kDjiDLog:
             if (x > 0.0078) {
-                return static_cast<float>(0.256663 * std::log10(0.9892 * x + 0.0108) + 0.584555);
+                return clamp01(0.256663 * std::log10(0.9892 * x + 0.0108) + 0.584555);
             }
-            return static_cast<float>(6.025 * x + 0.0929);
+            return clamp01(6.025 * x + 0.0929);
         case KnownLogCurveId::kNikonNLog:
-            if (x < 0.328) {
-                return static_cast<float>((650.0 * std::cbrt(x + 0.0075)) / 1023.0);
+            if (x < -0.0075) {
+                return 0.0f;
             }
-            return static_cast<float>((150.0 * std::log(x) + 619.0) / 1023.0);
+            if (x < 0.328) {
+                return clamp01((650.0 * std::cbrt(x + 0.0075)) / 1023.0);
+            }
+            return clamp01((150.0 * std::log(x) + 619.0) / 1023.0);
         case KnownLogCurveId::kUnknownWild:
         default:
-            return LinearToVLog(static_cast<float>(x));
+            return LinearToVLog(x > 0.0 ? scene_linear : 0.0f);
     }
 }
 

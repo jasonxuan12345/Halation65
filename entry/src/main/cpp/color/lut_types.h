@@ -100,6 +100,31 @@ enum class KnownLogCurveId : uint8_t {
 };
 
 /**
+ * @brief 技术 Base LUT 期望的输入相机原色色域（D65）
+ */
+enum class CameraGamutId : uint8_t {
+    kAutoOrUnknown  = 0, ///< 未指定/未知 -> 按曲线默认或回退 V-Gamut
+    kVGamut         = 1, ///< Panasonic V-Gamut (V-Log)
+    kSGamut3Cine    = 2, ///< Sony S-Gamut3.Cine (Sony Technical Summary: G=(0.225, 0.800))
+    kSGamut3        = 3, ///< Sony S-Gamut3 / S-Gamut (同原色)
+    kBt2020         = 4, ///< ITU-R BT.2020 (Apple Log / Nikon N-Log / Fujifilm F-Gamut)
+    kFGamutC        = 5, ///< Fujifilm F-Gamut C (F-Log2 C)
+    kArriWideGamut3 = 6, ///< ARRI Wide Gamut 3 (LogC3)
+    kArriWideGamut4 = 7, ///< ARRI Wide Gamut 4 (LogC4)
+    kDGamut         = 8, ///< DJI D-Gamut (D-Log)
+};
+
+/**
+ * @brief Base LUT 输入色域的判定来源与置信状态
+ */
+enum class GamutDetectSource : uint8_t {
+    kUnknownFallback        = 0, ///< 未知野生 LUT，回退至 V-Gamut
+    kExplicitKeyword        = 1, ///< 文件名/TITLE/注释显式命中相机色域词
+    kCurveDefaultAssumption = 2, ///< 仅命中 Log 曲线词，按行业主流默认假设（非确定识别）
+    kUserOverride           = 3, ///< 调用方通过配方参数显式覆写
+};
+
+/**
  * @brief IDT 输入底片模式
  */
 enum class IdtBaseplateMode : uint8_t {
@@ -148,6 +173,8 @@ struct ParsedCubeLut {
     LutRoleType detected_role = LutRoleType::kCreativeLook709;
     float detected_mid_grey_pivot = 0.4233f;         ///< 两级探测得到的 x_pivot (默认对齐 kVlogMidGreyStd)
     KnownLogCurveId detected_curve_id = KnownLogCurveId::kUnknownWild; ///< 识别出的官方 Log 曲线 ID
+    CameraGamutId detected_input_gamut = CameraGamutId::kAutoOrUnknown; ///< 识别/推测的输入相机色域
+    GamutDetectSource detected_gamut_source = GamutDetectSource::kUnknownFallback; ///< 色域判定来源与置信状态
     Vec3f domain_min{0.0f, 0.0f, 0.0f};
     Vec3f domain_max{1.0f, 1.0f, 1.0f};
     Vec3f domain_inv_span{1.0f, 1.0f, 1.0f};         ///< 预计算 1 / (domain_max - domain_min)，热循环零除法缓存
@@ -177,6 +204,7 @@ struct DualLutRecipeParams {
     ColorCalibrationConfig calib{};
     const ParsedCubeLut* base_lut = nullptr;
     float base_opacity = 1.0f;                       ///< alpha_1 in [0, 1]
+    CameraGamutId base_input_gamut_override = CameraGamutId::kAutoOrUnknown; ///< 非 kAutoOrUnknown 时强制覆写 Base LUT 输入色域
     const ParsedCubeLut* look_lut = nullptr;
     float look_opacity = 1.0f;                       ///< alpha_2 in [0, 1]
     float wb_ab_offset = 0.0f;                       ///< 琥珀-蓝偏移 [-1, 1]

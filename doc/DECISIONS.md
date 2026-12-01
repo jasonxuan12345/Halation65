@@ -260,7 +260,7 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
 
 1. **无三角 Sinc-SLERP + 双平滑门控（`ApplySandwichSkinProtection`）**：
    - 椭球色相过滤采用单位向量点积 + 四阶余弦逆级数代替 `atan2`；
-   - 基于 `(lab_look, lab_base)` 真实夹角 $\theta_{\text{blend}}$（由无分支 4 项 `FastAcos` 求得）执行三阶 `Sinc-SLERP`，在保持 `G5.1` $< 10^{-5}\text{ rad}$ 精度的同时消灭全部 `atan2`/`sin`/`cos`；
+   - 基于 `(lab_look, lab_base)` 真实夹角 $\theta_{\text{blend}}$（由无分支 4 项 `FastAcos` 求得）执行三阶 `Sinc-SLERP`，在保持 `G5.1`（$\Delta h = 38^\circ$ 中心用例）$< 10^{-5}\text{ rad}$ 精度的同时消灭全部 `atan2`/`sin`/`cos`（另在 $|\Delta h| \le 130^\circ$ 全域最大色相误差 `< 0.03°` 约 `4.84e-4 rad`，见 `DR-008`）；
    - 引入平滑门控 $\tau = \text{smoothstep}(0.002, 0.015, C_{\text{look}}) \cdot \text{smoothstep}(-0.95, -0.65, \cos\theta_{\text{blend}})$ 在低色度与反相退化区平滑过渡至直角坐标混合，在 $|\Delta h| \le 130.5^\circ$ 保持 $\tau_{\text{ang}} \equiv 1.0$ 满血保色度。
 2. **寄存器级 H-K 代数核（`ApplyHkSubtractiveDensity`）**：
    - 利用 $C^{1.6} = c_{\text{sq}} \cdot (c_{\text{sq}})^{-1/5}$，以 `0x4c2e9800 - (bits * 0xCCCCCCCDull >> 34)` 魔数初值 + 2 次三阶 Halley 迭代求五次方根倒数，配合 Padé `[3/3]` 逼近 $\exp(-x)$（$x \le 0.75$），误差 $1.29 \times 10^{-7}$、零查表、零 `libm` 调用。
@@ -274,3 +274,45 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
 - `entry/src/main/cpp/color/color_science.cpp`
 - `tests/native_color_unit/test_color_science_lmt_odt.cpp`（`G5.4`、`G5.5`、`G6.7`）
 - `TRACKING_LIST.md` 三.6
+
+---
+
+## DR-008: Step 4 红蓝两轮对抗收口（跨品牌相机色域契约、V2.0 HDR 边界约束与 C¹ 规格统一）
+
+| 属性 | 内容 |
+| :--- | :--- |
+| **状态** | `ADOPTED`（已采纳） |
+| **日期** | 2026-12-01 |
+| **决策人** | 项目负责人（基于 Step 4 红蓝两轮对抗评审共识收敛定稿） |
+| **影响范围** | `lut_types.h`、`mobius_align.h/.cpp`、`cube_parser.cpp`、`cst_transform.h/.cpp`、`color_science.h/.cpp`、测试套件、M1 指导书 |
+
+### 1. 问题背景（Step 4 红蓝对抗 Review 共识）
+
+1. **跨品牌 Base LUT 缺相机原色色域转换（F02 / M1 跨步骤契约遗漏）**：原 M1 架构仅将 V-Gamut 线性光经 1D `BridgeVLogToTargetLog` 编码为目标 Log，未转换至目标 LUT 预期的相机原色色域（如 `S-Gamut3.Cine`、`S-Gamut3`、`BT.2020`、`F-Gamut C`、`AWG3`、`AWG4`、`D-Gamut`），且对负线性光 toe 未按各厂商白皮书分别处理。
+2. **V2.0 HDR Look 不透明度跨 0 跳变与 BT.2020 域外硬钳（F01 + O05）**：`EvaluateLmtAndOdtFromSceneLinear` 曾以 `has_valid_look` 控制 `lin709_ref` 软肩开关，导致 `kHdrRec2020Hlg` 下 `alpha = 0 -> 1e-8` 产生 `-1.944 EV` 高光跳变（`base_opacity = 0` 亦同源）；同时 HDR ODT 对超 BT.2020 色点执行逐通道硬钳位。
+3. **肤色窗与软肩连续性口径不一致（F03）**：指导书第 348 行与 `color_science.cpp` 采用的 $(1-d^2)^2$ 肤色窗和有理软肩数学上为 **$C^1$**，但 `color_science.h:46` 与指导书第 373 行误写为 $C^2$，且 `G5.2` 未以步长归一化导数校验。
+4. **文档注释与测试构建宏瑕疵（O01/O02/O06/O07 + ASan）**：`FastSincFromSq` 注释精度范围不准确；`GamutCompressConstantHue709` 需明确为线性 RGB 等亮度射线方向；低层 OKLab 算子需注明工程输入前置约束；`test_idt_scene_linearization.cpp` 需兼容 `RelWithDebInfo + ASan` 的插桩检测宏。
+
+### 2. 核心架构与工程决策
+
+1. **跨品牌相机色域三层契约与厂商负值 Toe（关闭 F02）**：
+   - `lut_types.h` 新增 `CameraGamutId` 与 `GamutDetectSource`，明确区分 `kExplicitKeyword`、`kCurveDefaultAssumption`（仅作可覆写假设，避免将 `S-Log3 -> S-Gamut3.Cine` 伪装为确定识别）、`kUserOverride` 与 `kUnknownFallback`；
+   - `DualLutRecipeParams` 增加 `base_input_gamut_override`；`cst_transform` 补齐 `S-Gamut3.Cine`（采用 Sony Technical Summary 标准 `G=(0.225, 0.800)`；注：部分早期 Sony RAW Viewer 手册曾印刷 `G=(0.202, 0.872)`，本项目以 Sony Technical Summary / ACES CTL 标准口径为准）、`S-Gamut3`、`F-Gamut C`、`AWG3`、`AWG4`、`D-Gamut`、`BT.2020`、`V-Gamut` 的 CIE 1931 D65 精确矩阵（在 Step 5 中可与白平衡矩阵预合并，0 热循环开销）；
+   - `EncodeKnownLogCurve` 按各厂商白皮书官方定义处理负线性光分段/截断语义（如 Apple Log 平方 toe、LogC4 `kT=-0.018057` 截断、N-Log `-0.0075` 截断、S-Log3/LogC3/F-Log/V-Log/D-Log 线性段与 S-Log2 零截断）。
+2. **V2.0 HDR 语义闭环与 BT.2020 等亮度压缩（关闭 F01 + O05）**：
+   - `lin709_ref` 仅由 `odt_mode` 决定，彻底与 `has_valid_look` 及 `base_opacity` 解耦；
+   - 新增 `IsRecipeCombinationSupported` 显式约束 V1.0 契约：`kHdrRec2020Hlg` 下不支持直接混入显示域 `[0,1]` Rec.709 Base/Look LUT（完整 HDR 风格迁移留待 V2.0 单独设计黑位、负通道与高光保留语义）；
+   - 新增 `GamutCompressConstantHue2020`，对归一化 BT.2020 越界色点沿 BT.2020 等亮度射线压缩至 `[0,1]^3`（域内零开销直通）。
+3. **统一收敛为 C¹ 连续性口径（关闭 F03）**：
+   - 保留现有 $C^1$ 肤色保护核与软肩核（避免改用 $(1-d^2)^3$ 导致 $d=0.5$ 处肤色保护强度意外下降 25%）；
+   - 同步修正 `color_science.h` 与 M1 指导书口径为 $C^1$，并在 `G5.6` 增加步长归一化单侧一阶导数收敛校验；最终视觉抗色带效果仍须在 Step 5 通过 `33^3` 插值渐变斜坡与人像基准测试直接验证。
+4. **维持不变项与跨阶段契约登记（O02 / O06 / O07 / LUT 输出传函）**：
+   - 维持线性 Rec.709 等亮度射线压缩（O02）、不向热循环注入 `FLT_MAX` 防护分支（O06，改为头文件注明 `|L|,|a|,|b|<=1e6` 工程前置域）、保留 LUT 查表后 `[0,1]` 防过冲钳位（O07）；
+   - 将 **Base/Look LUT 输出解码传函（`Rec709InverseOetf` vs 显示参考 `BT.1886 Gamma 2.4`）** 登记为 Step 5 / M0 独立契约验证项（保持唯一统一的线性光定义，严禁仅在权重侧单独补偿）。
+
+### 3. 关联
+
+- `entry/src/main/cpp/color/lut_types.h`、`mobius_align.h/.cpp`、`cube_parser.cpp`、`cst_transform.h/.cpp`、`color_science.h/.cpp`
+- `tests/native_color_unit/test_color_science_lmt_odt.cpp`（`G5.6`、`Gate 8`、`Gate 9`）
+- `tests/native_color_unit/test_cube_5anchor_sniffer.cpp`、`test_idt_scene_linearization.cpp`
+- `review/2026-12-01_203317_M1-Step4-红队对抗审查/M1-Step4-红队对抗审查报告.md`

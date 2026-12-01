@@ -345,7 +345,7 @@ RealtimeLutCamera/
   - 健康东亚/全人种通用肤色中心锚点：$L_{\text{skin}} = 0.68,\ C_{\text{skin}} = 0.09,\ h_{\text{skin}} = 42.0^\circ$；椭球半轴宽容度：$\sigma_L = 0.28,\ \sigma_C = 0.075,\ \sigma_h = 28.0^\circ$。
   - 最小圆周角差 $\Delta h = \min(|h_b - h_{\text{skin}}|,\ 360^\circ - |h_b - h_{\text{skin}}|)$，归一化马氏距离平方：  
     $d_{\text{skin}}^2 = \left(\frac{L_b - L_{\text{skin}}}{\sigma_L}\right)^2 + \left(\frac{C_b - C_{\text{skin}}}{\sigma_C}\right)^2 + \left(\frac{\Delta h}{\sigma_h}\right)^2$
-  - 当 $d_{\text{skin}}^2 < 1.0$ 时，四次余弦平滑保护权重 $w_{\text{skin}} = \beta_{\text{protect}} \cdot (1.0 - d_{\text{skin}}^2)^2$：
+  - 当 $d_{\text{skin}}^2 < 1.0$ 时，四次多项式 $C^1$ 平滑保护权重 $w_{\text{skin}} = \beta_{\text{protect}} \cdot (1.0 - d_{\text{skin}}^2)^2$：
     - **明度 100% 保留创意光影**：$L_{\text{prot}} = L_{\text{look}}$；
     - **色度与色相平滑回退**：$C_{\text{prot}} = (1 - w_{\text{skin}}) C_{\text{look}} + w_{\text{skin}} C_b$，$h_{\text{prot}} = \text{ShortestAngleLerp}(h_{\text{look}}, h_b, w_{\text{skin}})$（注意当 $C_b < 10^{-4}$ 接近纯灰时直接插值直角坐标 $(a, b)$ 防止极角奇点抖动）。
 - **5. Helmholtz-Kohlrausch 减色法染料密度（`ApplyHkSubtractiveDensity`）**：  
@@ -370,7 +370,7 @@ RealtimeLutCamera/
 
 - 中性灰零偏色红线：当 `wb_ab = 0, wb_gm = 0` 且无创意色偏 LUT 时，任意灰度输入经步骤 2~7 后输出的 $R, G, B$ 三通道差值 **$< 10^{-5}$**；
 - 暖光防橘子脸验证：输入 `CCT = 2800K` + 强暖调青橙 Look LUT，暗部至中暗部暖黄增量相比 `CCT = 5500K` 自动衰减 30% ∼ 50%，且高光不泛青；
-- 夹心肤色连续性验证：在色相环 $0^\circ \to 360^\circ$ 扫描像素时，$w_{\text{skin}}$ 边界一阶、二阶导数连续，无伪轮廓硬边，且肤色区明度 $L_{\text{prot}} \equiv L_{\text{look}}$。
+- 夹心肤色连续性验证：在色相环 $0^\circ \to 360^\circ$ 扫描像素时，$w_{\text{skin}}$ 边界满足 $C^1$（值与一阶导数）连续，无折角硬边，且肤色区明度 $L_{\text{prot}} \equiv L_{\text{look}}$（见 `DR-008`；最终抗色带效果由 Step 5 $33^3$ 渐变斜坡与人像测试直接验证）。
 
 ---
 

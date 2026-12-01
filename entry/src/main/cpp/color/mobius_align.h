@@ -41,6 +41,10 @@ inline constexpr KnownLogPivotEntry kKnownLogPivotTable[] = {
     {"s_log2",     0.3395f, KnownLogCurveId::kSonySLog2,     false},
     {"slog2",      0.3395f, KnownLogCurveId::kSonySLog2,     false},
 
+    {"f-log2c",    0.3910f, KnownLogCurveId::kFujiFLog2,     false},
+    {"f_log2c",    0.3910f, KnownLogCurveId::kFujiFLog2,     false},
+    {"flog2c",     0.3910f, KnownLogCurveId::kFujiFLog2,     false},
+
     {"f-log2",     0.3910f, KnownLogCurveId::kFujiFLog2,     false},
     {"f_log2",     0.3910f, KnownLogCurveId::kFujiFLog2,     false},
     {"flog2",      0.3910f, KnownLogCurveId::kFujiFLog2,     false},
@@ -87,6 +91,30 @@ bool HeaderContainsKnownLogKeyword(const std::string& header_and_name_lower) noe
  * @return 命中返回对应的 KnownLogCurveId，未命中返回 kUnknownWild
  */
 KnownLogCurveId DetectKnownLogCurveId(const std::string& header_and_name_lower) noexcept;
+
+/**
+ * @brief 根据官方 Log 曲线返回行业主流默认相机原色色域（非确定识别，仅作可覆写假设）
+ */
+CameraGamutId DefaultCameraGamutForCurve(KnownLogCurveId curve_id) noexcept;
+
+/**
+ * @brief 识别或推测技术 Base LUT 期望的输入相机原色色域
+ *
+ * 优先按词边界+最靠左/最长优先匹配显式色域词（如 sgamut3.cine / fgamutc / awg4），
+ * 未命中显式色域词时若已知 curve_id 则回退 DefaultCameraGamutForCurve 并标记为假设来源。
+ */
+CameraGamutId DetectCameraGamutId(
+    const std::string& header_and_name_lower,
+    KnownLogCurveId curve_id,
+    GamutDetectSource* out_source = nullptr) noexcept;
+
+/**
+ * @brief 最终解析 Base LUT 输入相机色域（优先级：调用方显式覆写 > 解析识别/假设 > V-Gamut 兜底）
+ */
+CameraGamutId ResolveBaseLutInputGamut(
+    const ParsedCubeLut& base_lut,
+    CameraGamutId override_gamut,
+    GamutDetectSource* out_source = nullptr) noexcept;
 
 /// 识别从 Rec.709、V709 或 sRGB 转向 Log 的标识。
 bool HasReverse709ToLogMarker(const std::string& header_and_name_lower) noexcept;

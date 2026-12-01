@@ -1,6 +1,6 @@
 # Halation65 项目开发与问题跟踪清单 (Tracking List)
 
-> **版本**：v1.8（M1 Step 4 开发与三模式全量门禁闭环）
+> **版本**：v1.9（M1 Step 4 红蓝两轮对抗收口闭环）
 > **基准文档**：`doc/节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md`  
 > **状态更新日期**：2026-12-01
 
@@ -24,7 +24,7 @@
 - [x] **Step 1（Day 1）**：跨平台工程脚手架、核心数据契约与 CPU 无分支四面体插值基座 (**已通过 PC 三模式构建自检与恒等 LUT 精度压测验收，2026-11-30**)
 - [x] **Step 2（Day 2）**：`.cube` 解析、5 锚点角色判定与两级亚网格 Möbius 中灰对齐（2026-12-01 复审补齐命名、逆向中灰及跨库解析门禁，见 DR-001、DR-002、DR-004、DR-006）
 - [x] **Step 3（Day 3）**：两条 IDT 路径、V-Log 桥接与 OKLab（2026-12-01 复审更新烘焙性能和精度门禁，见 DR-003、DR-005、DR-006）
-- [x] **Step 4（Day 4）**：LMT 电影色彩科学四件套与可插拔 ODT 模块 (**开发与三模式门禁验证闭环，2026-12-01**)
+- [x] **Step 4（Day 4）**：LMT 电影色彩科学四件套与可插拔 ODT 模块 (**开发、红蓝两轮对抗收口与三模式门禁验证闭环，2026-12-01，见 DR-007、DR-008**)
 - [ ] **Step 5（Day 5）**：7 步静态管线折叠烘焙器、极速 SIMD/预计算优化与全门禁验收
 
 ---
@@ -123,8 +123,14 @@
 | 夹心式肤色保护连续性与对抗门禁 | C1 连续无跳变，$L_{\text{prot}}\equiv L_{\text{look}}$ | 0°~360° $L$ 漂移 $0$；$C_{\text{look}}=10^{-4}$ 跳变 $5.42\times 10^{-8}$；120° 满血保色 `0.0900`；180° 反相最大步差 $3.93\times 10^{-5}$ | PASS ✅ |
 | H-K 密度 & 可插拔 ODT | 域内无损、域外保色相、代数精度 $<10^{-6}$ | 代数 H-K 对撞 double 误差 $1.29\times 10^{-7}$；V-Log 中灰 $0.423311$ | PASS ✅ |
 | NaN/Inf 混沌防御 & 头文件纯净度 | 0 NaN 泄漏 / 0 平台头文件 | 全部输出有限；`cpp/color/` 零 NDK/EGL/GLES/Vulkan/hilog 引用 | PASS ✅ |
-| 构建（Debug / Release-LTO / ASan） | 0 告警、0 错误 | Windows MSVC 下三模式各通过全部 6 个测试套件，ASan 0 报告 | PASS ✅ |
-| 33³ LMT+ODT 直算基准 (Step 5 提示) | Step 5 需 $< 1.2$ ms | 消除 Step 4 三角/`pow`/`exp` 后从 $7.280$ ms 降至 **$5.577$ ms**（剩余主要为逐点 `Rec709Oetf` 的 `std::pow`，待 Step 5 3KB L1 正逆查表消灭） | 待 Step 5 优化 |
+| 构建（Debug / Release-LTO / ASan） | 0 告警、0 错误 | Windows MSVC 下三模式（含 `RelWithDebInfo+ASan`）各通过全部 6 个测试套件，ASan 0 报告 | PASS ✅ |
+| 33³ LMT+ODT 直算基准 (Step 5 提示) | Step 5 需 $< 1.2$ ms | 消除 Step 4 三角/`pow`/`exp` 后从 $7.280$ ms 降至 **$5.284$ ms**（剩余主要为逐点 `Rec709Oetf` 的 `std::pow`，待 Step 5 3KB L1 正逆查表消灭） | 待 Step 5 优化 |
+
+> **Step 4 红蓝两轮对抗收口记录（2026-12-01，见 [DECISIONS.md DR-008](doc/DECISIONS.md)）**：
+> - **F02（跨品牌 Base LUT 相机色域契约）**：`lut_types.h` 新增 `CameraGamutId`、`GamutDetectSource` 与 `base_input_gamut_override`；`mobius_align` 补齐显式色域关键词（含 `S-Gamut3.Cine`/`S-Gamut3`/`F-Gamut C`/`AWG3`/`AWG4`/`D-Gamut`/`BT.2020`）与曲线默认假设标记；`cst_transform` 补齐 CIE D65 相机色域矩阵与官方负线性值 toe 语义；`color_science` 新增 `ComputeBaseLogLookupCoordinate` 并在 Gate 8 对撞 10 套独立 CIE xy oracle（最差坐标误差 $3.49\times 10^{-8} < 10^{-5}$，`SG3.Cine` vs `SG3` 差 `0.0334`）。
+> - **F01 + O05（V2.0 HDR 语义闭环 & BT.2020 压缩）**：解耦 `lin709_ref` 与 `has_valid_look` / `base_opacity=0`，新增 `IsRecipeCombinationSupported` 明确 V1.0 下 HDR 模式不支持直挂显示域 `[0,1]` Rec.709 Base/Look LUT；新增 `GamutCompressConstantHue2020`，Gate 9 验证 HDR 不透明度扫描偏差为 `0.00`、越界色点沿 BT.2020 等亮度射线压缩（`dY=3.73e-9`）。
+> - **F03 & 门禁加固**：统一肤色保护窗与轻柔软肩为 $C^1$ 口径，同步更新 `color_science.h` 与 M1 指导书，并在 `G5.6` 增加步长减半归一化单侧一阶导数收敛检验；修正 `FastSincFromSq` 与 `GamutCompressConstantHue709` 注释及低层算子前置域说明；`test_idt_scene_linearization.cpp` 补全跨编译器 ASan 宏检测（`__SANITIZE_ADDRESS__` / `__has_feature(address_sanitizer)`）。
+> - **登记为 Step 5 / M0 独立验证项**：Base/Look LUT 输出解码传函（`Rec709InverseOetf` vs 显示参考 `BT.1886 2.4`）需保持唯一统一线性光定义，待 Step 5 真实 24 色卡与人像基线测试核验。
 
 ---
 

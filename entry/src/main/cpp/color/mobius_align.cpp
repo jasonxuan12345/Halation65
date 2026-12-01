@@ -117,6 +117,162 @@ KnownLogCurveId DetectKnownLogCurveId(const std::string& header_and_name_lower) 
     return entry != nullptr ? entry->curve_id : KnownLogCurveId::kUnknownWild;
 }
 
+CameraGamutId DefaultCameraGamutForCurve(KnownLogCurveId curve_id) noexcept {
+    switch (curve_id) {
+        case KnownLogCurveId::kPanasonicVLog: return CameraGamutId::kVGamut;
+        case KnownLogCurveId::kSonySLog3:     return CameraGamutId::kSGamut3Cine;
+        case KnownLogCurveId::kSonySLog2:     return CameraGamutId::kSGamut3;
+        case KnownLogCurveId::kFujiFLog2:
+        case KnownLogCurveId::kFujiFLog:      return CameraGamutId::kBt2020;
+        case KnownLogCurveId::kArriLogC4:     return CameraGamutId::kArriWideGamut4;
+        case KnownLogCurveId::kArriLogC3:     return CameraGamutId::kArriWideGamut3;
+        case KnownLogCurveId::kAppleLog:
+        case KnownLogCurveId::kNikonNLog:     return CameraGamutId::kBt2020;
+        case KnownLogCurveId::kDjiDLog:       return CameraGamutId::kDGamut;
+        case KnownLogCurveId::kUnknownWild:
+        default:                              return CameraGamutId::kAutoOrUnknown;
+    }
+}
+
+CameraGamutId DetectCameraGamutId(
+    const std::string& header_and_name_lower,
+    KnownLogCurveId curve_id,
+    GamutDetectSource* out_source) noexcept {
+    struct GamutKeywordEntry {
+        const char* keyword;
+        CameraGamutId gamut_id;
+    };
+    static constexpr GamutKeywordEntry kCameraGamutTable[] = {
+        // S-Gamut3.Cine 必须在 S-Gamut3 / S-Gamut 之前（同位置最长优先）
+        {"s-gamut3.cine",    CameraGamutId::kSGamut3Cine},
+        {"sgamut3.cine",     CameraGamutId::kSGamut3Cine},
+        {"s_gamut3_cine",    CameraGamutId::kSGamut3Cine},
+        {"s-gamut3-cine",    CameraGamutId::kSGamut3Cine},
+        {"sgamut3cine",      CameraGamutId::kSGamut3Cine},
+        {"s-gamut3 cine",    CameraGamutId::kSGamut3Cine},
+        {"sgamut3 cine",     CameraGamutId::kSGamut3Cine},
+        {"sg3.cine",         CameraGamutId::kSGamut3Cine},
+        {"sg3cine",          CameraGamutId::kSGamut3Cine},
+
+        {"s-gamut3",         CameraGamutId::kSGamut3},
+        {"s_gamut3",         CameraGamutId::kSGamut3},
+        {"sgamut3",          CameraGamutId::kSGamut3},
+        {"s-gamut",          CameraGamutId::kSGamut3},
+        {"s_gamut",          CameraGamutId::kSGamut3},
+        {"sgamut",           CameraGamutId::kSGamut3},
+
+        {"v-gamut",          CameraGamutId::kVGamut},
+        {"v_gamut",          CameraGamutId::kVGamut},
+        {"vgamut",           CameraGamutId::kVGamut},
+
+        // F-Gamut C 与 F-Log2 C 必须在 F-Gamut / F-Log2 之前
+        {"f-gamut c",        CameraGamutId::kFGamutC},
+        {"f-gamut_c",        CameraGamutId::kFGamutC},
+        {"f-gamut-c",        CameraGamutId::kFGamutC},
+        {"fgamutc",          CameraGamutId::kFGamutC},
+        {"fgamut c",         CameraGamutId::kFGamutC},
+        {"fgamut_c",         CameraGamutId::kFGamutC},
+        {"f_gamut_c",        CameraGamutId::kFGamutC},
+        {"f-log2 c",         CameraGamutId::kFGamutC},
+        {"f-log2c",          CameraGamutId::kFGamutC},
+        {"flog2c",           CameraGamutId::kFGamutC},
+        {"f_log2_c",         CameraGamutId::kFGamutC},
+        {"f_log2c",          CameraGamutId::kFGamutC},
+
+        {"f-gamut",          CameraGamutId::kBt2020},
+        {"f_gamut",          CameraGamutId::kBt2020},
+        {"fgamut",           CameraGamutId::kBt2020},
+        {"bt.2020",          CameraGamutId::kBt2020},
+        {"bt2020",           CameraGamutId::kBt2020},
+        {"bt_2020",          CameraGamutId::kBt2020},
+        {"rec.2020",         CameraGamutId::kBt2020},
+        {"rec2020",          CameraGamutId::kBt2020},
+        {"rec_2020",         CameraGamutId::kBt2020},
+        {"n-gamut",          CameraGamutId::kBt2020},
+        {"ngamut",           CameraGamutId::kBt2020},
+
+        {"arri wide gamut 4", CameraGamutId::kArriWideGamut4},
+        {"arri_wide_gamut_4", CameraGamutId::kArriWideGamut4},
+        {"awg4",              CameraGamutId::kArriWideGamut4},
+        {"wide gamut 4",      CameraGamutId::kArriWideGamut4},
+
+        {"arri wide gamut 3", CameraGamutId::kArriWideGamut3},
+        {"arri_wide_gamut_3", CameraGamutId::kArriWideGamut3},
+        {"awg3",              CameraGamutId::kArriWideGamut3},
+        {"arri wide gamut",   CameraGamutId::kArriWideGamut3},
+        {"awg",               CameraGamutId::kArriWideGamut3},
+
+        {"d-gamut",          CameraGamutId::kDGamut},
+        {"d_gamut",          CameraGamutId::kDGamut},
+        {"dgamut",           CameraGamutId::kDGamut},
+    };
+
+    const GamutKeywordEntry* best = nullptr;
+    size_t best_pos = std::string::npos;
+    size_t best_len = 0u;
+    for (const GamutKeywordEntry& entry : kCameraGamutTable) {
+        const size_t pos = FindBoundedKeywordPos(header_and_name_lower, entry.keyword);
+        if (pos == std::string::npos || pos > best_pos) {
+            continue;
+        }
+        const size_t len = std::strlen(entry.keyword);
+        if (pos < best_pos || len > best_len) {
+            best = &entry;
+            best_pos = pos;
+            best_len = len;
+        }
+    }
+
+    if (best != nullptr) {
+        if (out_source != nullptr) {
+            *out_source = GamutDetectSource::kExplicitKeyword;
+        }
+        return best->gamut_id;
+    }
+
+    const CameraGamutId assumed = DefaultCameraGamutForCurve(curve_id);
+    if (assumed != CameraGamutId::kAutoOrUnknown) {
+        if (out_source != nullptr) {
+            *out_source = GamutDetectSource::kCurveDefaultAssumption;
+        }
+        return assumed;
+    }
+
+    if (out_source != nullptr) {
+        *out_source = GamutDetectSource::kUnknownFallback;
+    }
+    return CameraGamutId::kAutoOrUnknown;
+}
+
+CameraGamutId ResolveBaseLutInputGamut(
+    const ParsedCubeLut& base_lut,
+    CameraGamutId override_gamut,
+    GamutDetectSource* out_source) noexcept {
+    if (override_gamut != CameraGamutId::kAutoOrUnknown) {
+        if (out_source != nullptr) {
+            *out_source = GamutDetectSource::kUserOverride;
+        }
+        return override_gamut;
+    }
+    if (base_lut.detected_input_gamut != CameraGamutId::kAutoOrUnknown) {
+        if (out_source != nullptr) {
+            *out_source = base_lut.detected_gamut_source;
+        }
+        return base_lut.detected_input_gamut;
+    }
+    const CameraGamutId assumed = DefaultCameraGamutForCurve(base_lut.detected_curve_id);
+    if (assumed != CameraGamutId::kAutoOrUnknown) {
+        if (out_source != nullptr) {
+            *out_source = GamutDetectSource::kCurveDefaultAssumption;
+        }
+        return assumed;
+    }
+    if (out_source != nullptr) {
+        *out_source = GamutDetectSource::kUnknownFallback;
+    }
+    return CameraGamutId::kVGamut;
+}
+
 bool HasReverse709ToLogMarker(const std::string& text) noexcept {
     static constexpr const char* kReversePatterns[] = {
         "709 to ", "709_to_", "709-to-", "709to",
