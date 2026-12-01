@@ -1,5 +1,6 @@
 #include "cube_parser.h"
 
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -76,24 +77,31 @@ TokenParseResult ParseFloatToken(const char* begin, const char* end, float& out_
     if (len == 0u || len >= 64u) {
         return TokenParseResult::kBadToken;
     }
-    char buf[64];
-    for (size_t i = 0u; i < len; ++i) {
-        buf[i] = begin[i];
-    }
-    buf[len] = '\0';
 
-    // 拒绝十六进制字面量（strtof 会静默接受 0x1A）
-    const char* cursor = buf;
-    if (*cursor == '+' || *cursor == '-') {
+    const char* cursor = begin;
+    // std::from_chars 规范不允许前导 '+'，兼容带正号写法（如 +0.500000）
+    if (*cursor == '+') {
         ++cursor;
+        if (cursor == end || *cursor == '-' || *cursor == '+') {
+            return TokenParseResult::kBadToken;
+        }
     }
-    if (cursor[0] == '0' && (cursor[1] == 'x' || cursor[1] == 'X')) {
+
+    // 显式拒绝十六进制字面量（如 0xFF / -0x1A）
+    const char* hex_check = (*cursor == '-') ? (cursor + 1) : cursor;
+    if (static_cast<size_t>(end - hex_check) >= 2u
+        && hex_check[0] == '0' && (hex_check[1] == 'x' || hex_check[1] == 'X')) {
         return TokenParseResult::kBadToken;
     }
 
-    char* parse_end = nullptr;
-    const float value = strtof(buf, &parse_end);
-    if (parse_end == buf || *parse_end != '\0') {
+    float value = 0.0f;
+    const std::from_chars_result res =
+        std::from_chars(cursor, end, value, std::chars_format::general);
+    if (res.ec == std::errc::result_out_of_range) {
+        // 超出 float 表示上界溢出的极大有限字面量（如 1e99）按非有限或异常 token 拦截
+        return TokenParseResult::kNotFinite;
+    }
+    if (res.ec != std::errc() || res.ptr != end) {
         return TokenParseResult::kBadToken;
     }
     if (!std::isfinite(value)) {
@@ -142,6 +150,45 @@ bool TokenEqualsLower(const char* token, size_t len, const char* lower_keyword) 
         }
     }
     return lower_keyword[i] == '\0';
+}
+
+bool ParseInputRangeLine(const char* line_begin, const char* line_end,
+                         Vec3f& out_min, Vec3f& out_max) noexcept {
+    const char* token_starts[4];
+    size_t token_lengths[4];
+    const size_t count = SplitTokens(line_begin, line_end, token_starts, token_lengths, 4u);
+    if (count != 3u) {
+        return false;
+    }
+    float vmin = 0.0f;
+    float vmax = 0.0f;
+    if (ParseFloatToken(token_starts[1], token_starts[1] + token_lengths[1], vmin)
+            != TokenParseResult::kOk
+        || ParseFloatToken(token_starts[2], token_starts[2] + token_lengths[2], vmax)
+            != TokenParseResult::kOk) {
+        return false;
+    }
+    out_min = Vec3f(vmin, vmin, vmin);
+    out_max = Vec3f(vmax, vmax, vmax);
+    return true;
+}
+
+bool HasReverse709ToLogMarker(const std::string& s) noexcept {
+    static constexpr const char* kReversePatterns[] = {
+        "709 to ", "709_to_", "709-to-", "709to",
+        "srgb to ", "srgb_to_", "srgb-to-"
+    };
+    for (const char* pat : kReversePatterns) {
+        const size_t p = s.find(pat);
+        if (p != std::string::npos) {
+            // 确认 "to" 之后确实跟了 log / vlog / slog / flog / logc / dlog / nlog
+            const size_t after = p + 4u;
+            if (s.find("log", after) != std::string::npos) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 /**
@@ -371,7 +418,7 @@ LutAnchorFeatures MeasureLutAnchors(const ParsedCubeLut& lut) noexcept {
 
     const Vec3f p_black = SampleLutTetrahedral(lut, Vec3f(0.0f, 0.0f, 0.0f));
     f.y_black_origin = luma(p_black);
-    f.y_vlog_pivot = luma(SampleLutTetrahedral(lut, Vec3f(0.421f, 0.421f, 0.421f)));
+    f.y_vlog_pivot = luma(SampleLutTetrahedral(lut, Vec3f(kVlogMidGreyStd, kVlogMidGreyStd, kVlogMidGreyStd)));
     f.y_709_pivot = luma(SampleLutTetrahedral(lut, Vec3f(0.409f, 0.409f, 0.409f)));
 
     const float y_mid_lo = luma(SampleLutTetrahedral(lut, Vec3f(0.30f, 0.30f, 0.30f)));
@@ -410,7 +457,7 @@ LutRoleType ClassifyLutRole5Anchor(
     const LutAnchorFeatures& features, const std::string& header_and_name_lower) noexcept {
     // 一级判决：官方 Log 关键词命中且无 "709 to " 逆向标识
     const bool keyword_hit = HeaderContainsKnownLogKeyword(header_and_name_lower);
-    const bool reverse_marker = header_and_name_lower.find("709 to ") != std::string::npos;
+    const bool reverse_marker = HasReverse709ToLogMarker(header_and_name_lower);
     if (keyword_hit && !reverse_marker) {
         return LutRoleType::kTechnicalBaseLog;
     }
@@ -531,8 +578,9 @@ CubeParseStatus ParseCubeFromBuffer(
         }
         if (TokenEqualsLower(token_starts[0], token_lengths[0], "lut_3d_size")
             && token_count >= 2u) {
-            if (size_declared) {
-                continue; // 宽容处理重复声明，保留首个
+            if (lut1d_size > 0u) {
+                failure = CubeParseStatus::kErrUnsupportedShaper;
+                break;
             }
             float parsed = 0.0f;
             if (ParseFloatToken(token_starts[1], token_starts[1] + token_lengths[1], parsed)
@@ -542,6 +590,13 @@ CubeParseStatus ParseCubeFromBuffer(
                 failure = CubeParseStatus::kErrSizeOutOfRange;
                 break;
             }
+            if (size_declared) {
+                if (lut3d_size != static_cast<uint32_t>(parsed)) {
+                    failure = CubeParseStatus::kErrBadToken;
+                    break;
+                }
+                continue;
+            }
             lut3d_size = static_cast<uint32_t>(parsed);
             size_declared = true;
             grid3d.reserve(static_cast<size_t>(lut3d_size) * lut3d_size * lut3d_size);
@@ -549,8 +604,9 @@ CubeParseStatus ParseCubeFromBuffer(
         }
         if (TokenEqualsLower(token_starts[0], token_lengths[0], "lut_1d_size")
             && token_count >= 2u) {
-            if (size_declared) {
-                continue;
+            if (lut3d_size > 0u) {
+                failure = CubeParseStatus::kErrUnsupportedShaper;
+                break;
             }
             float parsed = 0.0f;
             if (ParseFloatToken(token_starts[1], token_starts[1] + token_lengths[1], parsed)
@@ -560,9 +616,30 @@ CubeParseStatus ParseCubeFromBuffer(
                 failure = CubeParseStatus::kErrSizeOutOfRange;
                 break;
             }
+            if (size_declared) {
+                if (lut1d_size != static_cast<uint32_t>(parsed)) {
+                    failure = CubeParseStatus::kErrBadToken;
+                    break;
+                }
+                continue;
+            }
             lut1d_size = static_cast<uint32_t>(parsed);
             size_declared = true;
             table1d.reserve(lut1d_size);
+            continue;
+        }
+        if (TokenEqualsLower(token_starts[0], token_lengths[0], "lut_3d_input_range")
+            || TokenEqualsLower(token_starts[0], token_lengths[0], "lut_1d_input_range")) {
+            Vec3f rmin;
+            Vec3f rmax;
+            if (!ParseInputRangeLine(line_begin, line_end_ptr, rmin, rmax)) {
+                failure = CubeParseStatus::kErrBadToken;
+                break;
+            }
+            out_lut.domain_min = rmin;
+            out_lut.domain_max = rmax;
+            domain_min_seen = true;
+            domain_max_seen = true;
             continue;
         }
         if (TokenEqualsLower(token_starts[0], token_lengths[0], "lut_3d_input_size")

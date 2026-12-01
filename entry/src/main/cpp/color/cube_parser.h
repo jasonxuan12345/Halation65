@@ -32,7 +32,7 @@ const char* CubeParseStatusToString(CubeParseStatus status) noexcept;
  */
 struct LutAnchorFeatures {
     float y_black_origin = 0.0f;   ///< 锚 1: Y0 = Y(LUT(0,0,0)) 黑位原点亮度
-    float y_vlog_pivot = 0.0f;     ///< 锚 2a: Y(LUT(0.421)) V-Log 中灰输出
+    float y_vlog_pivot = 0.0f;     ///< 锚 2a: Y(LUT(0.4233)) V-Log 中灰输出
     float y_709_pivot = 0.0f;      ///< 锚 2b: Y(LUT(0.409)) Rec.709 中灰输出
     float gain_mid = 0.0f;         ///< 锚 3: 中间调对比度增益斜率 G_mid
     float gain_highlight = 0.0f;   ///< 锚 4: 高光肩部滚降压缩比 G_hi

@@ -26,19 +26,20 @@ inline constexpr float kPivotClampMax = 0.52f;
 struct KnownLogPivotEntry {
     const char* keyword;
     float pivot;
+    bool ambiguous_vlog_token; ///< true 仅用于无连字符 "vlog"，需排除 vlogger 且校验相机上下文或词边界
 };
 
 inline constexpr KnownLogPivotEntry kKnownLogPivotTable[] = {
-    {"v-log", 0.4233f},     {"vlog", 0.4233f},
-    {"s-log3", 0.410f},     {"slog3", 0.410f},
-    {"s-log2", 0.320f},     {"slog2", 0.320f},
-    {"f-log2", 0.390f},     {"flog2", 0.390f},
-    {"f-log", 0.459f},      {"flog", 0.459f},
-    {"logc4", 0.278f},
-    {"logc3", 0.391f},      {"logc", 0.391f},
-    {"apple log", 0.480f},  {"apple_log", 0.480f},  {"applelog", 0.480f},
-    {"d-log", 0.398f},      {"dlog", 0.398f},
-    {"n-log", 0.352f},      {"nlog", 0.352f},
+    {"v-log", 0.4233f, false},     {"vlog", 0.4233f, true},
+    {"s-log3", 0.4106f, false},    {"slog3", 0.4106f, false},
+    {"s-log2", 0.3200f, false},    {"slog2", 0.3200f, false},
+    {"f-log2", 0.3910f, false},    {"flog2", 0.3910f, false},
+    {"f-log", 0.4593f, false},     {"flog", 0.4593f, false},
+    {"logc4", 0.2784f, false},
+    {"logc3", 0.3910f, false},     {"logc", 0.3910f, false},
+    {"apple log", 0.4883f, false}, {"apple_log", 0.4883f, false}, {"applelog", 0.4883f, false},
+    {"d-log", 0.3852f, false},     {"dlog", 0.3852f, false},
+    {"n-log", 0.3637f, false},     {"nlog", 0.3637f, false},
 };
 
 /**
@@ -69,7 +70,7 @@ float DetectLogLutMidGreyPivot(const ParsedCubeLut& lut) noexcept;
 
 /**
  * @brief 一维 Möbius 有理自动对齐
- * 将标准 V-Log 信号（中灰 x_std = 0.4210）保端点（0->0, 1->1）严格单调映射至
+ * 将标准 V-Log 信号（中灰 x_std = 0.4233 (kVlogMidGreyStd)）保端点（0->0, 1->1）严格单调映射至
  * 目标 LUT 的中灰拐点 x_pivot：
  *   f(x) = a*x / (1 + (a-1)*x),  a = x_pivot*(1-x_std) / (x_std*(1-x_pivot))
  * @note x_pivot ≈ x_std（<1e-4）时直通返回，避免数值退化

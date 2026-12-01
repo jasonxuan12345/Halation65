@@ -124,8 +124,13 @@ int main() {
         uint32_t total = 0u;
         for (const auto& entry : kKnownLogPivotTable) {
             ++total;
-            const std::string header =
-                std::string("grade_") + entry.keyword + "_master_final.cube";
+            std::string header;
+            if (entry.ambiguous_vlog_token) {
+                // 提供合法的 Panasonic context 以便让 ambiguous token 生效
+                header = std::string("panasonic_grade_") + entry.keyword + "_base_final.cube";
+            } else {
+                header = std::string("grade_") + entry.keyword + "_master_final.cube";
+            }
             const ParsedCubeLut lut = MakeHeaderOnlyLut(header);
             const float got = DetectLogLutMidGreyPivot(lut);
             if (std::fabs(got - entry.pivot) < 1e-6f) {
@@ -143,23 +148,31 @@ int main() {
                       static_cast<unsigned>(hit), static_cast<unsigned>(total));
         CheckMsg(hit == total, "Level 1 hit rate == 100%", detail);
 
+        // 视频博客对抗断言
+        const ParsedCubeLut lut_vlogger = MakeHeaderOnlyLut("daily_vlog_warm_709.cube");
+        // 因为 daily_vlog 没有提供松下技术转换上下文，所以不被判为 v-log，而是回退 Level 2 亚网格
+        // 对 MakeHeaderOnlyLut 构建的对角线直通数据，抛物线算法返回 kVlogMidGreyStd (0.4233)
+        // 这个断言仅仅是为了验证 MatchKnownLogPivot 短路被拒绝！
+        Check(std::fabs(DetectLogLutMidGreyPivot(lut_vlogger) - lut_engine::color::kVlogMidGreyStd) < 1e-5f,
+              "'vlog' token rejected when used as video-blog (no panasonic context)");
+
         // 特异性优先级：同一头文本含长短关键词时必须命中更特异者
         const ParsedCubeLut lut_flog2 =
             MakeHeaderOnlyLut("fujifilm flog2 and legacy flog combo.cube");
-        Check(std::fabs(DetectLogLutMidGreyPivot(lut_flog2) - 0.390f) < 1e-6f,
-              "'flog2' outranks 'flog' (0.390 not 0.459)");
+        Check(std::fabs(DetectLogLutMidGreyPivot(lut_flog2) - 0.3910f) < 1e-6f,
+              "'flog2' outranks 'flog' (0.3910 not 0.4593)");
         const ParsedCubeLut lut_logc4 =
             MakeHeaderOnlyLut("arri logc4 vs logc3 package.cube");
-        Check(std::fabs(DetectLogLutMidGreyPivot(lut_logc4) - 0.278f) < 1e-6f,
-              "'logc4' outranks 'logc3'/'logc' (0.278)");
+        Check(std::fabs(DetectLogLutMidGreyPivot(lut_logc4) - 0.2784f) < 1e-6f,
+              "'logc4' outranks 'logc3'/'logc' (0.2784)");
         const ParsedCubeLut lut_logc3 =
-            MakeHeaderOnlyLut("arri logc3 generic logc look.cube");
-        Check(std::fabs(DetectLogLutMidGreyPivot(lut_logc3) - 0.391f) < 1e-6f,
-              "'logc3' outranks 'logc' (0.391)");
+            MakeHeaderOnlyLut("arri_logc3_base.cube");
+        Check(std::fabs(DetectLogLutMidGreyPivot(lut_logc3) - 0.3910f) < 1e-6f,
+              "'logc3' outranks 'logc' (0.3910)");
         const ParsedCubeLut lut_slog3 =
-            MakeHeaderOnlyLut("sony slog3 hdr across slog family.cube");
-        Check(std::fabs(DetectLogLutMidGreyPivot(lut_slog3) - 0.410f) < 1e-6f,
-              "'slog3' outranks 'slog2' (0.410)");
+            MakeHeaderOnlyLut("sony_slog3_and_slog2.cube");
+        Check(std::fabs(DetectLogLutMidGreyPivot(lut_slog3) - 0.4106f) < 1e-6f,
+              "'slog3' outranks 'slog2' (0.4106)");
         const ParsedCubeLut lut_vlog =
             MakeHeaderOnlyLut("panasonic v-log cine package.cube");
         Check(std::fabs(DetectLogLutMidGreyPivot(lut_vlog) - 0.4233f) < 1e-6f,

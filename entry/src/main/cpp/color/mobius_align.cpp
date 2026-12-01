@@ -4,13 +4,87 @@
 
 namespace lut_engine::color {
 
-bool HeaderContainsKnownLogKeyword(const std::string& header_and_name_lower) noexcept {
-    for (const KnownLogPivotEntry& entry : kKnownLogPivotTable) {
-        if (header_and_name_lower.find(entry.keyword) != std::string::npos) {
+namespace {
+
+inline bool IsAsciiAlpha(char c) noexcept {
+    return (c >= 'a' && c <= 'z');
+}
+
+inline bool IsAsciiAlphaNum(char c) noexcept {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+}
+
+bool ContainsBoundedKeyword(const std::string& text, const char* kw) noexcept {
+    size_t kw_len = 0u;
+    while (kw[kw_len] != '\0') {
+        ++kw_len;
+    }
+    if (kw_len == 0u || text.size() < kw_len) {
+        return false;
+    }
+    const bool check_left = IsAsciiAlphaNum(kw[0]);
+    const bool check_right = IsAsciiAlphaNum(kw[kw_len - 1u]);
+
+    size_t pos = text.find(kw, 0u);
+    while (pos != std::string::npos) {
+        const bool left_ok = !check_left || pos == 0u || !IsAsciiAlpha(text[pos - 1u]);
+        const size_t end = pos + kw_len;
+        const bool right_ok = !check_right || end >= text.size() || !IsAsciiAlphaNum(text[end]);
+        if (left_ok && right_ok) {
+            return true;
+        }
+        pos = text.find(kw, pos + 1u);
+    }
+    return false;
+}
+
+bool HasPanasonicVlogContext(const std::string& text) noexcept {
+    // 明确的视频博客生活化命名特征直接否决关键词短路（交由物理曲线特征裁决）
+    static constexpr const char* kVideoBlogRejectors[] = {
+        "vlogger", "vlogging", "daily", "travel", "lifestyle", "youtube", "tiktok", " aesthetic"
+    };
+    for (const char* rej : kVideoBlogRejectors) {
+        if (text.find(rej) != std::string::npos) {
+            return false;
+        }
+    }
+
+    // 明确的松下硬件/色彩科学转换上下文特征
+    static constexpr const char* kPanasonicIndicators[] = {
+        "panasonic", "lumix", "v-gamut", "vgamut", "varicam", "eva1",
+        "gh5", "gh6", "gh7", "s1h", "s1r", "s5", "s9",
+        "to 709", "to_709", "to-709", "to rec709", "to_rec709", "to-rec709",
+        "to rec.709", "to bt709", "to bt.709",
+        "vlog to", "vlog_to", "vlog-to",
+        "base", "technical", "conversion", "transform", "cst"
+    };
+    for (const char* ind : kPanasonicIndicators) {
+        if (text.find(ind) != std::string::npos) {
             return true;
         }
     }
     return false;
+}
+
+bool MatchKnownLogPivot(const std::string& header_and_name_lower, float& out_pivot) noexcept {
+    for (const KnownLogPivotEntry& entry : kKnownLogPivotTable) {
+        if (!ContainsBoundedKeyword(header_and_name_lower, entry.keyword)) {
+            continue;
+        }
+        if (entry.ambiguous_vlog_token && !HasPanasonicVlogContext(header_and_name_lower)) {
+            continue;
+        }
+        out_pivot = entry.pivot;
+        return true;
+    }
+    return false;
+}
+
+} // namespace
+
+bool HeaderContainsKnownLogKeyword(const std::string& header_and_name_lower) noexcept {
+    float dummy_pivot = 0.0f;
+    return MatchKnownLogPivot(header_and_name_lower, dummy_pivot);
 }
 
 float DetectPivotBySubgridParabola(const ParsedCubeLut& lut) noexcept {
@@ -76,10 +150,9 @@ float DetectPivotBySubgridParabola(const ParsedCubeLut& lut) noexcept {
 
 float DetectLogLutMidGreyPivot(const ParsedCubeLut& lut) noexcept {
     // Level 1: 官方标准表优先（高特异性关键词在前，详见 kKnownLogPivotTable 注释红线）
-    for (const KnownLogPivotEntry& entry : kKnownLogPivotTable) {
-        if (lut.header_and_name_lower.find(entry.keyword) != std::string::npos) {
-            return entry.pivot;
-        }
+    float matched_pivot = 0.0f;
+    if (MatchKnownLogPivot(lut.header_and_name_lower, matched_pivot)) {
+        return matched_pivot;
     }
     // Level 2: 野生无标识回退 -> 亚网格抛物线
     return DetectPivotBySubgridParabola(lut);

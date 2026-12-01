@@ -1,4 +1,4 @@
-# Halation65 项目开发与问题跟踪清单 (Tracking List)
+﻿# Halation65 项目开发与问题跟踪清单 (Tracking List)
 
 > **版本**：v1.5 (Step 3 IDT 双路径 / V-Log / OKLab 开发完成；V-Log 锚点与软膝域两项规格现实化修正 DR-002/DR-003)  
 > **基准文档**：`doc/节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md`  
@@ -167,11 +167,9 @@
 - **状态**：`CLOSED (IMPLEMENTED_AND_TESTED)` (2026-11-30)
 - **履行证据**：`cube_parser.cpp` 在 DOMAIN 解析后显式调用 `UpdateDomainInvSpan()`；`test_cube_5anchor_sniffer.cpp` Gate 5 验证单值/三值两种写法下 `domain_inv_span` 数值正确、`has_custom_domain` 置位、且非默认域采样经 Step 1 恒等 LUT 压测确认零除法快路径精度（5.96e-08）。
 
-### ISSUE-M1-06: [跟踪/设计保留] strtof locale 依赖与 std::from_chars 现代化迁移选项
-- **类型**：已知设计取舍记录 (Accepted Trade-off / Tech Debt)
-- **背景**：Step 2 专家评审（三.4 R3）指出：`ParseFloatToken` 采用的 `strtof` 尊重当前 C locale 的十进制分隔符。若宿主进程（HarmonyOS 应用框架或测试环境）执行过 `setlocale(LC_ALL, "")` 且区域设置为逗号小数点（德/法/俄等），全部 `.cube` 数值解析将静默错乱。指导书 Step 2 §3 原文指定 strtof，当前按规格保留。
-- **风险特征**：静默失败（不崩溃、不报错、数值被截断在首个分隔符处）→ 触发时表现为解析错误码或 LUT 数据污染，难定位。
-- **现代化选项**：C++17 `std::from_chars` 浮点重载——locale 无关、无 errno、直接在 token 内存跨度解析（可删除 64 字节栈拷贝，解析提速约 2~3×）。MSVC 14.51 / NDK clang / GCC 11+ 均支持，满足零平台依赖红线。
-- **状态**：`TRACKED_AS_ACCEPTED` (2026-11-30，用户决策保留 strtof)
-- **重审触发条件**：① 真机或 CI 出现 locale 相关解析异常；② 接入多区域海外市场前；③ Step 5 烘焙器需解析大规模外部数值文本时。满足任一条件即评估迁移 `std::from_chars`，改动面限定在 `ParseFloatToken` 单函数。
-- **缓解现状**：HarmonyOS NDK 进程默认 C locale 为 "C"（小数点），当前无触发路径；解析器对错乱数值会经 `kErrBadToken`（全 token 消耗校验）兜底拒绝，不会静默产出坏 LUT。
+### ISSUE-M1-06: [已履约] strtof locale 依赖与 std::from_chars 现代化迁移
+- **类型**：已知设计取舍闭环 (Resolved Trade-off)
+- **背景**：Step 2 专家评审指出，原 ParseFloatToken 采用 strtof 直接受当前宿主 C locale 的十进制分隔符影响。若宿主进程（如 HarmonyOS 或测试端）曾执行 setlocale 到德法区域，会静默导致 .cube 小数点误判解析失败。
+- **现代化选项**：C++17 std::from_chars 浮点重载——locale 无关、非抛出式零拷贝（删除 64 字节栈拷贝，提速 2~3 倍）。
+- **状态**：CLOSED (IMPLEMENTED_AND_TESTED) (2026-12-01)
+- **履约记录**：R2 深度加固补丁中，已将 ParseFloatToken 完整迁移至 <charconv> 的 std::from_chars；test_cube_5anchor_sniffer.cpp Gate 9 专项测试局部注入 de_DE.UTF-8 验证 100% 免疫 locale 污染并支持合法带正号浮点数。

@@ -15,6 +15,7 @@
 #include "cube_parser.h"
 #include "tetrahedral_ref.h"
 
+#include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -268,38 +269,38 @@ int main() {
         // 10 大官方品牌（关键词命中 -> Technical + 表内精确 pivot）
         const CorpusItem corpus[] = {
             {"Panasonic_V-Log_VGamut_Base.cube",
-             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.421f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
+             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.4233f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
              LutRoleType::kTechnicalBaseLog, 0.4233f},
             {"Sony_SLog3_SGamut3Cine.cube",
-             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.410f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
-             LutRoleType::kTechnicalBaseLog, 0.410f},
+             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.4106f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
+             LutRoleType::kTechnicalBaseLog, 0.4106f},
             {"Sony_SLog2_Legacy.cube",
-             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.320f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
-             LutRoleType::kTechnicalBaseLog, 0.320f},
+             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.3200f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
+             LutRoleType::kTechnicalBaseLog, 0.3200f},
             {"Fujifilm_FLog2_WhiteClip.cube",
-             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.390f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
-             LutRoleType::kTechnicalBaseLog, 0.390f},
+             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.3910f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
+             LutRoleType::kTechnicalBaseLog, 0.3910f},
             {"Fuji_FLog_Standard.cube",
-             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.459f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
-             LutRoleType::kTechnicalBaseLog, 0.459f},
+             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.4593f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
+             LutRoleType::kTechnicalBaseLog, 0.4593f},
             {"ARRI_LogC4_Alexa35.cube",
-             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.278f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
-             LutRoleType::kTechnicalBaseLog, 0.278f},
+             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.2784f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
+             LutRoleType::kTechnicalBaseLog, 0.2784f},
             {"ARRI_LogC3_AlexaMini.cube",
-             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.391f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
-             LutRoleType::kTechnicalBaseLog, 0.391f},
+             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.3910f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
+             LutRoleType::kTechnicalBaseLog, 0.3910f},
             {"AppleLog_iPhone_Academy.cube",
-             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.480f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
-             LutRoleType::kTechnicalBaseLog, 0.480f},
+             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.4883f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
+             LutRoleType::kTechnicalBaseLog, 0.4883f},
             {"DJI_DLog_Mavic3.cube",
-             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.398f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
-             LutRoleType::kTechnicalBaseLog, 0.398f},
+             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.3852f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
+             LutRoleType::kTechnicalBaseLog, 0.3852f},
             {"Nikon_NLog_Z9.cube",
-             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.352f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
-             LutRoleType::kTechnicalBaseLog, 0.352f},
+             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.3637f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
+             LutRoleType::kTechnicalBaseLog, 0.3637f},
             // 无名技术 LUT（三特征联合判决路径；pivot 走 Level 2 自由探测）
             {"archive_transfer_curve.cube",
-             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.421f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
+             [](const Vec3f& c) noexcept { LogRenderCurve cur(0.4233f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
              LutRoleType::kTechnicalBaseLog, -1.0f},
             // 创意 Look 组
             {"FadedKodak_LiftedBlacks.cube",
@@ -443,7 +444,7 @@ int main() {
         const CubeParseStatus st = ParseText(text, "transfer_curve_A.cube", lut);
         CheckMsg(st == CubeParseStatus::kOk
                  && lut.detected_role == LutRoleType::kTechnicalBaseLog
-                 && std::fabs(lut.detected_mid_grey_pivot - 0.390f) < 1e-6f,
+                 && std::fabs(lut.detected_mid_grey_pivot - 0.3910f) < 1e-6f,
                  "TITLE keyword hit + flog2 before flog priority",
                  CubeParseStatusToString(st));
 
@@ -572,7 +573,7 @@ int main() {
                 opt.title = "Sony S-Log3 Base";
                 const std::string text = MakeCubeText(
                     33u,
-                    [](const Vec3f& c) noexcept { LogRenderCurve cur(0.410f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
+                    [](const Vec3f& c) noexcept { LogRenderCurve cur(0.4106f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); },
                     opt);
                 std::fwrite(text.data(), 1u, text.size(), f);
                 std::fclose(f);
@@ -582,7 +583,7 @@ int main() {
         const CubeParseStatus st = ParseCubeFromFile(tmp_path, lut);
         const bool pass = st == CubeParseStatus::kOk
             && lut.detected_role == LutRoleType::kTechnicalBaseLog
-            && std::fabs(lut.detected_mid_grey_pivot - 0.410f) < 1e-6f
+            && std::fabs(lut.detected_mid_grey_pivot - 0.4106f) < 1e-6f
             && lut.header_and_name_lower.find("halation65_tmp_corpus.cube") != std::string::npos;
         CheckMsg(pass, "file parse + basename fingerprint + slog3 pivot",
                  CubeParseStatusToString(st));
@@ -602,7 +603,7 @@ int main() {
     std::printf("[Gate 7] Anchor feature spot checks\n");
     {
         const ParsedCubeLut tech = BuildLut(
-            33u, [](const Vec3f& c) noexcept { LogRenderCurve cur(0.421f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); });
+            33u, [](const Vec3f& c) noexcept { LogRenderCurve cur(0.4233f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); });
         const LutAnchorFeatures ft = MeasureLutAnchors(tech);
         char detail[192];
         std::snprintf(detail, sizeof(detail),
@@ -669,7 +670,7 @@ int main() {
         const CubeParseStatus st_u8 = ParseText(utf8_bom, "bom_u8.cube", lut_u8);
         CheckMsg(st_u8 == CubeParseStatus::kOk && lut_u8.dimension == 5u
                  && lut_u8.detected_role == LutRoleType::kTechnicalBaseLog
-                 && std::fabs(lut_u8.detected_mid_grey_pivot - 0.410f) < 1e-6f,
+                 && std::fabs(lut_u8.detected_mid_grey_pivot - 0.4106f) < 1e-6f,
                  "UTF-8 BOM stripped and parsed",
                  CubeParseStatusToString(st_u8));
 
@@ -678,7 +679,7 @@ int main() {
         ParsedCubeLut lut_le;
         const CubeParseStatus st_le = ParseText(utf16le, "bom_le.cube", lut_le);
         CheckMsg(st_le == CubeParseStatus::kOk && lut_le.dimension == 5u
-                 && std::fabs(lut_le.detected_mid_grey_pivot - 0.410f) < 1e-6f,
+                 && std::fabs(lut_le.detected_mid_grey_pivot - 0.4106f) < 1e-6f,
                  "UTF-16LE BOM transcoded and parsed",
                  CubeParseStatusToString(st_le));
 
@@ -708,9 +709,79 @@ int main() {
         const CubeParseStatus st_cn = ParseText(utf16_cn, "nonascii_title.cube", lut_cn);
         CheckMsg(st_cn == CubeParseStatus::kOk
                  && lut_cn.detected_role == LutRoleType::kTechnicalBaseLog
-                 && std::fabs(lut_cn.detected_mid_grey_pivot - 0.410f) < 1e-6f,
+                 && std::fabs(lut_cn.detected_mid_grey_pivot - 0.4106f) < 1e-6f,
                  "non-ASCII UTF-16 TITLE survives, ASCII keyword still hits",
                  CubeParseStatusToString(st_cn));
+    }
+
+    // ---------------------------------------------------------------
+    // [Gate 9] 专项防回归 (R2 深度加固补丁验证)
+    // ---------------------------------------------------------------
+    std::printf("[Gate 9] R2 Deep Hardening Regression Prevention\n");
+    {
+        CubeTextOptions empty_opt;
+        // 1. 视频博客防误判
+        const std::string text_vlog1 = MakeCubeText(
+            5u, [](const Vec3f& c) noexcept { return WrapChannel(CurveFadedLift, c); }, empty_opt);
+        ParsedCubeLut lut_vlog1;
+        ParseText(text_vlog1, "daily_vlog_warm_709.cube", lut_vlog1);
+        Check(lut_vlog1.detected_role == LutRoleType::kCreativeLook709, "daily vlog naming rejected (faded lift)");
+
+        const std::string text_vlog2 = MakeCubeText(5u, GridTealOrange, empty_opt);
+        ParsedCubeLut lut_vlog2;
+        ParseText(text_vlog2, "travel_vlogger_aesthetic.cube", lut_vlog2);
+        Check(lut_vlog2.detected_role == LutRoleType::kCreativeLook709, "travel vlogger naming rejected (teal orange)");
+
+        const std::string text_vlog3 = MakeCubeText(
+            5u, [](const Vec3f& c) noexcept { LogRenderCurve cur(0.4233f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); }, empty_opt);
+        ParsedCubeLut lut_vlog3;
+        ParseText(text_vlog3, "Panasonic_Lumix_S9_vlog_base.cube", lut_vlog3);
+        Check(lut_vlog3.detected_role == LutRoleType::kTechnicalBaseLog &&
+              std::fabs(lut_vlog3.detected_mid_grey_pivot - 0.4233f) < 1e-6f, "genuine panasonic vlog naming accepted");
+
+        const std::string text_vlog4 = MakeCubeText(
+            33u, [](const Vec3f& c) noexcept { LogRenderCurve cur(0.4233f, 0.30f, 2.4f, 0.11f); return WrapChannel(cur, c); }, empty_opt);
+        ParsedCubeLut lut_vlog4;
+        ParseText(text_vlog4, "vlog.cube", lut_vlog4); // word token matched, but context rejected, falls back to physics
+        Check(lut_vlog4.detected_role == LutRoleType::kTechnicalBaseLog &&
+              std::fabs(lut_vlog4.detected_mid_grey_pivot - 0.4233f) < 0.003f, "isolated vlog word falls back to physical physics classification");
+
+        // 2. 逆向标识全拦截
+        const char* rev_names[] = {"Rec709_to_SLog3_Encode.cube", "709-to-VLog.cube", "bt709toLogC3.cube"};
+        for (const char* rev_name : rev_names) {
+            const std::string text_rev = MakeCubeText(5u, GridTealOrange, empty_opt);
+            ParsedCubeLut lut_rev;
+            ParseText(text_rev, rev_name, lut_rev);
+            CheckMsg(lut_rev.detected_role == LutRoleType::kCreativeLook709, "reverse log maker rejected", rev_name);
+        }
+
+        // 3. DaVinci Resolve LUT_3D_INPUT_RANGE 兼容
+        const std::string text_davinci = "LUT_3D_INPUT_RANGE -0.5 1.5\r\nLUT_3D_SIZE 3\r\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n0 0 0\n0.5 0.5 0.5\n1 1 1\n";
+        ParsedCubeLut lut_davinci;
+        CubeParseStatus st_davinci = ParseText(text_davinci, "davinci.cube", lut_davinci);
+        Check(st_davinci == CubeParseStatus::kOk && lut_davinci.has_custom_domain &&
+              std::fabs(lut_davinci.domain_min.r + 0.5f) < 1e-6f &&
+              std::fabs(lut_davinci.domain_max.r - 1.5f) < 1e-6f &&
+              std::fabs(lut_davinci.domain_inv_span.r - 0.5f) < 1e-6f, "DaVinci LUT_3D_INPUT_RANGE supported");
+
+        // 4. 1D Shaper + 3D LUT 混合拦截
+        const std::string text_shaper = "LUT_1D_SIZE 4\r\nLUT_3D_SIZE 2\r\n";
+        ParsedCubeLut lut_shaper;
+        CubeParseStatus st_shaper = ParseText(text_shaper, "mixed.cube", lut_shaper);
+        Check(st_shaper == CubeParseStatus::kErrUnsupportedShaper && lut_shaper.dimension == 0u, "1D+3D mixed size declarations blocked");
+
+        // 5. 正号浮点数与 Locale 免疫
+        const std::string text_locale = "LUT_3D_SIZE 2\r\n+0.500000 +0.250000 -0.000000\r\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n";
+        const char* old_locale = std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
+        ParsedCubeLut lut_locale;
+        CubeParseStatus st_locale = ParseText(text_locale, "plus.cube", lut_locale);
+        if (old_locale) {
+            std::setlocale(LC_NUMERIC, "C");
+        }
+        Check(st_locale == CubeParseStatus::kOk &&
+              std::fabs(lut_locale.grid[0].r - 0.5f) < 1e-6f &&
+              std::fabs(lut_locale.grid[0].g - 0.25f) < 1e-6f &&
+              std::fabs(lut_locale.grid[0].b) < 1e-6f, "positive float parsed and locale immune (std::from_chars)");
     }
 
     std::printf("\n=== Verdict: %s (%d failed check(s)) ===\n",
