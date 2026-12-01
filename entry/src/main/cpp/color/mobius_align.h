@@ -19,9 +19,7 @@ inline constexpr float kPivotClampMax = 0.52f;
 /**
  * @brief 10 大官方相机 Log 关键词 -> 精确 18% 中灰锚点表
  *
- * 【扫描顺序红线】：必须按"高特异性优先"排列——
- * `slog3`/`slog2` 先于任何更短的 slog 前缀、`flog2` 必须先于 `flog`、
- * `logc4`/`logc3` 必须先于 `logc`，否则子串误命中将产生 0.04~0.11 的中灰错位。
+ * 选择最靠左的有界匹配。同一位置优先选择更长的关键词。
  */
 struct KnownLogPivotEntry {
     const char* keyword;
@@ -79,7 +77,7 @@ inline constexpr KnownLogPivotEntry kKnownLogPivotTable[] = {
 /**
  * @brief 判断头部文本是否命中 10 大官方 Log 输入关键词
  * @param header_and_name_lower 已全小写拼接的文件名 + TITLE + 注释文本
- * @return 命中返回 true（首个最长特异性关键词命中即返回）
+ * @return 存在合法匹配时返回 true
  */
 bool HeaderContainsKnownLogKeyword(const std::string& header_and_name_lower) noexcept;
 
@@ -89,6 +87,9 @@ bool HeaderContainsKnownLogKeyword(const std::string& header_and_name_lower) noe
  * @return 命中返回对应的 KnownLogCurveId，未命中返回 kUnknownWild
  */
 KnownLogCurveId DetectKnownLogCurveId(const std::string& header_and_name_lower) noexcept;
+
+/// 识别从 Rec.709、V709 或 sRGB 转向 Log 的标识。
+bool HasReverse709ToLogMarker(const std::string& header_and_name_lower) noexcept;
 
 /**
  * @brief Level 2：无标识野生 LUT 亚网格回退拐点探测
@@ -105,7 +106,7 @@ float DetectPivotBySubgridParabola(const ParsedCubeLut& lut) noexcept;
 /**
  * @brief 两级精密中灰拐点探测总入口
  * Level 1: 10 大官方标准表优先匹配（keyword -> 精确锚点）；
- * Level 2: 无标识时回退亚网格抛物线峰值搜索。
+ * Level 2: 无标识或检测到 709 转 Log 时回退亚网格抛物线峰值搜索。
  */
 float DetectLogLutMidGreyPivot(const ParsedCubeLut& lut) noexcept;
 

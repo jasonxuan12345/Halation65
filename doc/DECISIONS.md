@@ -238,3 +238,39 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
 - `tests/native_color_unit/test_vlog_oklab_bridge.cpp`
 - `tests/native_color_unit/test_cube_5anchor_sniffer.cpp`
 - `review/2026-12-01_M1-Step2-Step3-红队复审/M1-Step2-Step3-独立红队深度复审报告.md`
+
+---
+
+## DR-007: Step 4 红蓝对抗收敛（无三角 Sinc-SLERP 肤色保护、寄存器级 H-K 代数核、独立软肩基准）
+
+| 属性 | 内容 |
+| :--- | :--- |
+| **状态** | `ADOPTED`（已采纳） |
+| **日期** | 2026-12-01 |
+| **决策人** | 项目负责人（基于 Step 4 红蓝两轮对抗评审收敛定稿） |
+| **影响范围** | `entry/src/main/cpp/color/color_science.cpp`、`tests/native_color_unit/test_color_science_lmt_odt.cpp`；Step 5 加速与 M2 GPU 坐标契约 |
+
+### 1. 问题背景（Step 4 红蓝对抗 Review 发现）
+
+1. **夹心肤色保护拓扑断崖与三角函数开销**：初版在 `C_look = 1e-4` 处做直角坐标/极坐标硬切换（跨界跳变 `0.0456`），在 $|\Delta h| \to 180^\circ$ 存在极角符号翻转风险，且包含无效死分支 `cb < 1e-4f` 与 4 个 `libm` 三角函数（`atan2`/`cos`/`sin`）。
+2. **H-K 密度热循环超越函数开销**：逐点调用 `std::pow(C, 1.6f)` 与 `std::exp(-x)` 推高 33³ 耗时。
+3. **无 Base LUT 软肩混合语义与参数边界**：`ApplyGentleHighlightShoulder709` 需在极端高光段轻度向亮度轴收敛，同时避免将线性场景光起点 `0.75f` 错误耦合至 OKLab 感知域的 `highlight_knee_t (0.82f)`。
+
+### 2. 决策内容
+
+1. **无三角 Sinc-SLERP + 双平滑门控（`ApplySandwichSkinProtection`）**：
+   - 椭球色相过滤采用单位向量点积 + 四阶余弦逆级数代替 `atan2`；
+   - 基于 `(lab_look, lab_base)` 真实夹角 $\theta_{\text{blend}}$（由无分支 4 项 `FastAcos` 求得）执行三阶 `Sinc-SLERP`，在保持 `G5.1` $< 10^{-5}\text{ rad}$ 精度的同时消灭全部 `atan2`/`sin`/`cos`；
+   - 引入平滑门控 $\tau = \text{smoothstep}(0.002, 0.015, C_{\text{look}}) \cdot \text{smoothstep}(-0.95, -0.65, \cos\theta_{\text{blend}})$ 在低色度与反相退化区平滑过渡至直角坐标混合，在 $|\Delta h| \le 130.5^\circ$ 保持 $\tau_{\text{ang}} \equiv 1.0$ 满血保色度。
+2. **寄存器级 H-K 代数核（`ApplyHkSubtractiveDensity`）**：
+   - 利用 $C^{1.6} = c_{\text{sq}} \cdot (c_{\text{sq}})^{-1/5}$，以 `0x4c2e9800 - (bits * 0xCCCCCCCDull >> 34)` 魔数初值 + 2 次三阶 Halley 迭代求五次方根倒数，配合 Padé `[3/3]` 逼近 $\exp(-x)$（$x \le 0.75$），误差 $1.29 \times 10^{-7}$、零查表、零 `libm` 调用。
+3. **线性软肩独立性**：保持 `ApplyGentleHighlightShoulder709` 的线性起点 `0.75f` 与 OKLab `highlight_knee_t` 解耦，仅在 `peak > 0.75f` 压缩段施加随超额量平方渐进的 `0.16 * t_mild^2` 微弱向 $Y$ 收敛。
+4. **后续节点明确约定**：
+   - **Step 5（`lut_baker`）**：增加 `Rec709Oetf`（$x \ge 0.018$ 按 $\sqrt{x}$ 建 257 点 1KB 表）与 `Rec709InverseOetf`（$c > 0.081$ 建 513 点 2KB 表）L1 快表、配方代数短路与 Path A 增量矩阵 FMA；
+   - **M2（GPU Shader）**：Pass 2 硬件三线性 `texture(u_AssistLut3D, c)` 必须应用 `c * (32.0 / 33.0) + (0.5 / 33.0)` 半体素坐标修正。
+
+### 3. 关联
+
+- `entry/src/main/cpp/color/color_science.cpp`
+- `tests/native_color_unit/test_color_science_lmt_odt.cpp`（`G5.4`、`G5.5`、`G6.7`）
+- `TRACKING_LIST.md` 三.6

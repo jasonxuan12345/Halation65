@@ -16,6 +16,7 @@ add_library(lut_color_engine STATIC
     mobius_align.cpp
     cube_parser.cpp
     cst_transform.cpp
+    color_science.cpp
 )
 
 target_include_directories(lut_color_engine PUBLIC

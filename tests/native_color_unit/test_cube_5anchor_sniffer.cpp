@@ -13,11 +13,17 @@
  *   使中间调斜率峰精确位于 x = pivot（与真机 LUT 的"中灰最陡"物理特征一致）。
  */
 #include "cube_parser.h"
+#include "cube_ascii_float.h"
 #include "tetrahedral_ref.h"
+
+#if LUT_COLOR_HAS_FLOAT_FROM_CHARS
+#include <charconv>
+#endif
 
 #include <clocale>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -750,6 +756,37 @@ int main() {
         const std::string text_base = MakeCubeText(
             5u, [](const Vec3f& c) noexcept { return c; }, empty_opt);
 
+        using lut_engine::color::KnownLogCurveId;
+        const char* short_model_names[] = {
+            "episode_s1_vlog.cube", "season_s5_vlog.cube", "week_s9_vlog.cube",
+        };
+        for (const char* name : short_model_names) {
+            ParsedCubeLut lut;
+            const auto status = ParseText(text_base, name, lut);
+            CheckMsg(status == CubeParseStatus::kOk &&
+                     lut.detected_role == LutRoleType::kCreativeLook709 &&
+                     lut.detected_curve_id == KnownLogCurveId::kUnknownWild,
+                     "series name remains a creative look", name);
+        }
+
+        ParsedCubeLut lut_dual_log;
+        const auto dual_status = ParseText(text_base, "SLog3_to_VLog_CST.cube", lut_dual_log);
+        Check(dual_status == CubeParseStatus::kOk &&
+              lut_dual_log.detected_role == LutRoleType::kTechnicalBaseLog &&
+              lut_dual_log.detected_curve_id == KnownLogCurveId::kSonySLog3 &&
+              lut_dual_log.detected_mid_grey_pivot == 0.4106f, "leftmost Log is the input");
+
+        ParsedCubeLut lut_reverse_identity;
+        const auto reverse_status = ParseText(text_base, "Rec709_to_SLog3.cube", lut_reverse_identity);
+        Check(reverse_status == CubeParseStatus::kOk &&
+              lut_reverse_identity.detected_role == LutRoleType::kCreativeLook709 &&
+              lut_reverse_identity.detected_curve_id == KnownLogCurveId::kUnknownWild &&
+              lut_reverse_identity.detected_mid_grey_pivot == lut_engine::color::kVlogMidGreyStd,
+              "reverse creative LUT retains the default pivot");
+        Check(lut_engine::color::DetectLogLutMidGreyPivot(lut_reverse_identity) ==
+              lut_engine::color::DetectPivotBySubgridParabola(lut_reverse_identity),
+              "standalone reverse pivot detection skips the keyword table");
+
         ParsedCubeLut lut_to1;
         ParseText(text_base, "VLogtoV709.cube", lut_to1);
         Check(lut_to1.detected_role == LutRoleType::kTechnicalBaseLog &&
@@ -843,7 +880,53 @@ int main() {
         Check(st_locale == CubeParseStatus::kOk &&
               std::fabs(lut_locale.grid[0].r - 0.5f) < 1e-6f &&
               std::fabs(lut_locale.grid[0].g - 0.25f) < 1e-6f &&
-              std::fabs(lut_locale.grid[0].b) < 1e-6f, "positive float parsed and locale immune (std::from_chars)");
+              std::signbit(lut_locale.grid[0].b), "positive float and negative zero parsed");
+
+        using lut_engine::color::detail::ParseAsciiFloatLocaleIndependent;
+        using lut_engine::color::detail::TokenParseResult;
+        const struct {
+            const char* token;
+            float expected;
+        } decimals[] = {
+            {"+.5E+0", 0.5f}, {"1.", 1.0f}, {"-0E-9999", -0.0f},
+            {"00000.000123456789e+1", 0.00123456789f}, {"-314159265358979323846e-20", -3.141592653589793f},
+            {"3.4028235e38", 3.4028235e38f}, {"1.17549435e-38", 1.17549435e-38f},
+            {"1e-45", 1e-45f},
+            {"1.000000059604644775390625", 1.0f},
+            {"1.00000005960464477539062500000000001", 1.00000011920928955078125f},
+            {"1.000000178813934326171875", 1.0000002384185791015625f},
+            {"340282356779733661637539395458142568447", 3.4028235e38f},
+            {"7.006492321624085354618647916449581e-46", 1e-45f},
+        };
+        std::setlocale(LC_NUMERIC, "de-DE");
+        for (const auto& test : decimals) {
+            const char* end = test.token + std::strlen(test.token);
+            float value = 0.0f;
+            bool matches = ParseAsciiFloatLocaleIndependent(test.token, end, value) == TokenParseResult::kOk &&
+                value == test.expected && std::signbit(value) == std::signbit(test.expected);
+#if LUT_COLOR_HAS_FLOAT_FROM_CHARS
+            const char* begin = *test.token == '+' ? test.token + 1 : test.token;
+            float native = 0.0f;
+            const auto parsed = std::from_chars(begin, end, native, std::chars_format::general);
+            matches = matches && parsed.ec == std::errc{} && parsed.ptr == end &&
+                value == native && std::signbit(value) == std::signbit(native);
+#endif
+            CheckMsg(matches, "ASCII decimal conversion agrees with reference", test.token);
+        }
+        std::setlocale(LC_NUMERIC, "C");
+        for (const char* token : {"", ".", "1,5", "0x1.8p0", "--1", "+-1", "2e", "1e+",
+                                  "1e9999junk", "1.2.3"}) {
+            float value = 0.0f;
+            CheckMsg(ParseAsciiFloatLocaleIndependent(token, token + std::strlen(token), value) ==
+                     TokenParseResult::kBadToken, "invalid ASCII decimal rejected", token);
+        }
+        for (const char* token : {"NaN", "NaN(payload)", "+iNf", "-INFINITY", "3.5e38", "1e-99",
+                                  "340282356779733661637539395458142568448",
+                                  "7.0064923216240853546186479164495806e-46"}) {
+            float value = 0.0f;
+            CheckMsg(ParseAsciiFloatLocaleIndependent(token, token + std::strlen(token), value) ==
+                     TokenParseResult::kNotFinite, "non-finite or out-of-range token rejected", token);
+        }
     }
 
     std::printf("\n=== Verdict: %s (%d failed check(s)) ===\n",

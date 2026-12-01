@@ -1,11 +1,17 @@
 #include "cube_parser.h"
 
+#include "cube_ascii_float.h"
+
+#if LUT_COLOR_HAS_FLOAT_FROM_CHARS
 #include <charconv>
+#endif
+
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
+#include <limits>
 #include <vector>
 
 #include "tetrahedral_ref.h"
@@ -55,19 +61,220 @@ inline void AppendLowerAscii(std::string& dst, const char* src, size_t len) noex
     }
 }
 
-/**
- * @brief token 解析三态结果（乱码与 NaN/Inf 需要区分错误码）
- */
-enum class TokenParseResult : uint8_t {
-    kOk = 0,
-    kBadToken = 1,
-    kNotFinite = 2,
-};
+using detail::TokenParseResult;
+
+/// 比较忽略大小写的关键字（仅 ASCII）
+bool TokenEqualsLower(const char* token, size_t len, const char* lower_keyword) noexcept {
+    for (size_t i = 0u; i < len; ++i) {
+        const char k = lower_keyword[i];
+        if (k == '\0' || AsciiToLower(token[i]) != k) {
+            return false;
+        }
+    }
+    return lower_keyword[len] == '\0';
+}
+
+bool IsAsciiDigit(char c) noexcept {
+    return c >= '0' && c <= '9';
+}
+
+bool IsNonFiniteAsciiToken(const char* begin, const char* end) noexcept {
+    const size_t len = static_cast<size_t>(end - begin);
+    if (TokenEqualsLower(begin, len, "inf") || TokenEqualsLower(begin, len, "infinity")) {
+        return true;
+    }
+    if (len < 3u || !TokenEqualsLower(begin, 3u, "nan")) {
+        return false;
+    }
+    if (len == 3u) {
+        return true;
+    }
+    if (len < 5u || begin[3] != '(' || end[-1] != ')') {
+        return false;
+    }
+    for (const char* p = begin + 4; p != end - 1; ++p) {
+        const char c = AsciiToLower(*p);
+        if (!IsAsciiDigit(c) && (c < 'a' || c > 'z') && c != '_') {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 仅在近似值落在 float 舍入中点附近时，用十进制整数精确比较，避免二次舍入。
+int CompareDecimalToMidpoint(const char* begin, const char* end, int magnitude, double midpoint) noexcept {
+    int exp2 = 0;
+    const double fraction = std::frexp(midpoint, &exp2);
+    uint32_t mantissa = static_cast<uint32_t>(std::ldexp(fraction, 25));
+    exp2 -= 25;
+    while ((mantissa & 1u) == 0u) {
+        mantissa >>= 1u;
+        ++exp2;
+    }
+
+    // float32 中点的最小二进制指数为 -150，128 个十进制位可容纳 25 位尾数 × 5^150。
+    uint8_t digits[128];
+    int count = 0;
+    for (; mantissa != 0u; mantissa /= 10u) {
+        digits[count++] = static_cast<uint8_t>(mantissa % 10u);
+    }
+    const uint32_t factor = exp2 < 0 ? 5u : 2u;
+    const int steps = exp2 < 0 ? -exp2 : exp2;
+    for (int step = 0; step < steps; ++step) {
+        uint32_t carry = 0u;
+        for (int i = 0; i < count; ++i) {
+            const uint32_t product = digits[i] * factor + carry;
+            digits[i] = static_cast<uint8_t>(product % 10u);
+            carry = product / 10u;
+        }
+        if (carry != 0u) {
+            digits[count++] = static_cast<uint8_t>(carry);
+        }
+    }
+
+    const int midpoint_magnitude = count - 1 + (exp2 < 0 ? exp2 : 0);
+    if (magnitude != midpoint_magnitude) {
+        return magnitude - midpoint_magnitude;
+    }
+    while (begin != end && (*begin == '0' || *begin == '.')) {
+        ++begin;
+    }
+    for (; begin != end; ++begin) {
+        if (*begin == '.') {
+            continue;
+        }
+        const int expected_digit = count > 0 ? digits[--count] : 0;
+        const int diff = (*begin - '0') - expected_digit;
+        if (diff != 0) {
+            return diff;
+        }
+    }
+    while (count > 0) {
+        if (digits[--count] != 0u) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+} // namespace
+
+TokenParseResult detail::ParseAsciiFloatLocaleIndependent(
+    const char* cursor, const char* end, float& out_value) noexcept {
+    if (cursor == end || end - cursor >= 64) {
+        return TokenParseResult::kBadToken;
+    }
+    const bool negative = *cursor == '-';
+    if (negative || *cursor == '+') {
+        ++cursor;
+    }
+
+    const char* digits_begin = cursor;
+    uint64_t significand = 0u;
+    int significant_digits = 0;
+    int scale = 0;
+    bool has_digit = false;
+    bool after_point = false;
+    while (cursor != end) {
+        const char c = *cursor;
+        if (c == '.' && !after_point) {
+            after_point = true;
+        } else if (IsAsciiDigit(c)) {
+            has_digit = true;
+            if (significant_digits < 19) {
+                if (significand != 0u || c != '0') {
+                    significand = significand * 10u + static_cast<uint64_t>(c - '0');
+                    ++significant_digits;
+                }
+                scale -= after_point ? 1 : 0;
+            } else {
+                scale += after_point ? 0 : 1;
+            }
+        } else {
+            break;
+        }
+        ++cursor;
+    }
+    if (!has_digit) {
+        const bool special = !after_point && IsNonFiniteAsciiToken(cursor, end);
+        return special ? TokenParseResult::kNotFinite : TokenParseResult::kBadToken;
+    }
+
+    const char* digits_end = cursor;
+    if (cursor != end && AsciiToLower(*cursor) == 'e') {
+        ++cursor;
+        const bool negative_exp = cursor != end && *cursor == '-';
+        if (cursor != end && (negative_exp || *cursor == '+')) {
+            ++cursor;
+        }
+        if (cursor == end || !IsAsciiDigit(*cursor)) {
+            return TokenParseResult::kBadToken;
+        }
+        int exponent = 0;
+        do {
+            if (exponent < 1000) {
+                exponent = exponent * 10 + (*cursor - '0');
+            }
+            ++cursor;
+        } while (cursor != end && IsAsciiDigit(*cursor));
+        scale += negative_exp ? -exponent : exponent;
+    }
+    if (cursor != end) {
+        return TokenParseResult::kBadToken;
+    }
+    if (significand == 0u) {
+        out_value = negative ? -0.0f : 0.0f;
+        return TokenParseResult::kOk;
+    }
+    const int magnitude = scale + significant_digits - 1;
+    if (magnitude > 38 || magnitude < -46) {
+        return TokenParseResult::kNotFinite;
+    }
+
+    constexpr double kPowersOfTen[] = {
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+        1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+    };
+    const double mantissa = static_cast<double>(significand);
+    const int abs_scale = scale < 0 ? -scale : scale;
+    const double power = abs_scale <= 22 ? kPowersOfTen[abs_scale] : std::pow(10.0, abs_scale);
+    const double value = scale < 0 ? mantissa / power : mantissa * power;
+    constexpr double kFloatMax = std::numeric_limits<float>::max();
+    constexpr uint32_t kInfinityBits = 0x7f800000u;
+    float rounded = static_cast<float>(value <= kFloatMax ? value : kFloatMax);
+    uint32_t bits = 0u;
+    std::memcpy(&bits, &rounded, sizeof(bits));
+    if (value != rounded) {
+        const uint32_t lower_bits = value < rounded ? bits - 1u : bits;
+        const uint32_t upper_bits = lower_bits + 1u;
+        const uint32_t neighbour_bits = value < rounded ? lower_bits : upper_bits;
+        float neighbour = 0.0f;
+        std::memcpy(&neighbour, &neighbour_bits, sizeof(neighbour));
+        const double neighbour_value = neighbour_bits == kInfinityBits ? 0x1p128 : neighbour;
+        const double midpoint = (static_cast<double>(rounded) + neighbour_value) * 0.5;
+        constexpr double kDoubleError = 8.0 * std::numeric_limits<double>::epsilon();
+        if (std::fabs(value - midpoint) <= value * kDoubleError) {
+            const int cmp = CompareDecimalToMidpoint(digits_begin, digits_end, magnitude, midpoint);
+            bits = cmp < 0 || (cmp == 0 && (lower_bits & 1u) == 0u) ? lower_bits : upper_bits;
+        } else if (upper_bits == kInfinityBits && value >= midpoint) {
+            bits = kInfinityBits;
+        }
+    }
+    if (bits == 0u || bits == kInfinityBits) {
+        return TokenParseResult::kNotFinite;
+    }
+    std::memcpy(&rounded, &bits, sizeof(rounded));
+    out_value = negative ? -rounded : rounded;
+    return TokenParseResult::kOk;
+}
+
+namespace {
 
 /**
  * @brief 解析单个数值 token（Locale 无关，零拷贝）
  */
 TokenParseResult ParseFloatToken(const char* begin, const char* end, float& out_value) noexcept {
+#if LUT_COLOR_HAS_FLOAT_FROM_CHARS
     const size_t len = static_cast<size_t>(end - begin);
     if (len == 0u || len >= 64u) {
         return TokenParseResult::kBadToken;
@@ -89,15 +296,17 @@ TokenParseResult ParseFloatToken(const char* begin, const char* end, float& out_
         return TokenParseResult::kBadToken;
     }
 
-#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
     float value = 0.0f;
     const std::from_chars_result res =
         std::from_chars(cursor, end, value, std::chars_format::general);
+    if (res.ptr != end) {
+        return TokenParseResult::kBadToken;
+    }
     if (res.ec == std::errc::result_out_of_range) {
         // 超出 float 表示上界溢出的极大有限字面量（如 1e99）按非有限或异常 token 拦截
         return TokenParseResult::kNotFinite;
     }
-    if (res.ec != std::errc() || res.ptr != end) {
+    if (res.ec != std::errc()) {
         return TokenParseResult::kBadToken;
     }
     if (!std::isfinite(value)) {
@@ -106,25 +315,7 @@ TokenParseResult ParseFloatToken(const char* begin, const char* end, float& out_
     out_value = value;
     return TokenParseResult::kOk;
 #else
-    // 回退路径：严格无 locale 依赖的十进制解析（仅认 '.'，拒绝 ','）
-    char buf[64];
-    for (size_t i = 0u; i < len; ++i) {
-        if (begin[i] == ',') {
-            return TokenParseResult::kBadToken;
-        }
-        buf[i] = begin[i];
-    }
-    buf[len] = '\0';
-    char* parse_end = nullptr;
-    const float value = std::strtof(buf, &parse_end);
-    if (parse_end == buf || *parse_end != '\0') {
-        return TokenParseResult::kBadToken;
-    }
-    if (!std::isfinite(value)) {
-        return TokenParseResult::kNotFinite;
-    }
-    out_value = value;
-    return TokenParseResult::kOk;
+    return detail::ParseAsciiFloatLocaleIndependent(begin, end, out_value);
 #endif
 }
 
@@ -154,21 +345,6 @@ size_t SplitTokens(const char* begin, const char* end,
     return count;
 }
 
-/// 比较忽略大小写的关键字前缀（仅 ASCII）
-bool TokenEqualsLower(const char* token, size_t len, const char* lower_keyword) noexcept {
-    size_t i = 0u;
-    for (; i < len; ++i) {
-        const char k = lower_keyword[i];
-        if (k == '\0') {
-            return false;
-        }
-        if (AsciiToLower(token[i]) != k) {
-            return false;
-        }
-    }
-    return lower_keyword[i] == '\0';
-}
-
 bool ParseInputRangeLine(const char* line_begin, const char* line_end,
                          Vec3f& out_min, Vec3f& out_max) noexcept {
     const char* token_starts[4];
@@ -188,28 +364,6 @@ bool ParseInputRangeLine(const char* line_begin, const char* line_end,
     out_min = Vec3f(vmin, vmin, vmin);
     out_max = Vec3f(vmax, vmax, vmax);
     return true;
-}
-
-bool HasReverse709ToLogMarker(const std::string& s) noexcept {
-    static constexpr const char* kReversePatterns[] = {
-        "709 to ", "709_to_", "709-to-", "709to",
-        "v709 to ", "v709_to_", "v709-to-", "v709to",
-        "srgb to ", "srgb_to_", "srgb-to-", "srgbto"
-    };
-    for (const char* pat : kReversePatterns) {
-        const size_t p = s.find(pat);
-        if (p != std::string::npos) {
-            size_t pat_len = 0u;
-            while (pat[pat_len] != '\0') {
-                ++pat_len;
-            }
-            const size_t after = p + pat_len;
-            if (s.find("log", after) != std::string::npos) {
-                return true;
-            }
-        }
-    }
-    return false;
 }
 
 /**
@@ -790,11 +944,11 @@ CubeParseStatus ParseCubeFromBuffer(
     out_lut.header_and_name_lower.swap(header_lower);
     out_lut.detected_role =
         ClassifyLutRole5Anchor(MeasureLutAnchors(out_lut), out_lut.header_and_name_lower);
-    out_lut.detected_mid_grey_pivot = DetectLogLutMidGreyPivot(out_lut);
-    if (!HasReverse709ToLogMarker(out_lut.header_and_name_lower)) {
-        out_lut.detected_curve_id = DetectKnownLogCurveId(out_lut.header_and_name_lower);
-    } else {
-        out_lut.detected_curve_id = KnownLogCurveId::kUnknownWild;
+    if (out_lut.detected_role == LutRoleType::kTechnicalBaseLog) {
+        out_lut.detected_mid_grey_pivot = DetectLogLutMidGreyPivot(out_lut);
+        if (!HasReverse709ToLogMarker(out_lut.header_and_name_lower)) {
+            out_lut.detected_curve_id = DetectKnownLogCurveId(out_lut.header_and_name_lower);
+        }
     }
     return CubeParseStatus::kOk;
 }

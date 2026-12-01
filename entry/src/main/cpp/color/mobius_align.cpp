@@ -1,6 +1,8 @@
 #include "mobius_align.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace lut_engine::color {
 
@@ -14,13 +16,10 @@ inline bool IsAsciiAlphaNum(char c) noexcept {
     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
 }
 
-bool ContainsBoundedKeyword(const std::string& text, const char* kw) noexcept {
-    size_t kw_len = 0u;
-    while (kw[kw_len] != '\0') {
-        ++kw_len;
-    }
+size_t FindBoundedKeywordPos(const std::string& text, const char* kw) noexcept {
+    const size_t kw_len = std::strlen(kw);
     if (kw_len == 0u || text.size() < kw_len) {
-        return false;
+        return std::string::npos;
     }
     const bool check_left = IsAsciiAlphaNum(kw[0]);
     const bool check_right = IsAsciiAlphaNum(kw[kw_len - 1u]);
@@ -43,21 +42,21 @@ bool ContainsBoundedKeyword(const std::string& text, const char* kw) noexcept {
         }
 
         if (left_ok && right_ok) {
-            return true;
+            return pos;
         }
         pos = text.find(kw, pos + 1u);
     }
-    return false;
+    return std::string::npos;
 }
 
 bool HasPanasonicVlogContext(const std::string& text) noexcept {
-    // 优先级 1：松下硬件/专属色域强证据（全部通过 ContainsBoundedKeyword 有界匹配，直接返回 true，不受生活词否决）
+    // 优先级 1：松下硬件或专属色域标识，不受生活词否决
     static constexpr const char* kPanasonicHardwareIndicators[] = {
         "panasonic", "lumix", "v-gamut", "v_gamut", "vgamut", "varicam", "eva1",
-        "gh5", "gh5s", "gh6", "gh7", "s1", "s1h", "s1r", "s5", "s5ii", "s5iix", "s9", "v709"
+        "gh5", "gh5s", "gh6", "gh7", "s1h", "s1r", "s5ii", "s5iix", "v709"
     };
     for (const char* ind : kPanasonicHardwareIndicators) {
-        if (ContainsBoundedKeyword(text, ind)) {
+        if (FindBoundedKeywordPos(text, ind) != std::string::npos) {
             return true;
         }
     }
@@ -72,51 +71,65 @@ bool HasPanasonicVlogContext(const std::string& text) noexcept {
         }
     }
 
-    // 优先级 3：通用色彩转换技术词（全部使用 ContainsBoundedKeyword 有界匹配，杜绝 database 误中 base）
+    // 优先级 3：通用色彩转换词按词边界匹配
     static constexpr const char* kTechnicalIndicators[] = {
         "vlogto", "vlogtov709", "to 709", "to_709", "to-709", "to rec709", "to_rec709", "to-rec709",
         "to rec.709", "to bt709", "base", "technical", "conversion", "transform", "cst"
     };
     for (const char* ind : kTechnicalIndicators) {
-        if (ContainsBoundedKeyword(text, ind)) {
+        if (FindBoundedKeywordPos(text, ind) != std::string::npos) {
             return true;
         }
     }
     return false;
 }
 
-bool MatchKnownLogPivot(const std::string& header_and_name_lower,
-                        float& out_pivot, KnownLogCurveId* out_curve_id = nullptr) noexcept {
+const KnownLogPivotEntry* MatchBestKnownLogEntry(const std::string& text) noexcept {
+    const KnownLogPivotEntry* best = nullptr;
+    size_t best_pos = std::string::npos;
+    size_t best_len = 0u;
     for (const KnownLogPivotEntry& entry : kKnownLogPivotTable) {
-        if (!ContainsBoundedKeyword(header_and_name_lower, entry.keyword)) {
+        const size_t pos = FindBoundedKeywordPos(text, entry.keyword);
+        if (pos == std::string::npos || pos > best_pos) {
             continue;
         }
-        if (entry.ambiguous_vlog_token && !HasPanasonicVlogContext(header_and_name_lower)) {
+        if (entry.ambiguous_vlog_token && !HasPanasonicVlogContext(text)) {
             continue;
         }
-        out_pivot = entry.pivot;
-        if (out_curve_id != nullptr) {
-            *out_curve_id = entry.curve_id;
+        const size_t len = std::strlen(entry.keyword);
+        if (pos < best_pos || len > best_len) {
+            best = &entry;
+            best_pos = pos;
+            best_len = len;
         }
-        return true;
     }
-    return false;
+    return best;
 }
 
 } // namespace
 
 bool HeaderContainsKnownLogKeyword(const std::string& header_and_name_lower) noexcept {
-    float dummy_pivot = 0.0f;
-    return MatchKnownLogPivot(header_and_name_lower, dummy_pivot);
+    return MatchBestKnownLogEntry(header_and_name_lower) != nullptr;
 }
 
 KnownLogCurveId DetectKnownLogCurveId(const std::string& header_and_name_lower) noexcept {
-    float dummy_pivot = 0.0f;
-    KnownLogCurveId curve_id = KnownLogCurveId::kUnknownWild;
-    if (MatchKnownLogPivot(header_and_name_lower, dummy_pivot, &curve_id)) {
-        return curve_id;
+    const KnownLogPivotEntry* entry = MatchBestKnownLogEntry(header_and_name_lower);
+    return entry != nullptr ? entry->curve_id : KnownLogCurveId::kUnknownWild;
+}
+
+bool HasReverse709ToLogMarker(const std::string& text) noexcept {
+    static constexpr const char* kReversePatterns[] = {
+        "709 to ", "709_to_", "709-to-", "709to",
+        "v709 to ", "v709_to_", "v709-to-", "v709to",
+        "srgb to ", "srgb_to_", "srgb-to-", "srgbto"
+    };
+    for (const char* pattern : kReversePatterns) {
+        const size_t pos = text.find(pattern);
+        if (pos != std::string::npos && text.find("log", pos + std::strlen(pattern)) != std::string::npos) {
+            return true;
+        }
     }
-    return KnownLogCurveId::kUnknownWild;
+    return false;
 }
 
 float DetectPivotBySubgridParabola(const ParsedCubeLut& lut) noexcept {
@@ -181,12 +194,12 @@ float DetectPivotBySubgridParabola(const ParsedCubeLut& lut) noexcept {
 }
 
 float DetectLogLutMidGreyPivot(const ParsedCubeLut& lut) noexcept {
-    // Level 1: 官方标准表优先（高特异性关键词在前，详见 kKnownLogPivotTable 注释红线）
-    float matched_pivot = 0.0f;
-    if (MatchKnownLogPivot(lut.header_and_name_lower, matched_pivot)) {
-        return matched_pivot;
+    if (!HasReverse709ToLogMarker(lut.header_and_name_lower)) {
+        const KnownLogPivotEntry* entry = MatchBestKnownLogEntry(lut.header_and_name_lower);
+        if (entry != nullptr) {
+            return entry->pivot;
+        }
     }
-    // Level 2: 野生无标识回退 -> 亚网格抛物线
     return DetectPivotBySubgridParabola(lut);
 }
 

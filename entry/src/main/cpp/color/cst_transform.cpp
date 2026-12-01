@@ -1,7 +1,14 @@
 #include "cst_transform.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+
+#if defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
+#include <immintrin.h>
+#elif defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 #include "mobius_align.h"
 
@@ -15,30 +22,67 @@ inline constexpr Mat3f kMatIdentity{{
     0.0f, 0.0f, 1.0f,
 }};
 
-/// 零除法、零 libm 内联有符号立方根（IEEE 754 x^(-1/3) 魔数初值 + 2 步 float + 1 步 double 牛顿迭代）
-/// 精度与 std::cbrt(double) 在 float32 输出下完全等价（[-0.6, 4]^3 往返 L1 < 1.5e-6），耗时降低 ~10x
-inline double FastSignedCbrt(double x) noexcept {
-    const double ax = std::fabs(x);
-    if (ax < 1e-36) {
-        return 0.0;
-    }
-    const float ax32 = static_cast<float>(ax);
-    uint32_t bits = 0u;
-    std::memcpy(&bits, &ax32, sizeof(uint32_t));
-    const uint32_t r_bits = 0x54a2fadeu - (bits / 3u);
-    float r = 0.0f;
-    std::memcpy(&r, &r_bits, sizeof(float));
+#if defined(_M_X64) || defined(__SSE2__)
 
-    constexpr float kFourThirdsF = 4.0f / 3.0f;
-    constexpr float kOneThirdF = 1.0f / 3.0f;
-    r = r * (kFourThirdsF - kOneThirdF * ax32 * (r * r * r));
-    r = r * (kFourThirdsF - kOneThirdF * ax32 * (r * r * r));
-
-    double rd = static_cast<double>(r);
-    rd = rd * ((4.0 / 3.0) - (1.0 / 3.0) * ax * (rd * rd * rd));
-    const double res = ax * rd * rd;
-    return (x < 0.0) ? -res : res;
+#if defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
+inline __m128 RefineInverseCbrt(__m128 x, __m128 r) noexcept {
+    const __m128 one = _mm_set1_ps(1.0f);
+    const __m128 h = _mm_fnmadd_ps(x, _mm_mul_ps(_mm_mul_ps(r, r), r), one);
+    const __m128 correction = _mm_fmadd_ps(h, _mm_set1_ps(2.0f / 9.0f), _mm_set1_ps(1.0f / 3.0f));
+    return _mm_mul_ps(r, _mm_fmadd_ps(h, correction, one));
 }
+
+inline __m256d RefineInverseCbrt(__m256d x, __m256d r) noexcept {
+    const __m256d one = _mm256_set1_pd(1.0);
+    const __m256d h = _mm256_fnmadd_pd(x, _mm256_mul_pd(_mm256_mul_pd(r, r), r), one);
+    const __m256d correction = _mm256_fmadd_pd(h, _mm256_set1_pd(2.0 / 9.0), _mm256_set1_pd(1.0 / 3.0));
+    return _mm256_mul_pd(r, _mm256_fmadd_pd(h, correction, one));
+}
+#else
+inline __m128 RefineInverseCbrt(__m128 x, __m128 r) noexcept {
+    const __m128 one = _mm_set1_ps(1.0f);
+    const __m128 h = _mm_sub_ps(one, _mm_mul_ps(x, _mm_mul_ps(_mm_mul_ps(r, r), r)));
+    const __m128 correction = _mm_add_ps(_mm_set1_ps(1.0f / 3.0f), _mm_mul_ps(h, _mm_set1_ps(2.0f / 9.0f)));
+    return _mm_mul_ps(r, _mm_add_ps(one, _mm_mul_ps(h, correction)));
+}
+
+inline __m128d RefineInverseCbrt(__m128d x, __m128d r) noexcept {
+    const __m128d one = _mm_set1_pd(1.0);
+    const __m128d h = _mm_sub_pd(one, _mm_mul_pd(x, _mm_mul_pd(_mm_mul_pd(r, r), r)));
+    const __m128d correction = _mm_add_pd(_mm_set1_pd(1.0 / 3.0), _mm_mul_pd(h, _mm_set1_pd(2.0 / 9.0)));
+    return _mm_mul_pd(r, _mm_add_pd(one, _mm_mul_pd(h, correction)));
+}
+#endif
+
+inline __m128 InverseCbrtSeeds(__m128 x) noexcept {
+    const __m128i bits = _mm_castps_si128(x);
+    const __m128i multiplier = _mm_set1_epi32(-1431655765); // 0xAAAAAAAB
+    // SSE2 的 32×32 位乘法只取偶数通道，再移位处理奇数通道。
+    const __m128i even = _mm_srli_epi64(_mm_mul_epu32(bits, multiplier), 33);
+    const __m128i odd = _mm_srli_epi64(_mm_mul_epu32(_mm_srli_epi64(bits, 32), multiplier), 33);
+    const __m128i quotient = _mm_or_si128(even, _mm_slli_epi64(odd, 32));
+    return _mm_castsi128_ps(_mm_sub_epi32(_mm_set1_epi32(0x54a1be00), quotient));
+}
+#else
+inline float InverseCbrtSeed(float x) noexcept {
+    uint32_t bits = 0u;
+    std::memcpy(&bits, &x, sizeof(bits));
+    // 用乘法和移位精确计算无符号整数除以 3。
+    const uint32_t seed = 0x54a1be00u
+        - static_cast<uint32_t>((static_cast<uint64_t>(bits) * 0xAAAAAAABull) >> 33u);
+    float r = 0.0f;
+    std::memcpy(&r, &seed, sizeof(r));
+    return r;
+}
+
+template <typename T>
+inline T RefineInverseCbrt(T x, T r) noexcept {
+    constexpr T kOneThird = T(1) / T(3);
+    constexpr T kTwoNinths = T(2) / T(9);
+    const T h = T(1) - x * (r * r * r);
+    return r * (T(1) + h * (kOneThird + h * kTwoNinths));
+}
+#endif
 
 // BT.2020 -> Panasonic V-Gamut (D65)
 inline constexpr Mat3f kMat2020ToVGamut{{
@@ -202,6 +246,19 @@ float HlgInverseOetf(float e_prime) noexcept {
     return (std::exp((e - kHlgC) / kHlgA) + kHlgB) / 12.0f;
 }
 
+float HlgOetf(float e_linear) noexcept {
+    if (!(e_linear > 0.0f)) {
+        return 0.0f;
+    }
+    const float e = (std::min)(e_linear, 1.0f);
+    constexpr float kOneTwelfth = 1.0f / 12.0f;
+    if (e <= kOneTwelfth) {
+        return std::sqrt(3.0f * e);
+    }
+    const float inner = 12.0f * e - kHlgB;
+    return (inner > 0.0f) ? (kHlgA * std::log(inner) + kHlgC) : 0.0f;
+}
+
 float Rec709Oetf(float linear) noexcept {
     if (!(linear > 0.0f)) {
         return 0.0f;
@@ -307,7 +364,7 @@ PathBKneeContext PreparePathBKneeContext(const ColorCalibrationConfig& calib) no
         ctx.knee_active = true;
 
         // 预计算 257 节点一维软膝查找表（常驻 L1 Cache）
-        for (uint32_t i = 0u; i <= PathBKneeContext::kKneeLutSize; ++i) {
+        for (uint32_t i = 0u; i < PathBKneeContext::kKneeLutSize; ++i) {
             const double u = static_cast<double>(i) / static_cast<double>(PathBKneeContext::kKneeLutSize);
             const double luma_i = tk_eff + (y_max - tk_eff) * u;
             double v = std::log(luma_i / tk_eff) * static_cast<double>(ctx.inv_log_span);
@@ -320,6 +377,8 @@ PathBKneeContext PreparePathBKneeContext(const ColorCalibrationConfig& calib) no
             ctx.knee_scene_lut[i] = static_cast<float>(scene_luma);
             ctx.knee_w_lut[i] = static_cast<float>(w_val);
         }
+        ctx.knee_scene_lut[PathBKneeContext::kKneeLutSize] = ctx.max_lin;
+        ctx.knee_w_lut[PathBKneeContext::kKneeLutSize] = 1.0f;
     } else {
         ctx.knee_active = false;
         ctx.inv_luma_span = 0.0f;
@@ -342,43 +401,34 @@ Vec3f ApplyIdtPathBHighlightKnee(const Vec3f& flat, const PathBKneeContext& ctx)
     const float r = (flat.r > 0.0f) ? flat.r : 0.0f;
     const float g = (flat.g > 0.0f) ? flat.g : 0.0f;
     const float b = (flat.b > 0.0f) ? flat.b : 0.0f;
-    const Vec3f clean_flat(r, g, b);
-
     if (!ctx.knee_active) {
-        return clean_flat;
+        return Vec3f(r, g, b);
     }
     const float luma = 0.2126f * r + 0.7152f * g + 0.0722f * b;
-    const float tk = ctx.tk_eff;
-    if (luma <= tk) {
-        return clean_flat;
+    if (luma <= ctx.tk_eff) {
+        return Vec3f(r, g, b);
     }
 
-    float scene_luma = luma;
-    float w = 1.0f;
-    if (luma >= ctx.y_max_flat) {
-        scene_luma = ctx.max_lin;
-        w = 1.0f;
-    } else {
-        const float u = (luma - tk) * ctx.inv_luma_span;
-        const float pos = u * static_cast<float>(PathBKneeContext::kKneeLutSize);
-        const uint32_t idx = static_cast<uint32_t>(pos);
-        const uint32_t idx_safe = (idx < PathBKneeContext::kKneeLutSize) ? idx : (PathBKneeContext::kKneeLutSize - 1u);
-        const float frac = pos - static_cast<float>(idx_safe);
-        scene_luma = ctx.knee_scene_lut[idx_safe] + frac * (ctx.knee_scene_lut[idx_safe + 1u] - ctx.knee_scene_lut[idx_safe]);
-        w = ctx.knee_w_lut[idx_safe] + frac * (ctx.knee_w_lut[idx_safe + 1u] - ctx.knee_w_lut[idx_safe]);
-    }
+    constexpr uint32_t kLastKneeNode = PathBKneeContext::kKneeLutSize;
+    const float u = (luma - ctx.tk_eff) * ctx.inv_luma_span;
+    const float pos = (u < 1.0f ? u : 1.0f) * static_cast<float>(kLastKneeNode);
+    const uint32_t node = static_cast<uint32_t>(pos);
+    const uint32_t idx = node < kLastKneeNode ? node : kLastKneeNode - 1u;
+    const float frac = pos - static_cast<float>(idx);
+    const float scene_luma = ctx.knee_scene_lut[idx]
+        + frac * (ctx.knee_scene_lut[idx + 1u] - ctx.knee_scene_lut[idx]);
+    const float w = ctx.knee_w_lut[idx]
+        + frac * (ctx.knee_w_lut[idx + 1u] - ctx.knee_w_lut[idx]);
 
     const float dr = r - luma;
     const float dg = g - luma;
     const float db = b - luma;
     const float chroma = std::sqrt(dr * dr + dg * dg + db * db);
     const float safe_luma = (luma > 1e-6f) ? luma : 1e-6f;
-    const float rel_sat = chroma / safe_luma;
-    const float target_neutral_w = 1.0f / (1.0f + 2.0f * rel_sat);
+    const float target_neutral_w = safe_luma / (safe_luma + 2.0f * chroma);
     const float eff_neutral_w = 1.0f - w * (1.0f - target_neutral_w * (1.0f - 0.35f * w));
 
-    const float hue_gain = scene_luma / safe_luma;
-    const float scale = hue_gain * eff_neutral_w;
+    const float scale = (scene_luma / safe_luma) * eff_neutral_w;
     return Vec3f(
         scene_luma + dr * scale,
         scene_luma + dg * scale,
@@ -472,28 +522,107 @@ float BridgeVLogToTargetLog(
 }
 
 Vec3f Linear709ToOklab(const Vec3f& lin709) noexcept {
-    const double r = std::isfinite(lin709.r) ? static_cast<double>(lin709.r) : 0.0;
-    const double g = std::isfinite(lin709.g) ? static_cast<double>(lin709.g) : 0.0;
-    const double b = std::isfinite(lin709.b) ? static_cast<double>(lin709.b) : 0.0;
+    double r = static_cast<double>(lin709.r);
+    double g = static_cast<double>(lin709.g);
+    double b = static_cast<double>(lin709.b);
+    if (!std::isfinite(lin709.r + lin709.g + lin709.b)) {
+        r = std::isfinite(lin709.r) ? r : 0.0;
+        g = std::isfinite(lin709.g) ? g : 0.0;
+        b = std::isfinite(lin709.b) ? b : 0.0;
+    }
 
+#if defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
+    // AVX2 构建将三路双精度计算装入一个向量。
+    const __m256d lms = _mm256_fmadd_pd(
+        _mm256_set1_pd(b), _mm256_set_pd(0.0, 0.6299787005, 0.1073969566, 0.0514459929),
+        _mm256_fmadd_pd(
+            _mm256_set1_pd(g), _mm256_set_pd(0.0, 0.2817188376, 0.6806995451, 0.5363325363),
+            _mm256_mul_pd(_mm256_set1_pd(r), _mm256_set_pd(0.0, 0.0883024619, 0.2119034982, 0.4122214708))));
+    const __m256d abs_lms = _mm256_andnot_pd(_mm256_set1_pd(-0.0), lms);
+    const __m128 seed_input = _mm_max_ps(_mm256_cvtpd_ps(abs_lms), _mm_set1_ps(1e-36f));
+    const __m128 first = RefineInverseCbrt(seed_input, InverseCbrtSeeds(seed_input));
+    const __m256d inverse = RefineInverseCbrt(abs_lms, _mm256_cvtps_pd(first));
+    const __m256d roots = _mm256_mul_pd(_mm256_mul_pd(lms, inverse), inverse);
+    const __m256d lp = _mm256_permute4x64_pd(roots, _MM_SHUFFLE(0, 0, 0, 0));
+    const __m256d mp = _mm256_permute4x64_pd(roots, _MM_SHUFFLE(1, 1, 1, 1));
+    const __m256d sp = _mm256_permute4x64_pd(roots, _MM_SHUFFLE(2, 2, 2, 2));
+    const __m128 lab = _mm256_cvtpd_ps(_mm256_fmadd_pd(
+        sp, _mm256_set_pd(0.0, -0.8086757660, 0.4505937099, -0.0040720468),
+        _mm256_fmadd_pd(mp, _mm256_set_pd(0.0, 0.7827717662, -2.4285922050, 0.7936177850),
+                      _mm256_mul_pd(lp, _mm256_set_pd(0.0, 0.0259040371, 1.9779984951, 0.2104542553)))));
+    return Vec3f(_mm_cvtss_f32(lab), _mm_cvtss_f32(_mm_shuffle_ps(lab, lab, 1)),
+                 _mm_cvtss_f32(_mm_shuffle_ps(lab, lab, 2)));
+#elif defined(_M_X64) || defined(__SSE2__)
+    const __m128d vr = _mm_set1_pd(r);
+    const __m128d vg = _mm_set1_pd(g);
+    const __m128d vb = _mm_set1_pd(b);
+    const __m128d lm = _mm_add_pd(
+        _mm_add_pd(_mm_mul_pd(vr, _mm_set_pd(0.2119034982, 0.4122214708)),
+                   _mm_mul_pd(vg, _mm_set_pd(0.6806995451, 0.5363325363))),
+        _mm_mul_pd(vb, _mm_set_pd(0.1073969566, 0.0514459929)));
+    const __m128d s = _mm_set_sd(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+
+    const __m128d abs_mask = _mm_castsi128_pd(_mm_set_epi32(0x7fffffff, -1, 0x7fffffff, -1));
+    const __m128d abs_lm = _mm_and_pd(lm, abs_mask);
+    const __m128d abs_s = _mm_and_pd(s, abs_mask);
+    const __m128 magnitudes = _mm_movelh_ps(_mm_cvtpd_ps(abs_lm), _mm_cvtpd_ps(abs_s));
+    const __m128 seed_input = _mm_max_ps(magnitudes, _mm_set1_ps(1e-36f));
+    const __m128 first = RefineInverseCbrt(seed_input, InverseCbrtSeeds(seed_input));
+    const __m128d root_lm = RefineInverseCbrt(abs_lm, _mm_cvtps_pd(first));
+    const __m128d root_s = RefineInverseCbrt(abs_s, _mm_cvtps_pd(_mm_movehl_ps(first, first)));
+    const __m128d lp_mp = _mm_mul_pd(_mm_mul_pd(lm, root_lm), root_lm);
+    const double sp = _mm_cvtsd_f64(_mm_mul_sd(_mm_mul_sd(s, root_s), root_s));
+    const __m128d lp = _mm_unpacklo_pd(lp_mp, lp_mp);
+    const __m128d mp = _mm_unpackhi_pd(lp_mp, lp_mp);
+    const __m128 la = _mm_cvtpd_ps(_mm_add_pd(
+        _mm_add_pd(_mm_mul_pd(lp, _mm_set_pd(1.9779984951, 0.2104542553)),
+                   _mm_mul_pd(mp, _mm_set_pd(-2.4285922050, 0.7936177850))),
+        _mm_mul_pd(_mm_set1_pd(sp), _mm_set_pd(0.4505937099, -0.0040720468))));
+    const double out_b = 0.0259040371 * _mm_cvtsd_f64(lp) + 0.7827717662 * _mm_cvtsd_f64(mp) - 0.8086757660 * sp;
+    return Vec3f(_mm_cvtss_f32(la), _mm_cvtss_f32(_mm_shuffle_ps(la, la, 1)), static_cast<float>(out_b));
+#else
     const double l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
     const double m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
     const double s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
 
-    const double lp = FastSignedCbrt(l);
-    const double mp = FastSignedCbrt(m);
-    const double sp = FastSignedCbrt(s);
+    const double al = std::fabs(l);
+    const double am = std::fabs(m);
+    const double as = std::fabs(s);
+    const float al_f = al > 1e-36 ? static_cast<float>(al) : 1e-36f;
+    const float am_f = am > 1e-36 ? static_cast<float>(am) : 1e-36f;
+    const float as_f = as > 1e-36 ? static_cast<float>(as) : 1e-36f;
 
+    // 三通道交错执行两轮三阶 Householder 迭代，先 float 再 double。
+    const float rl_seed = InverseCbrtSeed(al_f);
+    const float rm_seed = InverseCbrtSeed(am_f);
+    const float rs_seed = InverseCbrtSeed(as_f);
+    const float rl_f = RefineInverseCbrt(al_f, rl_seed);
+    const float rm_f = RefineInverseCbrt(am_f, rm_seed);
+    const float rs_f = RefineInverseCbrt(as_f, rs_seed);
+    const double rl = RefineInverseCbrt(al, static_cast<double>(rl_f));
+    const double rm = RefineInverseCbrt(am, static_cast<double>(rm_f));
+    const double rs = RefineInverseCbrt(as, static_cast<double>(rs_f));
+
+    // x * |x|^(-2/3) 保留符号，零输入自然返回零。
+    const double lp = l * rl * rl;
+    const double mp = m * rm * rm;
+    const double sp = s * rs * rs;
     return Vec3f(
         static_cast<float>(0.2104542553 * lp + 0.7936177850 * mp - 0.0040720468 * sp),
         static_cast<float>(1.9779984951 * lp - 2.4285922050 * mp + 0.4505937099 * sp),
         static_cast<float>(0.0259040371 * lp + 0.7827717662 * mp - 0.8086757660 * sp));
+#endif
 }
 
 Vec3f OklabToLinear709(const Vec3f& lab) noexcept {
-    const double l_val = std::isfinite(lab.r) ? static_cast<double>(lab.r) : 0.0;
-    const double a_val = std::isfinite(lab.g) ? static_cast<double>(lab.g) : 0.0;
-    const double b_val = std::isfinite(lab.b) ? static_cast<double>(lab.b) : 0.0;
+    double l_val = static_cast<double>(lab.r);
+    double a_val = static_cast<double>(lab.g);
+    double b_val = static_cast<double>(lab.b);
+    if (!std::isfinite(lab.r + lab.g + lab.b)) {
+        l_val = std::isfinite(lab.r) ? l_val : 0.0;
+        a_val = std::isfinite(lab.g) ? a_val : 0.0;
+        b_val = std::isfinite(lab.b) ? b_val : 0.0;
+    }
 
     const double lp = l_val + 0.39633779217376786 * a_val + 0.21580375806075880 * b_val;
     const double mp = l_val - 0.10556134232365635 * a_val - 0.06385417477170591 * b_val;

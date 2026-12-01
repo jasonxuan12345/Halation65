@@ -76,6 +76,10 @@ add_executable(test_idt_scene_linearization
     test_idt_scene_linearization.cpp
 )
 target_link_libraries(test_idt_scene_linearization PRIVATE lut_color_engine)
+get_property(color_engine_lto TARGET lut_color_engine PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE)
+if(color_engine_lto)
+    set_property(TARGET test_idt_scene_linearization PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+endif()
 add_test(NAME idt_scene_linearization COMMAND test_idt_scene_linearization)
 
 add_executable(test_vlog_oklab_bridge
@@ -83,6 +87,18 @@ add_executable(test_vlog_oklab_bridge
 )
 target_link_libraries(test_vlog_oklab_bridge PRIVATE lut_color_engine)
 add_test(NAME vlog_oklab_bridge COMMAND test_vlog_oklab_bridge)
+
+# =============================================================
+# Step 4 验收压测: LMT 电影色彩科学四件套与可插拔 ODT 模块
+# =============================================================
+add_executable(test_color_science_lmt_odt
+    test_color_science_lmt_odt.cpp
+)
+target_link_libraries(test_color_science_lmt_odt PRIVATE lut_color_engine)
+if(color_engine_lto)
+    set_property(TARGET test_color_science_lmt_odt PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+endif()
+add_test(NAME color_science_lmt_odt COMMAND test_color_science_lmt_odt)
 
 if(MSVC)
     target_compile_options(test_cube_5anchor_sniffer PRIVATE
@@ -97,6 +113,9 @@ if(MSVC)
     target_compile_options(test_vlog_oklab_bridge PRIVATE
         /W4 /permissive- /EHsc /utf-8 /wd4324
     )
+    target_compile_options(test_color_science_lmt_odt PRIVATE
+        /W4 /permissive- /EHsc /utf-8 /wd4324
+    )
 else()
     target_compile_options(test_cube_5anchor_sniffer PRIVATE
         -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
@@ -108,6 +127,9 @@ else()
         -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
     )
     target_compile_options(test_vlog_oklab_bridge PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+    )
+    target_compile_options(test_color_science_lmt_odt PRIVATE
         -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
     )
 endif()

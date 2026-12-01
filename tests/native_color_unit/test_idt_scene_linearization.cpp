@@ -3,10 +3,13 @@
  * @brief M1 Step 3 验收压测：IDT 场景线性化全套严苛数学门禁 (G1 ~ G7, G9, PerfPreview)
  */
 #include "cst_transform.h"
+#include "tetrahedral_ref.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <vector>
 
 namespace {
@@ -22,11 +25,13 @@ using lut_engine::color::HlgInverseOetf;
 using lut_engine::color::IdtTargetGamut;
 using lut_engine::color::LinearToVLog;
 using lut_engine::color::Mat3f;
+using lut_engine::color::ParsedCubeLut;
 using lut_engine::color::PathBKneeContext;
 using lut_engine::color::PreparePathBKneeContext;
 using lut_engine::color::Rec709InverseOetf;
 using lut_engine::color::Rec709Oetf;
 using lut_engine::color::ResolvePathAKappa;
+using lut_engine::color::SampleLutTetrahedral;
 using lut_engine::color::TransformGamutBt2020ToRec709;
 using lut_engine::color::TransformGamutBt2020ToVGamut;
 using lut_engine::color::TransformGamutRec709ToVGamut;
@@ -35,20 +40,49 @@ using lut_engine::color::Vec3f;
 
 int g_failed_checks = 0;
 
+double Linear709Luma(double r, double g, double b) noexcept {
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+// 直接计算默认标定下的场景线性光与对数软膝，供四面体查表误差测试使用。
+Vec3f AnalyticPathB(const Vec3f& signal, const ColorCalibrationConfig& calib) {
+    constexpr double kGrey = 0.18;
+    const double exponent = 2.4 * (1.0 - calib.inv_s_contrast);
+    const double mid_signal = calib.path_b_mid_grey_signal;
+    const double r = kGrey * std::pow(signal.r / mid_signal, exponent);
+    const double g = kGrey * std::pow(signal.g / mid_signal, exponent);
+    const double b = kGrey * std::pow(signal.b / mid_signal, exponent);
+    const double luma = Linear709Luma(r, g, b);
+    const double white = kGrey * std::pow(1.0 / mid_signal, exponent);
+    const double knee = kGrey + (white - kGrey) * (calib.soft_knee_tk - kGrey) / (1.0 - kGrey);
+    if (luma <= knee) {
+        return Vec3f(static_cast<float>(r), static_cast<float>(g), static_cast<float>(b));
+    }
+
+    const double t = (std::min)(std::log(luma / knee) / std::log(white / knee), 1.0);
+    const double w = t * t * t * (10.0 + t * (-15.0 + 6.0 * t));
+    const double peak = (std::max)(static_cast<double>(calib.soft_knee_max_lin), white);
+    const double scene_luma = (1.0 - w) * luma + w * knee * std::pow(peak / knee, t);
+    const double chroma = std::hypot(r - luma, g - luma, b - luma);
+    const double neutral = (1.0 - w) + w * (1.0 - 0.35 * w) / (1.0 + 2.0 * chroma / luma);
+    const double scale = scene_luma / luma * neutral;
+    return Vec3f(static_cast<float>(scene_luma + (r - luma) * scale),
+                 static_cast<float>(scene_luma + (g - luma) * scale),
+                 static_cast<float>(scene_luma + (b - luma) * scale));
+}
+
 void Check(bool passed, const char* label) {
     std::printf("  [%s] %s\n", passed ? "PASS" : "FAIL", label);
     if (!passed) {
         g_failed_checks++;
     }
 }
-
 void CheckMsg(bool passed, const char* label, const char* detail) {
     std::printf("  [%s] %s (%s)\n", passed ? "PASS" : "FAIL", label, detail);
     if (!passed) {
         g_failed_checks++;
     }
 }
-
 // ---------------------------------------------------------------------------
 // 独立 double 精度色彩科学推导工具（用于 G1 交叉校验，不抄任何实现常数）
 // ---------------------------------------------------------------------------
@@ -341,60 +375,69 @@ int main() {
     }
 
     // ---------------------------------------------------------------
-    // [Gate G4] 33^3 全量程格体中心折叠保真度 (解决 F3 / F18 / P1-6)
+    // [Gate G4] 33^3 真实四面体采样与解析场景线性光对照
     // ---------------------------------------------------------------
-    std::printf("[Gate G4] 33^3 full-range lattice fold fidelity (cells 0..31)\n");
+    std::printf("[Gate G4] 33^3 tetrahedral fold fidelity (grey and colour diagonals)\n");
     {
-        ColorCalibrationConfig calib{};
-        const PathBKneeContext ctx = PreparePathBKneeContext(calib);
-
-        float worst_fold_ev = 0.0f;
-        float worst_dark_abs_err = 0.0f;
-        float worst_dark_code_err = 0.0f;
-        bool dark_cells_ok = true;
-
-        for (uint32_t i = 0u; i < 32u; ++i) {
-            const float c0 = static_cast<float>(i) / 32.0f;
-            const float c1 = static_cast<float>(i + 1u) / 32.0f;
-            const float cm = 0.5f * (c0 + c1);
-
-            const float y0 = lut_engine::color::ApplyIdtPathBHighlightKnee(
-                Vec3f(EvalIdtPathBFlatten1D(c0, ctx), 0, 0), ctx).r;
-            const float y1 = lut_engine::color::ApplyIdtPathBHighlightKnee(
-                Vec3f(EvalIdtPathBFlatten1D(c1, ctx), 0, 0), ctx).r;
-            const float ym_true = lut_engine::color::ApplyIdtPathBHighlightKnee(
-                Vec3f(EvalIdtPathBFlatten1D(cm, ctx), 0, 0), ctx).r;
-
-            const float ym_interp = 0.5f * (y0 + y1);
-
-            if (i >= 4u) {
-                // 中间调与高光格 (scene_linear >= 0.02f)：相对 EV 误差 <= 0.10 EV
-                if (ym_true > 1e-4f && ym_interp > 1e-4f) {
-                    const float ev_diff = std::fabs(std::log2(ym_interp / ym_true));
-                    if (ev_diff > worst_fold_ev) worst_fold_ev = ev_diff;
+        const ColorCalibrationConfig calib{};
+        constexpr uint32_t kN = 33u;
+        ParsedCubeLut lut;
+        lut.dimension = kN;
+        lut.grid.reserve(kN * kN * kN);
+        for (uint32_t ib = 0u; ib < kN; ++ib) {
+            for (uint32_t ig = 0u; ig < kN; ++ig) {
+                for (uint32_t ir = 0u; ir < kN; ++ir) {
+                    const Vec3f signal(
+                        static_cast<float>(ir) / 32.0f,
+                        static_cast<float>(ig) / 32.0f,
+                        static_cast<float>(ib) / 32.0f);
+                    lut.grid.push_back(ApplyIdtPathB_8BitFallback(signal, calib, IdtTargetGamut::kLinearRec709));
                 }
-            } else {
-                // 极暗噪底格 (i = 0..3)：绝对线性光误差 < 1.5e-3f，编码域误差 < 4e-3f (~1 LSB)
-                const float abs_err = std::fabs(ym_interp - ym_true);
-                if (abs_err > worst_dark_abs_err) worst_dark_abs_err = abs_err;
-                const float code_interp = Rec709Oetf(ym_interp);
-                const float code_true = Rec709Oetf(ym_true);
-                const float code_err = std::fabs(code_interp - code_true);
-                if (code_err > worst_dark_code_err) worst_dark_code_err = code_err;
-                if (abs_err >= 1.5e-3f || code_err >= 4e-3f) {
-                    dark_cells_ok = false;
+            }
+        }
+
+        double worst_fold_ev = 0.0;
+        double worst_dark_abs_err = 0.0;
+        double worst_dark_code_err = 0.0;
+        bool fold_ok = true;
+        for (int i = 0; i < 32; ++i) {
+            const float high = (static_cast<float>(i) + 0.5f) / 32.0f;
+            const float mid = (static_cast<float>((std::max)(i - 3, 0)) + 0.5f) / 32.0f;
+            const float low = (static_cast<float>((std::max)(i - 7, 0)) + 0.5f) / 32.0f;
+            // 灰轴、三条彩色对角线及原有的红轴探针。
+            const Vec3f probes[] = {{high, high, high}, {high, mid, low},
+                                    {low, high, mid}, {mid, low, high}, {high, 0.0f, 0.0f}};
+            for (const Vec3f& signal : probes) {
+                const Vec3f sampled = SampleLutTetrahedral(lut, signal);
+                const Vec3f expected = AnalyticPathB(signal, calib);
+                const double actual_y = Linear709Luma(sampled.r, sampled.g, sampled.b);
+                const double expected_y = Linear709Luma(expected.r, expected.g, expected.b);
+                if (expected_y >= 0.02) {
+                    const double ev = std::fabs(std::log2(actual_y / expected_y));
+                    worst_fold_ev = (std::max)(worst_fold_ev, ev);
+                    fold_ok = fold_ok && ev <= 0.10;
+                } else {
+                    const float actual[] = {sampled.r, sampled.g, sampled.b};
+                    const float truth[] = {expected.r, expected.g, expected.b};
+                    for (size_t channel = 0u; channel < 3u; ++channel) {
+                        const double abs_err = std::fabs(actual[channel] - truth[channel]);
+                        const double code_err = std::fabs(Rec709Oetf(actual[channel]) - Rec709Oetf(truth[channel]));
+                        worst_dark_abs_err = (std::max)(worst_dark_abs_err, abs_err);
+                        worst_dark_code_err = (std::max)(worst_dark_code_err, code_err);
+                    }
                 }
             }
         }
         char detail_hi[96];
-        std::snprintf(detail_hi, sizeof(detail_hi), "cells 4..31 worst fold: %.4f EV (tol 0.10 EV)",
-                      static_cast<double>(worst_fold_ev));
-        CheckMsg(worst_fold_ev <= 0.10f, "33^3 mid-to-shoulder fold <= 0.10 EV", detail_hi);
+        std::snprintf(detail_hi, sizeof(detail_hi), "mid-tone/highlight worst luma fold: %.4f EV (tol 0.10 EV)",
+                      worst_fold_ev);
+        CheckMsg(fold_ok, "33^3 mid-to-shoulder fold <= 0.10 EV", detail_hi);
 
         char detail_dark[128];
-        std::snprintf(detail_dark, sizeof(detail_dark), "cells 0..3 abs: %.2e (tol 1.5e-3), code: %.2e (tol 4e-3)",
-                      static_cast<double>(worst_dark_abs_err), static_cast<double>(worst_dark_code_err));
-        CheckMsg(dark_cells_ok, "33^3 dark noise floor cells bounded within ~1 LSB", detail_dark);
+        std::snprintf(detail_dark, sizeof(detail_dark), "luma < 0.02 abs: %.2e (tol 1.5e-3), code: %.2e (tol 4e-3)",
+                      worst_dark_abs_err, worst_dark_code_err);
+        CheckMsg(worst_dark_abs_err < 1.5e-3 && worst_dark_code_err < 4e-3,
+                 "33^3 dark noise floor cells bounded within ~1 LSB", detail_dark);
     }
 
     // ---------------------------------------------------------------
@@ -487,44 +530,56 @@ int main() {
     }
 
     // ---------------------------------------------------------------
-    // [Gate PerfPreview] Step 5 烘焙管线微基准仿真预览 (解决 P1-5)
+    // [Gate PerfPreview] Step 5 正向烘焙微基准
     // ---------------------------------------------------------------
-    std::printf("[Gate PerfPreview] Step 5 33^3 lattice baking simulation benchmark\n");
+    std::printf("[Gate PerfPreview] Step 5 33^3 forward lattice baking benchmark\n");
     {
-        ColorCalibrationConfig calib{};
+        const ColorCalibrationConfig calib{};
         const PathBKneeContext ctx = PreparePathBKneeContext(calib);
-
-        // 预计算 33 点 1D 查找表（模拟 Step 5）
-        float path_b_1d_lut[33];
-        for (uint32_t i = 0u; i < 33u; ++i) {
-            path_b_1d_lut[i] = EvalIdtPathBFlatten1D(static_cast<float>(i) / 32.0f, ctx);
-        }
-
         constexpr uint32_t kN = 33u;
-        constexpr size_t kTotalNodes = kN * kN * kN; // 35,937 nodes
+        constexpr size_t kTotalNodes = kN * kN * kN;
         std::vector<Vec3f> test_grid(kTotalNodes);
+        double times_ms[21]{};
+        volatile double observed_checksum = 0.0;
 
-        const auto start_time = std::chrono::high_resolution_clock::now();
-
-        // 遍历完整 33^3 网格执行全流程计算
-        for (uint32_t ib = 0u; ib < kN; ++ib) {
-            for (uint32_t ig = 0u; ig < kN; ++ig) {
-                for (uint32_t ir = 0u; ir < kN; ++ir) {
-                    const Vec3f flat_rgb(path_b_1d_lut[ir], path_b_1d_lut[ig], path_b_1d_lut[ib]);
-                    const Vec3f knee_rgb = lut_engine::color::ApplyIdtPathBHighlightKnee(flat_rgb, ctx);
-                    const Vec3f oklab = lut_engine::color::Linear709ToOklab(knee_rgb);
-                    const Vec3f lin_back = lut_engine::color::OklabToLinear709(oklab);
-                    test_grid[(ib * kN + ig) * kN + ir] = lin_back;
+        for (double& duration_ms : times_ms) {
+            const auto start = std::chrono::steady_clock::now();
+            float path_b_1d_lut[kN];
+            for (uint32_t i = 0u; i < kN; ++i) {
+                path_b_1d_lut[i] = EvalIdtPathBFlatten1D(static_cast<float>(i) / 32.0f, ctx);
+            }
+            for (uint32_t ib = 0u; ib < kN; ++ib) {
+                for (uint32_t ig = 0u; ig < kN; ++ig) {
+                    for (uint32_t ir = 0u; ir < kN; ++ir) {
+                        const Vec3f flat(path_b_1d_lut[ir], path_b_1d_lut[ig], path_b_1d_lut[ib]);
+                        const Vec3f knee = lut_engine::color::ApplyIdtPathBHighlightKnee(flat, ctx);
+                        test_grid[(ib * kN + ig) * kN + ir] = lut_engine::color::Linear709ToOklab(knee);
+                    }
                 }
             }
+            duration_ms = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - start).count();
+
+            // 在计时结束后读取所有输出，确保 LTO 保留每轮计算。
+            double checksum = 0.0;
+            for (const Vec3f& node : test_grid) {
+                checksum += static_cast<double>(node.r) + node.g + node.b;
+            }
+            observed_checksum = checksum;
         }
 
-        const auto end_time = std::chrono::high_resolution_clock::now();
-        const double duration_ms = std::chrono::duration<double, std::milli>(end_time - start_time).count();
-
-        char perf_detail[96];
-        std::snprintf(perf_detail, sizeof(perf_detail), "35937-node full bake: %.3f ms (budget < 1.2 ms)", duration_ms);
-        CheckMsg(duration_ms < 50.0, "33^3 lattice bake benchmark completed smoothly", perf_detail);
+        std::sort(std::begin(times_ms), std::end(times_ms));
+        const double median_ms = times_ms[10];
+#ifdef NDEBUG
+        constexpr double kBudgetMs = 1.0;
+#else
+        constexpr double kBudgetMs = 50.0;
+#endif
+        char perf_detail[128];
+        std::snprintf(perf_detail, sizeof(perf_detail),
+                      "35937-node median of 21 runs: %.3f ms (budget < %.1f ms)", median_ms, kBudgetMs);
+        CheckMsg(median_ms < kBudgetMs && std::isfinite(observed_checksum) && observed_checksum > 0.0,
+                 "33^3 forward bake within budget", perf_detail);
     }
 
     std::printf("\n=== Verdict: %s (%d failed check(s)) ===\n",

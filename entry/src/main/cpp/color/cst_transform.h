@@ -58,6 +58,12 @@ enum class IdtTargetGamut : uint8_t {
 float HlgInverseOetf(float e_prime) noexcept;
 
 /**
+ * @brief ITU-R BT.2100 HLG 正向 OETF（场景线性光 [0,1] -> HLG 信号域 [0,1]）
+ * 供 V2.0 kHdrRec2020Hlg ODT 编码输出使用
+ */
+float HlgOetf(float e_linear) noexcept;
+
+/**
  * @brief Rec.709 OETF（线性 -> 信号）与逆变换（信号 -> 线性）
  * @note 采用 BT.709 发布的舍入常数，0.018 分段点存在 ~2.48e-4 的固有接缝
  *       （标准原文即如此，非实现误差）
@@ -159,7 +165,10 @@ float EvalIdtPathBFlatten1D(float c_709_norm, const PathBKneeContext& ctx) noexc
 Vec3f ApplyIdtPathBHighlightKnee(const Vec3f& flat_rgb, const PathBKneeContext& ctx) noexcept;
 
 /**
- * @brief 路径 B 完整管线
+ * @brief 路径 B 单点便捷 API
+ * @warning 每次调用都会重算 257 点软膝上下文。Step 5 的 33^3 热循环必须先调用
+ * PreparePathBKneeContext 和 EvalIdtPathBFlatten1D 预计算 33 点，再逐点调用
+ * ApplyIdtPathBHighlightKnee。
  */
 Vec3f ApplyIdtPathB_8BitFallback(
     const Vec3f& c_709_norm, const ColorCalibrationConfig& calib, IdtTargetGamut target) noexcept;

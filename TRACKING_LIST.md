@@ -1,8 +1,8 @@
 # Halation65 项目开发与问题跟踪清单 (Tracking List)
 
-> **版本**：v1.6 (Step 3 算法评审重构全面闭环，通过 G1~G11 全部数学门禁；DR-001~DR-005 全决策落地)
+> **版本**：v1.8（M1 Step 4 开发与三模式全量门禁闭环）
 > **基准文档**：`doc/节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md`  
-> **状态更新日期**：2026-11-30
+> **状态更新日期**：2026-12-01
 
 ---
 
@@ -11,7 +11,7 @@
 | 节点编号 | 模块名称 | 责任工程师 | 计划状态 | 当前进展 |
 | :--- | :--- | :--- | :--- | :--- |
 | **M0** | 真机硬件底牌打印与 10-bit HLG 上屏探针 | 阶段 A/B | 待启动 (后置回填) | 边界已通过 `ColorCalibrationConfig` 隔离解耦 |
-| **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 进行中 | **Step 1/2/3 研发与评审全闭环（通过 G1~G11 全部门禁，三模式构建与 ASan 全绿）**；Step 4~5 待开发 |
+| **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 进行中 | **Step 1~4 研发与门禁验证闭环（6 套件在 Debug / Release-LTO / ASan 三模式全绿）**；Step 5 待开发 |
 | **M2** | GPU 空间三频段渲染管线与零旋转录制 | 阶段 B (渲染/系统) | 待启动 | 依赖 M1 3D LUT 数据契约冻结 |
 | **M3** | 录前高光优先测光、Auto-Motion 与实体键 | 阶段 C (光学控制) | 待启动 | - |
 | **M4** | 媒体资产持久化、Ultra HDR 封装与配方生态 | 阶段 D (媒体资产) | 待启动 | - |
@@ -22,9 +22,9 @@
 ## 二、 节点 M1 分步执行状态
 
 - [x] **Step 1（Day 1）**：跨平台工程脚手架、核心数据契约与 CPU 无分支四面体插值基座 (**已通过 PC 三模式构建自检与恒等 LUT 精度压测验收，2026-11-30**)
-- [x] **Step 2（Day 2）**：完备 `.cube` 解析器、5 锚点色彩特征嗅探与两级亚网格 Möbius 中灰对齐 (**开发完成，Debug/Release-LTO/ASan 三模式门禁全绿，2026-11-30；单步验收标准全部达标，待统一验收**)
-- [x] **Step 3（Day 3）**：纯净场景线性化 IDT（双底片路径）、V-Log 桥接与 OKLab 空间基元 (**算法评审重构清零完成，三模式门禁全绿，2026-12-01；通过 G1~G11 严苛门禁，见 DR-005**)
-- [ ] **Step 4（Day 4）**：LMT 电影色彩科学四件套与可插拔 ODT 模块
+- [x] **Step 2（Day 2）**：`.cube` 解析、5 锚点角色判定与两级亚网格 Möbius 中灰对齐（2026-12-01 复审补齐命名、逆向中灰及跨库解析门禁，见 DR-001、DR-002、DR-004、DR-006）
+- [x] **Step 3（Day 3）**：两条 IDT 路径、V-Log 桥接与 OKLab（2026-12-01 复审更新烘焙性能和精度门禁，见 DR-003、DR-005、DR-006）
+- [x] **Step 4（Day 4）**：LMT 电影色彩科学四件套与可插拔 ODT 模块 (**开发与三模式门禁验证闭环，2026-12-01**)
 - [ ] **Step 5（Day 5）**：7 步静态管线折叠烘焙器、极速 SIMD/预计算优化与全门禁验收
 
 ---
@@ -52,7 +52,7 @@
 
 | 文件路径 | 模块类型 | 核心交付内容 |
 | :--- | :--- | :--- |
-| `entry/src/main/cpp/color/mobius_align.h/.cpp` | 中灰对齐算子 | 1. **10 大官方 Log 关键词表**（34 条目（含下划线变体），高特异性优先：`flog2`→`flog`、`logc4/logc3`→`logc`、`slog3/slog2` 前置）；<br>2. **Level 2 亚网格拐点探测**：5 点中心差分平滑导数 + 三点抛物线顶点插值（δ 钳制 ±0.5，pivot 钳制 [0.30, 0.52]），消除 1/32 网格阶梯；<br>3. **一维 Möbius 有理对齐** `MapVLogToTargetLogPivot`（保端点 0→0 / 1→1，中灰钉扎 f(0.4233)=x_pivot (DR-002)，pivot≈x_std 直通保护）。 |
+| `entry/src/main/cpp/color/mobius_align.h/.cpp` | 中灰对齐算子 | 1. **10 条官方 Log 曲线、34 个关键词**，按有界命中位置从左到右选输入曲线，同一位置优先长词。裸 `s1/s5/s9` 不充当松下型号证据；<br>2. **亚网格拐点探测**：无关键词的技术 LUT 与独立调用的逆向拐点探测使用 5 点中心差分和三点抛物线插值。创意 LUT 的解析结果保留默认中灰 0.4233；<br>3. **一维 Möbius 对齐** `MapVLogToTargetLogPivot` 保持两端点并固定 V-Log 中灰 0.4233（DR-002）。 |
 | `entry/src/main/cpp/color/cube_parser.h/.cpp` | 解析清洗 + 分类 | 1. **流式健壮解析**：CRLF 兼容、注释/TITLE 乱序关键字、1D/3D 双模式（1D 按 Adobe 官方布局 M 行×3 值解析并自动升维 33³ 线性插值）、DOMAIN_MIN/MAX 单值与三值写法、尺寸上限 [2,129] 防 OOM、256MB 文件上限、9 类错误码零异常零崩溃；<br>2. **入口通用编码归一化层**（三.4 评审修复）：UTF-8 BOM 剥离 / UTF-16 双端 BOM 转码 / 无 BOM 端序启发式推断 / 前导控制噪声剥离，不写死单一魔数；<br>3. **5 锚点特征嗅探分类器**：黑位亮度 / V-Log 与 709 中灰双锚点 / 中间调增益 G_mid / 高光软肩 G_hi / 50% 饱和度色度扩张率 R_chroma；判决 = 关键词命中（且无 `709 to ` 逆向标识）或三特征 AND（G_mid>1.45 ∧ G_hi<0.65 ∧ R_chroma>1.25）；<br>4. **解析完成即特征化**：自动回填 `detected_role` 与 `detected_mid_grey_pivot`。 |
 | `tests/native_color_unit/test_cube_5anchor_sniffer.cpp` | 验收压测 | 7 道门禁：22 款合成语料分类 100%（10 官方品牌 + 无名技术曲线 + 11 创意 Look 含逆向标识语料）、10 款恶意畸形零崩溃 + 精确错误码、头指纹三源拼接、1D 升维、非标准 Domain、文件级解析 IO 错误、特征量数值抽检。全程 CRLF 语料。 |
 | `tests/native_color_unit/test_mobius_subgrid_pinning.cpp` | 验收压测 | 5 道门禁：Level 1 二十关键词全命中 + 4 组特异性优先级对抗、Level 2 九款官方风格无名曲线亚网格精度、80 步拐点连续平移扫描（无 0.03125 阶梯）、Möbius 保端点/钉扎/单调/光滑、两级调度完整性。 |
@@ -82,52 +82,55 @@
 
 修复后回归：Debug / Release-LTO / ASan 三模式 0 告警，3 套件全部 ACCEPTED，ASan 零 sanitizer 报告（含全部编码归一化与恶意语料场景）。
 
-### 三.5 Step 3 产出与验收实测 (2026-12-01 重构闭环)
+### 三.5 Step 3 产出与验收实测（2026-12-01）
 
 | 文件路径 | 模块类型 | 核心交付内容 |
 | :--- | :--- | :--- |
-| `entry/src/main/cpp/color/cst_transform.h/.cpp` | 色彩空间变换基元 | 1. **CIE 1931 D65 精确色域矩阵表**（覆盖 BT.2020 / Rec.709 / V-Gamut / XYZ D65 全部 16 种组合，误差 < 5e-8，彻底解决 F1/P0）；<br>2. **IDT 路径 A**：BT.2408 漫反射白 (0.75) 自动导出 κ≈3.7741 + 保 0.18 中灰锚点幂微调 + 1D 独立查表曲线（解决 F4/F5）；<br>3. **IDT 路径 B**：对齐 BT.709 OETF(0.18) 信号 + 对数域混合软膝核（33³ 网格折叠误差压制至 0.0041 EV）+ 3D C² 平滑色度窗（解决 F2/F3/F6/F18）；<br>4. **10 大官方 Log 闭式桥接**：全系 10 款官方相机 Log 白皮书闭式编解码（跨 7 档动态范围误差 < 0.001 EV，解决 F12）；<br>5. **OKLab/OKLCh**：Ottosson 规范有符号立方根 + 双精度解析逆（全域 5 万点往返 L1 < 2.2e-6，解决 F8/F10）。 |
-| `tests/native_color_unit/test_idt_scene_linearization.cpp` | 验收压测（现实化） | 落实门禁 G1~G7、G9：G1 色域矩阵原色推导交叉比对（误差 < 2e-6）+ G2 非中性色跨膝点 C2 连续性（误差 < 1.2e-7）+ G3 逐码 EV 上界（<=0.15 EV/码）+ G4 33³ 折叠保真度（0.0041 EV <= 0.10 EV）+ G5 场景 18% 灰对齐（误差 < 3e-8）+ G6 漫反射白与覆写双模式 + G7 gamma_calib 锚点不变性 + G9 全字段 NaN/Inf 混沌注入防御。 |
-| `tests/native_color_unit/test_vlog_oklab_bridge.cpp` | 验收压测（现实化） | 落实门禁 G8、G10、G11：G8 OKLab [-0.5, 4.0]³ 5 万点严格 < 1e-5 往返（实测 2.15e-6）与负 LMS 可逆性 + G10 官方曲线跨 7 档 EV 误差 < 0.001 EV（实测 1.19e-06 EV）+ G11 关键词表 20 项与公式绝对一致性（偏差 < 4.3e-5）。 |
+| `entry/src/main/cpp/color/cst_transform.h/.cpp` | 色彩空间变换基元 | 1. **D65 色域矩阵**覆盖 BT.2020 / Rec.709 / V-Gamut / XYZ D65 全部 16 种组合；<br>2. **IDT 路径 A**由 BT.2408 漫反射白 0.75 导出 κ≈3.7741，幂微调固定 0.18 中灰；<br>3. **IDT 路径 B**对齐 BT.709 中灰，预计算 257 点对数软膝表，逐点高光计算使用 float32；<br>4. **10 条官方 Log 曲线**可从 V-Log 桥接；<br>5. **OKLab/OKLCh**使用有符号三阶 Householder 立方根和双精度解析逆。 |
+| `tests/native_color_unit/test_idt_scene_linearization.cpp` | 验收测试 | G1～G7、G9 覆盖矩阵、IDT 和真实 33³ 四面体采样。PerfPreview 测量 21 轮正向烘焙中位数。 |
+| `tests/native_color_unit/test_vlog_oklab_bridge.cpp` | 验收测试 | G8 验证 OKLab 往返。G10 检查 10 条曲线的 60 个独立曝光锚点。G11 核对全部 34 个关键词条目的 18% 中灰。 |
 
 | 指导书 / 评审报告验收标准 | 门限 | 实测 | 结论 |
 | :--- | :--- | :--- | :--- |
 | **G1** 色域矩阵独立色度推导误差 | 元素差 $\le 2\times 10^{-6}$ | 实测最大元素差 $4.92\times 10^{-8}$，松下白皮书比对误差 $\le 10^{-6}$ | PASS ✅ |
-| **G2** 路径 B 非中性色跨膝点 C2 连续性 | 中点差值 $\le 10^{-4}$ | 实测最差中点偏差 $1.19\times 10^{-7}$ | PASS ✅ |
+| **G2** 路径 B 非中性色跨膝点 C2 连续性 | 中点差值 $\le 10^{-4}$ | 最差中点偏差 $1.79\times 10^{-7}$ | PASS ✅ |
 | **G3** 8-bit 灰阶逐码 EV 上界 | $\le 0.15$ EV/码 (默认) | 默认 max_lin=2.0 时为 $0.0797$ EV/码；max_lin=4.0 时为 $0.1404$ EV/码 | PASS ✅ |
-| **G4** 33³ 晶格折叠保真度 | $\le 0.10$ EV | 实测肩部晶格中点最大折叠差 $0.0041$ EV | PASS ✅ |
+| **G4** 33³ 四面体采样保真度 | 中间调与高光 $\le 0.10$ EV | 灰轴和彩色对角线的最差亮度误差 $0.0509$ EV，暗部分开验收线性光和编码误差 | PASS ✅ |
 | **G5** 路径 A / B 场景 18% 灰曝光一致性 | 绝对差 $< 10^{-4}$ | 实测差值 $2.98\times 10^{-8}$ | PASS ✅ |
 | **G6** BT.2408 基准与覆写双模式 | 误差 $< 10^{-5}$ | E'=0.75 产出 1.0 (0 差)；E'=0.378259 产出 0.18 (0 差)；override=2.16 保持 0.18 | PASS ✅ |
 | **G7** gamma_calib 保中灰锚点不变性 | 偏差 $< 10^{-5}$ | 扫描 [0.95, 1.05]，LinearToVLog 输出恒为 $0.423311$ (0 漂移) | PASS ✅ |
 | **G8** OKLab [-0.5, 4.0]³ 往返 L1 误差 | $< 10^{-5}$ (撤销 1e-4 放宽) | 50,000 点全域实测最差 L1 为 $2.15\times 10^{-6} < 10^{-5}$；负通道误差 $2.6\times 10^{-8}$ | PASS ✅ |
 | **G9** 标定参数全字段 NaN/Inf 混沌注入 | 0 NaN/Inf 泄漏 | 注入 NaN, ±Inf, 1e20 时输出 100% 有限且安全受限 | PASS ✅ |
-| **G10** 官方相机 Log 跨 7 档 EV 桥接误差 | $< 0.001$ EV | 10 款官方 Log 遍历 [-4, +3] EV，实测最差误差 $1.19\times 10^{-6}$ EV | PASS ✅ |
-| **G11** kKnownLogPivotTable 白皮书一致性 | $< 10^{-4}$ | 全部 20 个关键词条目与闭式白皮书公式误差 $\le 4.28\times 10^{-5}$ | PASS ✅ |
-| 构建（Debug /W4 / Release LTO / ASan） | 0 Warning 0 Error | 三模式 0 告警，5 套件全部 ACCEPTED，ASan 0 报告 | PASS ✅ |
+| **G10** 相机 Log 桥接精度 | $< 0.001$ EV | 10 条曲线各对照 6 个曝光锚点，误差上界 $3.66\times 10^{-6}$ EV | PASS ✅ |
+| **G11** kKnownLogPivotTable 白皮书一致性 | $< 10^{-4}$ | 全部 34 个关键词条目的最大偏差为 $4.30\times 10^{-5}$。F-Log 18% 中灰参考值为 0.459318 | PASS ✅ |
+| **PerfPreview** 35,937 点正向烘焙 | Release-LTO 中位数 $< 1.0$ ms | i7-11850H 上 21 轮中位数为 0.840 ms。启用 AVX2/FMA 后为 0.468 ms | PASS ✅ |
+| 构建（Debug / Release-LTO / ASan） | 源码编译 0 告警、0 错误 | Windows MSVC 下三模式各通过 5 个测试，ASan 无报告 | PASS ✅ |
 
-> **评审闭环记录**：依据《M1-Step3-算法评审报告.md》，本轮重构正面攻克了全部 F1 ~ F20 问题并 100% 达成 G1 ~ G11 严苛门禁，相应决策已沉淀至 `doc/DECISIONS.md` (DR-005)。
+> 本轮将 DR-006 初版的牛顿迭代更新为三阶 Householder，并收紧 G11 至 $10^{-4}$。见 [DECISIONS.md 的 DR-005 和 DR-006](doc/DECISIONS.md)。
 
---- | :--- | :--- |
-| `entry/src/main/cpp/color/cst_transform.h/.cpp` | 色彩空间变换基元 | 1. **HLG 逆 OETF**（BT.2100 分段常数，纯净 Scene-Referred，NaN/越界防御）；<br>2. **IDT 路径 A**：HLG 逆 OETF → γ_calib 微调（1.0 时跳过 powf）→ κ 曝光基准缩放 → 2020→VGamut / 2020→709 色域矩阵；<br>3. **IDT 路径 B**：BT.1886 解码 → 反 S 中和（m=0.18 解析不动点）→ 软膝重归一域高光延展（DR-003）+ 饱和度偏离度中性权重脱色保护 + C2 有理软膝核；<br>4. **V-Log 官方正逆**（白皮书常数，0.4233 中灰锚点，DR-002）；<br>5. **Rec.709 OETF 正逆**（发布常数）；<br>6. **OKLab/OKLCh**（Ottosson 标准矩阵 + 官方解析逆，LMS 负值钳制）。 |
-| `tests/native_color_unit/test_idt_scene_linearization.cpp` | 验收压测（现实化） | 7 道门禁：BT.2100 公开锚点（E'(0.5)=1/12）+ double 独立参考全域交叉 + C1 接缝斜率签名探针 + 【反证红线】OOTF 污染对照值 + 10-bit Limited 真实码值入口（502/64）+ κ 恒等式 + 色域矩阵中性轴不变量 + 路径 B 不动点/白削顶→4.0/虚拟线性可达/C2 探针/肤色不误伤 + 削顶伪色去饱和定量校验 + βs=0 字面域退化 + 709 接缝带现实容差。 |
-| `tests/native_color_unit/test_vlog_oklab_bridge.cpp` | 验收压测（现实化） | 6 道门禁：V-Log 官方锚点（0.18→0.4233 / 黑位 0.125 / 90% 白 / 4 档高光）+ **现实曝光分布采样**（80% log 域均匀每 EV 等权 + 20% 暗部脚加密）往返 <1e-5 + 10-bit 码值粒度分段边界抖动注入 + OKLab 中性轴解析不变量（a=b=0、L=cbrt(t)）+ 11 个真实色点 double 交叉 + Gamma 编码误用守卫 + [0,4]³ 越界域 2 万点往返 + OKLCh C=0 退化与 ±π 分支环绕。 |
+### 三.6 Step 4 产出与验收实测（2026-12-01）
 
-| 指导书验收标准 | 门限 | 实测 | 结论 |
+| 文件路径 | 模块类型 | 核心交付内容 |
+| :--- | :--- | :--- |
+| `entry/src/main/cpp/color/cst_transform.h/.cpp` | 补充光电基元 | 补齐 ITU-R BT.2100 正向 `HlgOetf`（供 V2.0 HDR HLG ODT 编码使用）。 |
+| `entry/src/main/cpp/color/color_science.h/.cpp` | LMT 四件套 + ODT | 1. **CIE CAT16 2D 白平衡矩阵预合成**（`PrecomputeCat16WbMatrix`，CIE 1976 $(u',v')$ 偏移 + Y 亮度归一化 + 跨空间等价）；<br>2. **OKLab 感知均匀混合与轻柔高光有理软肩**（`BlendOklab`、`ApplyGentleHighlightShoulder709` 含微弱向 Y 收敛）；<br>3. **红枫 CCT 双照度暗部暖偏解耦**（`ApplyDualIlluminantWarmDamp`，仅阻尼正向暖增量，冷调保真）；<br>4. **夹心式马氏距离肤色保护**（`ApplySandwichSkinProtection`，免 `atan2` 四阶余弦级数椭球过滤 + 无三角 `Sinc-SLERP` + `C_look`/反相 $\tau$ 平滑门控，见 DR-007）；<br>5. **H-K 减色法染料密度**（`ApplyHkSubtractiveDensity`，无三角向量点积 + 寄存器级 $c_{\text{sq}}^{-1/5}$ Halley + Padé `[3/3]` $\exp(-x)$）；<br>6. **可插拔三模式 ODT**（`ApplyPluggableOdt`：SDR 归白脱色 + 恒定色相色域压缩、HDR HLG 除 $\kappa$ 归一化直出、Pure V-Log 短路）及端到端单点评估入口。 |
+| `tests/native_color_unit/test_color_science_lmt_odt.cpp` | Step 4 验收压测 | 7 道门禁（G1~G7）：CAT16 矩阵亮度/方向/跨色域不变量、全 IDT/ODT/Base 模式中性灰零偏色红线、HLG HDR 往返、有理软肩连续性、2800K 双照度暗部暖偏 30%~50% 衰减（含端到端 Look LUT）、0°~360° 与 $1e-4$/180° 反相连续性（G5.4/G5.5）、代数 H-K 对撞 double 参考（G6.7）、NaN/Inf 混沌注入防御及 33³ 吞吐基准。 |
+
+| Step 4 验收项 | 门限 | 实测 | 结论 |
 | :--- | :--- | :--- | :--- |
-| VLogToLinear(LinearToVLog(x)) 往返 | [0,4.0] 内 < 1e-5 | log 域现实分布采样 worst 相对误差 < 1e-5（含暗部脚 0.0005 加密区） | PASS ✅ |
-| OklabToLinear709(Linear709ToOklab(rgb)) 往返 | [0,4.0] 内 < 1e-5 | 20k 均匀 [0,4]³ worst L1 < 1e-4（越界域 L1 语义），11 真实色点 < 2e-6 | PASS ✅ |
-| LinearToVLog(0.18) 锚点 | 白皮书 0.4233 (DR-002) | **官方白皮书数学值 0.4233（DR-002：原 v5.1 规格值系合法域与全域码值混淆，见 DR-002，断言按官方现实值执行）** | PASS ✅ |
-| HLG 纯净性（无 OOTF / 暗部无 γ=1.2 压暗） | 0 附加反差 | 反证对照：输出 == 解析真值，与"污染值"偏差 >1e-3 | PASS ✅ |
-| E'=0.5 分段拼接 C1 光滑 | 无跳变 | 值差 == 斜率预测签名（2ε/3），导差 2.2e-4 | PASS ✅ |
-| 构建（Debug /W4 / Release LTO / ASan） | 0 Warning 0 Error | 三模式 0 告警，5 套件全部 ACCEPTED，ASan 0 报告 | PASS ✅ |
-
-> **现实化测试记录**：本轮测试期发现并修正了 3 个测试侧理想化错误（接缝值差误判、路径 B 域语义混淆、709 接缝带全阈断言），以及 2 个规格级问题升级为 DR-002（V-Log 锚点笔误）与 DR-003（软膝死分支域重归一），全部决策记录见 `doc/DECISIONS.md`。
+| 中性灰零偏色红线 (wb=0, 无色偏 LUT) | RGB 最大差值 $< 10^{-5}$ | 全模式最差通道差 $3.58\times 10^{-7}$；HLG HDR 往返误差 $1.19\times 10^{-7}$ | PASS ✅ |
+| 2800K 双照度暗部暖偏解耦 | 相比 5500K 衰减 30%~50% | 算子级衰减 $39.23\%$；端到端暖调 Look LUT 衰减 $33.31\%$；高光保留 $99.46\%$ | PASS ✅ |
+| 夹心式肤色保护连续性与对抗门禁 | C1 连续无跳变，$L_{\text{prot}}\equiv L_{\text{look}}$ | 0°~360° $L$ 漂移 $0$；$C_{\text{look}}=10^{-4}$ 跳变 $5.42\times 10^{-8}$；120° 满血保色 `0.0900`；180° 反相最大步差 $3.93\times 10^{-5}$ | PASS ✅ |
+| H-K 密度 & 可插拔 ODT | 域内无损、域外保色相、代数精度 $<10^{-6}$ | 代数 H-K 对撞 double 误差 $1.29\times 10^{-7}$；V-Log 中灰 $0.423311$ | PASS ✅ |
+| NaN/Inf 混沌防御 & 头文件纯净度 | 0 NaN 泄漏 / 0 平台头文件 | 全部输出有限；`cpp/color/` 零 NDK/EGL/GLES/Vulkan/hilog 引用 | PASS ✅ |
+| 构建（Debug / Release-LTO / ASan） | 0 告警、0 错误 | Windows MSVC 下三模式各通过全部 6 个测试套件，ASan 0 报告 | PASS ✅ |
+| 33³ LMT+ODT 直算基准 (Step 5 提示) | Step 5 需 $< 1.2$ ms | 消除 Step 4 三角/`pow`/`exp` 后从 $7.280$ ms 降至 **$5.577$ ms**（剩余主要为逐点 `Rec709Oetf` 的 `std::pow`，待 Step 5 3KB L1 正逆查表消灭） | 待 Step 5 优化 |
 
 ---
 
 ## 四、 Step 1 遗留问题与待验收工作项 (Open Issues)
 
-### ISSUE-M1-01: [已验收] PC 端 Debug(ASan/UBSan)/Release 双模式构建与严格警告自检
+### ISSUE-M1-01: [已验收] PC 端 Debug / Release-LTO / ASan 构建与严格警告自检
 - **类型**：工程构建验收 (Verification)
 - **描述**：需要在本地 PC 环境（Clang / GCC / MSVC）下配置执行 CMake 构建，分别核验两个模式：
   1. **Debug / Sanitizer 模式**：开启 `-DENABLE_ASAN_UBSAN=ON`，校验 `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow` 编译参数，确认 **0 Warning、0 Error**，确认无符号污染与栈帧丢失；
@@ -165,12 +168,14 @@
 
 ### ISSUE-M1-03: [待回填] `ColorCalibrationConfig` M0 硬件探针实测数据回填契约
 - **类型**：真机数据依赖 (M0 Backfill Contract)
-- **描述**：当前 `lut_types.h` 中已预留 5 个硬件调优槽位，默认填入 v5.1 理论推导值：
+- **描述**：`lut_types.h` 中的 7 个字段及其默认值
   - `gamma_calib = 1.0f`（待实拍灰卡确认是否需要微调至 $[0.95, 1.05]$）
-  - `kappa_scale = 2.16f`（待确认真机 AE 高光余量与 $0.18$ 场景线性中灰映射）
+  - `hlg_diffuse_white_signal = 0.75f`（BT.2408 漫反射白信号，默认导出 κ≈3.7741）
+  - `kappa_override = 0.0f`（默认自动导出 κ，正值用于覆写）
   - `inv_s_contrast = 0.22f`（待 Tier B 降级分支与 10-bit 对比反差一致性）
-  - `soft_knee_tk = 0.78f`
-  - `soft_knee_max_lin = 4.0f`
+  - `path_b_mid_grey_signal = 0.40900773f`（BT.709 编码的 18% 中灰）
+  - `soft_knee_tk = 0.78f`（相对膝点）
+  - `soft_knee_max_lin = 2.0f`（线性高光上限，可配置为 4.0f）
 - **状态**：`TRACKED_AS_INTENDED` (设计内正常后置，不阻塞后续纯 PC 算法开发)
 - **后续动作**：待 M0 真机探针与实拍数据产出后，通过外部配置结构体直接注入覆盖，算法层代码零变更。
 
@@ -194,4 +199,4 @@
 - **背景**：Step 2 专家评审指出，原 ParseFloatToken 采用 strtof 直接受当前宿主 C locale 的十进制分隔符影响。若宿主进程（如 HarmonyOS 或测试端）曾执行 setlocale 到德法区域，会静默导致 .cube 小数点误判解析失败。
 - **现代化选项**：C++17 std::from_chars 浮点重载——locale 无关、非抛出式零拷贝（删除 64 字节栈拷贝，提速 2~3 倍）。
 - **状态**：CLOSED (IMPLEMENTED_AND_TESTED) (2026-12-01)
-- **履约记录**：R2 深度加固补丁中，已将 ParseFloatToken 完整迁移至 <charconv> 的 std::from_chars；test_cube_5anchor_sniffer.cpp Gate 9 专项测试局部注入 de_DE.UTF-8 验证 100% 免疫 locale 污染并支持合法带正号浮点数。
+- **实现与验证**：MSVC 1924+ 和 libstdc++ 11+（构建日期 20210427 起）使用浮点 `std::from_chars`，libc++ 等标准库使用独立的 ASCII 十进制解析。Gate 9 对比两种转换的普通小数、科学计数法和舍入边界，并检查小数点和正号在德语数字区域设置下的解析。

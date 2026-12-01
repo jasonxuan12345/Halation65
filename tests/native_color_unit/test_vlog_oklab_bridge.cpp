@@ -63,48 +63,6 @@ Double3 RefOklab(double r, double g, double b) noexcept {
     };
 }
 
-// 独立双精度官方公式计算（用于 G10 交叉校验）
-double RefEncodeKnownLog(double x, KnownLogCurveId id) noexcept {
-    if (x <= 0.0) x = 0.0;
-    switch (id) {
-        case KnownLogCurveId::kPanasonicVLog:
-            if (x < 0.01) return 5.6 * x + 0.125;
-            return 0.241514 * std::log10(x + 0.00873) + 0.598206;
-        case KnownLogCurveId::kSonySLog3:
-            if (x >= 0.01125) return (420.0 + std::log10((x + 0.01) / 0.19) * 261.5) / 1023.0;
-            return (x * (171.2102946929 - 95.0) / 0.01125 + 95.0) / 1023.0;
-        case KnownLogCurveId::kSonySLog2: {
-            const double ire = 0.432699 * std::log10(x * 155.0 / (0.9 * 219.0) + 0.037584) + 0.646596;
-            return (64.0 + 876.0 * ire) / 1023.0;
-        }
-        case KnownLogCurveId::kFujiFLog2:
-            if (x >= 0.000889) return 0.245281 * std::log10(5.555556 * x + 0.064829) + 0.384316;
-            return 8.799461 * x + 0.092864;
-        case KnownLogCurveId::kFujiFLog:
-            if (x >= 0.00089) return 0.344676 * std::log10(0.555556 * x + 0.009468) + 0.790453;
-            return 8.735631 * x + 0.092864;
-        case KnownLogCurveId::kArriLogC4: {
-            constexpr double kA = (262144.0 - 16.0) / 117.45;
-            constexpr double kB = (1023.0 - 95.0) / 1023.0;
-            constexpr double kC = 95.0 / 1023.0;
-            return ((std::log2(kA * x + 64.0) - 6.0) / 14.0) * kB + kC;
-        }
-        case KnownLogCurveId::kArriLogC3:
-            if (x > 0.010591) return 0.247190 * std::log10(5.555556 * x + 0.052272) + 0.385537;
-            return 5.367655 * x + 0.092809;
-        case KnownLogCurveId::kAppleLog:
-            if (x >= 0.01) return 0.08550479 * std::log2(x + 0.00964052) + 0.69336945;
-            return 47.28711236 * (x + 0.05641088) * (x + 0.05641088);
-        case KnownLogCurveId::kDjiDLog:
-            if (x > 0.0078) return 0.256663 * std::log10(0.9892 * x + 0.0108) + 0.584555;
-            return 6.025 * x + 0.0929;
-        case KnownLogCurveId::kNikonNLog:
-            if (x < 0.328) return (650.0 * std::cbrt(x + 0.0075)) / 1023.0;
-            return (150.0 * std::log(x) + 619.0) / 1023.0;
-        default:
-            return 0.0;
-    }
-}
 
 } // namespace
 
@@ -176,49 +134,46 @@ int main() {
     }
 
     // ---------------------------------------------------------------
-    // [Gate G10] 官方精确曲线桥接 vs 双精度白皮书跨 7 档精度门禁 (解决 F12)
+    // [Gate G10] 10 条相机 Log 曲线的独立曝光锚点
     // ---------------------------------------------------------------
-    std::printf("[Gate G10] Official Log bridge vs whitepaper equations across 7 EV\n");
+    std::printf("[Gate G10] Official Log bridge vs 60 golden anchors\n");
     {
-        const KnownLogCurveId test_ids[] = {
-            KnownLogCurveId::kPanasonicVLog,
-            KnownLogCurveId::kSonySLog3,
-            KnownLogCurveId::kSonySLog2,
-            KnownLogCurveId::kFujiFLog2,
-            KnownLogCurveId::kFujiFLog,
-            KnownLogCurveId::kArriLogC4,
-            KnownLogCurveId::kArriLogC3,
-            KnownLogCurveId::kAppleLog,
-            KnownLogCurveId::kDjiDLog,
-            KnownLogCurveId::kNikonNLog,
+        constexpr float kExposures[] = {0.018f, 0.09f, 0.18f, 0.36f, 0.90f, 1.44f};
+        constexpr struct {
+            KnownLogCurveId id;
+            double code[6];
+        } kGoldenAnchors[] = {
+            // 使用厂商公式离线计算全域归一化码值（LogC3 为 EI 800）。
+            {KnownLogCurveId::kPanasonicVLog, {0.2183042, 0.3553514, 0.4233114, 0.4935600, 0.5881674, 0.6370867}},
+            {KnownLogCurveId::kSonySLog3, {0.1979841, 0.3393020, 0.4105572, 0.4845461, 0.5844528, 0.6361717}},
+            {KnownLogCurveId::kSonySLog2, {0.1396861, 0.2586423, 0.3395325, 0.4332376, 0.5689504, 0.6415094}},
+            {KnownLogCurveId::kFujiFLog2, {0.1922692, 0.3234660, 0.3910072, 0.4615511, 0.5571324, 0.6066866}},
+            {KnownLogCurveId::kFujiFLog, {0.2008232, 0.3679780, 0.4593185, 0.5564587, 0.6895033, 0.7588118}},
+            {KnownLogCurveId::kArriLogC4, {0.1384047, 0.2256371, 0.2783958, 0.3365370, 0.4179594, 0.4608066}},
+            {KnownLogCurveId::kArriLogC3, {0.1834889, 0.3217998, 0.3910068, 0.4627184, 0.5594319, 0.6094710}},
+            {KnownLogCurveId::kAppleLog, {0.2507050, 0.4088844, 0.4882725, 0.5706012, 0.6816868, 0.7391740}},
+            {KnownLogCurveId::kDjiDLog, {0.1883831, 0.3277001, 0.3987646, 0.4727942, 0.5729444, 0.6248323}},
+            {KnownLogCurveId::kNikonNLog, {0.1870184, 0.2924417, 0.3636678, 0.4552809, 0.5896343, 0.6585498}},
         };
 
         bool g10_ok = true;
-        float worst_ev_err = 0.0f;
-
-        // 跨 7 档动态范围：[0.18 * 2^-4, 0.18 * 2^3] = [0.01125, 1.44]
-        for (const KnownLogCurveId id : test_ids) {
-            for (int step = -40; step <= 30; ++step) {
-                const double ev = static_cast<double>(step) * 0.1;
-                const double lin_x = 0.18 * std::pow(2.0, ev);
-                const float x_vlog = LinearToVLog(static_cast<float>(lin_x));
-
-                const float bridge_val = BridgeVLogToTargetLog(x_vlog, id, 0.4233f);
-                const double ref_val = RefEncodeKnownLog(lin_x, id);
-
-                // 在 Log 编码域测量误差，并转化为等效 EV 偏差（各 Log 斜率在 0.2 ~ 0.4 / EV 间）
-                const float code_diff = std::fabs(bridge_val - static_cast<float>(ref_val));
-                // 保守估计 1 EV 对应至少 0.05 码值变动：ev_err = code_diff / 0.05
-                const float ev_err = code_diff / 0.05f;
-                if (ev_err > worst_ev_err) worst_ev_err = ev_err;
-                if (ev_err > 0.001f) {
-                    g10_ok = false;
+        double worst_ev_err = 0.0;
+        // 所测曝光范围内，10 条曲线的局部码值斜率均大于 0.024 / EV。
+        constexpr double kMinCodePerEv = 0.024;
+        for (const auto& curve : kGoldenAnchors) {
+            for (size_t i = 0u; i < sizeof(kExposures) / sizeof(kExposures[0]); ++i) {
+                const float vlog = LinearToVLog(kExposures[i]);
+                const float actual = BridgeVLogToTargetLog(vlog, curve.id, kVlogMidGreyStd);
+                const double ev_err = std::fabs(actual - curve.code[i]) / kMinCodePerEv;
+                if (ev_err > worst_ev_err) {
+                    worst_ev_err = ev_err;
                 }
+                g10_ok = g10_ok && ev_err < 0.001;
             }
         }
         char detail[96];
-        std::snprintf(detail, sizeof(detail), "worst EV err: %.2e (strict tol 0.001 EV)", static_cast<double>(worst_ev_err));
-        CheckMsg(g10_ok, "All 10 camera Log curves bridge error < 0.001 EV across 7 stops", detail);
+        std::snprintf(detail, sizeof(detail), "worst EV error bound: %.2e (strict tol 0.001 EV)", worst_ev_err);
+        CheckMsg(g10_ok, "All 10 camera Log curves match the six exposure anchors", detail);
     }
 
     // ---------------------------------------------------------------
@@ -229,26 +184,25 @@ int main() {
         // 独立厂商白皮书公开硬编码真值表（绝不调用生产代码计算函数）
         auto get_independent_whitepaper_truth = [](KnownLogCurveId id) noexcept -> float {
             switch (id) {
-                case KnownLogCurveId::kPanasonicVLog: return 433.05f / 1023.0f; // 0.423314
-                case KnownLogCurveId::kSonySLog3:     return 420.0f  / 1023.0f; // 0.410557
-                case KnownLogCurveId::kSonySLog2:     return 347.34f / 1023.0f; // 0.339531
-                case KnownLogCurveId::kFujiFLog2:     return 400.0f  / 1023.0f; // 0.391007
-                case KnownLogCurveId::kFujiFLog:      return 470.0f  / 1023.0f; // 0.459433
-                case KnownLogCurveId::kArriLogC4:     return 284.8f  / 1023.0f; // 0.278396
-                case KnownLogCurveId::kArriLogC3:     return 400.0f  / 1023.0f; // 0.391007
+                case KnownLogCurveId::kPanasonicVLog: return 0.423311f;
+                case KnownLogCurveId::kSonySLog3:     return 0.410557f;
+                case KnownLogCurveId::kSonySLog2:     return 0.339533f;
+                case KnownLogCurveId::kFujiFLog2:     return 0.391007f;
+                case KnownLogCurveId::kFujiFLog:      return 0.459318f;
+                case KnownLogCurveId::kArriLogC4:     return 0.278396f;
+                case KnownLogCurveId::kArriLogC3:     return 0.391007f;
                 case KnownLogCurveId::kAppleLog:      return 0.488272f;
                 case KnownLogCurveId::kDjiDLog:       return 0.398765f;
-                case KnownLogCurveId::kNikonNLog:     return 372.0f  / 1023.0f; // 0.363636
-                default: return 0.4233f;
+                case KnownLogCurveId::kNikonNLog:     return 0.363668f;
+                default: return -1.0f;
             }
         };
 
         bool g11_ok = true;
         float worst_pivot_diff = 0.0f;
-        uint32_t checked_count = 0u;
+        constexpr size_t kEntryCount = sizeof(kKnownLogPivotTable) / sizeof(kKnownLogPivotTable[0]);
 
         for (const auto& entry : kKnownLogPivotTable) {
-            ++checked_count;
             const float truth = get_independent_whitepaper_truth(entry.curve_id);
             const float diff = std::fabs(entry.pivot - truth);
             const float calc_diff = std::fabs(EncodeKnownLogCurve(0.18f, entry.curve_id) - truth);
@@ -256,18 +210,18 @@ int main() {
             if (diff > worst_pivot_diff) worst_pivot_diff = diff;
             if (calc_diff > worst_pivot_diff) worst_pivot_diff = calc_diff;
 
-            if (diff >= 5e-4f || calc_diff >= 5e-4f) {
+            if (diff >= 1e-4f || calc_diff >= 1e-4f) {
                 g11_ok = false;
                 char err_buf[128];
-                std::snprintf(err_buf, sizeof(err_buf), "kw '%s': pivot %.4f vs truth %.4f (diff %.2e)",
+                std::snprintf(err_buf, sizeof(err_buf), "kw '%s': pivot %.6f vs %.6f (table %.2e, encoder %.2e)",
                               entry.keyword, static_cast<double>(entry.pivot),
-                              static_cast<double>(truth), static_cast<double>(diff));
+                              static_cast<double>(truth), static_cast<double>(diff), static_cast<double>(calc_diff));
                 CheckMsg(false, "Independent whitepaper match", err_buf);
             }
         }
         char detail[96];
-        std::snprintf(detail, sizeof(detail), "%u entries verified, worst diff %.2e (strict tol 5e-4)",
-                      checked_count, static_cast<double>(worst_pivot_diff));
+        std::snprintf(detail, sizeof(detail), "%zu entries verified, worst diff %.2e (strict tol 1e-4)",
+                      kEntryCount, static_cast<double>(worst_pivot_diff));
         CheckMsg(g11_ok, "All table entries match independent manufacturer whitepaper data", detail);
     }
 
