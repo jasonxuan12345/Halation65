@@ -317,3 +317,36 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
 - `tests/native_color_unit/test_color_science_lmt_odt.cpp`（`G5.6`、`Gate 8`、`Gate 9`）
 - `tests/native_color_unit/test_cube_5anchor_sniffer.cpp`、`test_idt_scene_linearization.cpp`
 - `review/2026-12-01_203317_M1-Step4-红队对抗审查/M1-Step4-红队对抗审查报告.md`
+
+---
+
+## DR-009: 33³ 门禁拆分（折叠精度 vs 几何极限）、V1.0 HDR 归白语义与跨平台 SoA SIMD 烘焙核
+
+| 属性 | 内容 |
+| :--- | :--- |
+| **状态** | `ADOPTED`（已采纳） |
+| **日期** | 2026-12-02 |
+| **决策人** | 项目负责人（基于 M1 Step 5 红蓝多轮对抗收口） |
+| **影响范围** | `lut_types.h`、`cube_parser.cpp`、`color_science.h/.cpp`、`simd_math.h`、`lut_baker.cpp`、`test_scene_referred_idt_folding.cpp`、`test_baker_perf.cpp` |
+
+### 1. 问题背景
+
+1. **33³ 离散网格固有采样下界与折叠精度混检**：BT.2020 HLG 全量程斜坡（`Full-range HLG ramps`）在暗部跨越 BT.2020→Rec.709 负通道截断边界时，即使是纯 FP64 理想 33³ 网格（同四面体插值对比逐像素 FP64 直算）最大 $\Delta E_{00}$ 也为 `1.26834 > 1.0`。这是“无前端 Shaper 的均匀 33³ BT.2020 HLG 输入网格 + 线性等亮度负通道截断”的几何采样下界，并非烘焙器近似误差。
+2. **HDR 高光末端归白语义**：在 `kHdrRec2020Hlg` 下，`GamutCompressConstantHue2020` 严格保持亮度 $Y_{2020}$ 恒定且通道 $\le 1.0$；当白平衡将中性白推高超过 `1.0` 且 $Y_{2020} \to 1.0$ 时，唯一满足约束的合法 BT.2020 色点即 $(1,1,1)$ 纯白。
+3. **标量烘焙瓶颈与 Tiger Lake Gather 惩罚**：逐点标量路径触发 Windows x64 ABI 16 字节 `Vec3f` 栈传递与寄存器溢出（双 LUT 高达 `~20 ms`），且 Intel 第 11 代 CPU 受微码缓解影响 `vgatherdps` 延迟较高、ARM64 NEON 无硬件 gather，同时 `Rec709BakeTables` 存在全局动态初始化与查表开销。
+
+### 2. 核心决策
+
+1. **33³ 门禁拆分为两项独立硬指标**：
+   - **烘焙折叠近似精度（Baked FP16 vs 理想 FP64 33³ 网格，同四面体插值）**：全量测试集（24 色卡、合成肤色、灰阶斜坡、色域内斜坡、含 BT.2020 越界折角的全量程斜坡）严格要求 **`max ΔE₀₀ < 0.05`**；
+   - **33³ 离散网格端到端采样保真（Baked FP16 vs 逐像素 FP64 直算）**：24 色卡、合成肤色、灰阶斜坡与色域内斜坡要求 **`mean ΔE₀₀ < 0.50` 且 `max ΔE₀₀ < 1.00`**；跨 BT.2020 越界折角的全量程斜坡要求 `mean ΔE₀₀ < 0.50`、`fold_max < 0.05` 且 **`max <= ideal_max + 0.05`**。
+2. **V1.0 HDR 高光末端归白保持现状**：维持 `GamutCompressConstantHue2020` 等亮度射线压缩与严格单调不变性，不引入破坏 $Y_{2020}$ 守恒的特例，该物理边界登记备查。
+3. **跨平台 SoA SIMD 烘焙核与缓存化采样边界**：
+   - 在 `simd_math.h` 建立统一 `SimdFloat` 抽象（x86 AVX2 8-wide / ARM64 NEON 4-wide / 标量 4-wide 兜底），采用无除法 `FastLog2`/`FastExp2` FMA 多项式核（最大误差 `< 4.77e-7`）消除 `Rec709BakeTables` 全局动态初始化与 `vgatherdps`；
+   - 3D LUT 四面体查表采用 SoA 计算索引与权重 + 128-bit 顶点对齐加载插值后寄存器转置，兼顾 Tiger Lake AVX2 与 Apple/ARM64 NEON；
+   - 将 `BakeLutSampling` 缓存至 `ParsedCubeLut`（解析与 `UpdateDomainInvSpan` 自动维护），恢复 `base_lut` 快路径与 `direct_look`，对双 LUT 级联下 `base_out_709` 同步执行 `0.081` 跨缝检测与 `Movemask` 极少数通道标量精确回退。
+
+### 3. 关联
+
+- `entry/src/main/cpp/color/{lut_types.h, cube_parser.cpp, color_science.h, color_science.cpp, simd_math.h, lut_baker.cpp}`
+- `tests/native_color_unit/{baker_test_recipes.h, test_scene_referred_idt_folding.cpp, test_baker_perf.cpp}`
