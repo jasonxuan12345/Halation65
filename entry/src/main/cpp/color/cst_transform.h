@@ -191,6 +191,7 @@ Vec3f ApplyIdtPathB_8BitFallback(
  *       LogC3 / LogC4 / Apple Log / D-Log / N-Log），结果安全钳制于 [0, 1]
  */
 float EncodeKnownLogCurve(float scene_linear, KnownLogCurveId curve_id) noexcept;
+float EncodeKnownLogCurveForBake(float scene_linear, KnownLogCurveId curve_id) noexcept;
 
 /**
  * @brief 统一桥接入口：若已知官方曲线直接闭式计算；若为野生 LUT 回退一维 Möbius 对齐

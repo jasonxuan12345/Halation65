@@ -1,0 +1,10 @@
+foreach(object IN LISTS OBJECTS)
+    execute_process(COMMAND "${DUMPBIN}" /dump /symbols "${object}"
+        RESULT_VARIABLE result OUTPUT_VARIABLE symbols ERROR_VARIABLE error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Unable to read ${object}: ${error}")
+    endif()
+    if(symbols MATCHES "UNDEF[^\r\n]*[|] [^\r\n]*(\\?\\?2|\\?\\?_U|malloc|calloc|realloc|HeapAlloc|VirtualAlloc)")
+        message(FATAL_ERROR "Heap allocation reference in ${object}: ${CMAKE_MATCH_0}")
+    endif()
+endforeach()

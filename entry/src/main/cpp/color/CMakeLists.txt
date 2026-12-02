@@ -17,6 +17,7 @@ add_library(lut_color_engine STATIC
     cube_parser.cpp
     cst_transform.cpp
     color_science.cpp
+    lut_baker.cpp
 )
 
 target_include_directories(lut_color_engine PUBLIC

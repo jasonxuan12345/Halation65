@@ -1,8 +1,10 @@
 #include "color_science.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 #include "mobius_align.h"
 #include "tetrahedral_ref.h"
@@ -197,6 +199,82 @@ inline Vec3f DecodeRec709Vec3(const Vec3f& code709) noexcept {
 
 inline Vec3f Clamp01Vec3(const Vec3f& v) noexcept {
     return Vec3f(Clamp01F(v.r), Clamp01F(v.g), Clamp01F(v.b));
+}
+
+constexpr float k709CodeCut = 4.5f * k709LinearCut;
+
+struct Rec709BakeTables {
+    std::array<float, 257> forward{};
+    std::array<float, 513> inverse{};
+    const float root_cut = std::sqrt(k709LinearCut);
+
+    Rec709BakeTables() noexcept {
+        for (size_t i = 0; i < forward.size(); ++i) {
+            const float root = root_cut + (1.0f - root_cut) * static_cast<float>(i) / 256.0f;
+            forward[i] = Rec709Oetf((std::max)(root * root, k709LinearCut));
+        }
+        for (size_t i = 0; i < inverse.size(); ++i) {
+            const float code = k709CodeCut + (1.0f - k709CodeCut) * static_cast<float>(i) / 512.0f;
+            // 第一个节点取非线性分段的右极限，保留标准常数造成的接缝。
+            inverse[i] = std::pow((code + k709Beta) / k709Alpha, 1.0f / k709Gamma);
+        }
+    }
+};
+
+const Rec709BakeTables kRec709BakeTables;
+
+template<size_t N>
+float Interpolate709(const std::array<float, N>& table, float position) noexcept {
+    constexpr size_t last_interval = N - 2;
+    const size_t index = (std::min)(static_cast<size_t>(position), last_interval);
+    const float fraction = position - static_cast<float>(index);
+    return table[index] + fraction * (table[index + 1] - table[index]);
+}
+
+template<bool Baked>
+Vec3f EncodeSdr709(const Vec3f& lin) noexcept {
+    if constexpr (!Baked) {
+        return EncodeRec709Vec3(lin);
+    } else {
+        const auto encode = [](float input) noexcept {
+            const float linear = Clamp01F(input);
+            if (linear < k709LinearCut) return 4.5f * linear;
+            const float root_cut = kRec709BakeTables.root_cut;
+            return Interpolate709(kRec709BakeTables.forward,
+                (std::sqrt(linear) - root_cut) * (256.0f / (1.0f - root_cut)));
+        };
+        return {encode(lin.r), encode(lin.g), encode(lin.b)};
+    }
+}
+
+template<bool Baked>
+Vec3f DecodeSdr709(const Vec3f& code) noexcept {
+    if constexpr (!Baked) {
+        return DecodeRec709Vec3(code);
+    } else {
+        const auto decode = [](float value) noexcept {
+            if (value <= k709CodeCut) return value / 4.5f;
+            return Interpolate709(kRec709BakeTables.inverse,
+                (value - k709CodeCut) * (512.0f / (1.0f - k709CodeCut)));
+        };
+        return {decode(code.r), decode(code.g), decode(code.b)};
+    }
+}
+
+template<class Encode>
+Vec3f SampleBakeLut(const ParsedCubeLut& lut, const BakeLutSampling& sampling,
+                    Encode encode) noexcept {
+    if (sampling.constant) return Clamp01Vec3(lut.grid.front());
+    if (!sampling.exact_coordinates) {
+        const Vec3f code = Clamp01Vec3(SampleLutTetrahedral(lut, encode(true)));
+        const Vec3f radius = sampling.code_radius;
+        if (std::abs(code.r - k709CodeCut) > radius.r &&
+            std::abs(code.g - k709CodeCut) > radius.g &&
+            std::abs(code.b - k709CodeCut) > radius.b) {
+            return code;
+        }
+    }
+    return Clamp01Vec3(SampleLutTetrahedral(lut, encode(false)));
 }
 
 inline Vec3f GamutCompressConstantHueWithLuma(
@@ -572,7 +650,8 @@ Vec3f ApplyHkSubtractiveDensity(
     return Vec3f(l_dense, a, b);
 }
 
-Vec3f ApplyPluggableOdt(
+template<bool Baked>
+Vec3f ApplyOdt(
     const Vec3f& lab_dense, const DualLutRecipeParams& params) noexcept {
     const float l_raw = std::isfinite(lab_dense.r) ? lab_dense.r : 0.0f;
     const float a_raw = std::isfinite(lab_dense.g) ? lab_dense.g : 0.0f;
@@ -615,7 +694,15 @@ Vec3f ApplyPluggableOdt(
 
     const Vec3f lin709 = OklabToLinear709(lab_final);
     const Vec3f legal_lin709 = GamutCompressConstantHue709(lin709);
-    return EncodeRec709Vec3(legal_lin709);
+    return EncodeSdr709<Baked>(legal_lin709);
+}
+
+Vec3f ApplyPluggableOdt(const Vec3f& lab_dense, const DualLutRecipeParams& params) noexcept {
+    return ApplyOdt<false>(lab_dense, params);
+}
+
+Vec3f ApplyBakedSdrOdt(const Vec3f& lab_dense, const DualLutRecipeParams& params) noexcept {
+    return ApplyOdt<true>(lab_dense, params);
 }
 
 bool IsRecipeCombinationSupported(const DualLutRecipeParams& params) noexcept {
@@ -633,21 +720,14 @@ bool IsRecipeCombinationSupported(const DualLutRecipeParams& params) noexcept {
     return true;
 }
 
-Vec3f ComputeBaseLogLookupCoordinate(
-    const Vec3f& c_wb,
-    ColorSpaceId working_space,
-    const ParsedCubeLut& base_lut,
-    CameraGamutId gamut_override) noexcept {
-    const CameraGamutId target_gamut =
-        ResolveBaseLutInputGamut(base_lut, gamut_override, nullptr);
-    const Mat3f& to_cam = GetWorkingToCameraGamutMatrix(working_space, target_gamut);
-    const Vec3f cam_lin = to_cam.Apply(c_wb);
-
+template<bool Baked>
+static Vec3f EncodeBaseLog(const Vec3f& cam_lin, const ParsedCubeLut& base_lut) noexcept {
     if (base_lut.detected_curve_id != KnownLogCurveId::kUnknownWild) {
+        const auto encode = Baked ? EncodeKnownLogCurveForBake : EncodeKnownLogCurve;
         return Vec3f(
-            EncodeKnownLogCurve(cam_lin.r, base_lut.detected_curve_id),
-            EncodeKnownLogCurve(cam_lin.g, base_lut.detected_curve_id),
-            EncodeKnownLogCurve(cam_lin.b, base_lut.detected_curve_id));
+            encode(cam_lin.r, base_lut.detected_curve_id),
+            encode(cam_lin.g, base_lut.detected_curve_id),
+            encode(cam_lin.b, base_lut.detected_curve_id));
     }
 
     // 未知野生 Log LUT：回退 V-Log 编码 + 一维 Möbius 中灰拐点对齐
@@ -657,8 +737,71 @@ Vec3f ComputeBaseLogLookupCoordinate(
         Clamp01F(MapVLogToTargetLogPivot(LinearToVLog(cam_lin.b), base_lut.detected_mid_grey_pivot)));
 }
 
-Vec3f EvaluateLmtAndOdtFromSceneLinear(
-    const Vec3f& c_wb, IdtTargetGamut working_gamut, const DualLutRecipeParams& params) noexcept {
+Vec3f ComputeBaseLogLookupCoordinate(
+    const Vec3f& c_wb, ColorSpaceId working_space, const ParsedCubeLut& base_lut,
+    CameraGamutId gamut_override) noexcept {
+    const CameraGamutId target_gamut = ResolveBaseLutInputGamut(base_lut, gamut_override, nullptr);
+    return EncodeBaseLog<false>(GetWorkingToCameraGamutMatrix(working_space, target_gamut).Apply(c_wb), base_lut);
+}
+
+BakeLutSampling PrepareBakeLutSampling(const ParsedCubeLut& lut, bool exact_prefix) noexcept {
+    // Bound preparation work for source grids larger than the baked grid.
+    const size_t n = lut.dimension;
+    if (n > BakedLut33::kDim) return {};
+    const Vec3f first = lut.grid.front();
+    if (std::all_of(lut.grid.begin(), lut.grid.end(), [first](const Vec3f& v) {
+        return v.r == first.r && v.g == first.g && v.b == first.b;
+    })) return {{}, false, true, DecodeSdr709<false>(Clamp01Vec3(first))};
+    if (exact_prefix) return {};
+    const size_t stride[] = {1, n, n * n};
+    float edge[3][3]{};
+    float magnitude[3]{};
+    for (size_t b = 0, i = 0; b < n; ++b) {
+        for (size_t g = 0; g < n; ++g) {
+            for (size_t r = 0; r < n; ++r, ++i) {
+                const Vec3f v = lut.grid[i];
+                const float value[] = {v.r, v.g, v.b};
+                const size_t index[] = {r, g, b};
+                for (int c = 0; c < 3; ++c)
+                    magnitude[c] = (std::max)(magnitude[c], std::abs(value[c]));
+                for (int a = 0; a < 3; ++a) {
+                    if (index[a] == 0) continue;
+                    const Vec3f diff = v - lut.grid[i - stride[a]];
+                    const float change[] = {diff.r, diff.g, diff.b};
+                    for (int c = 0; c < 3; ++c)
+                        edge[a][c] = (std::max)(edge[a][c], std::abs(change[c]));
+                }
+            }
+        }
+    }
+    // Match NormalizeChannelFast for both parsed and hand-constructed LUTs.
+    const auto scale = [&](float lo, float hi, float inverse) {
+        if (lo == 0.f && hi == 1.f) return 1.f;
+        if (lut.has_custom_domain) return inverse > 0.f ? inverse : 1.f;
+        return hi - lo > 1e-6f ? 1.f / (hi - lo) : 1.f;
+    };
+    const float inv[] = {
+        scale(lut.domain_min.r, lut.domain_max.r, lut.domain_inv_span.r),
+        scale(lut.domain_min.g, lut.domain_max.g, lut.domain_inv_span.g),
+        scale(lut.domain_min.b, lut.domain_max.b, lut.domain_inv_span.b)};
+    float radius[3]{};
+    constexpr double eps = std::numeric_limits<float>::epsilon();
+    for (int c = 0; c < 3; ++c) {
+        double sum = 0.0;
+        for (int a = 0; a < 3; ++a) {
+            sum += edge[a][c] * (3e-6 * inv[a] + 8.0 * eps);
+        }
+        if (sum > 0.0)
+            radius[c] = static_cast<float>(static_cast<double>(n - 1) * sum + 16 * eps * magnitude[c]);
+    }
+    const bool steep = (std::max)({radius[0], radius[1], radius[2]}) > 1e-5f;
+    return {{radius[0], radius[1], radius[2]}, steep};
+}
+
+template<bool Baked>
+Vec3f EvaluateLmtAndOdt(const Vec3f& c_wb, IdtTargetGamut working_gamut,
+                       const Vec3f& camera_linear, const DualLutRecipeParams& params,
+                       const BakeSdrSampling& sampling) noexcept {
     // V2.0 纯净 V-Log 模式：直接短路步骤 4~7，输出步骤 1~3 的纯净 V-Log / V-Gamut 信号
     if (params.odt_mode == OdtOutputMode::kPureVLog10Bit) {
         const Vec3f vgamut = (working_gamut == IdtTargetGamut::kLinearVGamut)
@@ -678,36 +821,44 @@ Vec3f EvaluateLmtAndOdtFromSceneLinear(
         ? TransformGamutVGamutToRec709(c_wb)
         : c_wb;
 
-    const bool is_hdr_odt = (params.odt_mode == OdtOutputMode::kHdrRec2020Hlg);
-    const bool has_valid_base = (params.base_lut != nullptr && params.base_lut->dimension >= 2u);
+    const bool is_hdr_odt = !Baked && params.odt_mode == OdtOutputMode::kHdrRec2020Hlg;
+    const float alpha1 = SanitizeClamp(params.base_opacity, 0.0f, 1.0f, 1.0f);
+    const bool has_valid_base = params.base_lut != nullptr && params.base_lut->dimension >= 2u;
     const bool has_valid_look = (params.look_lut != nullptr && params.look_lut->dimension >= 2u &&
                                  SanitizeClamp(params.look_opacity, 0.0f, 1.0f, 1.0f) > 0.0f);
 
     // 基准参考仅由 ODT 模式决定：HDR 模式保留完整线性高光余量，SDR 模式施加 0.75+ 轻柔软肩，
     // 彻底与 has_valid_look / base_opacity 解耦（关闭 F01）
-    const Vec3f lin709_ref = is_hdr_odt
-        ? lin709_raw
-        : ApplyGentleHighlightShoulder709(lin709_raw);
-
     // V2.0 HDR 模式不支持直接混入显示域 [0,1] Rec.709 Base/Look LUT（详见 IsRecipeCombinationSupported 与 DR-008）
-    const bool has_effective_base = !is_hdr_odt && has_valid_base;
+    const bool has_effective_base = !is_hdr_odt && has_valid_base && (!Baked || alpha1 > 0.0f);
     const bool has_effective_look = !is_hdr_odt && has_valid_look;
+    const bool technical_base = has_effective_base && params.base_lut->detected_role == LutRoleType::kTechnicalBaseLog;
+    const Vec3f lin709_ref = is_hdr_odt || (Baked && technical_base && alpha1 == 1.0f)
+        ? lin709_raw : ApplyGentleHighlightShoulder709(lin709_raw);
 
     Vec3f lab_base{};
+    Vec3f base_out_709{};
     if (has_effective_base) {
         const ParsedCubeLut& base_lut = *params.base_lut;
-        Vec3f base_in{};
-        if (base_lut.detected_role == LutRoleType::kTechnicalBaseLog) {
-            base_in = ComputeBaseLogLookupCoordinate(
-                c_wb, working_space, base_lut, params.base_input_gamut_override);
+        if constexpr (Baked) {
+            const auto encode = [&](bool fast) {
+                if (technical_base)
+                    return fast ? EncodeBaseLog<true>(camera_linear, base_lut)
+                                : EncodeBaseLog<false>(camera_linear, base_lut);
+                return fast ? EncodeSdr709<true>(lin709_ref) : EncodeSdr709<false>(lin709_ref);
+            };
+            // A second LUT can magnify even a sub-ULP difference in its input.
+            base_out_709 = SampleBakeLut(base_lut, sampling.base, encode);
         } else {
-            base_in = EncodeRec709Vec3(lin709_ref);
+            const Vec3f base_in = technical_base ? ComputeBaseLogLookupCoordinate(
+                c_wb, working_space, base_lut, params.base_input_gamut_override)
+                : EncodeSdr709<false>(lin709_ref);
+            base_out_709 = Clamp01Vec3(SampleLutTetrahedral(base_lut, base_in));
         }
+        const Vec3f lin709_lut = Baked && sampling.base.constant ? sampling.base.constant_linear
+            : (Baked && !has_effective_look && !sampling.base.exact_coordinates)
+            ? DecodeSdr709<true>(base_out_709) : DecodeSdr709<false>(base_out_709);
 
-        const Vec3f base_out_709 = Clamp01Vec3(SampleLutTetrahedral(base_lut, base_in));
-        const Vec3f lin709_lut = DecodeRec709Vec3(base_out_709);
-
-        const float alpha1 = SanitizeClamp(params.base_opacity, 0.0f, 1.0f, 1.0f);
         if (alpha1 >= 1.0f) {
             lab_base = Linear709ToOklab(lin709_lut);
         } else if (alpha1 <= 0.0f) {
@@ -726,10 +877,19 @@ Vec3f EvaluateLmtAndOdtFromSceneLinear(
     Vec3f lab_prot = lab_base;
     if (has_effective_look) {
         const float alpha2 = SanitizeClamp(params.look_opacity, 0.0f, 1.0f, 1.0f);
-        const Vec3f look_in_lin = GamutCompressConstantHue709(OklabToLinear709(lab_base));
-        const Vec3f look_in_709 = EncodeRec709Vec3(look_in_lin);
-        const Vec3f look_out_709 = Clamp01Vec3(SampleLutTetrahedral(*params.look_lut, look_in_709));
-        const Vec3f lab_look_raw = Linear709ToOklab(DecodeRec709Vec3(look_out_709));
+        const Vec3f look_linear = GamutCompressConstantHue709(OklabToLinear709(lab_base));
+        Vec3f look_out_709;
+        if constexpr (Baked) {
+            look_out_709 = SampleBakeLut(*params.look_lut, sampling.look, [&](bool fast) {
+                return fast ? EncodeSdr709<true>(look_linear) : EncodeSdr709<false>(look_linear);
+            });
+        } else {
+            look_out_709 = Clamp01Vec3(SampleLutTetrahedral(*params.look_lut, EncodeSdr709<false>(look_linear)));
+        }
+        const Vec3f look_linear_out = Baked && sampling.look.constant ? sampling.look.constant_linear
+            : Baked && !sampling.look.exact_coordinates ? DecodeSdr709<true>(look_out_709)
+                                                       : DecodeSdr709<false>(look_out_709);
+        const Vec3f lab_look_raw = Linear709ToOklab(look_linear_out);
         const Vec3f lab_look = BlendOklab(lab_base, lab_look_raw, alpha2);
 
         const Vec3f lab_damped = ApplyDualIlluminantWarmDamp(
@@ -742,7 +902,21 @@ Vec3f EvaluateLmtAndOdtFromSceneLinear(
     const Vec3f lab_dense = ApplyHkSubtractiveDensity(lab_prot, params.hk_density_strength);
 
     // 步骤 7：可插拔 ODT 输出变换
-    return ApplyPluggableOdt(lab_dense, params);
+    if constexpr (Baked) {
+        return ApplyBakedSdrOdt(lab_dense, params);
+    } else {
+        return ApplyPluggableOdt(lab_dense, params);
+    }
+}
+
+Vec3f EvaluateLmtAndOdtFromSceneLinear(
+    const Vec3f& c_wb, IdtTargetGamut working_gamut, const DualLutRecipeParams& params) noexcept {
+    return EvaluateLmtAndOdt<false>(c_wb, working_gamut, Vec3f{}, params, {});
+}
+
+Vec3f EvaluateBakedSdrPoint(const Vec3f& lin709, const Vec3f& camera_linear,
+                           const DualLutRecipeParams& params, const BakeSdrSampling& sampling) noexcept {
+    return EvaluateLmtAndOdt<true>(lin709, IdtTargetGamut::kLinearRec709, camera_linear, params, sampling);
 }
 
 Vec3f EvaluateFullColorPipelinePoint(

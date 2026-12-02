@@ -299,6 +299,7 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
    - `lut_types.h` 新增 `CameraGamutId` 与 `GamutDetectSource`，明确区分 `kExplicitKeyword`、`kCurveDefaultAssumption`（仅作可覆写假设，避免将 `S-Log3 -> S-Gamut3.Cine` 伪装为确定识别）、`kUserOverride` 与 `kUnknownFallback`；
    - `DualLutRecipeParams` 增加 `base_input_gamut_override`；`cst_transform` 补齐 `S-Gamut3.Cine`（采用 Sony Technical Summary 标准 `G=(0.225, 0.800)`；注：部分早期 Sony RAW Viewer 手册曾印刷 `G=(0.202, 0.872)`，本项目以 Sony Technical Summary / ACES CTL 标准口径为准）、`S-Gamut3`、`F-Gamut C`、`AWG3`、`AWG4`、`D-Gamut`、`BT.2020`、`V-Gamut` 的 CIE 1931 D65 精确矩阵（在 Step 5 中可与白平衡矩阵预合并，0 热循环开销）；
    - `EncodeKnownLogCurve` 按各厂商白皮书官方定义处理负线性光分段/截断语义（如 Apple Log 平方 toe、LogC4 `kT=-0.018057` 截断、N-Log `-0.0075` 截断、S-Log3/LogC3/F-Log/V-Log/D-Log 线性段与 S-Log2 零截断）。
+   - Step 5 勘误。S-Log2 改用负值线性段，反射率为零时输出约 `0.0882513`（10 位码值 90）。参见 [Sony 黑位对照表](https://pro.sony/s3/cms-static-content/uploadfile/06/1237494271406.pdf#page=6) 和 [OpenColorIO S-Log2 实现](https://opencolorio.readthedocs.io/projects/config-aces/en/stable/_modules/opencolorio_config_aces/clf/transforms/sony/generate.html)。
 2. **V2.0 HDR 语义闭环与 BT.2020 等亮度压缩（关闭 F01 + O05）**：
    - `lin709_ref` 仅由 `odt_mode` 决定，彻底与 `has_valid_look` 及 `base_opacity` 解耦；
    - 新增 `IsRecipeCombinationSupported` 显式约束 V1.0 契约：`kHdrRec2020Hlg` 下不支持直接混入显示域 `[0,1]` Rec.709 Base/Look LUT（完整 HDR 风格迁移留待 V2.0 单独设计黑位、负通道与高光保留语义）；

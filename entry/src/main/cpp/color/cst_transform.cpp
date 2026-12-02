@@ -600,7 +600,25 @@ Vec3f ApplyIdtPathB_8BitFallback(
     return lin_709;
 }
 
-float EncodeKnownLogCurve(float scene_linear, KnownLogCurveId curve_id) noexcept {
+// Every logarithm argument in the camera curve's log segment is finite and positive.
+// The mantissa is reduced to [sqrt(0.5), sqrt(2)] before the odd polynomial.
+static float FastBakeLog2(float value) noexcept {
+    uint32_t bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    const uint32_t mantissa_bits = bits & 0x007fffffu;
+    const bool upper = mantissa_bits >= 0x003504f3u;
+    const int exponent = static_cast<int>(bits >> 23) - 127 + static_cast<int>(upper);
+    bits = mantissa_bits | (upper ? 0x3f000000u : 0x3f800000u);
+    float mantissa;
+    std::memcpy(&mantissa, &bits, sizeof(mantissa));
+    const float z = (mantissa - 1.0f) / (mantissa + 1.0f);
+    const float z2 = z * z;
+    const float series = z * (1.0f + z2 * (1.0f / 3.0f + z2 * (1.0f / 5.0f + z2 / 7.0f)));
+    return static_cast<float>(exponent) + 2.8853900818f * series;
+}
+
+template<bool Baked>
+static float EncodeCameraLog(float scene_linear, KnownLogCurveId curve_id) noexcept {
     if (!std::isfinite(scene_linear)) {
         return 0.0f;
     }
@@ -609,6 +627,20 @@ float EncodeKnownLogCurve(float scene_linear, KnownLogCurveId curve_id) noexcept
         if (!(v > 0.0)) return 0.0f;
         return (v < 1.0) ? static_cast<float>(v) : 1.0f;
     };
+    const auto log2 = [](double v) noexcept -> double {
+        if constexpr (Baked) {
+            return FastBakeLog2(static_cast<float>(v));
+        } else {
+            return std::log2(v);
+        }
+    };
+    const auto log10 = [&](double v) noexcept -> double {
+        if constexpr (Baked) {
+            return log2(v) * 0.3010299956639812;
+        } else {
+            return std::log10(v);
+        }
+    };
 
     switch (curve_id) {
         case KnownLogCurveId::kPanasonicVLog:
@@ -616,27 +648,27 @@ float EncodeKnownLogCurve(float scene_linear, KnownLogCurveId curve_id) noexcept
                 return clamp01(5.6 * x + 0.125);
             }
             return clamp01(static_cast<double>(kVlogD)
-                + static_cast<double>(kVlogC) * std::log10(x + static_cast<double>(kVlogB)));
+                + static_cast<double>(kVlogC) * log10(x + static_cast<double>(kVlogB)));
         case KnownLogCurveId::kSonySLog3:
             if (x >= 0.01125) {
-                return clamp01((420.0 + std::log10((x + 0.01) / 0.19) * 261.5) / 1023.0);
+                return clamp01((420.0 + log10((x + 0.01) / 0.19) * 261.5) / 1023.0);
             }
             return clamp01((x * (171.2102946929 - 95.0) / 0.01125 + 95.0) / 1023.0);
         case KnownLogCurveId::kSonySLog2: {
-            if (x <= 0.0) {
-                return 0.0f;
-            }
-            const double ire = 0.432699 * std::log10(x * 155.0 / (0.9 * 219.0) + 0.037584) + 0.646596;
+            // Sony's S-Log2 uses scene-linear IRE (reflection / 0.9) on both sides of black.
+            const double ire = x <= 0.0
+                ? 3.53881278538813 * (x / 0.9) + 0.030001222851889303
+                : 0.432699 * log10(x * 155.0 / (0.9 * 219.0) + 0.037584) + 0.646596;
             return clamp01((64.0 + 876.0 * ire) / 1023.0);
         }
         case KnownLogCurveId::kFujiFLog2:
             if (x >= 0.000889) {
-                return clamp01(0.245281 * std::log10(5.555556 * x + 0.064829) + 0.384316);
+                return clamp01(0.245281 * log10(5.555556 * x + 0.064829) + 0.384316);
             }
             return clamp01(8.799461 * x + 0.092864);
         case KnownLogCurveId::kFujiFLog:
             if (x >= 0.00089) {
-                return clamp01(0.344676 * std::log10(0.555556 * x + 0.009468) + 0.790453);
+                return clamp01(0.344676 * log10(0.555556 * x + 0.009468) + 0.790453);
             }
             return clamp01(8.735631 * x + 0.092864);
         case KnownLogCurveId::kArriLogC4: {
@@ -648,16 +680,16 @@ float EncodeKnownLogCurve(float scene_linear, KnownLogCurveId curve_id) noexcept
             if (x < kT) {
                 return 0.0f;
             }
-            return clamp01(((std::log2(kA * x + 64.0) - 6.0) / 14.0) * kB + kC);
+            return clamp01(((log2(kA * x + 64.0) - 6.0) / 14.0) * kB + kC);
         }
         case KnownLogCurveId::kArriLogC3:
             if (x > 0.010591) {
-                return clamp01(0.247190 * std::log10(5.555556 * x + 0.052272) + 0.385537);
+                return clamp01(0.247190 * log10(5.555556 * x + 0.052272) + 0.385537);
             }
             return clamp01(5.367655 * x + 0.092809);
         case KnownLogCurveId::kAppleLog:
             if (x >= 0.01) {
-                return clamp01(0.08550479 * std::log2(x + 0.00964052) + 0.69336945);
+                return clamp01(0.08550479 * log2(x + 0.00964052) + 0.69336945);
             }
             if (x >= -0.05641088) {
                 const double t = x + 0.05641088;
@@ -666,7 +698,7 @@ float EncodeKnownLogCurve(float scene_linear, KnownLogCurveId curve_id) noexcept
             return 0.0f;
         case KnownLogCurveId::kDjiDLog:
             if (x > 0.0078) {
-                return clamp01(0.256663 * std::log10(0.9892 * x + 0.0108) + 0.584555);
+                return clamp01(0.256663 * log10(0.9892 * x + 0.0108) + 0.584555);
             }
             return clamp01(6.025 * x + 0.0929);
         case KnownLogCurveId::kNikonNLog:
@@ -676,11 +708,23 @@ float EncodeKnownLogCurve(float scene_linear, KnownLogCurveId curve_id) noexcept
             if (x < 0.328) {
                 return clamp01((650.0 * std::cbrt(x + 0.0075)) / 1023.0);
             }
-            return clamp01((150.0 * std::log(x) + 619.0) / 1023.0);
+            if constexpr (Baked) {
+                return clamp01((150.0 * 0.6931471805599453 * log2(x) + 619.0) / 1023.0);
+            } else {
+                return clamp01((150.0 * std::log(x) + 619.0) / 1023.0);
+            }
         case KnownLogCurveId::kUnknownWild:
         default:
             return LinearToVLog(x > 0.0 ? scene_linear : 0.0f);
     }
+}
+
+float EncodeKnownLogCurve(float scene_linear, KnownLogCurveId curve_id) noexcept {
+    return EncodeCameraLog<false>(scene_linear, curve_id);
+}
+
+float EncodeKnownLogCurveForBake(float scene_linear, KnownLogCurveId curve_id) noexcept {
+    return EncodeCameraLog<true>(scene_linear, curve_id);
 }
 
 float BridgeVLogToTargetLog(

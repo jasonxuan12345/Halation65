@@ -137,8 +137,36 @@ endif()
 enable_testing()
 add_test(NAME identity_lut_accuracy COMMAND test_identity_lut_accuracy)
 
-# 后续 Step 2 ~ Step 5 将在此处添加测试可执行目标:
-# - test_cube_5anchor_sniffer (Step 2)
-# - test_mobius_subgrid_pinning (Step 2)
-# - test_scene_referred_idt_folding (Step 5)
-# - test_baker_perf (Step 5)
+# Step 5 验收测试
+add_executable(test_scene_referred_idt_folding test_scene_referred_idt_folding.cpp)
+target_link_libraries(test_scene_referred_idt_folding PRIVATE lut_color_engine)
+target_compile_definitions(test_scene_referred_idt_folding PRIVATE
+    SHARMA_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/golden_assets/ciede2000testdata.txt")
+add_test(NAME scene_referred_idt_folding COMMAND test_scene_referred_idt_folding)
+add_test(NAME baker_seams COMMAND test_scene_referred_idt_folding --seams)
+
+add_executable(test_baker_perf test_baker_perf.cpp)
+target_link_libraries(test_baker_perf PRIVATE lut_color_engine)
+target_compile_definitions(test_baker_perf PRIVATE $<$<CONFIG:Release>:CHECK_BAKE_THROUGHPUT>)
+if(color_engine_lto)
+    set_property(TARGET test_scene_referred_idt_folding PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+    set_property(TARGET test_baker_perf PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+endif()
+add_test(NAME baker_perf COMMAND test_baker_perf)
+
+if(MSVC)
+    foreach(baker_test test_scene_referred_idt_folding test_baker_perf)
+        target_compile_options(${baker_test} PRIVATE /W4 /permissive- /EHsc /utf-8 /wd4324)
+    endforeach()
+    add_library(baker_allocation_audit OBJECT
+        ${COLOR_ENGINE_SOURCE_DIR}/lut_baker.cpp
+        ${COLOR_ENGINE_SOURCE_DIR}/color_science.cpp
+        ${COLOR_ENGINE_SOURCE_DIR}/cst_transform.cpp
+        ${COLOR_ENGINE_SOURCE_DIR}/tetrahedral_ref.cpp
+        ${COLOR_ENGINE_SOURCE_DIR}/mobius_align.cpp)
+    target_compile_options(baker_allocation_audit PRIVATE /GL- /utf-8 /EHsc /wd4324)
+    add_dependencies(test_baker_perf baker_allocation_audit)
+    add_test(NAME baker_allocation_audit COMMAND ${CMAKE_COMMAND}
+        "-DDUMPBIN=${CMAKE_LINKER}" "-DOBJECTS=$<TARGET_OBJECTS:baker_allocation_audit>"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_baker_allocations.cmake)
+endif()

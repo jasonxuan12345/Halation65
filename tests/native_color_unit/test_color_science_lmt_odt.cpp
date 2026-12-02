@@ -927,7 +927,6 @@ void RunGate8CrossBrandCameraGamutOracle() {
     const float logc3_neg    = EncodeKnownLogCurve(-0.01f, KnownLogCurveId::kArriLogC3);
     const float nlog_neg_in  = EncodeKnownLogCurve(-0.005f, KnownLogCurveId::kNikonNLog);
     const float nlog_neg_lo  = EncodeKnownLogCurve(-0.01f, KnownLogCurveId::kNikonNLog);
-    const float slog2_neg    = EncodeKnownLogCurve(-0.01f, KnownLogCurveId::kSonySLog2);
 
     Check(std::fabs(apple_neg_in - static_cast<float>(oracle_encode(-0.02, KnownLogCurveId::kAppleLog))) < 1e-5f &&
           apple_neg_in > 0.0f && apple_neg_lo == 0.0f &&
@@ -936,9 +935,18 @@ void RunGate8CrossBrandCameraGamutOracle() {
           std::fabs(slog3_neg - static_cast<float>(oracle_encode(-0.01, KnownLogCurveId::kSonySLog3))) < 1e-5f &&
           std::fabs(logc3_neg - static_cast<float>(oracle_encode(-0.01, KnownLogCurveId::kArriLogC3))) < 1e-5f &&
           std::fabs(nlog_neg_in - static_cast<float>(oracle_encode(-0.005, KnownLogCurveId::kNikonNLog))) < 1e-5f &&
-          nlog_neg_in > 0.0f && nlog_neg_lo == 0.0f &&
-          slog2_neg == 0.0f,
+          nlog_neg_in > 0.0f && nlog_neg_lo == 0.0f,
           "G8.3 Vendor-specific negative linear toes follow official whitepaper specifications");
+
+    // Full-range anchors from the Sony S-Log2 transfer, with reflection input.
+    for (auto encode : {EncodeKnownLogCurve, lut_engine::color::EncodeKnownLogCurveForBake}) {
+        const auto slog2 = KnownLogCurveId::kSonySLog2;
+        Check(encode(-0.1f, slog2) == 0.0f &&
+              std::fabs(encode(-0.01f, slog2) - 0.054581258f) < 1e-7f &&
+              std::fabs(encode(0.0f, slog2) - 0.088251292f) < 1e-7f &&
+              std::fabs(encode(-1e-9f, slog2) - encode(2e-9f, slog2)) < 1e-7f,
+              "G8.3 S-Log2 full-range black and signed toe are continuous");
+    }
 }
 
 // ---------------------------------------------------------------------------
