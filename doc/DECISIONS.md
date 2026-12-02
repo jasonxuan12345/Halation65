@@ -345,6 +345,9 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
    - 在 `simd_math.h` 建立统一 `SimdFloat` 抽象（x86 AVX2 8-wide / ARM64 NEON 4-wide / 标量 4-wide 兜底），采用无除法 `FastLog2`/`FastExp2` FMA 多项式核（最大误差 `< 4.77e-7`）消除 `Rec709BakeTables` 全局动态初始化与 `vgatherdps`；
    - 3D LUT 四面体查表采用 SoA 计算索引与权重 + 128-bit 顶点对齐加载插值后寄存器转置，兼顾 Tiger Lake AVX2 与 Apple/ARM64 NEON；
    - 将 `BakeLutSampling` 缓存至 `ParsedCubeLut`（解析与 `UpdateDomainInvSpan` 自动维护），恢复 `base_lut` 快路径与 `direct_look`，对双 LUT 级联下 `base_out_709` 同步执行 `0.081` 跨缝检测与 `Movemask` 极少数通道标量精确回退。
+   - **终审性能与跨平台数值安全加固（2026-12-02）**：
+     - Rec.709 正逆与 `exp(-x)` 采用零除法 Chebyshev 多项式核（零开方 8 阶解码 + 6 阶编码/`exp(-x)`）配合两遍 128-bit 顶点对齐四面体插值，全链路摆脱 `vgatherdps` 与高延迟 `vsqrtps`；`OklabToLegal709FloatTile` / `OklabToLegalLinear709Tile` / `Encode709StoreTile` 与 L1 分块叶子核隔离寄存器压力；
+     - 跨平台与边界防呆：以 `#elif defined(__aarch64__) || defined(_M_ARM64)` 隔离 32 位 ARMv7；`FastSqrtPos`（AVX2 零输入掩码归零）与 `FastPow08FromSqSoA`（内部 `1e-30f` 下界自保护，并保留 `ApplyHkDensitySoA` 旁路 `FastRsqrt` 的 `1e-12f` 下界）杜绝零输入 NaN；`FastExp2` 与 NaN 安全的 `FastExp2Scalar` 统一夹紧 `[-126.0f, 127.0f]` 防止负偏置左移翻转符号位；标量舍入统一使用 `std::rint` 避免 Clang 退化为 libm `nearbyint`；AArch64 补齐 `float64x2_t` 双精度逆 OKLab 与 `uint16x4x4_t` + `vst4_u16` 零强转交织落盘，AVX2 落盘统一采用 `std::memcpy`。
 
 ### 3. 关联
 

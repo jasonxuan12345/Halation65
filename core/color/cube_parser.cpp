@@ -954,6 +954,7 @@ CubeParseStatus ParseCubeFromBuffer(
                 &out_lut.detected_gamut_source);
         }
     }
+    out_lut.UpdateBakeSampling();
     return CubeParseStatus::kOk;
 }
 

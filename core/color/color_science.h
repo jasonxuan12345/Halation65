@@ -139,15 +139,6 @@ inline IdtTargetGamut ResolveRecipeIdtTargetGamut(const DualLutRecipeParams& par
 Vec3f EvaluateLmtAndOdtFromSceneLinear(
     const Vec3f& c_wb, IdtTargetGamut working_gamut, const DualLutRecipeParams& params) noexcept;
 
-// Bound on the last active LUT's output error from its three input coordinates.
-// Steep tables use exact coordinates throughout.
-struct BakeLutSampling {
-    Vec3f code_radius{};
-    bool exact_coordinates = true;
-    bool constant = false;
-    Vec3f constant_linear{};
-};
-
 BakeLutSampling PrepareBakeLutSampling(const ParsedCubeLut& lut, bool exact_prefix = false) noexcept;
 
 struct BakeSdrSampling {

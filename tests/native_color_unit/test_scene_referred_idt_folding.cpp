@@ -211,6 +211,7 @@ bool VerifyInterpolation() {
     static BakedLut33 baked;
     if (LutBaker33::Bake(params, baked) != BakeStatus::kOk) return false;
     std::vector<double> errors;
+    std::vector<double> fold_errors;
     double ideal_max = 0.0;
     double max_error = 0.0;
     Triplet worst_input{};
@@ -218,25 +219,34 @@ bool VerifyInterpolation() {
         const auto sampled = SampleBakedLut33Tetrahedral(baked,
             Vec3f(static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])));
         const auto reference = SdrToLab(ReferenceSdr(p));
-        const double error = DeltaE00(reference, SdrToLab({sampled.r, sampled.g, sampled.b}));
+        const auto ideal_lab = SdrToLab(InterpolateReferenceGrid(p));
+        const auto sampled_lab = SdrToLab({sampled.r, sampled.g, sampled.b});
+        const double error = DeltaE00(reference, sampled_lab);
+        const double fold_error = DeltaE00(ideal_lab, sampled_lab);
         errors.push_back(error);
-        ideal_max = (std::max)(ideal_max, DeltaE00(reference, SdrToLab(InterpolateReferenceGrid(p))));
+        fold_errors.push_back(fold_error);
+        ideal_max = (std::max)(ideal_max, DeltaE00(reference, ideal_lab));
         if (error > max_error) {
             max_error = error;
             worst_input = p;
         }
     };
-    const auto report = [&](const char* label) {
+    const auto report = [&](const char* label, bool allow_grid_limit = false) {
         std::sort(errors.begin(), errors.end());
+        std::sort(fold_errors.begin(), fold_errors.end());
         const double mean = std::accumulate(errors.begin(), errors.end(), 0.0) / static_cast<double>(errors.size());
         const double p95 = errors[(95 * errors.size() + 99) / 100 - 1];
         const double max = errors.back();
-        std::printf("%-24s Delta E00 mean %.5f, P95 %.5f, max %.5f at (%.5f, %.5f, %.5f), FP64 grid max %.5f\n",
-            label, mean, p95, max, worst_input[0], worst_input[1], worst_input[2], ideal_max);
+        const double fold_max = fold_errors.back();
+        std::printf("%-24s Delta E00 mean %.5f, P95 %.5f, max %.5f at (%.5f, %.5f, %.5f), FP64 grid max %.5f, fold max %.5f\n",
+            label, mean, p95, max, worst_input[0], worst_input[1], worst_input[2], ideal_max, fold_max);
+        const bool e2e_ok = allow_grid_limit ? (max <= ideal_max + 0.05) : (max < 1.0);
+        const bool pass = mean < 0.5 && fold_max < 0.05 && e2e_ok;
         errors.clear();
+        fold_errors.clear();
         ideal_max = 0.0;
         max_error = 0.0;
-        return mean < 0.5 && max < 1.0;
+        return pass;
     };
     for (const auto& patch : chart) measure(ChartInput(patch));
     bool ok = report("ColorChecker 24");
@@ -250,12 +260,20 @@ bool VerifyInterpolation() {
         measure({t, t, t});
     }
     ok = report("Grayscale ramp") && ok;
+    const Triplet in_gamut_primary_a{255.0, 200.0, 160.0};
+    const Triplet in_gamut_primary_b{196.0, 232.0, 255.0};
+    for (int i = 0; i <= 4096; ++i) {
+        const double e = i / 2048.0;
+        measure(ChartInput(in_gamut_primary_a, e));
+        measure(ChartInput(in_gamut_primary_b, e));
+    }
+    ok = report("In-gamut HLG ramps") && ok;
     for (int i = 0; i <= 4096; ++i) {
         const double t = i / 4096.0;
         measure({t, 0.78 * t, 0.63 * t});
         measure({0.77 * t, 0.91 * t, t});
     }
-    return report("Full-range HLG ramps") && ok;
+    return report("Full-range HLG ramps", true) && ok;
 }
 
 bool VerifySeams(BakedLut33& baked) {
@@ -274,10 +292,20 @@ bool VerifySeams(BakedLut33& baked) {
     auto base = MakeLut(false, 2);
     for (size_t i = 0; i < base.grid.size(); ++i)
         base.grid[i] = Vec3f((i & 1) ? .91491115f : 0.f, .02f, .35f);
+    base.UpdateBakeSampling();
     DualLutRecipeParams p;
     p.base_lut = &base;
     p.hk_density_strength = .5f;
     bool ok = check_node("creative Base join", p, 4, 4, 4);
+
+    // 双 LUT 级联跨缝回归：非陡峭创意 Base 在节点 4492 跨 0.081，叠温和抬黑 Look（输出远离 0.081）
+    auto lifted_look = MakeLut(false, 2);
+    for (size_t i = 0; i < lifted_look.grid.size(); ++i)
+        lifted_look.grid[i] = Vec3f((i & 1) ? 0.765f : 0.065f, 0.20f, 0.35f);
+    lifted_look.UpdateBakeSampling();
+    p.look_lut = &lifted_look;
+    ok = check_node("Base+Look cascade join", p, 4, 4, 4) && ok;
+    p.look_lut = nullptr;
 
     // Three 0.02 axis slopes add when all inputs move across this narrow domain.
     for (size_t i = 0; i < base.grid.size(); ++i) {
@@ -291,6 +319,7 @@ bool VerifySeams(BakedLut33& baked) {
     base.domain_min = center - half_span;
     base.domain_max = center + half_span;
     base.UpdateDomainInvSpan();
+    // 故意保留一处仅调用 UpdateDomainInvSpan()（未手动调用 UpdateBakeSampling()），验证缓存失效自动回退
     const Vec3f step(1e-6f, 1e-6f, 1e-6f);
     const float lower = SampleLutTetrahedral(base, center - step).r;
     const float upper = SampleLutTetrahedral(base, center).r;
@@ -306,11 +335,13 @@ bool VerifySeams(BakedLut33& baked) {
     p.base_lut = &base;
 
     std::fill(base.grid.begin(), base.grid.end(), Vec3f(.08112f, .084f, .15f));
+    base.UpdateBakeSampling();
     const auto flat = PrepareBakeLutSampling(base);
     ok = flat.constant && !flat.exact_coordinates && flat.code_radius.r == 0.f &&
         flat.code_radius.g == 0.f && flat.code_radius.b == 0.f && ok;
     ok = check_node("constant .08112", p, 4, 4, 4) && ok;
     std::fill(base.grid.begin(), base.grid.end(), Vec3f(.1785919070f, .9859152436f, .8747856021f));
+    base.UpdateBakeSampling();
     p.hk_density_strength = 1.5319396257f;
     ok = check_node("constant near black", p, 4, 4, 4) && ok;
 
@@ -318,6 +349,7 @@ bool VerifySeams(BakedLut33& baked) {
     for (size_t i = 0; i < base.grid.size(); ++i)
         base.grid[i] = Vec3f(float(i & 1), float((i >> 1) & 1), float((i >> 2) & 1));
     base.detected_curve_id = KnownLogCurveId::kSonySLog2;
+    base.UpdateBakeSampling();
     p = DualLutRecipeParams{};
     p.base_lut = &base;
     p.wb_ab_offset = -.195194066f;
@@ -331,6 +363,7 @@ bool VerifySeams(BakedLut33& baked) {
     base.UpdateDomainInvSpan();
     for (size_t i = 0; i < base.grid.size(); ++i)
         base.grid[i] = Vec3f((i & 2) ? .5f : .05f, .2f, .35f);
+    base.UpdateBakeSampling();
     p.wb_ab_offset = .862710654736f;
     const auto working = ApplyIdtPathA_10BitHlg({.5f, 0.f, 0.f}, p.calib, IdtTargetGamut::kLinearVGamut);
     const auto wb = PrecomputeCat16WbMatrix(p.wb_ab_offset, 0.f, ColorSpaceId::kLinearVGamut);
@@ -376,6 +409,7 @@ int main(int argc, char** argv) {
     }
     auto seam_base = MakeLut(true, 2);
     for (auto& node : seam_base.grid) node = Vec3f(0.08112f, 0.084f, 0.15f);
+    seam_base.UpdateBakeSampling();
     auto seam = scenarios[2].params;
     seam.base_lut = &seam_base;
     if (LutBaker33::Bake(seam, main_lut) != BakeStatus::kOk) return 1;

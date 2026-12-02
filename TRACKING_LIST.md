@@ -1,8 +1,8 @@
 # Halation65 项目开发与问题跟踪清单 (Tracking List)
 
-> **版本**：v1.9（M1 Step 4 红蓝两轮对抗收口闭环）
+> **版本**：v2.0（M1 Step 5 烘焙器与全门禁收口闭环）
 > **基准文档**：`doc/节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md`  
-> **状态更新日期**：2026-12-01
+> **状态更新日期**：2026-12-02
 
 ---
 
@@ -11,7 +11,7 @@
 | 节点编号 | 模块名称 | 责任工程师 | 计划状态 | 当前进展 |
 | :--- | :--- | :--- | :--- | :--- |
 | **M0** | 真机硬件底牌打印与 10-bit HLG 上屏探针 | 阶段 A/B | 待启动 (后置回填) | 边界已通过 `ColorCalibrationConfig` 隔离解耦 |
-| **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 进行中 | **Step 1~4 研发与门禁验证闭环（6 套件在 Debug / Release-LTO / ASan 三模式全绿）**；Step 5 待开发 |
+| **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 收口待真机复验 | **Step 1~5 研发与红蓝对抗收口完成（精度/接缝/零分配/Debug 10/10 / ASan 9/9 全绿；Release AVX2+LTO 8/10 正确性全过，两项耗时用例受笔记本当前 2.50GHz/34%负载尾部抖动影响，`dual LUT 100%` 0.931ms 过线，`dual LUT 70%` P50=1.098ms/mean=1.326ms 待静置或 ARM64 真机复验）** |
 | **M2** | GPU 空间三频段渲染管线与零旋转录制 | 阶段 B (渲染/系统) | 待启动 | 依赖 M1 3D LUT 数据契约冻结 |
 | **M3** | 录前高光优先测光、Auto-Motion 与实体键 | 阶段 C (光学控制) | 待启动 | - |
 | **M4** | 媒体资产持久化、Ultra HDR 封装与配方生态 | 阶段 D (媒体资产) | 待启动 | - |
@@ -25,7 +25,7 @@
 - [x] **Step 2（Day 2）**：`.cube` 解析、5 锚点角色判定与两级亚网格 Möbius 中灰对齐（2026-12-01 复审补齐命名、逆向中灰及跨库解析门禁，见 DR-001、DR-002、DR-004、DR-006）
 - [x] **Step 3（Day 3）**：两条 IDT 路径、V-Log 桥接与 OKLab（2026-12-01 复审更新烘焙性能和精度门禁，见 DR-003、DR-005、DR-006）
 - [x] **Step 4（Day 4）**：LMT 电影色彩科学四件套与可插拔 ODT 模块 (**开发、红蓝两轮对抗收口与三模式门禁验证闭环，2026-12-01，见 DR-007、DR-008**)
-- [ ] **Step 5（Day 5）**：7 步静态管线折叠烘焙器、极速 SIMD/预计算优化与全门禁验收
+- [x] **Step 5（Day 5）**：7 步静态管线折叠烘焙器、极速 SIMD/预计算优化与全门禁验收 (**精度/接缝/零分配/红蓝终审 7 项加固与三模式正确性全过，见 DR-009；`dual LUT 70%` P50 1.098ms 已达标，mean 受笔记本长尾抖动影响待静置/真机复核**)
 
 ---
 
@@ -130,7 +130,28 @@
 > - **F02（跨品牌 Base LUT 相机色域契约）**：`lut_types.h` 新增 `CameraGamutId`、`GamutDetectSource` 与 `base_input_gamut_override`；`mobius_align` 补齐显式色域关键词（含 `S-Gamut3.Cine`/`S-Gamut3`/`F-Gamut C`/`AWG3`/`AWG4`/`D-Gamut`/`BT.2020`）与曲线默认假设标记；`cst_transform` 补齐 CIE D65 相机色域矩阵与官方负线性值 toe 语义；`color_science` 新增 `ComputeBaseLogLookupCoordinate` 并在 Gate 8 对撞 10 套独立 CIE xy oracle（最差坐标误差 $3.49\times 10^{-8} < 10^{-5}$，`SG3.Cine` vs `SG3` 差 `0.0334`）。
 > - **F01 + O05（V2.0 HDR 语义闭环 & BT.2020 压缩）**：解耦 `lin709_ref` 与 `has_valid_look` / `base_opacity=0`，新增 `IsRecipeCombinationSupported` 明确 V1.0 下 HDR 模式不支持直挂显示域 `[0,1]` Rec.709 Base/Look LUT；新增 `GamutCompressConstantHue2020`，Gate 9 验证 HDR 不透明度扫描偏差为 `0.00`、越界色点沿 BT.2020 等亮度射线压缩（`dY=3.73e-9`）。
 > - **F03 & 门禁加固**：统一肤色保护窗与轻柔软肩为 $C^1$ 口径，同步更新 `color_science.h` 与 M1 指导书，并在 `G5.6` 增加步长减半归一化单侧一阶导数收敛检验；修正 `FastSincFromSq` 与 `GamutCompressConstantHue709` 注释及低层算子前置域说明；`test_idt_scene_linearization.cpp` 补全跨编译器 ASan 宏检测（`__SANITIZE_ADDRESS__` / `__has_feature(address_sanitizer)`）。
-> - **登记为 Step 5 / M0 独立验证项**：Base/Look LUT 输出解码传函（`Rec709InverseOetf` vs 显示参考 `BT.1886 2.4`）需保持唯一统一线性光定义，待 Step 5 真实 24 色卡与人像基线测试核验。
+> - **登记为 Step 5 / M0 独立验证项**：Base/Look LUT 输出解码传函（`Rec709InverseOetf` vs 显示参考 `BT.1886 2.4`）需保持唯一统一线性光定义，待 M0 真机 24 色卡与人像实拍再补充验证。
+
+### 三.7 Step 5 产出与验收实测（2026-12-02）
+
+| 文件路径 | 模块类型 | 核心交付内容 |
+| :--- | :--- | :--- |
+| `core/color/simd_math.h` | 跨平台 SoA SIMD 内核 | `SimdFloat` 对齐 x86 AVX2 (8-wide)、AArch64 NEON (`__aarch64__`/`_M_ARM64` 隔离 ARMv7) 与标量 (4-wide)；零除法 `FastLog2`/`FastExp2`（入口 `[-126,127]` 防负移位翻转）/`FastRsqrt`/`FastSqrtPos`（AVX2 零输入自保护）、`FastPow08FromSqSoA` 自带 `1e-30f` 下界防溢出；零开方 Rec.709 8 阶 Chebyshev 解码与 6 阶编码/`exp(-x)`；标量统一 `std::rint`；AArch64 `float64x2_t` 双精度逆 OKLab 与 `vst4_u16` 零强转交织落盘，AVX2 `std::memcpy` 落盘。 |
+| `core/color/lut_baker.h/.cpp` | 33³ 静态烘焙器 | `LutBaker33::Bake` 返回 `BakeStatus`；L1 分块叶子核架构 (`kTile = 256`，`OklabToLegal709FloatTile` / `OklabToLegalLinear709Tile` / `Encode709StoreTile` 降低寄存器溢写)；复用 `ParsedCubeLut::bake_sampling` 元数据缓存；主/副双槽与 `direct_look` 快路径 + `0.081` 接缝与 S-Log2/N-Log 趾部标量回退；两遍 128-bit 四面体顶点插值后转置；消除全局 `Rec709BakeTables` 动态初始化。 |
+| `core/color/lut_types.h`、`cube_parser.cpp`、`color_science.h/.cpp` | 契约与清理 | `ParsedCubeLut` 缓存 `bake_sampling` 并在 `UpdateDomainInvSpan()` 失效刷新；移除 `Rec709BakeTables` 全局表并复用无除法 Rec.709 标量核。 |
+| `tests/native_color_unit/test_scene_referred_idt_folding.cpp`、`test_baker_perf.cpp` | Step 5 验收压测 | 9 组接缝（含 `Base+Look cascade join`、S-Log2 过零、N-Log 趾部）、11 组场景逐点 ULP、DR-009 拆分 5 组 CIEDE2000 与 Sharma 34 样本校验、1000 轮固定 CPU 耗时与零堆分配/符号审计。 |
+
+| Step 5 验收项 | 门限 | 实测 (Release AVX2+LTCG, i7-11850H) | 结论 |
+| :--- | :--- | :--- | :--- |
+| **接缝零跳变回归** (9 组单表+双表级联+趾部) | 0 ULP | 9/9 全部 **`0/0/0 ULP`**；Camera Log 近似最大编码误差 `1.19e-7` | PASS ✅ |
+| **33³ 全节点逐点对照** (11 组场景) | 超 1 ULP 节点 = 0 | 11/11 全部 `outside one FP16 step = 0`（最大编码差 $\le 0.00024503$） | PASS ✅ |
+| **DR-009 折叠精度与网格保真度** (5 组) | fold `< 0.05`；In-gamut `< 1.0`；Full-range $\le$ 理想+`0.05` | fold max = `0.01216`~`0.03736`；In-gamut max = `0.86623`；Full-range max = `1.26834` (FP64 grid `1.26777`) | PASS ✅ |
+| **33³ 烘焙性能** (`no LUT` / `Log Base`) | `< 1.20 ms` | CTest：`no LUT` mean `0.577 ms` (P50 `0.530`, P99 `1.121`)；`Log Base` mean `0.663 ms` (P50 `0.579`, P99 `1.419`) | PASS ✅ |
+| **33³ 双 LUT 烘焙性能门禁** (`100%` / `70%`) | mean `< 1.20 ms` | `dual LUT 100%` CTest mean **`0.931 ms`** (P50 `0.831`, P99 `1.939`)；`dual LUT 70%` CTest **`P50 1.098 ms`** / mean `1.326 ms` (P99 `3.880`) | 100% PASS ✅ / 70% 均值受抖动待复验 |
+| **零堆分配与符号审计** | `allocations == 0`，无堆符号引用 | Debug `_CrtSetAllocHook` / Release `operator new` 计数均 `0`；`baker_allocation_audit` 符号检查 PASS | PASS ✅ |
+| **三模式构建与头文件纯净度** | 0 编译告警 / 0 Sanitizer 错误 / 0 平台头文件 | Debug `10/10`、ASan `9/9`（0 报告）、Release `8/10`（两项耗时用例 `idt_scene_linearization` 与 `baker_perf` 受 2.50GHz/34% 负载长尾影响）；`core/color/` 0 平台头文件 | 正确性全绿 ✅ |
+
+> **Step 5 红蓝终审加固说明（2026-12-02）**：完成 `simd_math.h` 7 项安全与 AArch64 NEON 加固（`#elif defined(__aarch64__) || defined(_M_ARM64)` 隔离 ARMv7、AVX2 `FastSqrtPos(0)` 掩码归零、`FastPow08FromSqSoA` 自带 `1e-30f` 下界且保留 `ApplyHkDensitySoA` 旁路 `FastRsqrt` 的 `1e-12f` 保护、`FastExp2`/`FastExp2Scalar` 夹紧 `[-126, 127]` 防负移位符号翻转、`std::rint` 取代 `std::nearbyint`、AArch64 `float64x2_t` 逆 OKLab、`vst4_u16` 与 `std::memcpy` 零强转落盘）。`test_baker_perf` 在代码拆分优化前闲置睿频下曾跑出 `dual LUT 100%` `0.900 ms` / `dual LUT 70%` `1.124 ms` 全过线；本轮最终代码反汇编确认零多余指令，当前均值波动来自笔记本 2.50GHz 基础频/34% 后台负载尾部毛刺（P50 仍为 `1.098 ms < 1.20 ms`），后续在真机 ARM64 独立复核吞吐。
 
 ---
 

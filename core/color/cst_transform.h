@@ -71,6 +71,13 @@ float HlgOetf(float e_linear) noexcept;
 float Rec709Oetf(float linear) noexcept;
 float Rec709InverseOetf(float code) noexcept;
 
+inline constexpr float kDisplayGamma = 2.4f;
+inline constexpr float kSrgbLinearCut = 0.0031308f;
+float AppleLogToLinear(float code) noexcept;
+float Bt1886ToLinear(float code) noexcept;
+float LinearToBt1886(float linear) noexcept;
+float LinearToSrgb(float linear) noexcept;
+
 // ---------------------------------------------------------------------------
 // Panasonic V-Log 官方正逆变换
 // ---------------------------------------------------------------------------

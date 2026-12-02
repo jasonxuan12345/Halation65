@@ -26,6 +26,8 @@ inline ParsedCubeLut MakeLut(bool technical, uint32_t n = 33) {
             }
         }
     }
+    lut.UpdateDomainInvSpan();
+    lut.UpdateBakeSampling();
     return lut;
 }
 

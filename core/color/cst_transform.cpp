@@ -409,6 +409,30 @@ float HlgOetf(float e_linear) noexcept {
     return (inner > 0.0f) ? (kHlgA * std::log(inner) + kHlgC) : 0.0f;
 }
 
+float AppleLogToLinear(float code) noexcept {
+    constexpr double black = -0.05641088;
+    constexpr double toe_scale = 47.28711236;
+    constexpr double toe = toe_scale * (0.01 - black) * (0.01 - black);
+    const double signal = code;
+    if (signal <= 0.0) return static_cast<float>(black);
+    if (signal < toe) return static_cast<float>(black + std::sqrt(signal / toe_scale));
+    return static_cast<float>(std::exp2((signal - 0.69336945) / 0.08550479) - 0.00964052);
+}
+
+float Bt1886ToLinear(float code) noexcept {
+    return code > 0.0f ? std::pow((std::min)(code, 1.0f), kDisplayGamma) : 0.0f;
+}
+
+float LinearToBt1886(float linear) noexcept {
+    return linear > 0.0f ? std::pow((std::min)(linear, 1.0f), 1.0f / kDisplayGamma) : 0.0f;
+}
+
+float LinearToSrgb(float linear) noexcept {
+    if (!(linear > 0.0f)) return 0.0f;
+    if (linear <= kSrgbLinearCut) return 12.92f * linear;
+    return 1.055f * LinearToBt1886(linear) - 0.055f;
+}
+
 float Rec709Oetf(float linear) noexcept {
     if (!(linear > 0.0f)) {
         return 0.0f;

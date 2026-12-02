@@ -1,8 +1,11 @@
 #ifndef REALTIME_LUT_CAMERA_COLOR_LUT_TYPES_H_
 #define REALTIME_LUT_CAMERA_COLOR_LUT_TYPES_H_
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -129,6 +132,7 @@ enum class GamutDetectSource : uint8_t {
  */
 enum class IdtBaseplateMode : uint8_t {
     kMaster10BitHlg = 0,   ///< 路径 A: 10-bit BT2020_HLG_LIMIT 归一化输入
+    kMaster10BitAppleLog = 2, ///< 10-bit Apple Log / BT.2020
     kArctic8Bit709  = 1    ///< 路径 B: 8-bit BT709_LIMIT 降级/极寒模式归一化输入
 };
 
@@ -136,10 +140,15 @@ enum class IdtBaseplateMode : uint8_t {
  * @brief 可插拔 ODT 输出模式
  */
 enum class OdtOutputMode : uint8_t {
-    kSdrRec709Filmic = 0,  ///< V1.0 默认: 8-bit BT.709 胶片软肩脱色输出
+    kSdrRec709Filmic = 0,  ///< V1.0 默认: BT.709 制作参考下的 BT.1886 SDR
     kHdrRec2020Hlg   = 1,  ///< V2.0 扩展: 10-bit BT.2020 HLG 直出
-    kPureVLog10Bit   = 2   ///< V2.0 扩展: 仅步骤 1~3 纯净 V-Log 灰片输出
+    kPureVLog10Bit   = 2,  ///< V2.0 扩展: 仅步骤 1~3 纯净 V-Log 灰片输出
+    kSdrSrgbFilmic   = 3   ///< V1.0 兼容档: sRGB SDR
 };
+
+inline constexpr bool IsFilmicSdrOutput(OdtOutputMode mode) noexcept {
+    return mode == OdtOutputMode::kSdrRec709Filmic || mode == OdtOutputMode::kSdrSrgbFilmic;
+}
 
 /**
  * @brief 双 LUT 角色类型
@@ -164,6 +173,13 @@ struct ColorCalibrationConfig {
     float soft_knee_max_lin        = 2.0f;        ///< 8-bit 虚拟线性高光上限 (默认 2.0f，可配 4.0f)
 };
 
+struct BakeLutSampling {
+    Vec3f code_radius{};
+    bool exact_coordinates = true;
+    bool constant = false;
+    bool valid = false;
+};
+
 /**
  * @brief 解析清洗后的 .cube LUT 数据模型
  */
@@ -179,6 +195,7 @@ struct ParsedCubeLut {
     Vec3f domain_max{1.0f, 1.0f, 1.0f};
     Vec3f domain_inv_span{1.0f, 1.0f, 1.0f};         ///< 预计算 1 / (domain_max - domain_min)，热循环零除法缓存
     bool has_custom_domain = false;                  ///< 标记是否由解析器显式更新过非默认 domain_inv_span
+    BakeLutSampling bake_sampling{};                 ///< 缓存烘焙跨缝误差界，消除 Bake() 全表扫描
     std::vector<Vec3f> grid;                         ///< 长度 N^3, Red 最快变化: idx = (ib * N + ig) * N + ir
 
     /**
@@ -192,8 +209,90 @@ struct ParsedCubeLut {
         domain_inv_span.g = (sg > 1e-6f) ? (1.0f / sg) : 0.0f;
         domain_inv_span.b = (sb > 1e-6f) ? (1.0f / sb) : 0.0f;
         has_custom_domain = true;
+        bake_sampling.valid = false;
     }
+
+    /// 预计算并缓存 3D LUT 三轴最大边差误差界（供 LutBaker33 零扫描复用）
+    inline void UpdateBakeSampling() noexcept;
 };
+
+/// 无堆分配独立计算 3D LUT 三轴最大边差误差界
+inline BakeLutSampling ComputeBakeLutSampling(const ParsedCubeLut& lut) noexcept {
+    constexpr uint32_t kBakeDim = 33u;
+    const size_t n = lut.dimension;
+    BakeLutSampling out{};
+    if (n < 2u || n > kBakeDim || lut.grid.size() < n * n * n) {
+        out.valid = true;
+        return out;
+    }
+    const Vec3f first = lut.grid.front();
+    const bool is_constant = std::all_of(lut.grid.begin(), lut.grid.end(), [first](const Vec3f& v) {
+        return v.r == first.r && v.g == first.g && v.b == first.b;
+    });
+    if (is_constant) {
+        out.exact_coordinates = false;
+        out.constant = true;
+        out.valid = true;
+        return out;
+    }
+
+    const size_t stride[3] = {1u, n, n * n};
+    float edge[3][3]{};
+    float magnitude[3]{};
+    for (size_t b = 0, i = 0; b < n; ++b) {
+        for (size_t g = 0; g < n; ++g) {
+            for (size_t r = 0; r < n; ++r, ++i) {
+                const Vec3f& v = lut.grid[i];
+                const float value[3] = {v.r, v.g, v.b};
+                const size_t index[3] = {r, g, b};
+                for (int c = 0; c < 3; ++c) {
+                    const float av = std::fabs(value[c]);
+                    if (av > magnitude[c]) magnitude[c] = av;
+                }
+                for (int a = 0; a < 3; ++a) {
+                    if (index[a] == 0u) continue;
+                    const Vec3f diff = v - lut.grid[i - stride[a]];
+                    const float change[3] = {diff.r, diff.g, diff.b};
+                    for (int c = 0; c < 3; ++c) {
+                        const float ac = std::fabs(change[c]);
+                        if (ac > edge[a][c]) edge[a][c] = ac;
+                    }
+                }
+            }
+        }
+    }
+    auto scale = [&lut](float lo, float hi, float inverse) noexcept -> float {
+        if (lo == 0.0f && hi == 1.0f) return 1.0f;
+        if (lut.has_custom_domain) return inverse > 0.0f ? inverse : 1.0f;
+        return (hi - lo > 1e-6f) ? (1.0f / (hi - lo)) : 1.0f;
+    };
+    const float inv[3] = {
+        scale(lut.domain_min.r, lut.domain_max.r, lut.domain_inv_span.r),
+        scale(lut.domain_min.g, lut.domain_max.g, lut.domain_inv_span.g),
+        scale(lut.domain_min.b, lut.domain_max.b, lut.domain_inv_span.b)};
+    float radius[3]{};
+    constexpr double eps = std::numeric_limits<float>::epsilon();
+    for (int c = 0; c < 3; ++c) {
+        double sum = 0.0;
+        for (int a = 0; a < 3; ++a) {
+            sum += static_cast<double>(edge[a][c]) * (3e-6 * static_cast<double>(inv[a]) + 8.0 * eps);
+        }
+        if (sum > 0.0) {
+            radius[c] = static_cast<float>(
+                static_cast<double>(n - 1u) * sum + 16.0 * eps * static_cast<double>(magnitude[c]));
+        }
+    }
+    const float max_r = (std::max)(radius[0], (std::max)(radius[1], radius[2]));
+    out.code_radius = Vec3f(radius[0], radius[1], radius[2]);
+    out.exact_coordinates = (max_r > 1e-5f);
+    out.constant = false;
+    out.valid = true;
+    return out;
+}
+
+inline void ParsedCubeLut::UpdateBakeSampling() noexcept {
+    bake_sampling = ComputeBakeLutSampling(*this);
+}
 
 /**
  * @brief 双 LUT 7 步静态折叠烘焙配方参数
