@@ -39,7 +39,7 @@ flowchart LR
 
 | 模块 | 负责的数据和状态 |
 | --- | --- |
-| `core/color/` | 目标目录。维护 `.cube` 解析、色域变换、白平衡、双 LUT 混合、输出变换和 LUT 烘焙。源码当前位于 `entry/src/main/cpp/color/`。 |
+| `core/color/` | 维护 `.cube` 解析、色域变换、白平衡、双 LUT 混合、输出变换和 LUT 烘焙。CMake 和后续 Xcode 工程共用此目录。 |
 | `ios/Bridge/` | 通过 Objective-C++ 调用 C++，传递配方、错误码和紧凑 LUT 数据。平台图形对象由 iOS 侧持有。 |
 | `ios/Camera/` | 探测镜头和格式，配置采集会话，发布带时间戳和色彩附件的帧，处理曝光、白平衡和相机启停。 |
 | `ios/Renderer/` | 映射输入帧，维护纹理和在途帧，执行 Metal Pass 0–2，向预览和编码器输出各自的结果。 |
@@ -60,7 +60,7 @@ iOS 目标目录随 M0 和后续开发建立。CMake 与 Xcode 引用同一份 C
 | A | `.HLG_BT2020`、10-bit `x420` | HLG 逆 OETF，曝光锚点按实拍标定 | HEVC Main10 SDR |
 | B | 显式 `.sRGB`、8-bit `420v` | 按已协商的传函解码，使用 M1 8-bit 软膝路径 | 8-bit SDR 兼容档 |
 
-B 档需核对采集附件与 M1 路径 B 的信号假设。输出 8-bit 兼容档与相机采集档独立记录。S/A 档切换到 8-bit 输出时，是否同时改用 B 档采集由产品模式和真机结果决定。现有 `IdtBaseplateMode` 保留 HLG = 0 和 8-bit = 1 的值，Apple Log 相机输入计划新增为 2。仓库已有的 `KnownLogCurveId::kAppleLog` 用于相机曲线和 LUT 识别，与采集底片枚举分开。[现有色彩类型](../entry/src/main/cpp/color/lut_types.h) · [iOS 演进方案 §3.1、§4.1](Halation65_当前方案路线与iOS平台技术演进方案书.md)
+B 档需核对采集附件与 M1 路径 B 的信号假设。输出 8-bit 兼容档与相机采集档独立记录。S/A 档切换到 8-bit 输出时，是否同时改用 B 档采集由产品模式和真机结果决定。现有 `IdtBaseplateMode` 保留 HLG = 0 和 8-bit = 1 的值，Apple Log 相机输入计划新增为 2。仓库已有的 `KnownLogCurveId::kAppleLog` 用于相机曲线和 LUT 识别，与采集底片枚举分开。[现有色彩类型](../core/color/lut_types.h) · [iOS 演进方案 §3.1、§4.1](Halation65_当前方案路线与iOS平台技术演进方案书.md)
 
 ### 2. 双平面输入与采样坐标
 
@@ -91,7 +91,7 @@ IDT 将相机信号变成与场景光成比例的数值。LMT 处理风格。ODT
 
 现有 Step 4 决策把 Base/Look 解码列为验证项。iOS 方案采用 2.4 次幂作为实现基线，M1 冻结前使用真实色卡和人像基准验收，再记录最终结果。[M1 指导书](<节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md>) · [DR-008、DR-009](DECISIONS.md) · [iOS 演进方案 §3.1](Halation65_当前方案路线与iOS平台技术演进方案书.md)
 
-现有 `kSdrRec709Filmic` 已输出 Rec.709 编码值。iOS 常规档查表后直接进入对应的输出处理。兼容档在输出变换处生成 sRGB 编码值，并复用 SDR 软肩和色域处理。M1 冻结前确认兼容输出接口及基准向量。Base/Look 的 BT.1886 解码属于内部混合步骤。成片传函由所选输出档决定。[现有 SDR 输出代码](../entry/src/main/cpp/color/color_science.cpp)
+现有 `kSdrRec709Filmic` 已输出 Rec.709 编码值。iOS 常规档查表后直接进入对应的输出处理。兼容档在输出变换处生成 sRGB 编码值，并复用 SDR 软肩和色域处理。M1 冻结前确认兼容输出接口及基准向量。Base/Look 的 BT.1886 解码属于内部混合步骤。成片传函由所选输出档决定。[现有 SDR 输出代码](../core/color/color_science.cpp)
 
 #### Apple Log 参考值
 
@@ -116,7 +116,7 @@ $$
 - 3D 纹理使用整数顶点读取加四面体权重。边界点和三个颜色轴与 C++ 参考逐项对照。选用归一化纹理采样坐标的辅助路径按 DR-007 做纹素中心映射 `u = (32c + 0.5) / 33`，并独立验证插值方式。
 - 后台只在配方、采集档或标定变化时重新烘焙。提交帧时同时固定 LUT 版本、色彩标定和光学参数。渲染读取上一份完整发布的快照，直到下一份准备完成。
 
-[烘焙接口](../entry/src/main/cpp/color/lut_baker.h) · [像素与 LUT 类型](../entry/src/main/cpp/color/lut_types.h) · [iOS M2 指导书](<节点 M2 开发指导书_iOS 平台 Metal 空间三频段与 SLC 双输出 GPU 渲染引擎.md>)
+[烘焙接口](../core/color/lut_baker.h) · [像素与 LUT 类型](../core/color/lut_types.h) · [iOS M2 指导书](<节点 M2 开发指导书_iOS 平台 Metal 空间三频段与 SLC 双输出 GPU 渲染引擎.md>)
 
 ## 专题二、Metal 空间三频段与双输出
 

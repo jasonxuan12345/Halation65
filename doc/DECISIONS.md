@@ -17,7 +17,7 @@
 | **状态** | `ADOPTED`（已采纳） |
 | **日期** | 2026-11-30 |
 | **决策人** | 项目负责人（基于 Step 2 专家评审 R1 发现） |
-| **影响范围** | `entry/src/main/cpp/color/cube_parser.h/.cpp`（M1 Step 2）；后续 Step 5 烘焙器的 LUT 输入侧 |
+| **影响范围** | `core/color/cube_parser.h/.cpp`（M1 Step 2）；后续 Step 5 烘焙器的 LUT 输入侧 |
 
 ### 1. 问题背景（Step 2 专家评审发现 R1）
 
@@ -248,7 +248,7 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
 | **状态** | `ADOPTED`（已采纳） |
 | **日期** | 2026-12-01 |
 | **决策人** | 项目负责人（基于 Step 4 红蓝两轮对抗评审收敛定稿） |
-| **影响范围** | `entry/src/main/cpp/color/color_science.cpp`、`tests/native_color_unit/test_color_science_lmt_odt.cpp`；Step 5 加速与 M2 GPU 坐标契约 |
+| **影响范围** | `core/color/color_science.cpp`、`tests/native_color_unit/test_color_science_lmt_odt.cpp`；Step 5 加速与 M2 GPU 坐标契约 |
 
 ### 1. 问题背景（Step 4 红蓝对抗 Review 发现）
 
@@ -271,7 +271,7 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
 
 ### 3. 关联
 
-- `entry/src/main/cpp/color/color_science.cpp`
+- `core/color/color_science.cpp`
 - `tests/native_color_unit/test_color_science_lmt_odt.cpp`（`G5.4`、`G5.5`、`G6.7`）
 - `TRACKING_LIST.md` 三.6
 
@@ -313,7 +313,7 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
 
 ### 3. 关联
 
-- `entry/src/main/cpp/color/lut_types.h`、`mobius_align.h/.cpp`、`cube_parser.cpp`、`cst_transform.h/.cpp`、`color_science.h/.cpp`
+- `core/color/lut_types.h`、`mobius_align.h/.cpp`、`cube_parser.cpp`、`cst_transform.h/.cpp`、`color_science.h/.cpp`
 - `tests/native_color_unit/test_color_science_lmt_odt.cpp`（`G5.6`、`Gate 8`、`Gate 9`）
 - `tests/native_color_unit/test_cube_5anchor_sniffer.cpp`、`test_idt_scene_linearization.cpp`
 - `review/2026-12-01_203317_M1-Step4-红队对抗审查/M1-Step4-红队对抗审查报告.md`
@@ -348,5 +348,5 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
 
 ### 3. 关联
 
-- `entry/src/main/cpp/color/{lut_types.h, cube_parser.cpp, color_science.h, color_science.cpp, simd_math.h, lut_baker.cpp}`
+- `core/color/{lut_types.h, cube_parser.cpp, color_science.h, color_science.cpp, simd_math.h, lut_baker.cpp}`
 - `tests/native_color_unit/{baker_test_recipes.h, test_scene_referred_idt_folding.cpp, test_baker_perf.cpp}`

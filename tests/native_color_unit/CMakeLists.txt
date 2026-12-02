@@ -20,7 +20,7 @@ if(MSVC)
 endif()
 
 # 引入纯 C++17 色彩引擎静态库
-set(COLOR_ENGINE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../entry/src/main/cpp/color")
+set(COLOR_ENGINE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../core/color")
 add_subdirectory("${COLOR_ENGINE_SOURCE_DIR}" color_engine_build)
 
 include_directories(

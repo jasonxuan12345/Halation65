@@ -33,10 +33,10 @@
 
 | 文件路径 | 模块类型 | 核心交付与加固内容 |
 | :--- | :--- | :--- |
-| `entry/src/main/cpp/color/lut_types.h` | 基础契约 | 1. **Vec3f 128-bit 4通道同构化**：`_pad` 参与运算，破除单条 128-bit SIMD 向量化阻碍；<br>2. **ParsedCubeLut 域倒数缓存**：引入 `domain_inv_span` 与 `UpdateDomainInvSpan()`，消灭双 LUT 烘焙热循环中 21 万次 `fdiv` 浮点除法；<br>3. **Float32ToFloat16 次正规数偶数舍入漏洞修补**：修正下溢阈值为 `127u - 25u`，`shift` 改为 `uint32_t` 消除 `-Wsign-conversion`；<br>4. **ARM 单指令 + 零循环魔数浮点转换**：支持 `__ARM_FP16_FORMAT_IEEE` 原生指令，通用软实现采用魔数浮点归一化彻底消除 `while` 循环。 |
-| `entry/src/main/cpp/color/tetrahedral_ref.h` | 核心算子 | `SampleLutTetrahedral` 与 `SampleBakedLut33Tetrahedral` 接口定义，保证常数平坦区 100% 零浮点漂移。 |
-| `entry/src/main/cpp/color/tetrahedral_ref.cpp` | 核心算子 | 1. **NaN 防御与大尺寸溢出阻断**：`Clamp01` 使用 `!(v > 0.0f)` 拦截 NaN，杜绝 UBSan 浮点转整型 UB；<br>2. **真·无分支 3 比较器排序网络**：固定 3 次三元选择取代 6 分支树，直接生成一维步长偏移，与 GPU Pass 1 GLSL Kuhn 6-四面体剖分严格同构；<br>3. **递推差分 FMA 形式**：插值重构为 `c000 + f0*(cv1-c000) + ...`，对齐 3 条硬件向量 FMA 指令；<br>4. **零除法 Domain 快速通道**：默认 `[0, 1]` 零计算直接透传，非标准域走倒数乘法。 |
-| `entry/src/main/cpp/color/CMakeLists.txt` | 构建脚手架 | 采用生成器表达式区分 Debug（`-O0 -g`）与 Release（`-O3` / `/O2`），并在 Release 模式下开启 `INTERPROCEDURAL_OPTIMIZATION` (LTO 跨模块内联)。 |
+| `core/color/lut_types.h` | 基础契约 | 1. **Vec3f 128-bit 4通道同构化**：`_pad` 参与运算，破除单条 128-bit SIMD 向量化阻碍；<br>2. **ParsedCubeLut 域倒数缓存**：引入 `domain_inv_span` 与 `UpdateDomainInvSpan()`，消灭双 LUT 烘焙热循环中 21 万次 `fdiv` 浮点除法；<br>3. **Float32ToFloat16 次正规数偶数舍入漏洞修补**：修正下溢阈值为 `127u - 25u`，`shift` 改为 `uint32_t` 消除 `-Wsign-conversion`；<br>4. **ARM 单指令 + 零循环魔数浮点转换**：支持 `__ARM_FP16_FORMAT_IEEE` 原生指令，通用软实现采用魔数浮点归一化彻底消除 `while` 循环。 |
+| `core/color/tetrahedral_ref.h` | 核心算子 | `SampleLutTetrahedral` 与 `SampleBakedLut33Tetrahedral` 接口定义，保证常数平坦区 100% 零浮点漂移。 |
+| `core/color/tetrahedral_ref.cpp` | 核心算子 | 1. **NaN 防御与大尺寸溢出阻断**：`Clamp01` 使用 `!(v > 0.0f)` 拦截 NaN，杜绝 UBSan 浮点转整型 UB；<br>2. **真·无分支 3 比较器排序网络**：固定 3 次三元选择取代 6 分支树，直接生成一维步长偏移，与 GPU Pass 1 GLSL Kuhn 6-四面体剖分严格同构；<br>3. **递推差分 FMA 形式**：插值重构为 `c000 + f0*(cv1-c000) + ...`，对齐 3 条硬件向量 FMA 指令；<br>4. **零除法 Domain 快速通道**：默认 `[0, 1]` 零计算直接透传，非标准域走倒数乘法。 |
+| `core/color/CMakeLists.txt` | 构建脚手架 | 采用生成器表达式区分 Debug（`-O0 -g`）与 Release（`-O3` / `/O2`），并在 Release 模式下开启 `INTERPROCEDURAL_OPTIMIZATION` (LTO 跨模块内联)。 |
 | `tests/native_color_unit/CMakeLists.txt` | 测试脚手架 | 当开启 `ENABLE_ASAN_UBSAN=ON` 时追加 `-fno-optimize-sibling-calls -O1 -g`，确保获得精准无歧义的符号堆栈回溯。 |
 
 ### 三.1 Step 1 PC 三模式验收产出 (2026-11-30)
@@ -44,7 +44,7 @@
 | 文件路径 / 项 | 模块类型 | 验收产出与验收期加固内容 |
 | :--- | :--- | :--- |
 | `tests/native_color_unit/test_identity_lut_accuracy.cpp` | 验收压测 | ISSUE-M1-02 全量用例：7 道门禁（网格节点位级精确性 / 10 万随机点 / 对角线+三四面体分界面靶向集 / 连续性与单调性扫描 / NaN-Inf 健壮性 / 非默认与退化 Domain / FP16 转换 65536 位型穷举回环+已知向量+单调性），固定随机种子可复现，退出码门禁化。 |
-| `entry/src/main/cpp/color/CMakeLists.txt` | 验收期加固 | MSVC 分支追加 `/utf-8`（修复 CP936 下 UTF-8 中文注释被吞换行引发的 C4819 与语法级联）、`/wd4324`（`alignas(16)/(64)` 填充属设计意图）、`/W3→/W4` 缓存层替换（消除 D9025 重叠告警）。 |
+| `core/color/CMakeLists.txt` | 验收期加固 | MSVC 分支追加 `/utf-8`（修复 CP936 下 UTF-8 中文注释被吞换行引发的 C4819 与语法级联）、`/wd4324`（`alignas(16)/(64)` 填充属设计意图）、`/W3→/W4` 缓存层替换（消除 D9025 重叠告警）。 |
 | `tests/native_color_unit/CMakeLists.txt` | 验收期加固 | 注册 `test_identity_lut_accuracy` 目标与 CTest 条目；同步应用 MSVC `/W4 /utf-8 /wd4324` 严格告警链。 |
 | 验收环境 | 记录 | Windows 10 x64 + CMake 4.3.3 + Ninja + MSVC BuildTools (VS18, `VCToolsVersion=14.51.36231`) + Windows SDK 10.0.26100.0。 |
 
@@ -52,8 +52,8 @@
 
 | 文件路径 | 模块类型 | 核心交付内容 |
 | :--- | :--- | :--- |
-| `entry/src/main/cpp/color/mobius_align.h/.cpp` | 中灰对齐算子 | 1. **10 条官方 Log 曲线、34 个关键词**，按有界命中位置从左到右选输入曲线，同一位置优先长词。裸 `s1/s5/s9` 不充当松下型号证据；<br>2. **亚网格拐点探测**：无关键词的技术 LUT 与独立调用的逆向拐点探测使用 5 点中心差分和三点抛物线插值。创意 LUT 的解析结果保留默认中灰 0.4233；<br>3. **一维 Möbius 对齐** `MapVLogToTargetLogPivot` 保持两端点并固定 V-Log 中灰 0.4233（DR-002）。 |
-| `entry/src/main/cpp/color/cube_parser.h/.cpp` | 解析清洗 + 分类 | 1. **流式健壮解析**：CRLF 兼容、注释/TITLE 乱序关键字、1D/3D 双模式（1D 按 Adobe 官方布局 M 行×3 值解析并自动升维 33³ 线性插值）、DOMAIN_MIN/MAX 单值与三值写法、尺寸上限 [2,129] 防 OOM、256MB 文件上限、9 类错误码零异常零崩溃；<br>2. **入口通用编码归一化层**（三.4 评审修复）：UTF-8 BOM 剥离 / UTF-16 双端 BOM 转码 / 无 BOM 端序启发式推断 / 前导控制噪声剥离，不写死单一魔数；<br>3. **5 锚点特征嗅探分类器**：黑位亮度 / V-Log 与 709 中灰双锚点 / 中间调增益 G_mid / 高光软肩 G_hi / 50% 饱和度色度扩张率 R_chroma；判决 = 关键词命中（且无 `709 to ` 逆向标识）或三特征 AND（G_mid>1.45 ∧ G_hi<0.65 ∧ R_chroma>1.25）；<br>4. **解析完成即特征化**：自动回填 `detected_role` 与 `detected_mid_grey_pivot`。 |
+| `core/color/mobius_align.h/.cpp` | 中灰对齐算子 | 1. **10 条官方 Log 曲线、34 个关键词**，按有界命中位置从左到右选输入曲线，同一位置优先长词。裸 `s1/s5/s9` 不充当松下型号证据；<br>2. **亚网格拐点探测**：无关键词的技术 LUT 与独立调用的逆向拐点探测使用 5 点中心差分和三点抛物线插值。创意 LUT 的解析结果保留默认中灰 0.4233；<br>3. **一维 Möbius 对齐** `MapVLogToTargetLogPivot` 保持两端点并固定 V-Log 中灰 0.4233（DR-002）。 |
+| `core/color/cube_parser.h/.cpp` | 解析清洗 + 分类 | 1. **流式健壮解析**：CRLF 兼容、注释/TITLE 乱序关键字、1D/3D 双模式（1D 按 Adobe 官方布局 M 行×3 值解析并自动升维 33³ 线性插值）、DOMAIN_MIN/MAX 单值与三值写法、尺寸上限 [2,129] 防 OOM、256MB 文件上限、9 类错误码零异常零崩溃；<br>2. **入口通用编码归一化层**（三.4 评审修复）：UTF-8 BOM 剥离 / UTF-16 双端 BOM 转码 / 无 BOM 端序启发式推断 / 前导控制噪声剥离，不写死单一魔数；<br>3. **5 锚点特征嗅探分类器**：黑位亮度 / V-Log 与 709 中灰双锚点 / 中间调增益 G_mid / 高光软肩 G_hi / 50% 饱和度色度扩张率 R_chroma；判决 = 关键词命中（且无 `709 to ` 逆向标识）或三特征 AND（G_mid>1.45 ∧ G_hi<0.65 ∧ R_chroma>1.25）；<br>4. **解析完成即特征化**：自动回填 `detected_role` 与 `detected_mid_grey_pivot`。 |
 | `tests/native_color_unit/test_cube_5anchor_sniffer.cpp` | 验收压测 | 7 道门禁：22 款合成语料分类 100%（10 官方品牌 + 无名技术曲线 + 11 创意 Look 含逆向标识语料）、10 款恶意畸形零崩溃 + 精确错误码、头指纹三源拼接、1D 升维、非标准 Domain、文件级解析 IO 错误、特征量数值抽检。全程 CRLF 语料。 |
 | `tests/native_color_unit/test_mobius_subgrid_pinning.cpp` | 验收压测 | 5 道门禁：Level 1 二十关键词全命中 + 4 组特异性优先级对抗、Level 2 九款官方风格无名曲线亚网格精度、80 步拐点连续平移扫描（无 0.03125 阶梯）、Möbius 保端点/钉扎/单调/光滑、两级调度完整性。 |
 
@@ -86,7 +86,7 @@
 
 | 文件路径 | 模块类型 | 核心交付内容 |
 | :--- | :--- | :--- |
-| `entry/src/main/cpp/color/cst_transform.h/.cpp` | 色彩空间变换基元 | 1. **D65 色域矩阵**覆盖 BT.2020 / Rec.709 / V-Gamut / XYZ D65 全部 16 种组合；<br>2. **IDT 路径 A**由 BT.2408 漫反射白 0.75 导出 κ≈3.7741，幂微调固定 0.18 中灰；<br>3. **IDT 路径 B**对齐 BT.709 中灰，预计算 257 点对数软膝表，逐点高光计算使用 float32；<br>4. **10 条官方 Log 曲线**可从 V-Log 桥接；<br>5. **OKLab/OKLCh**使用有符号三阶 Householder 立方根和双精度解析逆。 |
+| `core/color/cst_transform.h/.cpp` | 色彩空间变换基元 | 1. **D65 色域矩阵**覆盖 BT.2020 / Rec.709 / V-Gamut / XYZ D65 全部 16 种组合；<br>2. **IDT 路径 A**由 BT.2408 漫反射白 0.75 导出 κ≈3.7741，幂微调固定 0.18 中灰；<br>3. **IDT 路径 B**对齐 BT.709 中灰，预计算 257 点对数软膝表，逐点高光计算使用 float32；<br>4. **10 条官方 Log 曲线**可从 V-Log 桥接；<br>5. **OKLab/OKLCh**使用有符号三阶 Householder 立方根和双精度解析逆。 |
 | `tests/native_color_unit/test_idt_scene_linearization.cpp` | 验收测试 | G1～G7、G9 覆盖矩阵、IDT 和真实 33³ 四面体采样。PerfPreview 测量 21 轮正向烘焙中位数。 |
 | `tests/native_color_unit/test_vlog_oklab_bridge.cpp` | 验收测试 | G8 验证 OKLab 往返。G10 检查 10 条曲线的 60 个独立曝光锚点。G11 核对全部 34 个关键词条目的 18% 中灰。 |
 
@@ -112,8 +112,8 @@
 
 | 文件路径 | 模块类型 | 核心交付内容 |
 | :--- | :--- | :--- |
-| `entry/src/main/cpp/color/cst_transform.h/.cpp` | 补充光电基元 | 补齐 ITU-R BT.2100 正向 `HlgOetf`（供 V2.0 HDR HLG ODT 编码使用）。 |
-| `entry/src/main/cpp/color/color_science.h/.cpp` | LMT 四件套 + ODT | 1. **CIE CAT16 2D 白平衡矩阵预合成**（`PrecomputeCat16WbMatrix`，CIE 1976 $(u',v')$ 偏移 + Y 亮度归一化 + 跨空间等价）；<br>2. **OKLab 感知均匀混合与轻柔高光有理软肩**（`BlendOklab`、`ApplyGentleHighlightShoulder709` 含微弱向 Y 收敛）；<br>3. **红枫 CCT 双照度暗部暖偏解耦**（`ApplyDualIlluminantWarmDamp`，仅阻尼正向暖增量，冷调保真）；<br>4. **夹心式马氏距离肤色保护**（`ApplySandwichSkinProtection`，免 `atan2` 四阶余弦级数椭球过滤 + 无三角 `Sinc-SLERP` + `C_look`/反相 $\tau$ 平滑门控，见 DR-007）；<br>5. **H-K 减色法染料密度**（`ApplyHkSubtractiveDensity`，无三角向量点积 + 寄存器级 $c_{\text{sq}}^{-1/5}$ Halley + Padé `[3/3]` $\exp(-x)$）；<br>6. **可插拔三模式 ODT**（`ApplyPluggableOdt`：SDR 归白脱色 + 恒定色相色域压缩、HDR HLG 除 $\kappa$ 归一化直出、Pure V-Log 短路）及端到端单点评估入口。 |
+| `core/color/cst_transform.h/.cpp` | 补充光电基元 | 补齐 ITU-R BT.2100 正向 `HlgOetf`（供 V2.0 HDR HLG ODT 编码使用）。 |
+| `core/color/color_science.h/.cpp` | LMT 四件套 + ODT | 1. **CIE CAT16 2D 白平衡矩阵预合成**（`PrecomputeCat16WbMatrix`，CIE 1976 $(u',v')$ 偏移 + Y 亮度归一化 + 跨空间等价）；<br>2. **OKLab 感知均匀混合与轻柔高光有理软肩**（`BlendOklab`、`ApplyGentleHighlightShoulder709` 含微弱向 Y 收敛）；<br>3. **红枫 CCT 双照度暗部暖偏解耦**（`ApplyDualIlluminantWarmDamp`，仅阻尼正向暖增量，冷调保真）；<br>4. **夹心式马氏距离肤色保护**（`ApplySandwichSkinProtection`，免 `atan2` 四阶余弦级数椭球过滤 + 无三角 `Sinc-SLERP` + `C_look`/反相 $\tau$ 平滑门控，见 DR-007）；<br>5. **H-K 减色法染料密度**（`ApplyHkSubtractiveDensity`，无三角向量点积 + 寄存器级 $c_{\text{sq}}^{-1/5}$ Halley + Padé `[3/3]` $\exp(-x)$）；<br>6. **可插拔三模式 ODT**（`ApplyPluggableOdt`：SDR 归白脱色 + 恒定色相色域压缩、HDR HLG 除 $\kappa$ 归一化直出、Pure V-Log 短路）及端到端单点评估入口。 |
 | `tests/native_color_unit/test_color_science_lmt_odt.cpp` | Step 4 验收压测 | 7 道门禁（G1~G7）：CAT16 矩阵亮度/方向/跨色域不变量、全 IDT/ODT/Base 模式中性灰零偏色红线、HLG HDR 往返、有理软肩连续性、2800K 双照度暗部暖偏 30%~50% 衰减（含端到端 Look LUT）、0°~360° 与 $1e-4$/180° 反相连续性（G5.4/G5.5）、代数 H-K 对撞 double 参考（G6.7）、NaN/Inf 混沌注入防御及 33³ 吞吐基准。 |
 
 | Step 4 验收项 | 门限 | 实测 | 结论 |

@@ -26,10 +26,10 @@ Halation65 的产品目标是打造一台**“松下 LUMIX S9 级实时双 LUT +
 
 | 仓库目录 / 模块                                                                                                                                   | 当前状态 **【已验证现状】**                                                                                           | 转战 iOS 平台复用评估                                                                                                                        | 迁移沉没成本 |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------ |
-| `entry/src/main/cpp/color/`<br>（含 `lut_types.h`、`tetrahedral_ref`、`cube_parser`、`mobius_align`、`cst_transform`、`color_science`、`lut_baker`） | Step 1~4 已完成 Debug / Release-LTO / ASan 三模式与红蓝对抗验收（DR-001~DR-008）；Step 5 `lut_baker.h/.cpp` 与测试套件已写入工作区待收口 | **100% 直接复用**。零鸿蒙/EGL/GLES 头文件依赖；`BakedLut33`（64B 对齐 $33^3$ `RGBA16F`）与 ARMv8.2 `__fp16` 快路径原生契合 Apple Silicon 与 Metal `rgba16Float` | **0**  |
+| `core/color/`<br>（含 `lut_types.h`、`tetrahedral_ref`、`cube_parser`、`mobius_align`、`cst_transform`、`color_science`、`lut_baker`） | Step 1~4 已完成 Debug / Release-LTO / ASan 三模式与红蓝对抗验收（DR-001~DR-008）；Step 5 `lut_baker.h/.cpp` 与测试套件已写入工作区待收口 | **100% 直接复用**。零鸿蒙/EGL/GLES 头文件依赖；`BakedLut33`（64B 对齐 $33^3$ `RGBA16F`）与 ARMv8.2 `__fp16` 快路径原生契合 Apple Silicon 与 Metal `rgba16Float` | **0**  |
 | `tests/native_color_unit/`                                                                                                                  | 已有 6 套单测通过验收，Step 5 精度（CIEDE2000）与零堆分配测试待最后锁死                                                              | **100% 直接复用**（PC CMake 回归 + Xcode XCTest 共享同一份底层 `color/`）                                                                           | **0**  |
-| `entry/src/main/cpp/{core,gpu,surface,media,napi,v2_ext}/`                                                                                  | 全部仅含 `.gitkeep` 空占位，无任何已编写生产代码                                                                             | 按 iOS Metal / AVFoundation / CoreVideo / VideoToolbox 终局架构原生实现                                                                       | **0**  |
-| `entry/src/main/ets/` 与 `ohosTest/`                                                                                                         | 全部仅含 `.gitkeep` 空占位，无任何 ArkTS 代码                                                                           | 替换为 SwiftUI（叶子节点隔离）+ Swift + 极薄 Objective-C++ 桥接层                                                                                    | **0**  |
+| `entry/src/main/cpp/{core,gpu,surface,media,napi,v2_ext}/`                                                                                  | 原先仅有 `.gitkeep`，占位目录已移除                                                                             | 按 iOS Metal / AVFoundation / CoreVideo / VideoToolbox 终局架构原生实现                                                                       | **0**  |
+| 原 `entry/src/main/ets/` 与 `entry/src/ohosTest/`                                                                                                         | 原先仅有 `.gitkeep`，占位目录已移除                                                                           | 替换为 SwiftUI（叶子节点隔离）+ Swift + 极薄 Objective-C++ 桥接层                                                                                    | **0**  |
 
 > **关键结论**：鸿蒙专属代码沉没成本为 **0**。沉淀下来的全部核心资产是 **纯 C++17 色彩科学引擎（M1）** 与 **完整数学/图形算法设计**——向 iOS 迁移不仅零损失，反而全面吃透 Apple Log、UMA + $16 \sim 32\text{\ MB}$ SLC 缓存、Metal Compute `quad_shuffle_xor`、`VTCompressionSession` 预热池与 ProRes 硬件编码的平台红利。
 
@@ -266,7 +266,7 @@ iOS `x420` 将 10-bit 码值 $D_{10} \in [0, 1023]$ 左移 6 位存放在 16-bit
 
 ```text
 Halation65/
-├── core/color/                               # [100% 复用现 cpp/color/] 纯 C++17 零依赖静态库
+├── core/color/                               # 独立的纯 C++17 静态库
 │   ├── CMakeLists.txt                        # PC 端 Debug / Release-LTO / ASan 编译与单测入口
 │   ├── lut_types.h                           # 含 kMaster10BitAppleLog 三轨枚举
 │   ├── cst_transform.h / .cpp                # 补齐 AppleLogToLinear() & DR-008 BT.1886(2.4) 锁死

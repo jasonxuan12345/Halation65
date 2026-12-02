@@ -4,7 +4,7 @@
 
 iOS 工程使用 Swift、Objective-C++ 和 Metal。AVFoundation 负责采集，VideoToolbox 与 AVAssetWriter 负责编码和封装。色彩算法复用现有纯 C++17 核心，由 CMake 和 Xcode 引用同一套源码。
 
-当前 C++ 源码位于 `entry/src/main/cpp/color/`，桌面测试位于 `tests/native_color_unit/`。`core/color/` 和 `ios/` 是 iOS 迁移后的目标目录。M1 冻结后从 M0 最小真机工程开始，随节点增加模块。[iOS 技术架构书](iOS原生_Real-Time_LUT_影像引擎技术架构书.md) · [项目路线图](项目节点安排与分模块独立开发路线图（修订终稿）.md)
+C++ 源码位于 `core/color/`，桌面测试位于 `tests/native_color_unit/`。`ios/` 已建立模块目录。M1 冻结后，M0 创建最小真机工程。[iOS 技术架构书](iOS原生_Real-Time_LUT_影像引擎技术架构书.md) · [项目路线图](<Halation65 iOS 项目节点安排与分模块独立开发路线图.md>)
 
 ## 一、环境和设备能力
 
@@ -22,7 +22,7 @@ iOS 工程使用 Swift、Objective-C++ 和 Metal。AVFoundation 负责采集，V
 
 ## 二、目录结构
 
-以下为目标结构。M0 初始化时将已冻结的色彩源码移至 `core/color/`，同步更新 `tests/native_color_unit/CMakeLists.txt`。CMake 回归通过后，Xcode 引用同一份源码。M2 使用 M0 报告中的实测参数。
+以下列出已建立的目录和后续 iOS 文件的位置。桌面测试通过 CMake 引用 `core/color/`。M0 创建的 Xcode 工程引用同一份源码，M2 使用 M0 报告中的实测参数。
 
 ```text
 Halation65/
@@ -30,6 +30,7 @@ Halation65/
 │   └── color/
 │       ├── CMakeLists.txt
 │       ├── lut_types.h
+│       ├── cube_ascii_float.h
 │       ├── cube_parser.*
 │       ├── mobius_align.*
 │       ├── cst_transform.*
@@ -79,7 +80,7 @@ Halation65/
 
 | 模块 | 拥有的数据或状态 | 向下游交付 | 阶段 |
 | --- | --- | --- | --- |
-| `core/color/` | `.cube` 解析、相机曲线、色域与白平衡、双 LUT 混合、输出变换 | `LutBaker33::Bake` 的状态和 `BakedLut33` | M1 冻结接口，M0 迁移目录 |
+| `core/color/` | `.cube` 解析、相机曲线、色域与白平衡、双 LUT 混合、输出变换 | `LutBaker33::Bake` 的状态和 `BakedLut33` | M1 冻结接口，M0 接入 Xcode |
 | `App/` | 应用生命周期、权限、依赖装配 | 可用的拍摄会话、界面状态和权限状态 | M0 起 |
 | `Bridge/` | C++ 对象边界、配方参数和 Core Video 映射 | LUT 节点、烘焙结果、Y/UV Metal 纹理 | M0/M2 |
 | `CameraSessionManager` | 物理镜头、活跃格式、帧率、防抖与睡眠状态 | 采集帧、PTS、色彩附件及相机状态 | M0/M2 |

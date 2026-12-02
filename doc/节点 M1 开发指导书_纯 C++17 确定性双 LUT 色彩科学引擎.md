@@ -10,7 +10,7 @@
 
 ## 一、 M0 未执行前提下的边界切分与参数预留契约
 
-由于当前节点 M0（真机硬件底牌打印与 10-bit HLG 上屏探针）尚未执行，启动 M1 前必须首先明确 **`cpp/color/` 与真机硬件层的解耦边界**，并将所有可能受 M0 真机实测影响的经验常数抽离为独立可注入的标定配置结构 `ColorCalibrationConfig`。
+由于当前节点 M0（真机硬件底牌打印与 10-bit HLG 上屏探针）尚未执行，启动 M1 前必须首先明确 **`core/color/` 与真机硬件层的解耦边界**，并将所有可能受 M0 真机实测影响的经验常数抽离为独立可注入的标定配置结构 `ColorCalibrationConfig`。
 
 ### 1. 为什么 M0 未做完全不影响 M1 100% 闭环？
 
@@ -19,7 +19,7 @@
 
 ### 2. M0 待补充参数预留与默认基线表（M0 Backfill Contract）
 
-在 `lut_types.h` 中专门定义 `ColorCalibrationConfig` 结构体，M1 开发与单测期间统一使用 **v5.1 架构书理论推导默认值**；待后续 M0/M2 真机实拍后，仅需通过配置项覆写，**`cpp/color/` 算法代码 0 行重构**：
+在 `lut_types.h` 中专门定义 `ColorCalibrationConfig` 结构体，M1 开发与单测期间统一使用 **v5.1 架构书理论推导默认值**；待后续 M0/M2 真机实拍后，仅需通过配置项覆写，**`core/color/` 算法代码 0 行重构**：
 
 | 预留字段名               | 物理含义                                               | M1 阶段默认值  | 后续 M0 / 真机回填来源与调整准则                                                                                                                                                                               |
 | ------------------- | -------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -36,8 +36,8 @@
 M1 仅操作以下两个目录，模块间严格遵循**自底向上、无环单向依赖**：
 
 ```text
-RealtimeLutCamera/
-├── entry/src/main/cpp/color/                 # [生产代码] 纯 C++17 静态库 (零平台头文件依赖)
+Halation65/
+├── core/color/                 # [生产代码] 纯 C++17 静态库 (零平台头文件依赖)
 │   ├── CMakeLists.txt                        # Step 1 新建
 │   ├── lut_types.h                           # Step 1 新建 (全局数据结构与 M0 标定预留槽)
 │   ├── tetrahedral_ref.h / .cpp              # Step 1 新建 (CPU 无分支四面体插值器)
@@ -47,7 +47,7 @@ RealtimeLutCamera/
 │   ├── color_science.h / .cpp                # Step 4 新建 (CAT16 / 双照度解耦 / 夹心肤色 / H-K 密度 / ODT)
 │   └── lut_baker.h / .cpp                    # Step 5 新建 (IDT-LMT-ODT 7 步静态折叠烘焙器)
 │
-└── tests/native_color_unit/                  # [PC 单测工程] 直接链接 cpp/color 静态库
+└── tests/native_color_unit/                  # [PC 单测工程] 直接链接 core/color 静态库
     ├── CMakeLists.txt                        # Step 1 新建 (支持 Debug ASan/UBSan 与 Release -O3)
     ├── test_cube_5anchor_sniffer.cpp         # Step 2 新建 (野生/畸形 .cube 与分类准确率单测)
     ├── test_mobius_subgrid_pinning.cpp       # Step 2 新建 (标准表与亚网格拐点连续性单测)
@@ -69,10 +69,10 @@ RealtimeLutCamera/
 
 #### 1. 新建/修改文件清单
 
-- **新建** `entry/src/main/cpp/color/CMakeLists.txt`
-- **新建** `entry/src/main/cpp/color/lut_types.h`
-- **新建** `entry/src/main/cpp/color/tetrahedral_ref.h`
-- **新建** `entry/src/main/cpp/color/tetrahedral_ref.cpp`
+- **新建** `core/color/CMakeLists.txt`
+- **新建** `core/color/lut_types.h`
+- **新建** `core/color/tetrahedral_ref.h`
+- **新建** `core/color/tetrahedral_ref.cpp`
 - **新建** `tests/native_color_unit/CMakeLists.txt`
 
 #### 2. 开发目的
@@ -182,8 +182,8 @@ RealtimeLutCamera/
 
 #### 1. 新建/修改文件清单
 
-- **新建** `entry/src/main/cpp/color/cube_parser.h` / `cube_parser.cpp`
-- **新建** `entry/src/main/cpp/color/mobius_align.h` / `mobius_align.cpp`
+- **新建** `core/color/cube_parser.h` / `cube_parser.cpp`
+- **新建** `core/color/mobius_align.h` / `mobius_align.cpp`
 - **新建** `tests/native_color_unit/test_cube_5anchor_sniffer.cpp`
 - **新建** `tests/native_color_unit/test_mobius_subgrid_pinning.cpp`
 
@@ -258,7 +258,7 @@ RealtimeLutCamera/
 
 #### 1. 新建/修改文件清单
 
-- **新建** `entry/src/main/cpp/color/cst_transform.h` / `cst_transform.cpp`
+- **新建** `core/color/cst_transform.h` / `cst_transform.cpp`
 
 #### 2. 开发目的
 
@@ -316,7 +316,7 @@ RealtimeLutCamera/
 
 #### 1. 新建/修改文件清单
 
-- **新建** `entry/src/main/cpp/color/color_science.h` / `color_science.cpp`
+- **新建** `core/color/color_science.h` / `color_science.cpp`
 
 #### 2. 开发目的
 
@@ -378,7 +378,7 @@ RealtimeLutCamera/
 
 #### 1. 新建/修改文件清单
 
-- **新建** `entry/src/main/cpp/color/lut_baker.h` / `lut_baker.cpp`
+- **新建** `core/color/lut_baker.h` / `lut_baker.cpp`
 - **新建** `tests/native_color_unit/test_scene_referred_idt_folding.cpp`
 - **新建** `tests/native_color_unit/test_baker_perf.cpp`
 
@@ -426,7 +426,7 @@ RealtimeLutCamera/
 
 在宣布 M1 完成并切入 M2（真机 GPU 管线集成）前，必须逐项勾选以下全部门禁，**任一项未达标严禁进入 M2**：
 
-- [ ] **门禁 1（纯净依赖审计）**：执行头文件扫描确认 `entry/src/main/cpp/color/` 下所有 `.h/.cpp` 不包含 `<napi/...>`、`<EGL/...>`、`<GLES3/...>`、`<vulkan/...>` 或 `<hilog/...>`，在纯 PC 环境 100% 独立编译通过。
+- [ ] **门禁 1（纯净依赖审计）**：执行头文件扫描确认 `core/color/` 下所有 `.h/.cpp` 不包含 `<napi/...>`、`<EGL/...>`、`<GLES3/...>`、`<vulkan/...>` 或 `<hilog/...>`，在纯 PC 环境 100% 独立编译通过。
 - [ ] **门禁 2（`test_cube_5anchor_sniffer` 全绿）**：20+ 款社区跨品牌 Log 还原 LUT 与抬黑褪色 Rec.709 创意 LUT 分类准确率 **100%**；全部畸形测试文件在 `ASan/UBSan` 下安全返回错误码、零内存违规。
 - [ ] **门禁 3（`test_mobius_subgrid_pinning` 全绿）**：10 大相机品牌标准 Log 关键词查表命中率 **100%**；剥离文件名的野生 Log LUT 经 5 点平滑导数 + 三点抛物线插值后中灰拐点误差 **$< 0.003$**，连续曲线无阶梯跳变。
 - [ ] **门禁 4（`test_scene_referred_idt_folding` 全绿）**：
@@ -442,8 +442,8 @@ RealtimeLutCamera/
 当您按本指导书完成 M1 并在 PC 端全绿锁死单测后，后续推进顺序如下：
 
 1. **补跑 M0（2 $\sim$ 3 天真机轻量摸底）**：
-   - 在华为旗舰真机上跑通 `CapabilityProbe.ets` 与 10-bit HLG 最小上屏探针；
+   - 在目标 iPhone 上验证 `CapabilityProbe.swift` 和 10-bit HLG 最小预览；
    - 肉眼观察窗外高光与室内暗部：若真机默认 HLG 还原自然，则 `ColorCalibrationConfig` 保持默认值不动；若发现特定机型 ISP 存在轻微反差偏移或曝光基准差异，记录实测最优 `gamma_calib` 与 `kappa_scale`，在 M2 初始化 `DualLutRecipeParams` 时传入即可。
-2. **无缝接入 M2（`RenderThread` / `WorkerThread`）**：
-   - 在鸿蒙 `entry/src/main/cpp/CMakeLists.txt` 中直接 `add_subdirectory(color)` 并链接 `lut_color_engine`；
-   - T3 工作线程调用 `LutBaker33::Bake(...)` 将生成的 `BakedLut33::rgba16f` 写入 `LutDoubleBuffer` 后台槽，T2 渲染线程通过 `glTexSubImage3D(GL_TEXTURE_3D, 0, 0, 0, 0, 33, 33, 33, GL_RGBA, GL_HALF_FLOAT, ptr)` 零转换直接上传至 GPU L2 常驻纹理。
+2. **接入 iOS M2**：
+   - 在 Xcode 中引用 `core/color/` 的 C++17 源码；
+   - LUT 工作队列通过 `LutEngineBridge` 烘焙 LUT，`LutTextureRing` 在槽位空闲后上传 `BakedLut33::rgba16f`。
