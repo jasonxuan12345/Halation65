@@ -1,14 +1,14 @@
 # Halation65 iOS 项目节点安排与分模块独立开发路线图
 
-**路线图 v1.0 · 2026-12-02**
+**路线图 v1.1 · 2026-12-03**
 
-先完成 **M1 Step 5** 并冻结 C++ 色彩核心，再用 Xcode 和 iPhone 做 **iOS M0**。M0 六项真机验证通过后，开始 **iOS M2 Metal 渲染**。M2 的设计和指导书可以提前评审。
+先完成 **M1 Step 5** 并冻结 C++ 色彩核心，再通过 Windows 编码、XcodeGen 与 GitHub Actions（Apple Silicon runner）云打包并在主力 iPhone 上完成 **iOS M0**。M0 六项真机验证通过后，开始 **iOS M2 Metal 渲染**。M2 的设计和指导书可以提前评审。
 
 当前 Step 1–4 已通过回归，Step 5 的烘焙器和测试已实现。12 月 2 日的 Windows 测试记录显示双 LUT 烘焙均值仍高于 1.2 ms。Apple Log 相机输入、iOS 工程和真机结果仍待完成。[Step 5 实测记录](../tests/native_color_unit/step5_seam_results.md) · [iOS 技术架构书](iOS原生_Real-Time_LUT_影像引擎技术架构书.md)
 
 ## 一、开发环境与节点顺序
 
-M1 在支持 C++17 的桌面环境用 CMake、CTest 验证。iOS M0 起使用 Mac、Xcode 和一台主力 iPhone。最低系统目标为 iOS 17。优先在主力真机验证最高可用档、HLG 档和 8-bit 兼容路径。使用 `forceTierBMock` 覆盖 8-bit 软件流程，发布前按支持范围补齐其他设备的真机回归。性能、功耗、镜头和编码能力以真机为准。
+M1 在桌面环境用 CMake、CTest 验证，并在 GitHub Actions Apple Silicon runner 上补跑 ARM64 回归。iOS M0 起采用无 Mac 方案：Windows 编写代码并以 `XcodeGen`（`ios/project.yml`）维护工程，公开仓库通过 GitHub Actions（Apple Silicon runner）云端构建未签名 `.ipa`（严禁证书/凭据入库），Windows 侧用 Sideloadly 签名安装至主力 iPhone 真机（有开发者账号时可走 TestFlight/Ad-Hoc），日志与崩溃排查配合 `pymobiledevice3`（USB 拉取）及 App 内置导出；M2/M3 若遇深度 Metal GPU 调优瓶颈再按需补充本地 Apple Silicon Mac。最低系统目标为 iOS 17。优先在主力真机验证最高可用档、HLG 档和 8-bit 兼容路径。使用 `forceTierBMock` 覆盖 8-bit 软件流程，发布前按支持范围补齐其他设备的真机回归。性能、功耗、镜头和编码能力以真机为准。
 
 | 阶段 | 计划窗口 | 主责模块 | 该阶段交付 |
 | --- | --- | --- | --- |
@@ -35,11 +35,11 @@ Day 1 从本轮 M1 收口冲刺开始计。时间窗口来自 iOS 方案的有�
 | 端到端采样 | 与逐像素 FP64 直算比较，色卡、肤色、灰阶与色域内斜坡平均 ΔE₀₀ < 0.50，最大值 < 1.00。 |
 | BT.2020 越界折角 | 全量程斜坡平均 ΔE₀₀ < 0.50，折叠误差最大值 < 0.05，端到端峰值不超过理想网格峰值加 0.05。 |
 
-通过后打 M1 Git Tag。Xcode 和 CMake 引用同一份 C++ 源码。[M1 指导书](<节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md>) · [DR-008、DR-009](DECISIONS.md)
+通过后打 M1 Git Tag。XcodeGen 生成的 iOS 工程与 CMake 引用同一份 C++ 源码。[M1 指导书](<节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md>) · [DR-008、DR-009](DECISIONS.md)
 
 ### iOS M0 真机验证
 
-M0 初始化时将已冻结的色彩源码移到 `core/color/`，同步更新 CMake 引用并跑回归。最小 Xcode 工程引用同一份源码。以下测试逐项记录设备、系统、镜头、格式、帧率、温控状态和可复跑的步骤。
+M0 初始化时将已冻结的色彩源码移到 `core/color/`，同步更新 CMake 引用并跑回归。基于 `ios/project.yml`（XcodeGen）生成最小真机自检工程并引用同一份源码，先跑通第 0 步工具链闭环（`XcodeGen` + GitHub Actions 云打未签名 `.ipa` + Windows 侧 Sideloadly 装机，并顺带执行 `core/color/` ARM64 回归），再分 3 个验证包依次落地（包 1：PoC 1–2；包 2：PoC 3–4；包 3：PoC 5–6）。以下测试逐项记录设备、系统、镜头、格式、帧率、温控状态和可复跑的步骤。
 
 | 编号 | 验证事项 | 交给 M2 或 M3 的结果 |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ M0 初始化时将已冻结的色彩源码移到 `core/color/`，同步更新 CM
 | 5 | 验证 8 秒轻睡眠、45 秒深睡眠、100 次唤醒、HLG 色彩标定、约 30 Hz 热控监看和 EDR 软钳位。 | 监看节奏、无黑闪与无异常吞帧记录、HLG 标定和功耗数据。 |
 | 6 | 验证编码池映射、首个可录帧、音画 PTS、MOV 的 `colr` 和 `tkhd`，验证支持设备的 ProRes 路径。 | 可播放样片、文件元数据、编码池属性及 ProRes 路由结论。 |
 
-用 Instruments、真机样片和文件元数据完成验收。ProRes、EDR 和硬件控件按档位验证，记录支持条件及回退路径。6 项完成验收后开始 M2。[iOS 架构书的 M0 验收](iOS原生_Real-Time_LUT_影像引擎技术架构书.md) · [iOS 演进方案 §5.3](Halation65_当前方案路线与iOS平台技术演进方案书.md)
+用无 Mac 内置自检方案配合真机样片和文件元数据完成验收：用 `MTLCommandBuffer.gpuStartTime / gpuEndTime` 统计 Pass 0/1/2 的 P50/P95/P99 耗时并实时浮窗显示；内置预览切图（正常画面、`fract(Y*64)` 10-bit 条纹、Pass 0 微金字塔、NaN 标红层）和屏幕实时标定滑块（`chromaOffsetUV`、`kPreviewGrainCompGain`、LUT 混合）；PoC 5 通过 `ProcessInfo.thermalState`、帧间隔吞帧统计与实测温升/外置功率计核验；PoC 6 将 `m0_report.json` 与实录 `.mov` 导出至“文件”App，拷回 Windows 用 `ffprobe` 校验 `colr`（`1-1-1` / `1-13-1`）与 `tkhd` 原子。ProRes、EDR 和硬件控件按档位验证，记录支持条件及回退路径。6 项完成验收后开始 M2。[iOS 架构书的 M0 验收](iOS原生_Real-Time_LUT_影像引擎技术架构书.md) · [iOS 演进方案 §5.3](Halation65_当前方案路线与iOS平台技术演进方案书.md)
 
 ### iOS M2 Metal 渲染
 
@@ -81,7 +81,7 @@ M0 初始化时将已冻结的色彩源码移到 `core/color/`，同步更新 CM
 ### iOS M5 SwiftUI 取景与发布
 
 - 集成双 LUT 滚轮、三频段调节、白平衡盘、XPAN 取景和录制状态。验证 `.cube` 导入、配方保存与重新打开。
-- 将音频电平等高频状态限制在对应 SwiftUI 叶子组件。用 Instruments 检查稳态录制时根视图刷新次数。
+- 将音频电平等高频状态限制在对应 SwiftUI 叶子组件。在开发态通过根视图重绘计数/日志（有 Mac 时配合 Instruments）检查稳态录制时根视图刷新次数。
 - 按发布支持范围回归采集档、录制档、方向、功耗、持续录制和异常停录。核验 QuickTime、达芬奇和目标社交播放环境中的成片。
 
 ## 三、首发之后
