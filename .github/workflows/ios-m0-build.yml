@@ -21,7 +21,7 @@ permissions:
 jobs:
   m1-arm64-regression:
     name: M1 ARM64 regression
-    runs-on: xcode-27
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v6
         with:
@@ -95,4 +95,3 @@ jobs:
           path: ${{ runner.temp }}/Halation65M0-unsigned.ipa
           if-no-files-found: error
           compression-level: 0
-
