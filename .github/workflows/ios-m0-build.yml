@@ -32,13 +32,12 @@ jobs:
           uname -m
           sysctl -n machdep.cpu.brand_string
           test "$(uname -m)" = arm64
-      - name: Build native color tests (Release + LTO)
+      - name: Build native color tests (Release + full LTO)
         run: |
-          cmake -S tests/native_color_unit -B "$RUNNER_TEMP/native-color" \
-            -D CMAKE_BUILD_TYPE=Release \
+          cmake -S tests/native_color_unit -B "$RUNNER_TEMP/native-color" -G Xcode \
             -D CMAKE_OSX_ARCHITECTURES=arm64 \
             -D CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON
-          cmake --build "$RUNNER_TEMP/native-color" --config Release --parallel
+          cmake --build "$RUNNER_TEMP/native-color" --config Release --parallel -- LLVM_LTO=YES
       - name: Run CTest and print baker timings
         id: ctest
         shell: bash

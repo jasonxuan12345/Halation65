@@ -311,7 +311,12 @@ int main(int argc, char** argv) {
         std::printf("%-24s mean=%7.3f ms  P50=%7.3f ms  P99=%7.3f ms\n",
                     scenario.name, mean, times[499], times[989]);
         std::fflush(stdout);
-        if (scenario.performance_gate && mean >= 2.0) ok = false;
+        constexpr double kPerformanceLimitMs = 2.0;
+        if (scenario.performance_gate && mean >= kPerformanceLimitMs) {
+            std::fprintf(stderr, "%s: mean %.3f ms must be below %.3f ms\n",
+                         scenario.name, mean, kPerformanceLimitMs);
+            ok = false;
+        }
 #endif
     }
     return ok ? 0 : 1;
