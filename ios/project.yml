@@ -4,6 +4,10 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
+    dependencies:
+      # Xcode's automatic App Intents metadata extraction requires an explicit
+      # framework dependency even when this probe app declares no custom intents.
+      - sdk: AppIntents.framework
     sources:
       - path: App/M0Harness
         excludes:
