@@ -1,0 +1,41 @@
+name: Halation65M0
+targets:
+  Halation65M0:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - App/M0Harness
+      - Camera
+      - path: ../core/color
+        excludes:
+          - CMakeLists.txt
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.halation65.m0
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTED_PLATFORMS: iphoneos
+        ARCHS: arm64
+        CLANG_CXX_LANGUAGE_STANDARD: "c++17"
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: App/M0Harness/M0ColorSmoke.h
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/../core/color"
+    info:
+      path: App/M0Harness/Info.plist
+      properties:
+        CFBundleDisplayName: Halation65 M0
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSCameraUsageDescription: 用于预览后置广角相机画面。
+        NSMicrophoneUsageDescription: 用于录制测试视频的声音。
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        GitCommitHash: "$(GIT_COMMIT_HASH)"
+schemes:
+  Halation65M0:
+    build:
+      targets:
+        Halation65M0: all

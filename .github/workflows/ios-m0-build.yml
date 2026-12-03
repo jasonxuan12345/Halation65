@@ -1,0 +1,96 @@
+name: iOS M0 Build
+
+on:
+  push:
+    paths:
+      - ios/**
+      - core/color/**
+      - tests/native_color_unit/**
+      - .github/workflows/ios-m0-build.yml
+  pull_request:
+    paths:
+      - ios/**
+      - core/color/**
+      - tests/native_color_unit/**
+      - .github/workflows/ios-m0-build.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  m1-arm64-regression:
+    name: M1 ARM64 regression
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check toolchain
+        run: |
+          xcodebuild -version
+          uname -m
+          test "$(uname -m)" = arm64
+      - name: Build native color tests (Release + LTO)
+        run: |
+          cmake -S tests/native_color_unit -B "$RUNNER_TEMP/native-color" \
+            -D CMAKE_BUILD_TYPE=Release \
+            -D CMAKE_OSX_ARCHITECTURES=arm64 \
+            -D CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON
+          cmake --build "$RUNNER_TEMP/native-color" --config Release --parallel
+      - name: Run CTest and print baker timings
+        id: ctest
+        shell: bash
+        run: |
+          ctest --test-dir "$RUNNER_TEMP/native-color" -C Release --verbose --no-tests=error \
+            2>&1 | tee "$RUNNER_TEMP/m1-arm64-ctest.log"
+      - name: Upload ARM64 CTest log
+        if: ${{ !cancelled() && steps.ctest.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: m1-arm64-ctest-log
+          path: ${{ runner.temp }}/m1-arm64-ctest.log
+          if-no-files-found: error
+
+  ios-m0-package:
+    name: iOS M0 unsigned IPA
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check toolchain
+        run: |
+          xcodebuild -version
+          uname -m
+          test "$(uname -m)" = arm64
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml
+      - name: Build the unsigned app
+        run: |
+          xcodebuild -project ios/Halation65M0.xcodeproj -scheme Halation65M0 \
+            -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/halation65-build" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            GIT_COMMIT_HASH="$(git rev-parse HEAD)" build
+      - name: Package the IPA
+        run: |
+          app="$RUNNER_TEMP/halation65-build/Build/Products/Release-iphoneos/Halation65M0.app"
+          test "$(lipo -archs "$app/Halation65M0")" = arm64
+          test "$(/usr/libexec/PlistBuddy -c 'Print :GitCommitHash' "$app/Info.plist")" = "$(git rev-parse HEAD)"
+          test ! -e "$app/_CodeSignature"
+          test ! -e "$app/embedded.mobileprovision"
+          mkdir -p "$RUNNER_TEMP/halation65-package/Payload"
+          ditto "$app" "$RUNNER_TEMP/halation65-package/Payload/Halation65M0.app"
+          cd "$RUNNER_TEMP/halation65-package"
+          zip -qry "$RUNNER_TEMP/Halation65M0-unsigned.ipa" Payload
+          unzip -tq "$RUNNER_TEMP/Halation65M0-unsigned.ipa"
+      - name: Upload the unsigned IPA
+        uses: actions/upload-artifact@v6
+        with:
+          name: Halation65M0-unsigned.ipa
+          path: ${{ runner.temp }}/Halation65M0-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
