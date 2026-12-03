@@ -32,14 +32,13 @@ jobs:
           uname -m
           sysctl -n machdep.cpu.brand_string
           test "$(uname -m)" = arm64
-      - name: Build native color tests (Release + full LTO)
+      - name: Build native color tests (Release + LTO)
         run: |
-          cmake -S tests/native_color_unit -B "$RUNNER_TEMP/native-color" -G Xcode \
+          cmake -S tests/native_color_unit -B "$RUNNER_TEMP/native-color" \
+            -D CMAKE_BUILD_TYPE=Release \
             -D CMAKE_OSX_ARCHITECTURES=arm64 \
             -D CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON
-          # CMake appends ThinLTO for AppleClang IPO, so override that compiler flag too.
-          cmake --build "$RUNNER_TEMP/native-color" --config Release --parallel -- \
-            LLVM_LTO=YES 'OTHER_CPLUSPLUSFLAGS=$(inherited) -flto=full'
+          cmake --build "$RUNNER_TEMP/native-color" --config Release --parallel
       - name: Run CTest and print baker timings
         id: ctest
         shell: bash
