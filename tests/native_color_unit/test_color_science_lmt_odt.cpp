@@ -45,8 +45,8 @@ using lut_engine::color::Oklch;
 using lut_engine::color::OklchToOklab;
 using lut_engine::color::ParsedCubeLut;
 using lut_engine::color::PrecomputeCat16WbMatrix;
-using lut_engine::color::Rec709InverseOetf;
-using lut_engine::color::Rec709Oetf;
+using lut_engine::color::Bt1886ToLinear;
+using lut_engine::color::LinearToBt1886;
 using lut_engine::color::TransformGamutVGamutToRec709;
 using lut_engine::color::Vec3f;
 using lut_engine::color::VLogToLinear;
@@ -93,7 +93,7 @@ ParsedCubeLut BuildNeutralVLogTo709BaseLut(uint32_t dim = 33u) {
         // 标准轻软肩色调映射（单通道相同曲线，保证中性灰绝对零偏色）
         const float mapped = lin / (1.0f + 0.35f * lin);
         const float clamped = mapped < 0.0f ? 0.0f : (mapped > 1.0f ? 1.0f : mapped);
-        return Rec709Oetf(clamped);
+        return LinearToBt1886(clamped);
     };
 
     for (uint32_t ib = 0u; ib < dim; ++ib) {
@@ -124,7 +124,7 @@ ParsedCubeLut BuildWarmCreativeLook709Lut(uint32_t dim = 33u) {
             const float g = static_cast<float>(ig) / static_cast<float>(dim - 1u);
             for (uint32_t ir = 0u; ir < dim; ++ir) {
                 const float r = static_cast<float>(ir) / static_cast<float>(dim - 1u);
-                const Vec3f lin(Rec709InverseOetf(r), Rec709InverseOetf(g), Rec709InverseOetf(b));
+                const Vec3f lin(Bt1886ToLinear(r), Bt1886ToLinear(g), Bt1886ToLinear(b));
                 Vec3f lab = Linear709ToOklab(lin);
                 // 增强暗部/中暗部暖橙偏置 + 适度 S 反差 + 略微偏橙色相
                 const float shadow_factor = 1.0f - std::min(1.0f, std::max(0.0f, lab.r));
@@ -134,9 +134,9 @@ ParsedCubeLut BuildWarmCreativeLook709Lut(uint32_t dim = 33u) {
                 const Vec3f out_lin = GamutCompressConstantHue709(OklabToLinear709(lab));
                 const size_t idx = (static_cast<size_t>(ib) * dim + ig) * dim + ir;
                 lut.grid[idx] = Vec3f(
-                    Rec709Oetf(out_lin.r),
-                    Rec709Oetf(out_lin.g),
-                    Rec709Oetf(out_lin.b));
+                    LinearToBt1886(out_lin.r),
+                    LinearToBt1886(out_lin.g),
+                    LinearToBt1886(out_lin.b));
             }
         }
     }
@@ -226,9 +226,11 @@ void RunGate2NeutralGreyZeroTint() {
     const IdtBaseplateMode idt_modes[] = {
         IdtBaseplateMode::kMaster10BitHlg,
         IdtBaseplateMode::kArctic8Bit709,
+        IdtBaseplateMode::kMaster10BitAppleLog,
     };
     const OdtOutputMode odt_modes[] = {
         OdtOutputMode::kSdrRec709Filmic,
+        OdtOutputMode::kSdrSrgbFilmic,
         OdtOutputMode::kHdrRec2020Hlg,
         OdtOutputMode::kPureVLog10Bit,
     };
@@ -393,9 +395,9 @@ void RunGate4DualIlluminantWarmDamp() {
     const Vec3f out_lut_5500 = EvaluateFullColorPipelinePoint(dark_hlg, p_5500);
     const Vec3f out_lut_2800 = EvaluateFullColorPipelinePoint(dark_hlg, p_2800);
 
-    const Vec3f lab_e_ref  = Linear709ToOklab(Vec3f(Rec709InverseOetf(out_ref.r), Rec709InverseOetf(out_ref.g), Rec709InverseOetf(out_ref.b)));
-    const Vec3f lab_e_5500 = Linear709ToOklab(Vec3f(Rec709InverseOetf(out_lut_5500.r), Rec709InverseOetf(out_lut_5500.g), Rec709InverseOetf(out_lut_5500.b)));
-    const Vec3f lab_e_2800 = Linear709ToOklab(Vec3f(Rec709InverseOetf(out_lut_2800.r), Rec709InverseOetf(out_lut_2800.g), Rec709InverseOetf(out_lut_2800.b)));
+    const Vec3f lab_e_ref  = Linear709ToOklab(Vec3f(Bt1886ToLinear(out_ref.r), Bt1886ToLinear(out_ref.g), Bt1886ToLinear(out_ref.b)));
+    const Vec3f lab_e_5500 = Linear709ToOklab(Vec3f(Bt1886ToLinear(out_lut_5500.r), Bt1886ToLinear(out_lut_5500.g), Bt1886ToLinear(out_lut_5500.b)));
+    const Vec3f lab_e_2800 = Linear709ToOklab(Vec3f(Bt1886ToLinear(out_lut_2800.r), Bt1886ToLinear(out_lut_2800.g), Bt1886ToLinear(out_lut_2800.b)));
 
     const float e2e_atten = (1.0f - (lab_e_2800.b - lab_e_ref.b) / (lab_e_5500.b - lab_e_ref.b)) * 100.0f;
     std::snprintf(detail, sizeof(detail), "E2E dark warm Δb attenuation = %.2f%%", e2e_atten);
@@ -618,9 +620,9 @@ void RunGate6HkAndPluggableOdt() {
     const Vec3f out_mid = ApplyPluggableOdt(mid_col, p_sdr);
     const Vec3f out_hi  = ApplyPluggableOdt(hi_col,  p_sdr);
     const Oklch back_mid = OklabToOklch(Linear709ToOklab(Vec3f(
-        Rec709InverseOetf(out_mid.r), Rec709InverseOetf(out_mid.g), Rec709InverseOetf(out_mid.b))));
+        Bt1886ToLinear(out_mid.r), Bt1886ToLinear(out_mid.g), Bt1886ToLinear(out_mid.b))));
     const Oklch back_hi = OklabToOklch(Linear709ToOklab(Vec3f(
-        Rec709InverseOetf(out_hi.r), Rec709InverseOetf(out_hi.g), Rec709InverseOetf(out_hi.b))));
+        Bt1886ToLinear(out_hi.r), Bt1886ToLinear(out_hi.g), Bt1886ToLinear(out_hi.b))));
 
     std::snprintf(detail, sizeof(detail), "C_mid=%.4f (expected 0.0800), C_hi=%.4f < 0.0800", back_mid.c, back_hi.c);
     CheckMsg(std::fabs(back_mid.c - 0.08f) < 1e-4f && back_hi.c < 0.055f && back_hi.c > 0.02f,

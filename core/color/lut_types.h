@@ -132,8 +132,8 @@ enum class GamutDetectSource : uint8_t {
  */
 enum class IdtBaseplateMode : uint8_t {
     kMaster10BitHlg = 0,   ///< 路径 A: 10-bit BT2020_HLG_LIMIT 归一化输入
-    kMaster10BitAppleLog = 2, ///< 10-bit Apple Log / BT.2020
-    kArctic8Bit709  = 1    ///< 路径 B: 8-bit BT709_LIMIT 降级/极寒模式归一化输入
+    kArctic8Bit709  = 1,   ///< 路径 B: 8-bit BT709_LIMIT 降级/极寒模式归一化输入
+    kMaster10BitAppleLog = 2 ///< 路径 S: 10-bit Apple Log / BT.2020
 };
 
 /**

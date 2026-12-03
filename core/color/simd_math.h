@@ -136,6 +136,15 @@ template<int N>
 LUT_FORCEINLINE SimdInt ShiftLeftI(SimdInt a) noexcept { return {_mm256_slli_epi32(a.v, N)}; }
 template<int N>
 LUT_FORCEINLINE SimdInt ShiftRightArithI(SimdInt a) noexcept { return {_mm256_srai_epi32(a.v, N)}; }
+LUT_FORCEINLINE SimdInt MulHiU16In32(SimdInt a, SimdInt b) noexcept {
+    return {_mm256_mulhi_epu16(a.v, b.v)};
+}
+LUT_FORCEINLINE SimdMask CmpGtI(SimdInt a, SimdInt b) noexcept {
+    return {_mm256_castsi256_ps(_mm256_cmpgt_epi32(a.v, b.v))};
+}
+LUT_FORCEINLINE SimdFloat TableLookup8(const float (&tab)[8], SimdInt idx) noexcept {
+    return {_mm256_permutevar8x32_ps(_mm256_loadu_ps(tab), idx.v)};
+}
 
 LUT_FORCEINLINE SimdFloat MulU32Div3Seed(SimdInt bits) noexcept {
     const __m256i mul = _mm256_set1_epi32(static_cast<int32_t>(0xAAAAAAABu));
@@ -245,6 +254,21 @@ template<int N>
 LUT_FORCEINLINE SimdInt ShiftLeftI(SimdInt a) noexcept { return {vshlq_n_s32(a.v, N)}; }
 template<int N>
 LUT_FORCEINLINE SimdInt ShiftRightArithI(SimdInt a) noexcept { return {vshrq_n_s32(a.v, N)}; }
+LUT_FORCEINLINE SimdInt MulHiU16In32(SimdInt a, SimdInt b) noexcept {
+    return {vreinterpretq_s32_u32(vshrq_n_u32(
+        vmulq_u32(vreinterpretq_u32_s32(a.v), vreinterpretq_u32_s32(b.v)), 16))};
+}
+LUT_FORCEINLINE SimdMask CmpGtI(SimdInt a, SimdInt b) noexcept {
+    return {vcgtq_s32(a.v, b.v)};
+}
+LUT_FORCEINLINE SimdFloat TableLookup8(const float (&tab)[8], SimdInt idx) noexcept {
+    int32_t lanes[4];
+    vst1q_s32(lanes, idx.v);
+    const float vals[4] = {
+        tab[lanes[0] & 7], tab[lanes[1] & 7], tab[lanes[2] & 7], tab[lanes[3] & 7]
+    };
+    return {vld1q_f32(vals)};
+}
 
 LUT_FORCEINLINE SimdFloat MulU32Div3Seed(SimdInt bits) noexcept {
     const uint32x4_t u = vreinterpretq_u32_s32(bits.v);
@@ -312,12 +336,12 @@ LUT_FORCEINLINE SimdFloat FastSqrtPos(SimdFloat x) noexcept {
     return {{std::sqrt(x.v[0]), std::sqrt(x.v[1]), std::sqrt(x.v[2]), std::sqrt(x.v[3])}};
 }
 LUT_FORCEINLINE SimdFloat Fma(SimdFloat a, SimdFloat b, SimdFloat c) noexcept {
-    return {{a.v[0] * b.v[0] + c.v[0], a.v[1] * b.v[1] + c.v[1],
-             a.v[2] * b.v[2] + c.v[2], a.v[3] * b.v[3] + c.v[3]}};
+    return {{std::fma(a.v[0], b.v[0], c.v[0]), std::fma(a.v[1], b.v[1], c.v[1]),
+             std::fma(a.v[2], b.v[2], c.v[2]), std::fma(a.v[3], b.v[3], c.v[3])}};
 }
 LUT_FORCEINLINE SimdFloat Fnma(SimdFloat a, SimdFloat b, SimdFloat c) noexcept {
-    return {{c.v[0] - a.v[0] * b.v[0], c.v[1] - a.v[1] * b.v[1],
-             c.v[2] - a.v[2] * b.v[2], c.v[3] - a.v[3] * b.v[3]}};
+    return {{std::fma(-a.v[0], b.v[0], c.v[0]), std::fma(-a.v[1], b.v[1], c.v[1]),
+             std::fma(-a.v[2], b.v[2], c.v[2]), std::fma(-a.v[3], b.v[3], c.v[3])}};
 }
 LUT_FORCEINLINE SimdFloat Min(SimdFloat a, SimdFloat b) noexcept {
     return {{a.v[0] < b.v[0] ? a.v[0] : b.v[0], a.v[1] < b.v[1] ? a.v[1] : b.v[1],
@@ -447,6 +471,27 @@ template<int N>
 LUT_FORCEINLINE SimdInt ShiftRightArithI(SimdInt a) noexcept {
     return {{a.v[0] >> N, a.v[1] >> N, a.v[2] >> N, a.v[3] >> N}};
 }
+LUT_FORCEINLINE SimdInt MulHiU16In32(SimdInt a, SimdInt b) noexcept {
+    SimdInt r;
+    for (uint32_t i = 0u; i < 4u; ++i) {
+        r.v[i] = static_cast<int32_t>(
+            (static_cast<uint32_t>(a.v[i]) * static_cast<uint32_t>(b.v[i])) >> 16u);
+    }
+    return r;
+}
+LUT_FORCEINLINE SimdMask CmpGtI(SimdInt a, SimdInt b) noexcept {
+    return {{
+        a.v[0] > b.v[0] ? 0xFFFFFFFFu : 0u,
+        a.v[1] > b.v[1] ? 0xFFFFFFFFu : 0u,
+        a.v[2] > b.v[2] ? 0xFFFFFFFFu : 0u,
+        a.v[3] > b.v[3] ? 0xFFFFFFFFu : 0u,
+    }};
+}
+LUT_FORCEINLINE SimdFloat TableLookup8(const float (&tab)[8], SimdInt idx) noexcept {
+    return {{
+        tab[idx.v[0] & 7], tab[idx.v[1] & 7], tab[idx.v[2] & 7], tab[idx.v[3] & 7]
+    }};
+}
 
 LUT_FORCEINLINE SimdFloat MulU32Div3Seed(SimdInt bits) noexcept {
     SimdInt out{};
@@ -530,63 +575,12 @@ LUT_FORCEINLINE SimdFloat FastExp2(SimdFloat y) noexcept {
     return Mul(BitCastToFloat(scale_bits), p);
 }
 
-LUT_FORCEINLINE float FastLog2Scalar(float x) noexcept {
-    uint32_t bits = 0u;
-    std::memcpy(&bits, &x, sizeof(bits));
-    const int32_t adj = static_cast<int32_t>(bits) - 0x3f3504f3;
-    const int32_t exp = adj >> 23;
-    const uint32_t mbits = static_cast<uint32_t>((adj & 0x007fffff) + 0x3f3504f3);
-    float m = 0.0f;
-    std::memcpy(&m, &mbits, sizeof(m));
-    const float f = m - 1.0f;
-    float p = 0.123109683f * f - 0.205861881f;
-    p = p * f + 0.216078222f;
-    p = p * f - 0.239169881f;
-    p = p * f + 0.287903249f;
-    p = p * f - 0.360693276f;
-    p = p * f + 0.480910748f;
-    p = p * f - 0.721347451f;
-    p = p * f + 1.44269502f;
-    return static_cast<float>(exp) + f * p;
-}
-
-LUT_FORCEINLINE float FastExp2Scalar(float y) noexcept {
-    const float yc = (y > -126.0f) ? ((y < 127.0f) ? y : 127.0f) : -126.0f;
-    const float n = std::rint(yc);
-    const float r = yc - n;
-    float p = 0.000154614449f * r + 0.0013400428f;
-    p = p * r + 0.00961805694f;
-    p = p * r + 0.0555032715f;
-    p = p * r + 0.240226507f;
-    p = p * r + 0.693147182f;
-    p = p * r + 1.0f;
-    const uint32_t scale_bits = static_cast<uint32_t>(static_cast<int32_t>(n) + 127) << 23u;
-    float scale = 0.0f;
-    std::memcpy(&scale, &scale_bits, sizeof(scale));
-    return scale * p;
-}
-
-/// 标量无除法 Rec.709 正/逆编码（供 color_science.cpp 复用，消除 Rec709BakeTables）
-LUT_FORCEINLINE float EncodeRec709FastScalar(float linear) noexcept {
-    if (!(linear > 0.0f)) return 0.0f;
-    const float x = (linear < 1.0f) ? linear : 1.0f;
-    if (x < k709LinearCut) return 4.5f * x;
-    return k709Alpha * FastExp2Scalar(k709Gamma * FastLog2Scalar(x)) - k709Beta;
-}
-
-LUT_FORCEINLINE float DecodeRec709FastScalar(float code) noexcept {
-    if (!(code > 0.0f)) return 0.0f;
-    constexpr float kCodeCut = 4.5f * k709LinearCut;
-    if (code <= kCodeCut) return code / 4.5f;
-    const float base = (code + k709Beta) / k709Alpha;
-    return FastExp2Scalar((1.0f / k709Gamma) * FastLog2Scalar(base));
-}
-
 LUT_FORCEINLINE SimdFloat EncodeRec709ChannelSoA(SimdFloat linear) noexcept {
     const SimdFloat x = Clamp01(linear);
     const SimdFloat lin_seg = Mul(Splat(4.5f), x);
     const SimdFloat safe_x = Max(x, Splat(k709LinearCut));
-    const SimdFloat q = FastSqrtPos(FastSqrtPos(safe_x));
+    const SimdFloat s1 = Mul(safe_x, FastRsqrt(safe_x));
+    const SimdFloat q = Mul(s1, FastRsqrt(s1));
     const SimdFloat q2 = Mul(q, q);
     const SimdFloat q4 = Mul(q2, q2);
     const SimdFloat p01 = Fma(q, Splat(0.0803798139f), Splat(-0.102653213f));
@@ -606,43 +600,38 @@ LUT_FORCEINLINE SimdVec3 EncodeRec709Vec3SoA(SimdVec3 lin) noexcept {
     };
 }
 
-LUT_FORCEINLINE SimdFloat PowDisplaySoA(SimdFloat value, float exponent) noexcept {
-    const SimdFloat x = Clamp01(value);
-    const SimdFloat safe = Max(x, Splat(1e-30f));
-    const SimdFloat power = FastExp2(Mul(Splat(exponent), FastLog2(safe)));
-    return Select(CmpGt(x, Splat(0.0f)), power, Splat(0.0f));
+/// 非负立方根 SoA：对称 [2/3, 4/3] 查表 + 7 阶尾项 Estrin（相对误差 <= 9.3e-8，0/1 精确）
+LUT_FORCEINLINE SimdFloat FastCbrtPosSoA(SimdFloat x) noexcept {
+    const SimdFloat safe = Max(x, Splat(1e-36f));
+    const SimdInt xa = AddI(BitCastToInt(safe), SplatI(0x00555555));
+    const SimdInt eb = AddI(ShiftRightArithI<23>(xa), SplatI(2));
+    const SimdInt q = MulHiU16In32(eb, SplatI(21846));
+    const SimdInt r = SubI(eb, AddI(ShiftLeftI<1>(q), q));
+    const SimdFloat scale = BitCastToFloat(ShiftLeftI<23>(AddI(q, SplatI(84))));
+    alignas(32) static constexpr float kTab[8] = {
+        1.0f, 1.25992107f, 1.58740103f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f
+    };
+    const SimdFloat sr = Mul(scale, TableLookup8(kTab, r));
+    const SimdFloat m = BitCastToFloat(AddI(AndI(xa, SplatI(0x007FFFFF)), SplatI(0x3F2AAAAB)));
+    const SimdFloat t = Sub(m, Splat(1.0f));
+    const SimdFloat t2 = Mul(t, t);
+    const SimdFloat t4 = Mul(t2, t2);
+    const SimdFloat p01 = Fma(t, Splat(-0.111111097f), Splat(0.333333313f));
+    const SimdFloat p23 = Fma(t, Splat(-0.0411570519f), Splat(0.0617338941f));
+    const SimdFloat p45 = Fma(t, Splat(-0.0232597217f), Splat(0.0299343541f));
+    const SimdFloat p67 = Fma(t, Splat(-0.0187788941f), Splat(0.0223879777f));
+    const SimdFloat p03 = Fma(t2, p23, p01);
+    const SimdFloat p47 = Fma(t2, p67, p45);
+    const SimdFloat tail = Mul(t, Fma(t4, p47, p03));
+    return Select(CmpGt(x, Splat(0.0f)), Fma(sr, tail, sr), Splat(0.0f));
 }
 
-LUT_FORCEINLINE SimdVec3 PowDisplayRgbSoA(SimdVec3 value, float exponent) noexcept {
-    return {PowDisplaySoA(value.r, exponent), PowDisplaySoA(value.g, exponent),
-            PowDisplaySoA(value.b, exponent)};
-}
-
-LUT_FORCEINLINE SimdFloat EncodeSrgbChannelSoA(SimdFloat linear) noexcept {
-    const SimdFloat x = Clamp01(linear);
-    const SimdFloat power = PowDisplaySoA(x, 1.0f / kDisplayGamma);
-    return Select(CmpLe(x, Splat(kSrgbLinearCut)), Mul(Splat(12.92f), x),
-                  Sub(Mul(Splat(1.055f), power), Splat(0.055f)));
-}
-
-/// 有符号立方根 SoA：魔数初值 + 1 轮三阶 Householder + 1 轮 Newton 迭代（FP32 全精度，零输入精确返 0）
+/// 有符号立方根 SoA：复用 FastCbrtPosSoA 并保留输入符号位（零输入精确返 0）
 LUT_FORCEINLINE SimdFloat FastSignedCbrtSoA(SimdFloat x) noexcept {
-    const SimdFloat ax = Max(Abs(x), Splat(1e-36f));
-    SimdFloat r = MulU32Div3Seed(BitCastToInt(ax));
-    const SimdFloat one = Splat(1.0f);
-    const SimdFloat c1 = Splat(1.0f / 3.0f);
-    const SimdFloat c2 = Splat(2.0f / 9.0f);
-    {
-        const SimdFloat r3 = Mul(Mul(r, r), r);
-        const SimdFloat h = Fnma(ax, r3, one);
-        r = Mul(r, Fma(h, Fma(h, c2, c1), one));
-    }
-    {
-        const SimdFloat r3 = Mul(Mul(r, r), r);
-        const SimdFloat h = Fnma(ax, r3, one);
-        r = Mul(r, Fma(h, c1, one));
-    }
-    return Mul(Mul(x, r), r);
+    const SimdFloat ax = Abs(x);
+    const SimdFloat mag = FastCbrtPosSoA(ax);
+    const SimdFloat signed_mag = BitOr(mag, BitAnd(x, SplatI(static_cast<int32_t>(0x80000000u))));
+    return Select(CmpGt(ax, Splat(0.0f)), signed_mag, Splat(0.0f));
 }
 
 #if defined(LUT_SIMD_AVX2)
@@ -708,7 +697,8 @@ LUT_FORCEINLINE void HalfOklabToLinear709Neon(
 } // namespace detail
 #endif
 
-LUT_FORCEINLINE SimdVec3 Linear709ToOklabSoA(SimdVec3 lin) noexcept {
+template<bool NonNegative>
+LUT_FORCEINLINE SimdVec3 Linear709ToOklabCoreSoA(SimdVec3 lin) noexcept {
     const SimdFloat l = Fma(Splat(0.4122214708f), lin.r,
         Fma(Splat(0.5363325363f), lin.g, Mul(Splat(0.0514459929f), lin.b)));
     const SimdFloat m = Fma(Splat(0.2119034982f), lin.r,
@@ -716,15 +706,23 @@ LUT_FORCEINLINE SimdVec3 Linear709ToOklabSoA(SimdVec3 lin) noexcept {
     const SimdFloat s = Fma(Splat(0.0883024619f), lin.r,
         Fma(Splat(0.2817188376f), lin.g, Mul(Splat(0.6299787005f), lin.b)));
 
-    const SimdFloat lp = FastSignedCbrtSoA(l);
-    const SimdFloat mp = FastSignedCbrtSoA(m);
-    const SimdFloat sp = FastSignedCbrtSoA(s);
+    const SimdFloat lp = NonNegative ? FastCbrtPosSoA(l) : FastSignedCbrtSoA(l);
+    const SimdFloat mp = NonNegative ? FastCbrtPosSoA(m) : FastSignedCbrtSoA(m);
+    const SimdFloat sp = NonNegative ? FastCbrtPosSoA(s) : FastSignedCbrtSoA(s);
 
     return {
         Fma(Splat(0.2104542553f), lp, Fma(Splat(0.7936177850f), mp, Mul(Splat(-0.0040720468f), sp))),
         Fma(Splat(1.9779984951f), lp, Fma(Splat(-2.4285922050f), mp, Mul(Splat(0.4505937099f), sp))),
         Fma(Splat(0.0259040371f), lp, Fma(Splat(0.7827717662f), mp, Mul(Splat(-0.8086757660f), sp)))
     };
+}
+
+LUT_FORCEINLINE SimdVec3 Linear709ToOklabSoA(SimdVec3 lin) noexcept {
+    return Linear709ToOklabCoreSoA<false>(lin);
+}
+
+LUT_FORCEINLINE SimdVec3 Linear709PosToOklabSoA(SimdVec3 lin) noexcept {
+    return Linear709ToOklabCoreSoA<true>(lin);
 }
 
 LUT_FORCEINLINE SimdVec3 OklabToLinear709SoA(SimdVec3 lab) noexcept {
@@ -802,17 +800,101 @@ LUT_FORCEINLINE SimdFloat FastPow08FromSqSoA(SimdFloat c_sq) noexcept {
     const SimdFloat one = Splat(1.0f);
     const SimdFloat c02 = Splat(0.2f);
     const SimdFloat c012 = Splat(0.12f);
-    {
+    for (uint32_t iter = 0u; iter < 2u; ++iter) {
         const SimdFloat r2 = Mul(r, r);
         const SimdFloat h = Fnma(safe_c, Mul(Mul(r2, r2), r), one);
         r = Mul(r, Fma(h, Fma(h, c012, c02), one));
     }
-    {
-        const SimdFloat r2 = Mul(r, r);
-        const SimdFloat h = Fnma(safe_c, Mul(Mul(r2, r2), r), one);
-        r = Mul(r, Fma(h, c02, one));
-    }
     return Mul(Max(c_sq, Splat(0.0f)), r);
+}
+
+/// 零开方 BT.1886 2.4 解码 SoA：对称 [2/3, 4/3] 查表 + 7 阶尾项 Estrin（相对误差 <= 1.87e-7，0/1 精确）
+template<bool Clamped = false>
+LUT_FORCEINLINE SimdFloat DecodeBt1886ChannelSoA(SimdFloat code) noexcept {
+    const SimdFloat x = Clamped ? code : Clamp01(code);
+    const SimdFloat safe = Max(x, Splat(1e-15f));
+    const SimdInt xa = AddI(BitCastToInt(safe), SplatI(0x00555555));
+    const SimdInt eb = AddI(ShiftRightArithI<23>(xa), SplatI(3));
+    const SimdInt q = MulHiU16In32(eb, SplatI(13108));
+    const SimdInt r = SubI(eb, AddI(ShiftLeftI<2>(q), q));
+    const SimdFloat scale = BitCastToFloat(ShiftLeftI<23>(AddI(ShiftLeftI<1>(q), SplatI(75))));
+    alignas(32) static constexpr float kTab[8] = {
+        1.0f, 1.31950796f, 1.74110115f, 2.29739666f, 3.03143311f, 1.0f, 1.0f, 1.0f
+    };
+    const SimdFloat sr = Mul(Mul(x, x), Mul(scale, TableLookup8(kTab, r)));
+    const SimdFloat m = BitCastToFloat(AddI(AndI(xa, SplatI(0x007FFFFF)), SplatI(0x3F2AAAAB)));
+    const SimdFloat t = Sub(m, Splat(1.0f));
+    const SimdFloat t2 = Mul(t, t);
+    const SimdFloat t4 = Mul(t2, t2);
+    const SimdFloat p01 = Fma(t, Splat(-0.119999982f), Splat(0.399999976f));
+    const SimdFloat p23 = Fma(t, Splat(-0.0416044965f), Splat(0.0640052035f));
+    const SimdFloat p45 = Fma(t, Splat(-0.0227637403f), Splat(0.029721057f));
+    const SimdFloat p67 = Fma(t, Splat(-0.0179234184f), Splat(0.0215781722f));
+    const SimdFloat p03 = Fma(t2, p23, p01);
+    const SimdFloat p47 = Fma(t2, p67, p45);
+    const SimdFloat tail = Mul(t, Fma(t4, p47, p03));
+    return Select(CmpGt(x, Splat(1e-15f)), Fma(sr, tail, sr), Splat(0.0f));
+}
+
+LUT_FORCEINLINE SimdVec3 DecodeBt1886RgbSoA(SimdVec3 code) noexcept {
+    return {DecodeBt1886ChannelSoA(code.r), DecodeBt1886ChannelSoA(code.g),
+            DecodeBt1886ChannelSoA(code.b)};
+}
+
+LUT_FORCEINLINE SimdVec3 DecodeBt1886Clamped01RgbSoA(SimdVec3 code) noexcept {
+    return {DecodeBt1886ChannelSoA<true>(code.r), DecodeBt1886ChannelSoA<true>(code.g),
+            DecodeBt1886ChannelSoA<true>(code.b)};
+}
+
+/// 零开方 BT.1886 1/2.4 编码 SoA：对称 [2/3, 4/3] 查表 + 7 阶尾项 Estrin（相对误差 <= 1.17e-7，0/1 精确）
+template<bool Clamped = false>
+LUT_FORCEINLINE SimdFloat EncodeBt1886ChannelSoA(SimdFloat linear) noexcept {
+    const SimdFloat x = Clamped ? linear : Clamp01(linear);
+    const SimdFloat safe = Max(x, Splat(1e-30f));
+    const SimdInt xa = AddI(BitCastToInt(safe), SplatI(0x00555555));
+    const SimdInt eb = AddI(ShiftRightArithI<23>(xa), SplatI(5));
+    const SimdInt q = MulHiU16In32(eb, SplatI(5462));
+    const SimdInt q3 = AddI(ShiftLeftI<1>(q), q);
+    const SimdInt r = SubI(eb, ShiftLeftI<2>(q3));
+    const SimdInt q5 = AddI(ShiftLeftI<2>(q), q);
+    const SimdFloat scale = BitCastToFloat(ShiftLeftI<23>(AddI(q5, SplatI(72))));
+    alignas(32) static constexpr float kTab[8] = {
+        1.0f, 1.33483982f, 1.78179741f, 2.37841415f,
+        3.17480206f, 4.23785257f, 5.65685415f, 7.5509944f
+    };
+    const SimdFloat rem_lo = TableLookup8(kTab, r);
+    const SimdFloat rem_hi = Select(CmpGtI(r, SplatI(7)), Splat(10.0793686f), Splat(1.0f));
+    const SimdFloat sr = Mul(Mul(scale, rem_hi), rem_lo);
+    const SimdFloat m = BitCastToFloat(AddI(AndI(xa, SplatI(0x007FFFFF)), SplatI(0x3F2AAAAB)));
+    const SimdFloat t = Sub(m, Splat(1.0f));
+    const SimdFloat t2 = Mul(t, t);
+    const SimdFloat t4 = Mul(t2, t2);
+    const SimdFloat p01 = Fma(t, Splat(-0.121527761f), Splat(0.416666657f));
+    const SimdFloat p23 = Fma(t, Splat(-0.041427929f), Splat(0.0641447604f));
+    const SimdFloat p45 = Fma(t, Splat(-0.0224824846f), Splat(0.0294606779f));
+    const SimdFloat p67 = Fma(t, Splat(-0.0175907928f), Splat(0.0212299377f));
+    const SimdFloat p03 = Fma(t2, p23, p01);
+    const SimdFloat p47 = Fma(t2, p67, p45);
+    const SimdFloat tail = Mul(t, Fma(t4, p47, p03));
+    return Select(CmpGt(x, Splat(0.0f)), Fma(sr, tail, sr), Splat(0.0f));
+}
+
+LUT_FORCEINLINE SimdVec3 EncodeBt1886RgbSoA(SimdVec3 linear) noexcept {
+    return {EncodeBt1886ChannelSoA(linear.r), EncodeBt1886ChannelSoA(linear.g),
+            EncodeBt1886ChannelSoA(linear.b)};
+}
+
+LUT_FORCEINLINE SimdVec3 EncodeBt1886Clamped01RgbSoA(SimdVec3 linear) noexcept {
+    return {EncodeBt1886ChannelSoA<true>(linear.r), EncodeBt1886ChannelSoA<true>(linear.g),
+            EncodeBt1886ChannelSoA<true>(linear.b)};
+}
+
+LUT_FORCEINLINE SimdFloat EncodeSrgbChannelSoA(SimdFloat linear) noexcept {
+    const SimdFloat x = Clamp01(linear);
+    const SimdFloat safe_x = Max(x, Splat(kSrgbLinearCut));
+    const SimdFloat power = EncodeBt1886ChannelSoA<true>(safe_x);
+    return Select(CmpLe(x, Splat(kSrgbLinearCut)), Mul(Splat(12.92f), x),
+                  Fma(Splat(1.055f), power, Splat(-0.055f)));
 }
 
 /// 无除法 exp(-x) SoA（x ∈ [0, 0.75] 走 6 阶 Estrin 多项式误差 < 5.2e-8，超界回退 FastExp2）

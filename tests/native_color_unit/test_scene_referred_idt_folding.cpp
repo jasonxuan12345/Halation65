@@ -119,14 +119,20 @@ bool CompareNodes(const char* label, const BakedLut33& baked, const DualLutRecip
     return outside == 0;
 }
 
-// Independent FP64 oracle for the neutral, LUT-free Path A recipe below.
+// Independent FP64 oracle for the neutral HLG and Apple Log LUT-free recipes.
 // With density and output desaturation disabled, the in-gamut linear RGB passes through OKLab unchanged.
-Triplet ReferenceSdr(const Triplet& hlg) {
+Triplet ReferenceSdr(const Triplet& input, bool apple_log = false) {
     const auto decode = [](double v) {
         return v <= 0.5 ? v * v / 3.0 : (std::exp((v - 0.55991073) / 0.17883277) + 0.28466892) / 12.0;
     };
     const double k = 1.0 / decode(0.75);
-    const double r = decode(hlg[0]) * k, g = decode(hlg[1]) * k, b = decode(hlg[2]) * k;
+    const auto scene_linear = [&](double code) {
+        if (!apple_log) return decode(code) * k;
+        return code < 0.208555316 ?
+            std::sqrt(code / 47.28711236) - 0.05641088 :
+            std::exp2((code - 0.69336945) / 0.08550479) - 0.00964052;
+    };
+    const double r = scene_linear(input[0]), g = scene_linear(input[1]), b = scene_linear(input[2]);
     Triplet rgb{1.6604910021 * r - 0.5876411388 * g - 0.0728498633 * b,
                 -0.1245504745 * r + 1.1328998971 * g - 0.0083494226 * b,
                 -0.0181507634 * r - 0.1005788980 * g + 1.1187296614 * b};
@@ -151,7 +157,7 @@ Triplet ReferenceSdr(const Triplet& hlg) {
 }
 
 Triplet SdrToLab(Triplet rgb) {
-    for (double& c : rgb) c = c <= 0.081 ? c / 4.5 : std::pow((c + 0.099) / 1.099, 1.0 / 0.45);
+    for (double& c : rgb) c = std::pow(c, 2.4);
     const double r = rgb[0], g = rgb[1], b = rgb[2];
     const double x = (0.4123907993 * r + 0.3575843394 * g + 0.1804807884 * b) / 0.9504559271;
     const double y = 0.2126390059 * r + 0.7151686788 * g + 0.0721923154 * b;
@@ -160,7 +166,7 @@ Triplet SdrToLab(Triplet rgb) {
     return {116.0 * f(y) - 16.0, 500.0 * (f(x) - f(y)), 200.0 * (f(y) - f(z))};
 }
 
-Triplet InterpolateReferenceGrid(const Triplet& input) {
+Triplet InterpolateReferenceGrid(const Triplet& input, bool apple_log = false) {
     constexpr double intervals = 32.0;
     Triplet corner{}, fraction{};
     std::array<size_t, 3> order{0, 1, 2};
@@ -171,11 +177,11 @@ Triplet InterpolateReferenceGrid(const Triplet& input) {
         fraction[i] = cell - index;
     }
     std::sort(order.begin(), order.end(), [&](size_t i, size_t j) { return fraction[i] > fraction[j]; });
-    Triplet result = ReferenceSdr(corner);
+    Triplet result = ReferenceSdr(corner, apple_log);
     Triplet previous = result;
     for (const size_t axis : order) {
         corner[axis] += 1.0 / intervals;
-        const Triplet next = ReferenceSdr(corner);
+        const Triplet next = ReferenceSdr(corner, apple_log);
         for (size_t c = 0; c < 3; ++c) result[c] += fraction[axis] * (next[c] - previous[c]);
         previous = next;
     }
@@ -215,11 +221,11 @@ bool VerifyInterpolation() {
     double ideal_max = 0.0;
     double max_error = 0.0;
     Triplet worst_input{};
-    const auto measure = [&](const Triplet& p) {
+    const auto measure = [&](const Triplet& p, bool apple_log = false) {
         const auto sampled = SampleBakedLut33Tetrahedral(baked,
             Vec3f(static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])));
-        const auto reference = SdrToLab(ReferenceSdr(p));
-        const auto ideal_lab = SdrToLab(InterpolateReferenceGrid(p));
+        const auto reference = SdrToLab(ReferenceSdr(p, apple_log));
+        const auto ideal_lab = SdrToLab(InterpolateReferenceGrid(p, apple_log));
         const auto sampled_lab = SdrToLab({sampled.r, sampled.g, sampled.b});
         const double error = DeltaE00(reference, sampled_lab);
         const double fold_error = DeltaE00(ideal_lab, sampled_lab);
@@ -273,7 +279,15 @@ bool VerifyInterpolation() {
         measure({t, 0.78 * t, 0.63 * t});
         measure({0.77 * t, 0.91 * t, t});
     }
-    return report("Full-range HLG ramps", true) && ok;
+    ok = report("Full-range HLG ramps", true) && ok;
+
+    params.idt_mode = IdtBaseplateMode::kMaster10BitAppleLog;
+    if (LutBaker33::Bake(params, baked) != BakeStatus::kOk) return false;
+    for (int i = 0; i <= 256; ++i) {
+        const double t = 0.125 + i / 4096.0;
+        measure({t, t, t}, true);
+    }
+    return report("Apple Log near black", true) && ok;
 }
 
 bool VerifySeams(BakedLut33& baked) {
@@ -373,6 +387,86 @@ bool VerifySeams(BakedLut33& baked) {
     return ok;
 }
 
+bool VerifyAppleLogAndDisplayEncoding(BakedLut33& baked) {
+    constexpr float toe = 0.208555316f;
+    const bool anchors = std::abs(AppleLogToLinear(0.0f) + 0.05641088f) < 1e-7f &&
+        AppleLogToLinear(0.150475f) < 0.0f && AppleLogToLinear(0.150478f) > 0.0f &&
+        std::abs(AppleLogToLinear(toe - 1e-6f) - 0.01f) < 5e-7f &&
+        std::abs(AppleLogToLinear(toe + 1e-6f) - 0.01f) < 5e-7f &&
+        std::abs(AppleLogToLinear(0.488272459f) - 0.18f) < 1e-6f &&
+        std::abs(AppleLogToLinear(1.0f) - 12.0f) < 3e-5f;
+    std::printf("Apple Log inverse anchors: %s\n", anchors ? "pass" : "fail");
+    bool ok = anchors;
+
+    auto identity = MakeLut(false, 2);
+    identity.grid = {{0,0,0}, {1,0,0}, {0,1,0}, {1,1,0},
+                     {0,0,1}, {1,0,1}, {0,1,1}, {1,1,1}};
+    identity.UpdateBakeSampling();
+    auto apple_base = identity;
+    apple_base.detected_role = LutRoleType::kTechnicalBaseLog;
+    apple_base.detected_curve_id = KnownLogCurveId::kAppleLog;
+    apple_base.detected_input_gamut = CameraGamutId::kBt2020;
+
+    DualLutRecipeParams p;
+    p.idt_mode = IdtBaseplateMode::kMaster10BitAppleLog;
+    p.hk_density_strength = 0.0f;
+    p.highlight_desat_eta = 0.0f;
+    p.base_lut = &apple_base;
+    p.calib.gamma_calib = 1.15f;
+    p.calib.kappa_override = 9.0f;
+    for (float code : {0.0f, 0.03125f, 0.125f, 0.15047645f, toe, 0.488272459f, 1.0f}) {
+        const auto value = EvaluateFullColorPipelinePoint({code, code, code}, p);
+        ok = std::abs(value.r - code) < 2e-6f &&
+            std::abs(value.g - code) < 2e-6f && std::abs(value.b - code) < 2e-6f && ok;
+    }
+    if (LutBaker33::Bake(p, baked) != BakeStatus::kOk) return false;
+    ok = CompareNodes("Apple Log + Apple Base", baked, p) && ok;
+
+    p.base_lut = nullptr;
+    const Vec3f input{0.40f, 0.48f, 0.42f};
+    const Vec3f plain = EvaluateFullColorPipelinePoint(input, p);
+    p.base_lut = &identity;
+    p.look_lut = &identity;
+    for (float opacity : {0.0f, 0.7f, 1.0f}) {
+        p.base_opacity = opacity;
+        p.look_opacity = opacity;
+        const Vec3f with_luts = EvaluateFullColorPipelinePoint(input, p);
+        ok = std::abs(with_luts.r - plain.r) < 2e-6f &&
+            std::abs(with_luts.g - plain.g) < 2e-6f &&
+            std::abs(with_luts.b - plain.b) < 2e-6f && ok;
+    }
+    if (LutBaker33::Bake(p, baked) != BakeStatus::kOk) return false;
+    ok = CompareNodes("Apple Log identity SDR", baked, p) && ok;
+
+    p.odt_mode = OdtOutputMode::kSdrSrgbFilmic;
+    const Vec3f srgb = EvaluateFullColorPipelinePoint(input, p);
+    const auto decode_srgb = [](double code) {
+        return code <= 0.04045 ? code / 12.92 : std::pow((code + 0.055) / 1.055, 2.4);
+    };
+    ok = std::abs(decode_srgb(srgb.r) - std::pow(plain.r, 2.4)) < 2e-6 &&
+        std::abs(decode_srgb(srgb.g) - std::pow(plain.g, 2.4)) < 2e-6 &&
+        std::abs(decode_srgb(srgb.b) - std::pow(plain.b, 2.4)) < 2e-6 && ok;
+    if (LutBaker33::Bake(p, baked) != BakeStatus::kOk) return false;
+    ok = CompareNodes("Apple Log identity sRGB", baked, p) && ok;
+
+    p.look_lut = nullptr;
+    auto constant = identity;
+    p.base_lut = &constant;
+    for (float linear : {0.00313f, 0.0031308f, 0.003132f}) {
+        const float code = std::pow(linear, 1.0f / 2.4f);
+        std::fill(constant.grid.begin(), constant.grid.end(), Vec3f(code, code, code));
+        constant.UpdateBakeSampling();
+        const Vec3f actual = EvaluateFullColorPipelinePoint(input, p);
+        const double expected = linear <= 0.0031308f ? 12.92 * linear
+            : 1.055 * std::pow(linear, 1.0 / 2.4) - 0.055;
+        ok = std::abs(actual.r - expected) < 1e-6 && ok;
+        if (LutBaker33::Bake(p, baked) != BakeStatus::kOk) return false;
+        ok = CompareNodes("sRGB transfer join", baked, p) && ok;
+    }
+    std::printf("SDR display encoding and identity: %s\n", ok ? "pass" : "fail");
+    return ok;
+}
+
 bool VerifyContracts(DualLutRecipeParams params, BakedLut33& main, BakedLut33& assist) {
     if (LutBaker33::Bake(params, main, &assist) != BakeStatus::kErrUnsupportedAssistLut) return false;
     params.odt_mode = OdtOutputMode::kHdrRec2020Hlg;
@@ -397,7 +491,8 @@ int main(int argc, char** argv) {
     const auto look = MakeLut(false);
     const auto scenarios = Scenarios(base, look);
     if (!VerifyContracts(scenarios[2].params, main_lut, assist_lut)) return 1;
-    bool ok = VerifySeams(main_lut);
+    const bool display_contract = VerifyAppleLogAndDisplayEncoding(main_lut);
+    bool ok = VerifySeams(main_lut) && display_contract;
     for (const Scenario& s : scenarios) {
         if (LutBaker33::Bake(s.params, main_lut, s.assist ? &assist_lut : nullptr) != BakeStatus::kOk) return 1;
         ok = CompareNodes(s.name, main_lut, s.params) && ok;

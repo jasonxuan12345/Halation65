@@ -128,7 +128,7 @@ LUT_FORCEINLINE SimdFloat GamutRayTSoA(SimdFloat c, SimdFloat y) noexcept {
     const SimdFloat num = Select(neg, y, Sub(one, y));
     const SimdFloat den = Select(neg, Sub(y, c), Sub(c, y));
     const SimdMask ok = CmpGt(den, eps);
-    const SimdFloat ratio = Select(ok, Mul(num, FastRcp(Select(ok, den, one))), zero);
+    const SimdFloat ratio = Select(ok, Div(num, Select(ok, den, one)), zero);
     return Select(MaskOr(neg, hi), Min(one, ratio), one);
 }
 
@@ -144,12 +144,19 @@ LUT_FORCEINLINE SimdVec3 GamutCompress709SoA(SimdVec3 lin) noexcept {
     const SimdFloat y = Fma(Splat(kLuma709R), lin.r,
         Fma(Splat(kLuma709G), lin.g, Mul(Splat(kLuma709B), lin.b)));
 
-    const SimdFloat t = Max(Min(GamutRayTSoA(lin.r, y),
-        Min(GamutRayTSoA(lin.g, y), GamutRayTSoA(lin.b, y))), zero);
+    const SimdFloat minimum = Min(lin.r, Min(lin.g, lin.b));
+    const SimdFloat maximum = Max(lin.r, Max(lin.g, lin.b));
+    const SimdFloat lower_t = GamutRayTSoA(minimum, y);
+    const SimdFloat upper_t = GamutRayTSoA(maximum, y);
+    const SimdFloat t = Max(Min(lower_t, upper_t), zero);
+    const SimdMask at_black = MaskAnd(CmpLt(minimum, zero),
+        MaskAnd(CmpLe(lower_t, upper_t), CmpGt(Sub(y, minimum), Splat(1e-7f))));
+    const SimdFloat anchor = Select(at_black, minimum, y);
+    const SimdFloat offset = Select(at_black, zero, y);
     const SimdVec3 compressed = Clamp01Vec3({
-        Fma(t, Sub(lin.r, y), y),
-        Fma(t, Sub(lin.g, y), y),
-        Fma(t, Sub(lin.b, y), y)
+        Fma(t, Sub(lin.r, anchor), offset),
+        Fma(t, Sub(lin.g, anchor), offset),
+        Fma(t, Sub(lin.b, anchor), offset)
     });
     const SimdMask y_le0 = CmpLe(y, zero);
     const SimdMask y_ge1 = CmpGe(y, one);
@@ -181,9 +188,10 @@ LUT_FORCEINLINE SimdVec3 ApplyGentleShoulder709SoA(SimdVec3 lin) noexcept {
         const SimdMask d_gt = CmpGt(denom, Splat(1e-7f));
         const SimdFloat safe_d = Select(d_gt, denom, Splat(1.0f));
         const SimdFloat t = Select(MaskAnd(y_gt0, d_gt), Clamp01(Mul(y, FastRcp(safe_d))), zero);
-        const SimdFloat rn = Max(Fma(t, Sub(r, y), y), zero);
-        const SimdFloat gn = Max(Fma(t, Sub(g, y), y), zero);
-        const SimdFloat bn = Max(Fma(t, Sub(b, y), y), zero);
+        const SimdFloat gray = Select(d_gt, zero, y);
+        const SimdFloat rn = Fma(t, Sub(r, min_c), gray);
+        const SimdFloat gn = Fma(t, Sub(g, min_c), gray);
+        const SimdFloat bn = Fma(t, Sub(b, min_c), gray);
         r = Select(has_neg, Select(y_gt0, rn, zero), r);
         g = Select(has_neg, Select(y_gt0, gn, zero), g);
         b = Select(has_neg, Select(y_gt0, bn, zero), b);
@@ -813,8 +821,8 @@ LUT_NOINLINE void SampleLutTetrahedralTile(
 LUT_NOINLINE void DecodeDisplayToOklabTile(
     const TileRgb& code_in, TileRgb& lab_out, uint32_t vec_count) noexcept {
     for (uint32_t i = 0u, off = 0u; i < vec_count; ++i, off += kSimdWidth) {
-        const SimdVec3 lin = PowDisplayRgbSoA(LoadTileVec(code_in, off), kDisplayGamma);
-        StoreTileVec(lab_out, off, Linear709ToOklabSoA(lin));
+        const SimdVec3 lin = DecodeBt1886Clamped01RgbSoA(LoadTileVec(code_in, off));
+        StoreTileVec(lab_out, off, Linear709PosToOklabSoA(lin));
     }
 }
 
@@ -822,7 +830,8 @@ LUT_NOINLINE void BlendRefToBaseOklabTile(
     const TileRgb& ref_code, TileRgb& lab_base, float alpha1, uint32_t vec_count) noexcept {
     const SimdFloat a1 = Splat(alpha1);
     for (uint32_t i = 0u, off = 0u; i < vec_count; ++i, off += kSimdWidth) {
-        const SimdVec3 lab_ref = Linear709ToOklabSoA(PowDisplayRgbSoA(LoadTileVec(ref_code, off), kDisplayGamma));
+        const SimdVec3 lab_ref = Linear709PosToOklabSoA(
+            DecodeBt1886Clamped01RgbSoA(LoadTileVec(ref_code, off)));
         const SimdVec3 lb = LoadTileVec(lab_base, off);
         StoreTileVec(lab_base, off, {
             Fma(a1, Sub(lb.r, lab_ref.r), lab_ref.r),
@@ -835,6 +844,13 @@ LUT_NOINLINE void OklabToLegal709FloatTile(
     const TileRgb& lab_in, TileRgb& lin_out, uint32_t vec_count) noexcept {
     for (uint32_t i = 0u, off = 0u; i < vec_count; ++i, off += kSimdWidth) {
         StoreTileVec(lin_out, off, GamutCompress709SoA(OklabToLinear709SoA(LoadTileVec(lab_in, off))));
+    }
+}
+
+LUT_NOINLINE void EncodeBt1886Tile(
+    const TileRgb& lin_in, TileRgb& code_out, uint32_t vec_count) noexcept {
+    for (uint32_t i = 0u, off = 0u; i < vec_count; ++i, off += kSimdWidth) {
+        StoreTileVec(code_out, off, EncodeBt1886Clamped01RgbSoA(LoadTileVec(lin_in, off)));
     }
 }
 
@@ -922,16 +938,25 @@ LUT_NOINLINE void ApplyHkDesatTile(
     }
 }
 
+template<bool CheckNegZero>
 LUT_NOINLINE void OklabToLegalLinear709Tile(
-    const TileRgb& lab_final, TileRgb& lin_out, uint32_t* fb_bits, uint32_t vec_count) noexcept {
-    const SimdFloat dark_lo = Splat(8e-7f);
-    const SimdFloat dark_hi = Splat(0.002f);
+    const TileRgb& lab_final, TileRgb& lin_out, uint32_t* fb_bits, uint32_t vec_count,
+    float dark_limit) noexcept {
+    const SimdFloat zero = Splat(0.0f);
+    const SimdFloat dark_hi = Splat(dark_limit);
     for (uint32_t i = 0u, off = 0u; i < vec_count; ++i, off += kSimdWidth) {
-        const SimdVec3 legal_lin709 = GamutCompress709SoA(OklabToLinear709DoubleSoA(LoadTileVec(lab_final, off)));
-        const SimdMask dark_r = MaskAnd(CmpGt(legal_lin709.r, dark_lo), CmpLt(legal_lin709.r, dark_hi));
-        const SimdMask dark_g = MaskAnd(CmpGt(legal_lin709.g, dark_lo), CmpLt(legal_lin709.g, dark_hi));
-        const SimdMask dark_b = MaskAnd(CmpGt(legal_lin709.b, dark_lo), CmpLt(legal_lin709.b, dark_hi));
-        fb_bits[i] |= static_cast<uint32_t>(Movemask(MaskOr(dark_r, MaskOr(dark_g, dark_b))));
+        const SimdVec3 raw = OklabToLinear709DoubleSoA(LoadTileVec(lab_final, off));
+        const SimdVec3 legal_lin709 = GamutCompress709SoA(raw);
+        SimdMask dr = MaskAnd(CmpGt(legal_lin709.r, zero), CmpLt(legal_lin709.r, dark_hi));
+        SimdMask dg = MaskAnd(CmpGt(legal_lin709.g, zero), CmpLt(legal_lin709.g, dark_hi));
+        SimdMask db = MaskAnd(CmpGt(legal_lin709.b, zero), CmpLt(legal_lin709.b, dark_hi));
+        if constexpr (CheckNegZero) {
+            const SimdFloat neg_tol = Splat(-2.0e-6f);
+            dr = MaskOr(dr, MaskAnd(CmpGt(raw.r, neg_tol), CmpLt(raw.r, zero)));
+            dg = MaskOr(dg, MaskAnd(CmpGt(raw.g, neg_tol), CmpLt(raw.g, zero)));
+            db = MaskOr(db, MaskAnd(CmpGt(raw.b, neg_tol), CmpLt(raw.b, zero)));
+        }
+        fb_bits[i] |= static_cast<uint32_t>(Movemask(MaskOr(dr, MaskOr(dg, db))));
         StoreTileVec(lin_out, off, legal_lin709);
     }
 }
@@ -939,32 +964,47 @@ LUT_NOINLINE void OklabToLegalLinear709Tile(
 template<bool Srgb>
 LUT_NOINLINE void EncodeDisplayStoreTile(
     const TileRgb& lin_in, uint16_t* out, uint32_t* fb_bits, uint32_t count) noexcept {
-    const uint32_t vec_count = (count + kSimdWidth - 1u) / kSimdWidth;
-    for (uint32_t i = 0u, off = 0u; i < vec_count; ++i, off += kSimdWidth) {
+    const uint32_t full_vecs = count / kSimdWidth;
+    const uint32_t rem = count - full_vecs * kSimdWidth;
+    const SimdFloat cut = Splat(kSrgbLinearCut);
+    const SimdFloat tolerance = Splat(1e-6f);
+
+    for (uint32_t i = 0u, off = 0u; i < full_vecs; ++i, off += kSimdWidth) {
         const SimdVec3 linear = LoadTileVec(lin_in, off);
         SimdVec3 code;
         if constexpr (Srgb) {
             code = {EncodeSrgbChannelSoA(linear.r), EncodeSrgbChannelSoA(linear.g),
                     EncodeSrgbChannelSoA(linear.b)};
-            const SimdFloat cut = Splat(kSrgbLinearCut);
-            const SimdFloat tolerance = Splat(1e-6f);
             const SimdMask near_cut = MaskOr(CmpLt(Abs(Sub(linear.r, cut)), tolerance),
                 MaskOr(CmpLt(Abs(Sub(linear.g, cut)), tolerance),
                        CmpLt(Abs(Sub(linear.b, cut)), tolerance)));
             fb_bits[i] |= static_cast<uint32_t>(Movemask(near_cut));
         } else {
-            code = PowDisplayRgbSoA(linear, 1.0f / kDisplayGamma);
+            code = EncodeBt1886Clamped01RgbSoA(linear);
         }
-        if (count - off >= kSimdWidth) {
-            StoreRgba16fBatch(out + 4u * off, code);
+        StoreRgba16fBatch(out + 4u * off, code);
+    }
+
+    if (rem > 0u) {
+        const uint32_t off = full_vecs * kSimdWidth;
+        const SimdVec3 linear = LoadTileVec(lin_in, off);
+        SimdVec3 code;
+        if constexpr (Srgb) {
+            code = {EncodeSrgbChannelSoA(linear.r), EncodeSrgbChannelSoA(linear.g),
+                    EncodeSrgbChannelSoA(linear.b)};
+            const SimdMask near_cut = MaskOr(CmpLt(Abs(Sub(linear.r, cut)), tolerance),
+                MaskOr(CmpLt(Abs(Sub(linear.g, cut)), tolerance),
+                       CmpLt(Abs(Sub(linear.b, cut)), tolerance)));
+            fb_bits[full_vecs] |= static_cast<uint32_t>(Movemask(near_cut));
         } else {
-            alignas(32) float r[kSimdWidth], g[kSimdWidth], b[kSimdWidth];
-            Store(r, code.r);
-            Store(g, code.g);
-            Store(b, code.b);
-            for (uint32_t lane = 0u; lane < count - off; ++lane) {
-                StoreScalarNode(out + 4u * (off + lane), Vec3f(r[lane], g[lane], b[lane]));
-            }
+            code = EncodeBt1886Clamped01RgbSoA(linear);
+        }
+        alignas(32) float r[kSimdWidth], g[kSimdWidth], b[kSimdWidth];
+        Store(r, code.r);
+        Store(g, code.g);
+        Store(b, code.b);
+        for (uint32_t lane = 0u; lane < rem; ++lane) {
+            StoreScalarNode(out + 4u * (off + lane), Vec3f(r[lane], g[lane], b[lane]));
         }
     }
 }
@@ -1036,6 +1076,7 @@ void BakeSdrTiled(
 
     uint32_t r = 0u, g = 0u, b = 0u;
     constexpr uint32_t kTotal = BakedLut33::kTotalNodes;
+    const bool srgb = params.odt_mode == OdtOutputMode::kSdrSrgbFilmic;
     for (uint32_t tile_start = 0u; tile_start < kTotal; tile_start += kTile) {
         const uint32_t count = (kTotal - tile_start < kTile) ? (kTotal - tile_start) : kTile;
         const uint32_t vec_count = (count + kSimdWidth - 1u) / kSimdWidth;
@@ -1108,14 +1149,11 @@ void BakeSdrTiled(
                 FillConstantTile(ctx.look_constant_lab, buf_a, vec_count);
             } else {
                 if (!ctx.direct_look) {
-                    OklabToLegal709FloatTile(buf_c, buf_b, vec_count);
-                    for (uint32_t off = 0u; off < padded; off += kSimdWidth) {
-                        StoreTileVec(buf_b, off,
-                            PowDisplayRgbSoA(LoadTileVec(buf_b, off), 1.0f / kDisplayGamma));
-                    }
+                    OklabToLegal709FloatTile(buf_c, buf_a, vec_count);
+                    EncodeBt1886Tile(buf_a, buf_b, vec_count);
                 }
-                SampleLutTetrahedralTile(*params.look_lut, buf_b, buf_a, vec_count);
-                DecodeDisplayToOklabTile(buf_a, buf_a, vec_count);
+                SampleLutTetrahedralTile(*params.look_lut, buf_b, buf_d, vec_count);
+                DecodeDisplayToOklabTile(buf_d, buf_a, vec_count);
             }
             if (ctx.alpha2 < 1.0f || ctx.t_cct > 0.0f || ctx.skin_beta > 0.0f) {
                 ApplyLookBlendDampSkinTile(buf_c, buf_a, ctx.alpha2, ctx.t_cct, ctx.skin_beta, vec_count);
@@ -1125,8 +1163,13 @@ void BakeSdrTiled(
         const TileRgb& lab_prot = ctx.has_look ? buf_a : buf_c;
         uint16_t* const tile_out = main_out + 4u * tile_start;
         ApplyHkDesatTile(lab_prot, buf_b, ctx.hk_k, ctx.t_knee, ctx.eta_desat, vec_count);
-        OklabToLegalLinear709Tile(buf_b, buf_c, fb_bits, vec_count);
-        if (params.odt_mode == OdtOutputMode::kSdrSrgbFilmic) {
+        const float dark_limit = srgb ? 7.5e-4f : 3.0e-4f;
+        if (ctx.hk_k == 0.0f && ctx.eta_desat == 0.0f) {
+            OklabToLegalLinear709Tile<true>(buf_b, buf_c, fb_bits, vec_count, dark_limit);
+        } else {
+            OklabToLegalLinear709Tile<false>(buf_b, buf_c, fb_bits, vec_count, dark_limit);
+        }
+        if (srgb) {
             EncodeDisplayStoreTile<true>(buf_c, tile_out, fb_bits, count);
         } else {
             EncodeDisplayStoreTile<false>(buf_c, tile_out, fb_bits, count);

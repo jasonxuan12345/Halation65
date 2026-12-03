@@ -38,7 +38,7 @@ struct Scenario {
     bool performance_gate = false;
 };
 
-inline std::array<Scenario, 8> Scenarios(const ParsedCubeLut& base, const ParsedCubeLut& look) {
+inline std::array<Scenario, 9> Scenarios(const ParsedCubeLut& base, const ParsedCubeLut& look) {
     DualLutRecipeParams plain;
     plain.wb_ab_offset = 0.25f;
     plain.wb_gm_offset = -0.15f;
@@ -50,6 +50,8 @@ inline std::array<Scenario, 8> Scenarios(const ParsedCubeLut& base, const Parsed
     dual.look_opacity = 0.83f;
     DualLutRecipeParams mixed = dual;
     mixed.base_opacity = 0.7f;
+    DualLutRecipeParams srgb = mixed;
+    srgb.odt_mode = OdtOutputMode::kSdrSrgbFilmic;
     DualLutRecipeParams path_b = mixed;
     path_b.idt_mode = IdtBaseplateMode::kArctic8Bit709;
     DualLutRecipeParams vlog = dual;
@@ -61,7 +63,7 @@ inline std::array<Scenario, 8> Scenarios(const ParsedCubeLut& base, const Parsed
     hdr.odt_mode = OdtOutputMode::kHdrRec2020Hlg;
     return {{{"no LUT", plain, false, false}, {"Log Base", single},
              {"dual LUT 100%", dual, false, true}, {"dual LUT 70%", mixed, false, true},
-             {"Path B dual LUT", path_b}, {"Pure V-Log + SDR", vlog, true},
+             {"sRGB dual LUT 70%", srgb}, {"Path B dual LUT", path_b}, {"Pure V-Log + SDR", vlog, true},
              {"Path B Pure V-Log + SDR", vlog_b, true}, {"HDR HLG", hdr}}};
 }
 } // namespace baker_tests

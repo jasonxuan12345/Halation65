@@ -4,7 +4,7 @@
 
 Halation65 面向 iPhone 提供实时双 LUT 调色、胶片质感取景和 4K 视频录制。首发版本以稳定的电影帧率、可重复的色彩和长时间录制为目标。系统复用纯 C++17 色彩核心，通过 AVFoundation 采集、Metal 渲染、VideoToolbox 编码，最后由 AVAssetWriter 写入 MOV。
 
-项目当前处于 **M1 Step 5 收口**。Step 1–4 已通过回归，Step 5 的烘焙器和测试已实现。12 月 2 日的 Windows 实测中，双 LUT 烘焙均值仍高于 1.2 ms。Apple Log 相机输入和 iOS 工程仍待接入。**M1 色彩核心冻结后开始 iOS M0，六项真机验证全部通过后实施 iOS M2。** [M1 跟踪记录](../TRACKING_LIST.md) · [Step 5 实测记录](../tests/native_color_unit/step5_seam_results.md) · [iOS 演进方案 §5](Halation65_当前方案路线与iOS平台技术演进方案书.md)
+项目当前处于 **M1 Step 5 收口**。Step 1–4 已通过回归，Step 5 的烘焙器和测试已实现。12 月 2 日的 Windows 实测中，双 LUT 烘焙均值仍高于 1.2 ms。C++ 核心已接入 Apple Log 相机输入、SDR 显示线性混合和 sRGB 兼容输出。iOS 工程在 M0 初始化。**M1 色彩核心冻结后开始 iOS M0，六项真机验证全部通过后实施 iOS M2。** [M1 跟踪记录](../TRACKING_LIST.md) · [Step 5 实测记录](../tests/native_color_unit/step5_seam_results.md) · [iOS 演进方案 §5](Halation65_当前方案路线与iOS平台技术演进方案书.md)
 
 ## 一、架构总纲
 
@@ -60,7 +60,7 @@ iOS 目标目录随 M0 和后续开发建立。CMake 与 Xcode 引用同一份 C
 | A | `.HLG_BT2020`、10-bit `x420` | HLG 逆 OETF，曝光锚点按实拍标定 | HEVC Main10 SDR |
 | B | 显式 `.sRGB`、8-bit `420v` | 按已协商的传函解码，使用 M1 8-bit 软膝路径 | 8-bit SDR 兼容档 |
 
-B 档需核对采集附件与 M1 路径 B 的信号假设。输出 8-bit 兼容档与相机采集档独立记录。S/A 档切换到 8-bit 输出时，是否同时改用 B 档采集由产品模式和真机结果决定。现有 `IdtBaseplateMode` 保留 HLG = 0 和 8-bit = 1 的值，Apple Log 相机输入计划新增为 2。仓库已有的 `KnownLogCurveId::kAppleLog` 用于相机曲线和 LUT 识别，与采集底片枚举分开。[现有色彩类型](../core/color/lut_types.h) · [iOS 演进方案 §3.1、§4.1](Halation65_当前方案路线与iOS平台技术演进方案书.md)
+B 档需核对采集附件与 M1 路径 B 的信号假设。输出 8-bit 兼容档与相机采集档独立记录。S/A 档切换到 8-bit 输出时，是否同时改用 B 档采集由产品模式和真机结果决定。现有 `IdtBaseplateMode` 保留 HLG = 0 和 8-bit = 1 的值，Apple Log 相机输入为 2。仓库已有的 `KnownLogCurveId::kAppleLog` 用于相机曲线和 LUT 识别，与采集底片枚举分开。[现有色彩类型](../core/color/lut_types.h) · [iOS 演进方案 §3.1、§4.1](Halation65_当前方案路线与iOS平台技术演进方案书.md)
 
 ### 2. 双平面输入与采样坐标
 
@@ -87,11 +87,11 @@ IDT 将相机信号变成与场景光成比例的数值。LMT 处理风格。ODT
 | 4. Base 混合 | 采样基础还原表，在 OKLab 系列空间按强度混合，并保留 0% 和 100% 的端点语义。 |
 | 5. Look 混合与肤色保护 | 在 Base 结果上应用创意表。保留夹心式肤色保护和按照度控制的暖偏衰减。V1.0 iOS 方案要求 Rec.709 Base 和 Look 输出统一按 BT.1886 的 2.4 次幂解码。权重和混合共用同一线性定义。 |
 | 6. 色彩密度 | 用 Helmholtz–Kohlrausch 减色密度调节颜色，沿用 M1 的边界和单调性约束。 |
-| 7. 输出变换 | V1.0 常规档用 SDR 胶片软肩和 Rec.709 OETF，表内 RGB 为全幅编码值。兼容档用 sRGB 输出传函。HDR、纯 Log 与辅助监看使用独立输出约定。 |
+| 7. 输出变换 | V1.0 常规档使用 BT.1886 参考反编码，表内 RGB 为全幅编码值。兼容档使用 sRGB 输出传函。HDR、纯 Log 与辅助监看使用独立输出约定。 |
 
-现有 Step 4 决策把 Base/Look 解码列为验证项。iOS 方案采用 2.4 次幂作为实现基线，M1 冻结前使用真实色卡和人像基准验收，再记录最终结果。[M1 指导书](<节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md>) · [DR-008、DR-009](DECISIONS.md) · [iOS 演进方案 §3.1](Halation65_当前方案路线与iOS平台技术演进方案书.md)
+SDR 参考支路经软肩后，先生成 Rec.709 码值供创意 Base 查表，再按 2.4 次幂还原到显示线性。Look 输入采用 2.4 次幂的逆变换。HDR 保持场景线性。M1 冻结前使用色卡和人像验证默认调色效果。[DR-010](DECISIONS.md#dr-010--apple-log-采集与-sdr-显示线性)
 
-现有 `kSdrRec709Filmic` 已输出 Rec.709 编码值。iOS 常规档查表后直接进入对应的输出处理。兼容档在输出变换处生成 sRGB 编码值，并复用 SDR 软肩和色域处理。M1 冻结前确认兼容输出接口及基准向量。Base/Look 的 BT.1886 解码属于内部混合步骤。成片传函由所选输出档决定。[现有 SDR 输出代码](../core/color/color_science.cpp)
+常规档和兼容档复用 SDR 软肩与色域处理，分别按 BT.1886 参考反编码和 sRGB 传函输出。M1 按两档各自的参考 EOTF 验证线性值。M0 结合成片标签验证目标播放器与取景。
 
 #### Apple Log 参考值
 
@@ -211,7 +211,7 @@ VideoToolbox 的源缓冲属性和编码器属性不一致时，编码器可能�
 | 输出 | 文件里的目标标签和编码 | 检查方式 |
 | --- | --- | --- |
 | 常规 SDR | 10-bit HEVC Main10，Rec.709 `1-1-1` | 比对像素缓冲附件、编码输出格式和 MOV `colr`。 |
-| 兼容 SDR | 8-bit HEVC Main，`1-13-1`，sRGB 传函 | 校验像素按该传函输出，量化前进行抖动。 |
+| 兼容 SDR | 8-bit HEVC Main，`1-13-1`，sRGB 传函 | 校验像素按该传函输出，量化前进行抖动。取景器按实际写入图层的信号切换 `CAMetalLayer.colorspace`，对照相册和 QuickTime 成片。 |
 | ProRes | 支持时使用 422 LT/422，色彩标签与选定编码档一致 | 核对真机支持、输出格式、写入带宽和色彩标签。 |
 
 色彩标签覆盖色域、传函、YCbCr 矩阵和色度位置，并与实际像素编码一致。采集 Apple Log 或 HLG 时，生成的 SDR 文件按 SDR 路径验证。核对 `tkhd` 方向后，使用 QuickTime、达芬奇和目标社交播放环境检查显示差异。[Apple 视频色彩标签](https://developer.apple.com/documentation/avfoundation/tagging-media-with-video-color-information) · [iOS 演进方案 §3.4](Halation65_当前方案路线与iOS平台技术演进方案书.md)

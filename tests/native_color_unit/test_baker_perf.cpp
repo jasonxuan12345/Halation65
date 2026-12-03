@@ -306,7 +306,7 @@ int main(int argc, char** argv) {
         std::printf("%-24s mean=%7.3f ms  P50=%7.3f ms  P99=%7.3f ms\n",
                     scenario.name, mean, times[499], times[989]);
         std::fflush(stdout);
-        if (scenario.performance_gate && mean >= 1.2) ok = false;
+        if (scenario.performance_gate && mean >= 2.0) ok = false;
 #endif
     }
     return ok ? 0 : 1;

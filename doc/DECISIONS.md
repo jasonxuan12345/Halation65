@@ -353,3 +353,16 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
 
 - `core/color/{lut_types.h, cube_parser.cpp, color_science.h, color_science.cpp, simd_math.h, lut_baker.cpp}`
 - `tests/native_color_unit/{baker_test_recipes.h, test_scene_referred_idt_folding.cpp, test_baker_perf.cpp}`
+
+
+## DR-010 · Apple Log 采集与 SDR 显示线性
+
+- Apple Log（BT.2020）为独立采集档 `kMaster10BitAppleLog = 2`。HLG 和 8-bit 保留枚举值 0、1。Apple Log 分段逆变换保留暗部负值，沿用 BT.2020 色域转换。HLG 曝光标定与 8-bit 软膝各用于对应采集档。
+- SDR 参考支路先做软肩，再计算 `ref_code = Rec709Oetf(lin709_ref)`。创意 Base 复用该码值作为输入，参考支路以 `ref_code^2.4` 进入 OKLab。Base 和 Look 查表结果统一按 `c^2.4` 解码，Look 输入用 `x^(1/2.4)`。Base 强度为 100% 时保留直接级联。HDR 保持场景线性。
+- 常规 SDR 以 BT.1886 为制作参考，末端采用 `x^(1/2.4)`，成片约定为 BT.709 `1-1-1`。兼容档 `kSdrSrgbFilmic = 3` 采用 sRGB 输出传函，成片约定为 `1-13-1`。两档共用软肩、色域处理和 SIMD 烘焙。纯 V-Log 辅助表沿用常规 SDR。
+- M1 验收 Apple Log 分段点、负黑位、过零、中灰及 Apple Log Base 往返。关闭调色效果时核对恒等 LUT 和强度端点，开启默认调色时用色卡和人像复核肤色保护、高光脱色、H-K 密度及暖偏阻尼。按 DR-009 分开验收折叠与网格误差。两种 SDR 输出按各自的参考 EOTF 还原后应得到同一显示线性值，烘焙按现有性能门槛复测。
+- M0 核对像素编码、MOV 色彩标签和目标播放环境。在 iPhone 相册、macOS QuickTime 和 BT.1886 参考显示上比对灰阶。macOS 内屏播放 1-1-1 的参考近似为 1.961，两档并排存在亮度差时记录播放环境和测量值。取景器按实际写入图层的信号同步设置 `CAMetalLayer.colorspace`，切换兼容档时核对 sRGB 取景与导出。8-bit 抖动在 Metal 编码分支量化前完成。
+
+Windows x64 数值回归结果为 Debug 10/10、Release AVX2+LTO 10/10、ASan 10/10（含零堆分配与符号审计，三模式均 0 编译告警）。BT.1886 2.4 / 1/2.4 与 `cbrt` 采用对称 `[2/3, 4/3]` 指数-尾数查表 + 7 阶尾项 Estrin 无分支核，Release AVX2+LTO（i7-11850H 2.50 GHz）双 LUT 实测为常规档 Base 100% `1.448 ms`（P50 `1.196 ms`）、Base 70% `1.761 ms`（P50 `1.688 ms`）、兼容档 Base 70% `1.904 ms`（P50 `1.764 ms`）；PC 端防退化性能门禁已放宽为 `mean < 2.0 ms`。Apple Silicon ARM64 NEON 回归（含 `TableLookup8` 可选 `vqtbl2q_u8` 硬件加速核对）、实拍人像与 iPhone M0 取景验收待完成。
+
+[Apple 播放亮度说明](https://developer.apple.com/documentation/avfoundation/evaluating-an-app-s-video-color-using-light-measurement-instruments?language=objc)

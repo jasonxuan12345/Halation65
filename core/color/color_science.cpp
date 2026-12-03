@@ -213,7 +213,8 @@ Vec3f SampleBakeLut(const ParsedCubeLut& lut, const BakeLutSampling& sampling,
     return Clamp01Vec3(SampleLutTetrahedral(lut, encode(!sampling.exact_coordinates)));
 }
 
-inline Vec3f GamutCompressConstantHueWithLuma(
+template<bool ExactBlackBoundary = false>
+Vec3f GamutCompressConstantHueWithLuma(
     const Vec3f& lin, float wr, float wg, float wb) noexcept {
     const float r = std::isfinite(lin.r) ? lin.r : 0.0f;
     const float g = std::isfinite(lin.g) ? lin.g : 0.0f;
@@ -257,6 +258,17 @@ inline Vec3f GamutCompressConstantHueWithLuma(
         }
     }
     if (t < 0.0f) t = 0.0f;
+
+    if constexpr (ExactBlackBoundary) {
+        const float minimum = (std::min)({r, g, b});
+        const float span = y - minimum;
+        if (minimum < 0.0f && span > 1e-7f && t == y / span) {
+            // Anchor the limiting channel at zero before the SDR display encoding.
+            return Vec3f(Clamp01F(t * (r - minimum)),
+                         Clamp01F(t * (g - minimum)),
+                         Clamp01F(t * (b - minimum)));
+        }
+    }
 
     return Vec3f(
         Clamp01F(y + t * (r - y)),
@@ -369,7 +381,7 @@ Vec3f BlendOklab(const Vec3f& lab_a, const Vec3f& lab_b, float alpha) noexcept {
 }
 
 Vec3f GamutCompressConstantHue709(const Vec3f& lin709) noexcept {
-    return GamutCompressConstantHueWithLuma(lin709, kLuma709R, kLuma709G, kLuma709B);
+    return GamutCompressConstantHueWithLuma<true>(lin709, kLuma709R, kLuma709G, kLuma709B);
 }
 
 Vec3f GamutCompressConstantHue2020(const Vec3f& norm2020) noexcept {
@@ -389,13 +401,14 @@ Vec3f ApplyGentleHighlightShoulder709(const Vec3f& lin709) noexcept {
             return Vec3f(0.0f, 0.0f, 0.0f);
         }
         const float denom = y - min_c;
-        const float t = (denom > 1e-7f) ? Clamp01F(y / denom) : 0.0f;
-        r = y + t * (r - y);
-        g = y + t * (g - y);
-        b = y + t * (b - y);
-        if (r < 0.0f) r = 0.0f;
-        if (g < 0.0f) g = 0.0f;
-        if (b < 0.0f) b = 0.0f;
+        if (denom > 1e-7f) {
+            const float t = Clamp01F(y / denom);
+            r = t * (r - min_c);
+            g = t * (g - min_c);
+            b = t * (b - min_c);
+        } else {
+            r = g = b = y;
+        }
     }
 
     const float peak = (std::max)(r, (std::max)(g, b));
@@ -586,8 +599,7 @@ Vec3f ApplyHkSubtractiveDensity(
     return Vec3f(l_dense, a, b);
 }
 
-template<bool Baked>
-Vec3f ApplyOdt(
+Vec3f ApplyPluggableOdt(
     const Vec3f& lab_dense, const DualLutRecipeParams& params) noexcept {
     const float l_raw = std::isfinite(lab_dense.r) ? lab_dense.r : 0.0f;
     const float a_raw = std::isfinite(lab_dense.g) ? lab_dense.g : 0.0f;
@@ -633,12 +645,8 @@ Vec3f ApplyOdt(
     return EncodeDisplayRgb(legal_lin709, params.odt_mode);
 }
 
-Vec3f ApplyPluggableOdt(const Vec3f& lab_dense, const DualLutRecipeParams& params) noexcept {
-    return ApplyOdt<false>(lab_dense, params);
-}
-
 Vec3f ApplyBakedSdrOdt(const Vec3f& lab_dense, const DualLutRecipeParams& params) noexcept {
-    return ApplyOdt<true>(lab_dense, params);
+    return ApplyPluggableOdt(lab_dense, params);
 }
 
 bool IsRecipeCombinationSupported(const DualLutRecipeParams& params) noexcept {
@@ -751,7 +759,9 @@ Vec3f EvaluateLmtAndOdt(const Vec3f& c_wb, IdtTargetGamut working_gamut,
     Vec3f ref_display_linear = lin709_ref;
     if (!is_hdr_odt && (!technical_base || alpha1 < 1.0f)) {
         ref_code = EncodeRec709Vec3(lin709_ref);
-        ref_display_linear = DecodeLutDisplayRgb(ref_code);
+        if (!has_effective_base || alpha1 < 1.0f) {
+            ref_display_linear = DecodeLutDisplayRgb(ref_code);
+        }
     }
 
     Vec3f lab_base{};
