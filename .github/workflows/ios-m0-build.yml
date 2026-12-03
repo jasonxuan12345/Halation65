@@ -37,7 +37,9 @@ jobs:
           cmake -S tests/native_color_unit -B "$RUNNER_TEMP/native-color" -G Xcode \
             -D CMAKE_OSX_ARCHITECTURES=arm64 \
             -D CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON
-          cmake --build "$RUNNER_TEMP/native-color" --config Release --parallel -- LLVM_LTO=YES
+          # CMake appends ThinLTO for AppleClang IPO, so override that compiler flag too.
+          cmake --build "$RUNNER_TEMP/native-color" --config Release --parallel -- \
+            LLVM_LTO=YES 'OTHER_CPLUSPLUSFLAGS=$(inherited) -flto=full'
       - name: Run CTest and print baker timings
         id: ctest
         shell: bash
