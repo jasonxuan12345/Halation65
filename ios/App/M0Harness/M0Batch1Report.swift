@@ -23,6 +23,7 @@ struct M0Batch1Report: Encodable {
     let iOSVersion: String
     let gitCommit: String
     let metalDevice: String
+    let gpuFamily: String
     let capability: CapabilityReport
     let routes: [String: [CaptureSelection]]
     let routePolicy = "S AppleLog x420 -> A HLG x420 -> B explicit sRGB 420v; requested tier never silently falls back"
@@ -33,7 +34,7 @@ struct M0Batch1Report: Encodable {
     let auditMethod = "All 35,937 RGBA16F nodes GPU checksum per completed frame vs CPU payload; GPU references released only at completion"
     let slotContentionMeaning = "Nonblocking reserve failures (skipped update); no thread waits or overwriting GPU-owned slots"
     let manualReview = "PENDING: white-wall stripe smoothness and visible tearing require device review; checksum is not visual sign-off"
-    let encoderScope = "ProRes hardware-required 4K sessions: create + ExpectedFrameRate + prepare + usingHardware; sustained encoding deferred to Batch 3"
+    let encoderScope = "iOS17.4+ ProRes hardware-required 4K sessions: create + ExpectedFrameRate + prepare + usingHardware; earlier iOS cannot verify hardware (usingHardware=false); sustained encoding deferred to Batch 3"
 }
 
 enum M0ReportStore {

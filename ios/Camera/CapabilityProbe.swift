@@ -157,10 +157,12 @@ enum CapabilityProbe {
             rateStatus = VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_ExpectedFrameRate,
                                              value: NSNumber(value: fps))
             prepareStatus = VTCompressionSessionPrepareToEncodeFrames(encoder)
-            var value: CFTypeRef?
-            queryStatus = VTSessionCopyProperty(encoder, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
-                                               allocator: kCFAllocatorDefault, valueOut: &value)
-            hardware = (value as? NSNumber)?.boolValue == true
+            if #available(iOS 17.4, *) {
+                var value: CFTypeRef?
+                queryStatus = VTSessionCopyProperty(encoder, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
+                                                   allocator: kCFAllocatorDefault, valueOut: &value)
+                hardware = queryStatus == noErr && (value as? NSNumber)?.boolValue == true
+            }
             VTCompressionSessionInvalidate(encoder)
         }
         return EncoderCapability(codec: name, fps: fps, width: 3840, height: 2160,

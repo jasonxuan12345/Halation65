@@ -140,7 +140,8 @@ final class M0Batch1Model: ObservableObject {
         let screen = (UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive }
             as? UIWindowScene)?.screen
         let report = M0Batch1Report(deviceModel: hardwareModel(), iOSVersion: UIDevice.current.systemVersion,
-            gitCommit: gitCommit, metalDevice: renderer.device.name, capability: capability,
+            gitCommit: gitCommit, metalDevice: renderer.device.name,
+            gpuFamily: appleGPUFamily(renderer.device), capability: capability,
             routes: Dictionary(uniqueKeysWithValues: capability.lenses.map { ($0.id, $0.supportedRoutes) }),
             edr: ["potentialHeadroom": Double(screen?.potentialEDRHeadroom ?? 1),
                   "currentHeadroom": Double(screen?.currentEDRHeadroom ?? 1)],
