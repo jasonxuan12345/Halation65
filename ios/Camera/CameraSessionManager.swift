@@ -1,43 +1,98 @@
 import AVFoundation
 
-final class CameraSessionManager {
+final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     enum SetupError: LocalizedError {
-        case rearWideCameraUnavailable
-        case inputRejected
-
+        case unavailableSelection, connectionRejected, pixelFormatRejected
         var errorDescription: String? {
             switch self {
-            case .rearWideCameraUnavailable: "找不到后置广角相机。"
-            case .inputRejected: "无法连接后置广角相机。"
+            case .unavailableSelection: "所选物理镜头 / 4K 帧率 / 底片档不可用。"
+            case .connectionRejected: "无法连接相机输入或视频输出。"
+            case .pixelFormatRejected: "当前格式不支持要求的 x420 / 420v 输出。"
             }
         }
     }
-
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "com.halation65.camera.session")
+    private let frames = DispatchQueue(label: "com.halation65.camera.frames", qos: .userInteractive)
+    private let output = AVCaptureVideoDataOutput()
+    // Assigned once before capture; delegate ownership stays in the harness.
+    var onFrame: ((CMSampleBuffer) -> Void)?
+    var onDrop: ((CMSampleBuffer) -> Void)?
 
-    func start() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+    func probe() async -> CapabilityReport {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: CapabilityProbe.run()) }
+        }
+    }
+
+    func start(selection: CaptureSelection) async throws -> [String: String] {
+        try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
-                    try self.configureAndStart()
-                    continuation.resume()
-                } catch {
-                    continuation.resume(throwing: error)
-                }
+                    let result = try self.configure(selection)
+                    if !self.session.isRunning { self.session.startRunning() }
+                    let stabilization = self.output.connection(with: .video)?.activeVideoStabilizationMode.rawValue
+                    continuation.resume(returning: result.merging([
+                        "activeStabilizationMode": stabilization.map(String.init) ?? "unavailable"
+                    ]) { _, new in new })
+                } catch { continuation.resume(throwing: error) }
             }
         }
     }
 
-    private func configureAndStart() throws {
-        if session.inputs.isEmpty {
-            guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
-                throw SetupError.rearWideCameraUnavailable
+    func stop() async {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                if self.session.isRunning { self.session.stopRunning() }
+                self.frames.sync {}
+                continuation.resume()
             }
-            let input = try AVCaptureDeviceInput(device: camera)
-            guard session.canAddInput(input) else { throw SetupError.inputRejected }
-            session.addInput(input)
         }
-        if !session.isRunning { session.startRunning() }
     }
+
+    private func configure(_ selection: CaptureSelection) throws -> [String: String] {
+        guard let device = CapabilityProbe.physicalDevices.first(where: { $0.uniqueID == selection.deviceID }),
+              device.formats.indices.contains(selection.formatIndex) else { throw SetupError.unavailableSelection }
+        let format = device.formats[selection.formatIndex]
+        guard format.supportedColorSpaces.contains(selection.tier.colorSpace) else {
+            throw SetupError.unavailableSelection
+        }
+        let input = try AVCaptureDeviceInput(device: device)
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        session.inputs.forEach { session.removeInput($0) }
+        session.outputs.forEach { session.removeOutput($0) }
+        session.automaticallyConfiguresCaptureDeviceForWideColor = false
+        guard session.canAddInput(input) else { throw SetupError.connectionRejected }
+        session.addInput(input)
+        guard session.canAddOutput(output) else { throw SetupError.connectionRejected }
+        session.addOutput(output)
+        session.sessionPreset = .inputPriority
+        try device.lockForConfiguration()
+        device.activeFormat = format
+        device.activeColorSpace = selection.tier.colorSpace
+        device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
+        device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
+        device.unlockForConfiguration()
+        guard output.availableVideoPixelFormatTypes.contains(selection.tier.pixelFormat) else {
+            throw SetupError.pixelFormatRejected
+        }
+        output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: selection.tier.pixelFormat,
+                                kCVPixelBufferMetalCompatibilityKey as String: true]
+        output.alwaysDiscardsLateVideoFrames = true
+        output.setSampleBufferDelegate(self, queue: frames)
+        if let connection = output.connection(with: .video), connection.isVideoStabilizationSupported,
+           format.isVideoStabilizationModeSupported(.standard) {
+            connection.preferredVideoStabilizationMode = .standard
+        }
+        return ["deviceID": device.uniqueID, "formatIndex": String(selection.formatIndex),
+                "tier": selection.tier.rawValue, "fps": String(selection.fps),
+                "pixelFormat": fourCC(selection.tier.pixelFormat),
+                "activeColorSpace": String(describing: device.activeColorSpace)]
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) { onFrame?(sampleBuffer) }
+    func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) { onDrop?(sampleBuffer) }
 }

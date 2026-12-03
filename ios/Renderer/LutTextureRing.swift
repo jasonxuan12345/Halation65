@@ -1,0 +1,83 @@
+import Metal
+import QuartzCore
+
+final class LutTextureRing {
+    struct Lease {
+        let slot: Int
+        let texture: MTLTexture
+        let generation: UInt32
+        let tier: CaptureTier
+        let checksum: UInt32
+    }
+    struct BakeResult {
+        let milliseconds: Double
+        let published: Bool
+        let contended: Bool
+        let status: Int
+    }
+    private let bridge = LutEngineBridge()
+    private final class Slot {
+        let texture: MTLTexture
+        var generation: UInt32 = 0
+        var tier: CaptureTier = .b
+        var checksum: UInt32 = 0
+        init(texture: MTLTexture) { self.texture = texture }
+    }
+    // Immutable array of separate objects avoids concurrent mutation of Swift Array
+    // storage/exclusivity. Metadata is accessed only while its slot is owned.
+    private let slots: [Slot]
+    private var sequence: UInt32 = 0
+    // Applies to in-flight command buffers, independently of LUT slot ownership.
+    let inFlight = DispatchSemaphore(value: 3)
+
+    init(device: MTLDevice) throws {
+        let descriptor = MTLTextureDescriptor()
+        descriptor.textureType = .type3D
+        descriptor.pixelFormat = .rgba16Float
+        descriptor.width = 33
+        descriptor.height = 33
+        descriptor.depth = 33
+        descriptor.storageMode = .shared
+        descriptor.usage = .shaderRead
+        slots = try (0..<3).map { slot in
+            guard let texture = device.makeTexture(descriptor: descriptor) else {
+                throw NSError(domain: "Halation65.LUT", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "无法分配 LUT 纹理槽"])
+            }
+            texture.label = "LUT slot \(slot)"
+            return Slot(texture: texture)
+        }
+    }
+
+    // Single producer queue only. No Data/NSData staging copy; upload the Bake payload.
+    func bake(tier: CaptureTier, whiteBalance: Float) -> BakeResult {
+        let slot = bridge.reserveWriteSlot()
+        guard slot >= 0 else {
+            return BakeResult(milliseconds: 0, published: false, contended: true, status: 0)
+        }
+        let start = CACurrentMediaTime()
+        let status = bridge.bakeSlot(slot, mode: tier.idtMode, whiteBalance: whiteBalance)
+        let milliseconds = (CACurrentMediaTime() - start) * 1000
+        guard status == 0 else {
+            bridge.cancelWrite()
+            return BakeResult(milliseconds: milliseconds, published: false, contended: false, status: status)
+        }
+        slots[slot].texture.replace(region: MTLRegionMake3D(0, 0, 0, 33, 33, 33),
+                               mipmapLevel: 0, slice: 0, withBytes: bridge.bytes(forSlot: slot),
+                               bytesPerRow: 264, bytesPerImage: 8712)
+        sequence &+= 1
+        slots[slot].generation = sequence
+        slots[slot].tier = tier
+        slots[slot].checksum = bridge.checksum(forSlot: slot)
+        bridge.publishSlot(slot)
+        return BakeResult(milliseconds: milliseconds, published: true, contended: false, status: 0)
+    }
+
+    func acquire() -> Lease? {
+        let slot = bridge.acquireReadSlot()
+        guard slot >= 0 else { return nil }
+        return Lease(slot: slot, texture: slots[slot].texture, generation: slots[slot].generation,
+                     tier: slots[slot].tier, checksum: slots[slot].checksum)
+    }
+    func release(_ lease: Lease) { bridge.releaseReadSlot(lease.slot) }
+}

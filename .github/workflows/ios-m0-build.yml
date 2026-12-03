@@ -6,12 +6,14 @@ on:
       - ios/**
       - core/color/**
       - tests/native_color_unit/**
+      - tests/ios_m0_ring/**
       - .github/workflows/ios-m0-build.yml
   pull_request:
     paths:
       - ios/**
       - core/color/**
       - tests/native_color_unit/**
+      - tests/ios_m0_ring/**
       - .github/workflows/ios-m0-build.yml
   workflow_dispatch:
 
@@ -39,6 +41,11 @@ jobs:
             -D CMAKE_OSX_ARCHITECTURES=arm64 \
             -D CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON
           cmake --build "$RUNNER_TEMP/native-color" --config Release --parallel
+      - name: Verify LUT ownership with delayed GPU readers
+        run: |
+          cmake -S tests/ios_m0_ring -B "$RUNNER_TEMP/m0-ring" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/m0-ring" --parallel
+          ctest --test-dir "$RUNNER_TEMP/m0-ring" --verbose --no-tests=error
       - name: Run CTest and print baker timings
         id: ctest
         shell: bash
@@ -70,12 +77,25 @@ jobs:
           brew install xcodegen
           xcodegen generate --spec ios/project.yml
       - name: Build the unsigned app
+        shell: bash
         run: |
+          set -o pipefail
           xcodebuild -project ios/Halation65M0.xcodeproj -scheme Halation65M0 \
             -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/halation65-build" \
             ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            GIT_COMMIT_HASH="$(git rev-parse HEAD)" build
+            GIT_COMMIT_HASH="$(git rev-parse HEAD)" build 2>&1 | tee "$RUNNER_TEMP/ios-m0-build.log"
+          if grep -E '(^|[[:space:]])warning:' "$RUNNER_TEMP/ios-m0-build.log"; then
+            echo 'Batch 1 requires zero build warnings.'
+            exit 1
+          fi
+      - name: Upload iOS build log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-m0-build-log
+          path: ${{ runner.temp }}/ios-m0-build.log
+          if-no-files-found: warn
       - name: Package the IPA
         run: |
           app="$RUNNER_TEMP/halation65-build/Build/Products/Release-iphoneos/Halation65M0.app"

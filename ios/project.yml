@@ -5,8 +5,12 @@ targets:
     platform: iOS
     deploymentTarget: "17.0"
     sources:
-      - App/M0Harness
+      - path: App/M0Harness
+        excludes:
+          - "*.md"
       - Camera
+      - Bridge
+      - Renderer
       - path: ../core/color
         excludes:
           - CMakeLists.txt
@@ -18,7 +22,10 @@ targets:
         ARCHS: arm64
         CLANG_CXX_LANGUAGE_STANDARD: "c++17"
         SWIFT_VERSION: "5.0"
-        SWIFT_OBJC_BRIDGING_HEADER: App/M0Harness/M0ColorSmoke.h
+        SWIFT_OBJC_BRIDGING_HEADER: Bridge/Halation65-Bridging-Header.h
+        GCC_TREAT_WARNINGS_AS_ERRORS: YES
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+        MTL_TREAT_WARNINGS_AS_ERRORS: YES
         HEADER_SEARCH_PATHS: "$(SRCROOT)/../core/color"
     info:
       path: App/M0Harness/Info.plist
