@@ -7,11 +7,32 @@ NS_ASSUME_NONNULL_BEGIN
 @interface MappedCameraFrame : NSObject
 @property(nonatomic, readonly) id<MTLTexture> luma;
 @property(nonatomic, readonly) id<MTLTexture> chroma;
-@property(nonatomic, readonly) NSDictionary<NSString *, id> *audit;
+@property(nonatomic, readonly) BOOL hasIOSurface;
+@property(nonatomic, readonly) uint32_t ioSurfaceID;
+@property(nonatomic, readonly) OSType pixelFormat;
+@property(nonatomic, readonly) BOOL chromaTopLeft;
+- (NSDictionary<NSString *, id> *)buildAuditDictionary;
+- (NSDictionary<NSString *, NSString *> *)buildAttachmentValues;
 @end
+
 @interface MetalPipelineBridge : NSObject
 - (nullable instancetype)initWithDevice:(id<MTLDevice>)device;
 - (nullable MappedCameraFrame *)mapPixelBuffer:(CVPixelBufferRef)buffer
+                                       error:(NSError **)error;
+- (nullable MappedCameraFrame *)mapPixelBuffer:(CVPixelBufferRef)buffer
+                                    writable:(BOOL)writable
+                                       error:(NSError **)error;
+- (void)flushCache;
+- (uint64_t)sampleGpuTimestamp;
+@end
+
+// Pool matching VideoToolbox 4K x420 / 420v encoding buffers for PoC 4 Pass 1 dual-output validation.
+@interface MockEncodeBufferPool : NSObject
+- (nullable instancetype)initWithWidth:(size_t)width
+                                height:(size_t)height
+                           pixelFormat:(OSType)pixelFormat
+                                 error:(NSError **)error;
+- (nullable MappedCameraFrame *)acquireFrame:(MetalPipelineBridge *)bridge
                                        error:(NSError **)error;
 @end
 NS_ASSUME_NONNULL_END

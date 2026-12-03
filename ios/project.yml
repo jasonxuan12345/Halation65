@@ -31,7 +31,13 @@ targets:
         GCC_TREAT_WARNINGS_AS_ERRORS: YES
         SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
         MTL_TREAT_WARNINGS_AS_ERRORS: YES
-        HEADER_SEARCH_PATHS: "$(SRCROOT)/../core/color"
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/../core/color"
+          - "$(SRCROOT)/Renderer/Shaders"
+      configs:
+        Release:
+          GCC_OPTIMIZATION_LEVEL: "3"
+          LLVM_LTO: YES_THIN
     info:
       path: App/M0Harness/Info.plist
       properties:
@@ -46,6 +52,8 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         GitCommitHash: "$(GIT_COMMIT_HASH)"
+        CxxOptimizationLevel: "$(GCC_OPTIMIZATION_LEVEL)"
+        LtoMode: "$(LLVM_LTO)"
 schemes:
   Halation65M0:
     build:

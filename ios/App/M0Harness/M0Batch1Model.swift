@@ -8,22 +8,33 @@ final class M0Batch1Model: ObservableObject {
     @Published var fps = 30
     @Published var tier: CaptureTier = .s
     @Published var forceTierBMock = false
-    @Published var stripes = false
+    @Published var workMode: PipelineWorkMode = .idle1080p
+    @Published var debugViewMode: DebugViewMode = .normal
+    @Published var diagnosticAuditsEnabled = true
+    @Published var opticalParams = OpticalControlParams.defaults(for: .s)
     @Published var strength: Float = 0
     @Published var busy = false
     @Published var sweeping = false
+    @Published var benchmarking = false
     @Published var ready = false
     @Published var status = "正在准备硬件探测…"
     @Published var telemetry = RenderTelemetry()
     @Published var lastStress: StressTelemetry?
+    @Published var lastBenchmark: GpuBenchmarkRun?
     @Published var renderer: M0ProbeRenderer?
+    @Published var thermalState = thermalStateString(ProcessInfo.processInfo.thermalState)
+
     let camera = CameraSessionManager()
-    let gitCommit = Bundle.main.object(forInfoDictionaryKey: "GitCommitHash") as! String
+    let gitCommit = Bundle.main.object(forInfoDictionaryKey: "GitCommitHash") as? String ?? "unknown"
+    let cxxOptimizationLevel = Bundle.main.object(forInfoDictionaryKey: "CxxOptimizationLevel") as? String ?? "unknown"
+    let ltoMode = Bundle.main.object(forInfoDictionaryKey: "LtoMode") as? String ?? "unknown"
+
     private var worker: M0LutStressRunner?
     private var selection: CaptureSelection?
     private var configuration: [String: String] = [:]
     private var history: [RouteEvidence] = []
     private var stressRuns: [StressTelemetry] = []
+    private var gpuBenchmarks: [GpuBenchmarkRun] = []
     private var screenshots: [ScreenshotEvidence] = []
     private var initialized = false
 
@@ -33,6 +44,7 @@ final class M0Batch1Model: ObservableObject {
                                                        forceTierBMock: forceTierBMock) }
     }
     var controlsMatchCapture: Bool { selection == candidate && ready }
+    var isRunningAction: Bool { busy || sweeping || benchmarking }
 
     func initialize() async {
         guard !initialized else { return }
@@ -59,14 +71,16 @@ final class M0Batch1Model: ObservableObject {
             }
             lensID = lens.id
             tier = initial.tier
+            opticalParams = OpticalControlParams.defaults(for: initial.tier)
             try await apply(initial)
         } catch { status = error.localizedDescription }
     }
 
     func applyControls() async {
-        guard let candidate, !busy, !sweeping else { return }
+        guard let candidate, !isRunningAction else { return }
         busy = true
         defer { busy = false }
+        opticalParams = OpticalControlParams.defaults(for: candidate.tier)
         do { try await apply(candidate) } catch { status = error.localizedDescription }
     }
 
@@ -76,58 +90,144 @@ final class M0Batch1Model: ObservableObject {
         await camera.stop()
         await renderer.drain()
         if let selection {
-            history.append(RouteEvidence(selection: selection, configuration: configuration,
-                render: await renderer.snapshot(), stressRuns: stressRuns))
+            history.append(RouteEvidence(
+                selection: selection,
+                configuration: configuration,
+                render: await renderer.snapshot(),
+                stressRuns: stressRuns,
+                gpuBenchmarks: gpuBenchmarks))
         }
         stressRuns = []
+        gpuBenchmarks = []
         lastStress = nil
+        lastBenchmark = nil
         let result = await worker.bake(tier: next.tier, strength: strength)
         guard result.published else {
             throw NSError(domain: "Halation65.LUT", code: result.status,
-                userInfo: [NSLocalizedDescriptionKey: "初始 LUT 烘焙或槽位发布失败"])
+                          userInfo: [NSLocalizedDescriptionKey: "初始 LUT 烘焙或槽位发布失败"])
         }
-        await renderer.configure(tier: next.tier, stripes: stripes)
+        await renderer.configure(
+            tier: next.tier,
+            workMode: workMode,
+            debugViewMode: debugViewMode,
+            diagnosticAuditsEnabled: diagnosticAuditsEnabled,
+            opticalParams: opticalParams)
         configuration = try await camera.start(selection: next)
         selection = next
         ready = true
-        status = "正在采集：\(next.tier.rawValue) · 4K\(next.fps)"
+        status = "正在采集：\(next.tier.rawValue) · 4K\(next.fps) · \(workMode.label)"
+    }
+
+    func syncOpticalControls() {
+        renderer?.updateControlState(
+            workMode: workMode,
+            debugViewMode: debugViewMode,
+            diagnosticAuditsEnabled: diagnosticAuditsEnabled,
+            opticalParams: opticalParams)
+    }
+
+    func resetOpticalDefaults() {
+        let activeTier = selection?.tier ?? tier
+        opticalParams = OpticalControlParams.defaults(for: activeTier)
+        syncOpticalControls()
     }
 
     func updateStrength() async {
-        guard ready, !sweeping, !busy, let selection, let worker else { return }
+        guard ready, !isRunningAction, let selection, let worker else { return }
         let result = await worker.bake(tier: selection.tier, strength: strength)
         if result.status != 0 { status = "LUT 烘焙失败：\(result.status)" }
     }
 
     func sweep() async {
-        guard ready, !sweeping, !busy, let selection, let worker, let renderer else { return }
+        guard ready, !isRunningAction, let selection, let worker, let renderer else { return }
         sweeping = true
-        status = "正在运行 10 秒 / 60Hz LUT 自动扫频…"
-        let baseline = await renderer.snapshot()
+        status = "正在运行 10 秒 / 60Hz LUT 自动扫频（窗口精确计时）…"
+        await renderer.beginWindow()
         var result = await worker.sweep(tier: selection.tier)
-        await renderer.drain()
-        result.renderBaseline = baseline
-        result.renderEnd = await renderer.snapshot()
+        let window = await renderer.endWindow()
+        result.window = window
+        result.renderBaseline = window.baselineSnapshot
+        result.renderEnd = window.endSnapshot
         stressRuns.append(result)
         lastStress = result
         sweeping = false
-        status = "压测完成：\(result.published) 次发布，P95 \(String(format: "%.3f", result.bakeMS.p95)) ms"
+        status = "压测完成：\(result.published) 次发布 · Bake P50 \(String(format: "%.3f", result.bakeMS.p50)) / P95 \(String(format: "%.3f", result.bakeMS.p95)) ms · 窗长 \(String(format: "%.2f", window.captureWindowSeconds))s"
         await updateStrength()
     }
 
+    func runGpuBenchmark(
+        mode: PipelineWorkMode,
+        diagnosticsEnabled: Bool,
+        durationSeconds: Int = 10,
+        label: String
+    ) async {
+        guard ready, !isRunningAction, let selection, let renderer else { return }
+        benchmarking = true
+        let prevMode = workMode
+        let prevDiag = diagnosticAuditsEnabled
+        let prevView = debugViewMode
+        workMode = mode
+        diagnosticAuditsEnabled = diagnosticsEnabled
+        if !diagnosticsEnabled && debugViewMode != .normal {
+            debugViewMode = .normal
+        }
+        syncOpticalControls()
+        status = "正在运行 \(label)（\(durationSeconds)s · 诊断\(diagnosticsEnabled ? "开" : "关")）…"
+        await renderer.beginWindow()
+        try? await Task.sleep(for: .seconds(durationSeconds))
+        let window = await renderer.endWindow()
+        workMode = prevMode
+        diagnosticAuditsEnabled = prevDiag
+        debugViewMode = prevView
+        syncOpticalControls()
+        let run = GpuBenchmarkRun(
+            label: label,
+            selection: selection,
+            workMode: mode,
+            diagnosticsEnabled: diagnosticsEnabled,
+            seriousThermal1Tap: opticalParams.seriousThermal1Tap,
+            calibration: opticalParams,
+            thermalState: thermalStateString(ProcessInfo.processInfo.thermalState),
+            window: window)
+        gpuBenchmarks.append(run)
+        lastBenchmark = run
+        benchmarking = false
+        let gpu = window.gpuTimings
+        status = "\(label) 完成：Total P50 \(String(format: "%.3f", gpu.totalGpuMS.p50)) / P95 \(String(format: "%.3f", gpu.totalGpuMS.p95)) ms · Pass0 \(String(format: "%.3f", gpu.pass0MS.p50)) · Pass1 \(String(format: "%.3f", gpu.pass1MS.p50)) · NaN \(window.pyramidAudit.nanCount)"
+    }
+
     func refreshTelemetry() async {
+        thermalState = thermalStateString(ProcessInfo.processInfo.thermalState)
         if let renderer { telemetry = await renderer.snapshot() }
     }
 
     func saveScreenshot() async {
-        guard ready, let renderer, let selection else { return }
-        stripes = true
+        guard ready, !isRunningAction, let renderer, let selection else { return }
         busy = true
         defer { busy = false }
+        let view = debugViewMode
+        let samplingNote: String
+        switch view {
+        case .stripes10Bit:
+            samplingNote = "nearest native luma texel; no linear interpolation; fract(Y_full*64); 1080x1920 PNG"
+        case .normal:
+            samplingNote = "Pass 2 1-Tap linear display output; 1080x1920 PNG"
+        case .pyr0A:
+            samplingNote = "Pass 0A 640x360 pyramid visualization (R=muY, G=mad4/4, B=hEnergy/4); 1080x1920 PNG"
+        case .pyr0CHalation:
+            samplingNote = "Pass 0C 160x90 wide halation heatmap; 1080x1920 PNG"
+        case .nanOverlay:
+            samplingNote = "NaN/Inf/Negative red overlay across Pyr0A/0B/0C and Preview1080p; 1080x1920 PNG"
+        case .mockEncodeReadback:
+            samplingNote = "Mock 4K encode Y/UV buffer readback (BT.709 video-range); 1080x1920 PNG"
+        }
         do {
-            let url = try await renderer.saveStripes()
-            screenshots.append(ScreenshotEvidence(filename: url.lastPathComponent, selection: selection,
-                sampling: "nearest native luma texel; no linear interpolation; fract(Y_full*64); 1080x1920 PNG",
+            let url = try await renderer.saveSnapshot(viewMode: view)
+            screenshots.append(ScreenshotEvidence(
+                filename: url.lastPathComponent,
+                selection: selection,
+                viewMode: view,
+                sampling: samplingNote,
                 timestamp: Date()))
             status = "已保存 \(url.lastPathComponent)"
         } catch { status = error.localizedDescription }
@@ -135,28 +235,46 @@ final class M0Batch1Model: ObservableObject {
 
     func exportReport() async {
         guard let renderer, let capability, let selection else { return }
-        let current = RouteEvidence(selection: selection, configuration: configuration,
-            render: await renderer.snapshot(), stressRuns: stressRuns)
+        let current = RouteEvidence(
+            selection: selection,
+            configuration: configuration,
+            render: await renderer.snapshot(),
+            stressRuns: stressRuns,
+            gpuBenchmarks: gpuBenchmarks)
         let screen = (UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive }
             as? UIWindowScene)?.screen
-        let report = M0Batch1Report(deviceModel: hardwareModel(), iOSVersion: UIDevice.current.systemVersion,
-            gitCommit: gitCommit, metalDevice: renderer.device.name,
-            gpuFamily: appleGPUFamily(renderer.device), capability: capability,
+        let report = M0Batch2Report(
+            deviceModel: hardwareModel(),
+            iOSVersion: UIDevice.current.systemVersion,
+            gitCommit: gitCommit,
+            buildConfig: BuildConfigurationAudit(cxxOptimizationLevel: cxxOptimizationLevel, ltoMode: ltoMode),
+            metalDevice: renderer.device.name,
+            gpuFamily: appleGPUFamily(renderer.device),
+            thermalState: thermalStateString(ProcessInfo.processInfo.thermalState),
+            quadShuffleSelfTest: renderer.quadShuffleSelfTest,
+            capability: capability,
             routes: Dictionary(uniqueKeysWithValues: capability.lenses.map { ($0.id, $0.supportedRoutes) }),
             edr: ["potentialHeadroom": Double(screen?.potentialEDRHeadroom ?? 1),
                   "currentHeadroom": Double(screen?.currentEDRHeadroom ?? 1)],
-            current: current, history: history, screenshots: screenshots)
+            currentCalibration: opticalParams,
+            current: current,
+            history: history,
+            screenshots: screenshots)
         do {
-            let url = try M0ReportStore.write(report, name: "m0_batch1_report.json")
+            let url = try M0ReportStore.write(report, name: "m0_batch2_report.json")
             status = "已保存 M0Reports/\(url.lastPathComponent)"
         } catch { status = "导出失败：\(error.localizedDescription)" }
     }
 
     func exportBatch0() {
         guard let renderer else { return }
-        let report = M0SmokeReport(deviceName: UIDevice.current.name, deviceModel: hardwareModel(),
-            iOSVersion: UIDevice.current.systemVersion, gitCommit: gitCommit,
-            metalDeviceName: renderer.device.name, gpuFamily: appleGPUFamily(renderer.device),
+        let report = M0SmokeReport(
+            deviceName: UIDevice.current.name,
+            deviceModel: hardwareModel(),
+            iOSVersion: UIDevice.current.systemVersion,
+            gitCommit: gitCommit,
+            metalDeviceName: renderer.device.name,
+            gpuFamily: appleGPUFamily(renderer.device),
             colorCoreBakeOK: M0CheckColorCoreBake())
         do {
             _ = try M0ReportStore.write(report, name: "m0_batch0_smoke.json")

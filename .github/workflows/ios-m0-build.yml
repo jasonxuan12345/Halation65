@@ -91,6 +91,8 @@ jobs:
             echo 'Batch 1 requires zero build warnings.'
             exit 1
           fi
+          grep -E 'lut_baker\.cpp' "$RUNNER_TEMP/ios-m0-build.log" | grep -q -- '-O3'
+          grep -E 'lut_baker\.cpp' "$RUNNER_TEMP/ios-m0-build.log" | grep -q -- '-flto=thin'
       - name: Upload iOS build log
         if: always()
         uses: actions/upload-artifact@v6
@@ -103,6 +105,8 @@ jobs:
           app="$RUNNER_TEMP/halation65-build/Build/Products/Release-iphoneos/Halation65M0.app"
           test "$(lipo -archs "$app/Halation65M0")" = arm64
           test "$(/usr/libexec/PlistBuddy -c 'Print :GitCommitHash' "$app/Info.plist")" = "$(git rev-parse HEAD)"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CxxOptimizationLevel' "$app/Info.plist")" = "3"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LtoMode' "$app/Info.plist")" = "YES_THIN"
           test ! -e "$app/_CodeSignature"
           test ! -e "$app/embedded.mobileprovision"
           mkdir -p "$RUNNER_TEMP/halation65-package/Payload"

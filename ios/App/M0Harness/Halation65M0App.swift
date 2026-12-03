@@ -3,69 +3,169 @@ import QuartzCore
 
 @main
 struct Halation65M0App: App {
-    var body: some Scene { WindowGroup { M0Batch1View() } }
+    var body: some Scene { WindowGroup { M0Batch2View() } }
 }
 
-private struct M0Batch1View: View {
+private struct M0Batch2View: View {
     @StateObject private var model = M0Batch1Model()
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("M0 · Batch 1").font(.title2.bold())
-                Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion)").font(.caption)
+                Text("M0 · Batch 2 (PoC 1–4)").font(.title2.bold())
+                Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
+                    .font(.caption)
                 Text("Git \(model.gitCommit)").font(.caption2.monospaced()).textSelection(.enabled)
+
                 if let renderer = model.renderer {
                     M0MetalPreview(renderer: renderer)
-                        .aspectRatio(9.0/16.0, contentMode: .fit)
+                        .aspectRatio(9.0 / 16.0, contentMode: .fit)
                         .frame(maxHeight: 340).frame(maxWidth: .infinity)
                         .background(.black)
                 }
+
                 Text(model.status).font(.footnote).textSelection(.enabled)
+
                 if let capability = model.capability {
-                    Picker("物理镜头", selection: $model.lensID) {
-                        ForEach(capability.lenses) { lens in
-                            Text("\(lens.name) · \(lens.position)").tag(lens.id)
+                    Group {
+                        Picker("物理镜头", selection: $model.lensID) {
+                            ForEach(capability.lenses) { lens in
+                                Text("\(lens.name) · \(lens.position)").tag(lens.id)
+                            }
                         }
+                        Picker("4K 帧率", selection: $model.fps) {
+                            ForEach([24, 30, 60], id: \.self) { Text("\($0) fps").tag($0) }
+                        }.pickerStyle(.segmented)
+                        Picker("底片档", selection: $model.tier) {
+                            ForEach(CaptureTier.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        Toggle("forceTierBMock · 强制 sRGB 8-bit", isOn: $model.forceTierBMock)
+                        Button(model.candidate == nil ? "此镜头 / 帧率 / 底片组合不支持" : "应用采集配置") {
+                            Task { await model.applyControls() }
+                        }
+                        .disabled(model.candidate == nil || model.isRunningAction)
+                        .buttonStyle(.borderedProminent)
                     }
-                    Picker("4K 帧率", selection: $model.fps) {
-                        ForEach([24, 30, 60], id: \.self) { Text("\($0) fps").tag($0) }
-                    }.pickerStyle(.segmented)
-                    Picker("底片档", selection: $model.tier) {
-                        ForEach(CaptureTier.allCases) { Text($0.rawValue).tag($0) }
+
+                    Divider()
+
+                    Group {
+                        Text("Batch 2 渲染工作模式 & 调试图层").font(.subheadline.bold())
+                        Picker("工作模式", selection: $model.workMode) {
+                            ForEach(PipelineWorkMode.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: model.workMode) { _, _ in model.syncOpticalControls() }
+
+                        Picker("调试视图", selection: $model.debugViewMode) {
+                            ForEach(DebugViewMode.allCases) { Text($0.label).tag($0) }
+                        }
+                        .onChange(of: model.debugViewMode) { _, _ in model.syncOpticalControls() }
+
+                        Toggle("开启逐帧诊断校验 (GPU 基准测试时建议关闭)", isOn: $model.diagnosticAuditsEnabled)
+                            .font(.caption)
+                            .onChange(of: model.diagnosticAuditsEnabled) { _, _ in model.syncOpticalControls() }
                     }
-                    Toggle("forceTierBMock · 强制 sRGB 8-bit", isOn: $model.forceTierBMock)
-                    Button(model.candidate == nil ? "此镜头 / 帧率 / 底片组合不支持" : "应用采集配置") {
-                        Task { await model.applyControls() }
+
+                    Divider()
+
+                    Group {
+                        Text("光学与相位实时标定滑块").font(.subheadline.bold())
+                        CalibrationSlider(title: "chromaOffsetScale", value: $model.opticalParams.chromaOffsetScale, range: 0...2)
+                            .onChange(of: model.opticalParams.chromaOffsetScale) { _, _ in model.syncOpticalControls() }
+                        CalibrationSlider(title: "previewGrainCompGain", value: $model.opticalParams.previewGrainCompGain, range: 0.8...2.0)
+                            .onChange(of: model.opticalParams.previewGrainCompGain) { _, _ in model.syncOpticalControls() }
+                        CalibrationSlider(title: "desharpStrength", value: $model.opticalParams.desharpStrength, range: 0...1)
+                            .onChange(of: model.opticalParams.desharpStrength) { _, _ in model.syncOpticalControls() }
+                        CalibrationSlider(title: "invLtmStrength", value: $model.opticalParams.invLtmStrength, range: 0...1)
+                            .onChange(of: model.opticalParams.invLtmStrength) { _, _ in model.syncOpticalControls() }
+                        CalibrationSlider(title: "halationStrength", value: $model.opticalParams.halationStrength, range: 0...1)
+                            .onChange(of: model.opticalParams.halationStrength) { _, _ in model.syncOpticalControls() }
+                        CalibrationSlider(title: "grainSigma", value: $model.opticalParams.grainSigma, range: 0...0.04)
+                            .onChange(of: model.opticalParams.grainSigma) { _, _ in model.syncOpticalControls() }
+                        CalibrationSlider(title: "vignetteStrength", value: $model.opticalParams.vignetteStrength, range: 0...0.6)
+                            .onChange(of: model.opticalParams.vignetteStrength) { _, _ in model.syncOpticalControls() }
+                        Toggle("模拟 .serious 1-Tap 退化", isOn: $model.opticalParams.seriousThermal1Tap)
+                            .font(.caption)
+                            .onChange(of: model.opticalParams.seriousThermal1Tap) { _, _ in model.syncOpticalControls() }
+                        Button("重置光学默认参数", action: model.resetOpticalDefaults)
+                            .font(.caption)
                     }
-                    .disabled(model.candidate == nil || model.busy || model.sweeping)
-                    .buttonStyle(.borderedProminent)
-                    Toggle("10-bit 验身条纹 fract(Y_full × 64)", isOn: $model.stripes)
-                        .onChange(of: model.stripes) { _, value in model.renderer?.setStripes(value) }
-                    Text("关闭条纹显示正常 LUT。白墙验身请使用 S/A 的 x420 档。")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text("LUT 高频滑块 · 白平衡 \(model.strength, specifier: "%.2f")")
-                        .font(.caption)
-                    Slider(value: $model.strength, in: -1...1)
-                        .disabled(model.busy || model.sweeping || !model.ready)
-                        .onChange(of: model.strength) { _, _ in Task { await model.updateStrength() } }
-                    Button(model.sweeping ? "60Hz 自动扫频运行中…" : "10 秒 / 60Hz LUT 自动扫频热切压测") {
-                        Task { await model.sweep() }
-                    }.disabled(!model.controlsMatchCapture || model.busy || model.sweeping)
+
+                    Divider()
+
+                    Group {
+                        Text("LUT 烘焙与 PoC 3–4 压测").font(.subheadline.bold())
+                        Text("LUT 高频滑块 · 白平衡 \(model.strength, specifier: "%.2f")")
+                            .font(.caption)
+                        Slider(value: $model.strength, in: -1...1)
+                            .disabled(model.isRunningAction || !model.ready)
+                            .onChange(of: model.strength) { _, _ in Task { await model.updateStrength() } }
+
+                        Button(model.sweeping ? "60Hz LUT 自动扫频运行中…" : "10s / 60Hz LUT 热切压测 (复测 -O3 Bake)") {
+                            Task { await model.sweep() }
+                        }.disabled(!model.controlsMatchCapture || model.isRunningAction)
+
+                        Button(model.benchmarking ? "GPU 基准跑测中…" : "PoC 3：10s 强光 NaN & 直方图校验 (REC DualOut + 诊断开)") {
+                            Task {
+                                await model.runGpuBenchmark(
+                                    mode: .recDualOut,
+                                    diagnosticsEnabled: true,
+                                    durationSeconds: 10,
+                                    label: "PoC3_Pyramid_NaN_Hist_Audit")
+                            }
+                        }.disabled(!model.controlsMatchCapture || model.isRunningAction)
+
+                        Button(model.benchmarking ? "GPU 基准跑测中…" : "PoC 4：10s 纯 GPU 耗时基准 (REC DualOut · 目标 <5.5ms)") {
+                            Task {
+                                await model.runGpuBenchmark(
+                                    mode: .recDualOut,
+                                    diagnosticsEnabled: false,
+                                    durationSeconds: 10,
+                                    label: "PoC4_REC_DualOut_PureGPU")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!model.controlsMatchCapture || model.isRunningAction)
+
+                        Button(model.benchmarking ? "GPU 基准跑测中…" : "PoC 4：10s IDLE 1080p 纯 GPU 基准") {
+                            Task {
+                                await model.runGpuBenchmark(
+                                    mode: .idle1080p,
+                                    diagnosticsEnabled: false,
+                                    durationSeconds: 10,
+                                    label: "PoC4_IDLE_1080p_PureGPU")
+                            }
+                        }.disabled(!model.controlsMatchCapture || model.isRunningAction)
+                    }
+
                     if let stress = model.lastStress {
-                        Text("烘焙 ms · P50 \(stress.bakeMS.p50, specifier: "%.3f") / P95 \(stress.bakeMS.p95, specifier: "%.3f") / max \(stress.bakeMS.max, specifier: "%.3f")\n发布 \(stress.published) · 槽竞争跳过 \(stress.slotContentionAttempts) · 烘焙错误 \(stress.bakeErrors)")
+                        Text("Bake ms · P50 \(stress.bakeMS.p50, specifier: "%.3f") / P95 \(stress.bakeMS.p95, specifier: "%.3f") / max \(stress.bakeMS.max, specifier: "%.3f")\n发布 \(stress.published) · 跳过 \(stress.slotContentionAttempts) · 窗内帧 \(stress.window?.completed ?? 0)/\(stress.window?.submitted ?? 0) · 尾排 \(stress.window?.drainTailSeconds ?? 0, specifier: "%.3f")s")
                             .font(.caption.monospaced())
                     }
-                    Text("帧 \(model.telemetry.rendered) · 丢帧 \(model.telemetry.droppedFrames) · GPU 校验 \(model.telemetry.checksumFrames)\n撕裂 \(model.telemetry.tearingErrors) · GPU 错误 \(model.telemetry.gpuErrors) · 映射错误 \(model.telemetry.mappingErrors)")
-                        .font(.caption.monospaced())
-                    Button("保存当前验身条纹 PNG") { Task { await model.saveScreenshot() } }
-                        .disabled(!model.ready || model.busy || model.sweeping)
-                    Button("导出 Batch 1 报告") { Task { await model.exportReport() } }
+
+                    if let bench = model.lastBenchmark {
+                        let g = bench.window.gpuTimings
+                        Text("[\(bench.label)]\nTotal ms P50 \(g.totalGpuMS.p50, specifier: "%.3f") / P95 \(g.totalGpuMS.p95, specifier: "%.3f") / max \(g.totalGpuMS.max, specifier: "%.3f")\nPass0 P50 \(g.pass0MS.p50, specifier: "%.3f") · Pass1 P50 \(g.pass1MS.p50, specifier: "%.3f") · Pass2 P50 \(g.pass2MS.p50, specifier: "%.3f")\n完成 \(bench.window.completed)/\(bench.window.submitted) · 采集丢帧 \(bench.window.captureDrops) · 在途丢帧 \(bench.window.inFlightDrops) · NaN/Inf \(bench.window.pyramidAudit.nanCount)/\(bench.window.pyramidAudit.infCount) · 编码越界 \(bench.window.mockEncodeAudit.rangeViolations)/LSB \(bench.window.mockEncodeAudit.lsbAlignmentViolations)")
+                            .font(.caption.monospaced())
+                    }
+
+                    Group {
+                        Text("实时遥测 · 帧 \(model.telemetry.rendered) · 丢帧 \(model.telemetry.droppedFrames) (采集 \(model.telemetry.captureDrops) / 在途 \(model.telemetry.inFlightDrops) / Drawable \(model.telemetry.noDrawableDrops))\nGPU Total \(model.telemetry.lastTotalGpuMS, specifier: "%.2f") ms (P0 \(model.telemetry.lastPass0MS, specifier: "%.2f") · P1 \(model.telemetry.lastPass1MS, specifier: "%.2f") · P2 \(model.telemetry.lastPass2MS, specifier: "%.2f"))\nNaN \(model.telemetry.pyramidAudit.nanCount) · Inf \(model.telemetry.pyramidAudit.infCount) · MaxHal \(model.telemetry.pyramidAudit.maxHalation, specifier: "%.2f") · 编码违例 \(model.telemetry.mockEncodeAudit.rangeViolations)/\(model.telemetry.mockEncodeAudit.lsbAlignmentViolations)\nHist Y_p99 \(model.telemetry.lastHistogram?.yP99 ?? 0, specifier: "%.3f") · px \(model.telemetry.lastHistogram?.totalPixels ?? 0) · 读耗时 \(model.telemetry.lastHistogram?.readbackMicroseconds ?? 0, specifier: "%.1f") µs")
+                            .font(.caption.monospaced())
+                    }
+
+                    Button("保存当前调试视图 PNG") { Task { await model.saveScreenshot() } }
+                        .disabled(!model.ready || model.isRunningAction)
+
+                    Button("导出 Batch 2 报告 (m0_batch2_report.json)") { Task { await model.exportReport() } }
                         .buttonStyle(.borderedProminent)
-                        .disabled(!model.ready || model.busy || model.sweeping)
+                        .disabled(!model.ready || model.isRunningAction)
+
                     Button("导出 Batch 0 自检测试文件", action: model.exportBatch0)
-                        .font(.caption).disabled(model.busy || model.sweeping)
-                    Text("文件 App → 我的 iPhone → Halation65 M0 → M0Reports\n切换各档后分别压测、截图，最后导出；报告保留本次启动的路线历史。")
+                        .font(.caption).disabled(model.isRunningAction)
+
+                    Text("文件 App → 我的 iPhone → Halation65 M0 → M0Reports")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -77,6 +177,19 @@ private struct M0Batch1View: View {
                 await model.refreshTelemetry()
                 try? await Task.sleep(for: .milliseconds(500))
             }
+        }
+    }
+}
+
+private struct CalibrationSlider: View {
+    let title: String
+    @Binding var value: Float
+    let range: ClosedRange<Float>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(title): \(value, specifier: "%.3f")").font(.caption2.monospaced())
+            Slider(value: $value, in: range)
         }
     }
 }

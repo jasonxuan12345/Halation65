@@ -8,65 +8,277 @@ import UIKit
 final class M0ProbeRenderer: @unchecked Sendable {
     let device: MTLDevice
     let ring: LutTextureRing
+    let quadShuffleSelfTest: QuadShuffleSelfTestResult
+
     private let commandQueue: MTLCommandQueue
     private let mapper: MetalPipelineBridge
+    private let pyramid: MicroPyramidResources
+    private let modulator = OpticalModulator()
+    private let mockPool10Bit: MockEncodeBufferPool
+    private let mockPool8Bit: MockEncodeBufferPool
+
     private let checksumPipeline: MTLComputePipelineState
-    private var pipelines: [Int: MTLRenderPipelineState] = [:]
+    private let auditPyramidPipeline: MTLComputePipelineState
+    private var pass0APipelines: [Int: MTLComputePipelineState] = [:]
+    private let pass0BPipeline: MTLComputePipelineState
+    private let pass0CPipeline: MTLComputePipelineState
+    private var pass1Pipelines: [Int: MTLComputePipelineState] = [:]
+    private var verifyMockEncodePipelines: [Int: MTLComputePipelineState] = [:]
+    private var pass2Pipelines: [Int: MTLRenderPipelineState] = [:]
+    private var pass2ScreenshotPipelines: [Int: MTLRenderPipelineState] = [:]
+
     private let queue = DispatchQueue(label: "com.halation65.m0.render", qos: .userInteractive)
     private var layer: CAMetalLayer?
     private var tier: CaptureTier = .b
-    private var stripes = false
+    private var workMode: PipelineWorkMode = .idle1080p
+    private var debugViewMode: DebugViewMode = .normal
+    private var diagnosticAuditsEnabled = true
+    private var opticalParams = OpticalControlParams.defaults(for: .b)
+
     private var telemetry = RenderTelemetry()
     private let checksums: [MTLBuffer]
+    private let pyramidAuditBuffers: [MTLBuffer]
+    private let mockAuditBuffers: [MTLBuffer]
     private var freeBuffers = [0, 1, 2]
+    private var activeInFlight = 0
     private var drainWaiters: [CheckedContinuation<Void, Never>] = []
     private var screenshot: ((Result<URL, Error>) -> Void)?
+    private var activeWindow: ActiveWindow?
+    private var nextWindowId: UInt64 = 1
+    private var frameSequenceId: UInt32 = 0
+    private var lastSubmittedHistSlot: Int?
+    private var lastSubmittedHistSeq: UInt32 = 0
+    private var routeAuditCaptured = false
+
+    private let counterBuffer: MTLCounterSampleBuffer?
+    private let calibrationStartWall: Double
+    private let calibrationStartGpu: UInt64
+    private var gpuSecondsPerTick: Double?
+
+    private final class ActiveWindow {
+        let id: UInt64
+        let startDate: Date
+        let startMediaTime: Double
+        var endDate: Date?
+        var endMediaTime: Double?
+        let baseline: RenderTelemetry
+        var submitted = 0
+        var completed = 0
+        var pendingSubmitted = 0
+        var captureDrops = 0
+        var inFlightDrops = 0
+        var noDrawableDrops = 0
+        var mappingErrors = 0
+        var formatErrors = 0
+        var gpuErrors = 0
+        var tearingErrors = 0
+        var checksumFrames = 0
+        var pass0Samples: [Double] = []
+        var pass1Samples: [Double] = []
+        var pass2Samples: [Double] = []
+        var totalGpuSamples: [Double] = []
+        var pyramidAudit = PyramidAuditSummary()
+        var mockEncodeAudit = MockEncodeAuditSummary()
+        var lastHistogram: HistogramSnapshot?
+        var endContinuation: CheckedContinuation<WindowTelemetry, Never>?
+
+        init(id: UInt64, startDate: Date, startMediaTime: Double, baseline: RenderTelemetry) {
+            self.id = id
+            self.startDate = startDate
+            self.startMediaTime = startMediaTime
+            self.baseline = baseline
+        }
+    }
 
     init() throws {
-        guard let device = MTLCreateSystemDefaultDevice(), let commands = device.makeCommandQueue(),
-              let mapper = MetalPipelineBridge(device: device), let library = device.makeDefaultLibrary(),
-              let vertex = library.makeFunction(name: "m0Vertex"),
-              let checksum = library.makeFunction(name: "m0LutChecksum") else {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let commands = device.makeCommandQueue(),
+              let mapper = MetalPipelineBridge(device: device),
+              let library = device.makeDefaultLibrary(),
+              let pass2Vertex = library.makeFunction(name: "pass2Vertex"),
+              let checksumFn = library.makeFunction(name: "m0LutChecksum"),
+              let pass0BFn = library.makeFunction(name: "pass0BDownsample"),
+              let pass0CFn = library.makeFunction(name: "pass0CHalationBlur"),
+              let auditPyrFn = library.makeFunction(name: "m0AuditPyramid"),
+              let quadTestFn = library.makeFunction(name: "m0QuadShuffleSelfTest") else {
             throw NSError(domain: "Halation65.Metal", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Metal 初始化失败"])
         }
         self.device = device
-        commandQueue = commands
+        self.commandQueue = commands
         self.mapper = mapper
-        ring = try LutTextureRing(device: device)
-        checksumPipeline = try device.makeComputePipelineState(function: checksum)
-        checksums = try (0..<3).map { _ in
-            guard let buffer = device.makeBuffer(length: 256 * 4, options: .storageModeShared) else {
+        self.ring = try LutTextureRing(device: device)
+        self.pyramid = try MicroPyramidResources(device: device)
+        self.mockPool10Bit = try MockEncodeBufferPool(
+            width: 3840, height: 2160,
+            pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+        self.mockPool8Bit = try MockEncodeBufferPool(
+            width: 3840, height: 2160,
+            pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+
+        self.checksumPipeline = try device.makeComputePipelineState(function: checksumFn)
+        self.pass0BPipeline = try device.makeComputePipelineState(function: pass0BFn)
+        self.pass0CPipeline = try device.makeComputePipelineState(function: pass0CFn)
+        self.auditPyramidPipeline = try device.makeComputePipelineState(function: auditPyrFn)
+
+        self.checksums = try (0..<3).map { _ in
+            guard let buf = device.makeBuffer(length: 256 * 4, options: .storageModeShared) else {
                 throw NSError(domain: "Halation65.Metal", code: 2)
             }
-            return buffer
+            return buf
         }
+        self.pyramidAuditBuffers = try (0..<3).map { _ in
+            guard let buf = device.makeBuffer(length: MemoryLayout<PyramidAuditResult>.stride, options: .storageModeShared) else {
+                throw NSError(domain: "Halation65.Metal", code: 3)
+            }
+            return buf
+        }
+        self.mockAuditBuffers = try (0..<3).map { _ in
+            guard let buf = device.makeBuffer(length: MemoryLayout<MockEncodeAuditResult>.stride, options: .storageModeShared) else {
+                throw NSError(domain: "Halation65.Metal", code: 4)
+            }
+            return buf
+        }
+
+        // Build static Pass 0A PSOs: (baseplateMode 0..2, enableHist false/true)
         for tier in CaptureTier.allCases {
-            for stripes in [false, true] {
+            for enableHist in [false, true] {
+                let values = MTLFunctionConstantValues()
+                var baseMode = UInt32(tier.idtMode)
+                var histFlag = enableHist
+                values.setConstantValue(&baseMode, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
+                values.setConstantValue(&histFlag, type: .bool, index: Int(kFC_EnableHistogram.rawValue))
+                let fn = try library.makeFunction(name: "pass0APyramidAndHist", constantValues: values)
+                pass0APipelines[tier.idtMode * 2 + (enableHist ? 1 : 0)] =
+                    try device.makeComputePipelineState(function: fn)
+            }
+        }
+
+        // Build static Pass 1 PSOs + Mock Encode Verification PSOs
+        for tier in CaptureTier.allCases {
+            let vValues = MTLFunctionConstantValues()
+            var vMode = UInt32(tier.idtMode)
+            vValues.setConstantValue(&vMode, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
+            let vFn = try library.makeFunction(name: "m0VerifyMockEncode", constantValues: vValues)
+            verifyMockEncodePipelines[tier.idtMode] = try device.makeComputePipelineState(function: vFn)
+
+            for mode in PipelineWorkMode.allCases {
                 for topLeft in [false, true] {
-                    let values = MTLFunctionConstantValues()
-                    var flags = [tier != .b, stripes, tier != .b, topLeft]
-                    for i in flags.indices {
-                        values.setConstantValue(&flags[i], type: .bool, index: i)
+                    for serious1Tap in [false, true] {
+                        let values = MTLFunctionConstantValues()
+                        var baseMode = UInt32(tier.idtMode)
+                        var work = UInt32(mode.rawValue)
+                        var tl = topLeft
+                        var s1 = serious1Tap
+                        values.setConstantValue(&baseMode, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
+                        values.setConstantValue(&work, type: .uint, index: Int(kFC_PipelineWorkMode.rawValue))
+                        values.setConstantValue(&tl, type: .bool, index: Int(kFC_ChromaSampleTopLeft.rawValue))
+                        values.setConstantValue(&s1, type: .bool, index: Int(kFC_SeriousThermal1Tap.rawValue))
+                        let fn = try library.makeFunction(name: "pass1MainOptical", constantValues: values)
+                        pass1Pipelines[Self.pass1Key(tier, mode, topLeft, serious1Tap)] =
+                            try device.makeComputePipelineState(function: fn)
                     }
-                    let fragment = try library.makeFunction(name: "m0Fragment", constantValues: values)
-                    let descriptor = MTLRenderPipelineDescriptor()
-                    descriptor.vertexFunction = vertex
-                    descriptor.fragmentFunction = fragment
-                    descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
-                    pipelines[Self.key(tier, stripes, topLeft)] = try device.makeRenderPipelineState(descriptor: descriptor)
                 }
             }
         }
+
+        // Build static Pass 2 PSOs (.bgr10a2Unorm for live display, .bgra8Unorm for PNG capture)
+        for tier in CaptureTier.allCases {
+            for enableDebug in [false, true] {
+                let values = MTLFunctionConstantValues()
+                var dbg = enableDebug
+                var baseMode = UInt32(tier.idtMode)
+                values.setConstantValue(&dbg, type: .bool, index: Int(kFC_EnableDebugView.rawValue))
+                values.setConstantValue(&baseMode, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
+                let fn = try library.makeFunction(name: "pass2Fragment", constantValues: values)
+                let desc = MTLRenderPipelineDescriptor()
+                desc.vertexFunction = pass2Vertex
+                desc.fragmentFunction = fn
+                desc.colorAttachments[0].pixelFormat = .bgr10a2Unorm
+                pass2Pipelines[tier.idtMode * 2 + (enableDebug ? 1 : 0)] =
+                    try device.makeRenderPipelineState(descriptor: desc)
+            }
+            let capValues = MTLFunctionConstantValues()
+            var capDbg = true
+            var capBase = UInt32(tier.idtMode)
+            capValues.setConstantValue(&capDbg, type: .bool, index: Int(kFC_EnableDebugView.rawValue))
+            capValues.setConstantValue(&capBase, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
+            let capFn = try library.makeFunction(name: "pass2Fragment", constantValues: capValues)
+            let capDesc = MTLRenderPipelineDescriptor()
+            capDesc.vertexFunction = pass2Vertex
+            capDesc.fragmentFunction = capFn
+            capDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
+            pass2ScreenshotPipelines[tier.idtMode] = try device.makeRenderPipelineState(descriptor: capDesc)
+        }
+
+        // Optional per-pass stage-boundary counter sampling
+        var resolvedCounterBuffer: MTLCounterSampleBuffer?
+        if device.supportsCounterSampling(.atStageBoundary),
+           let timestampSet = device.counterSets?.first(where: { $0.name == MTLCommonCounterSet.timestamp.rawValue }) {
+            let csDesc = MTLCounterSampleBufferDescriptor()
+            csDesc.counterSet = timestampSet
+            csDesc.storageMode = .shared
+            csDesc.sampleCount = 3 * 8
+            resolvedCounterBuffer = try? device.makeCounterSampleBuffer(descriptor: csDesc)
+        }
+        self.counterBuffer = resolvedCounterBuffer
+        self.telemetry.counterSamplingSupported = (resolvedCounterBuffer != nil)
+        self.calibrationStartWall = CACurrentMediaTime()
+        self.calibrationStartGpu = mapper.sampleGpuTimestamp()
+
+        let quadPipeline = try device.makeComputePipelineState(function: quadTestFn)
+        self.quadShuffleSelfTest = Self.runQuadShuffleSelfTest(
+            device: device, commandQueue: commands, pipeline: quadPipeline)
     }
 
-    private static func key(_ tier: CaptureTier, _ stripes: Bool, _ topLeft: Bool) -> Int {
-        tier.idtMode * 4 + (stripes ? 2 : 0) + (topLeft ? 1 : 0)
+    private static func pass1Key(
+        _ tier: CaptureTier,
+        _ mode: PipelineWorkMode,
+        _ topLeft: Bool,
+        _ serious1Tap: Bool
+    ) -> Int {
+        ((tier.idtMode * 3 + mode.rawValue) * 2 + (topLeft ? 1 : 0)) * 2 + (serious1Tap ? 1 : 0)
+    }
+
+    private static func runQuadShuffleSelfTest(
+        device: MTLDevice,
+        commandQueue: MTLCommandQueue,
+        pipeline: MTLComputePipelineState
+    ) -> QuadShuffleSelfTestResult {
+        guard let buf = device.makeBuffer(length: 64 * MemoryLayout<SIMD2<Float>>.stride, options: .storageModeShared),
+              let cmd = commandQueue.makeCommandBuffer(),
+              let enc = cmd.makeComputeCommandEncoder() else {
+            return QuadShuffleSelfTestResult(passed: false, quadsChecked: 0, maxError: .infinity)
+        }
+        enc.setComputePipelineState(pipeline)
+        enc.setBuffer(buf, offset: 0, index: 0)
+        enc.dispatchThreadgroups(MTLSize(width: 1, height: 1, depth: 1),
+                                 threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        enc.endEncoding()
+        cmd.commit()
+        cmd.waitUntilCompleted()
+        guard cmd.status == .completed else {
+            return QuadShuffleSelfTestResult(passed: false, quadsChecked: 0, maxError: .infinity)
+        }
+        let ptr = buf.contents().bindMemory(to: SIMD2<Float>.self, capacity: 64)
+        var maxErr: Float = 0
+        for qy in 0..<8 {
+            for qx in 0..<8 {
+                let x0 = Float(qx * 2)
+                let y0 = Float(qy * 2)
+                let expectedX = (3.0 * (x0 + 0.5)) + (5.0 * (y0 + 0.5))
+                let expectedY = (7.0 * (x0 + 0.5)) + 11.0
+                let actual = ptr[qy * 8 + qx]
+                let err = max(abs(actual.x - expectedX), abs(actual.y - expectedY))
+                if err > maxErr { maxErr = err }
+            }
+        }
+        return QuadShuffleSelfTestResult(passed: maxErr < 1e-4, quadsChecked: 64, maxError: maxErr)
     }
 
     func attach(_ layer: CAMetalLayer) {
         layer.device = device
-        layer.pixelFormat = .bgra8Unorm
+        layer.pixelFormat = .bgr10a2Unorm
         layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         layer.wantsExtendedDynamicRangeContent = false
         layer.framebufferOnly = false
@@ -76,34 +288,63 @@ final class M0ProbeRenderer: @unchecked Sendable {
         queue.async { self.layer = layer }
     }
 
-    func configure(tier: CaptureTier, stripes: Bool) async {
+    func configure(
+        tier: CaptureTier,
+        workMode: PipelineWorkMode,
+        debugViewMode: DebugViewMode,
+        diagnosticAuditsEnabled: Bool,
+        opticalParams: OpticalControlParams
+    ) async {
         await withCheckedContinuation { continuation in
             queue.async {
                 self.tier = tier
-                self.stripes = stripes
+                self.workMode = workMode
+                self.debugViewMode = debugViewMode
+                self.diagnosticAuditsEnabled = diagnosticAuditsEnabled
+                self.opticalParams = opticalParams
+                self.routeAuditCaptured = false
                 continuation.resume()
             }
         }
     }
 
-    func setStripes(_ value: Bool) { queue.async { self.stripes = value } }
+    func updateControlState(
+        workMode: PipelineWorkMode,
+        debugViewMode: DebugViewMode,
+        diagnosticAuditsEnabled: Bool,
+        opticalParams: OpticalControlParams
+    ) {
+        queue.async {
+            self.workMode = workMode
+            self.debugViewMode = debugViewMode
+            self.diagnosticAuditsEnabled = diagnosticAuditsEnabled
+            self.opticalParams = opticalParams
+        }
+    }
 
     func receive(_ sample: CMSampleBuffer) {
         guard ring.inFlight.wait(timeout: .now()) == .success else {
-            queue.async { self.telemetry.received += 1; self.telemetry.inFlightDrops += 1 }
+            queue.async {
+                self.telemetry.received += 1
+                self.telemetry.inFlightDrops += 1
+                self.activeWindow?.inFlightDrops += 1
+            }
             return
         }
         queue.async { self.render(sample) }
     }
 
     func dropped(_ sample: CMSampleBuffer) {
-        let attachments = CMCopyDictionaryOfAttachments(allocator: kCFAllocatorDefault,
-            target: sample, attachmentMode: kCMAttachmentMode_ShouldPropagate) as? [String: Any]
+        let attachments = CMCopyDictionaryOfAttachments(
+            allocator: kCFAllocatorDefault,
+            target: sample,
+            attachmentMode: kCMAttachmentMode_ShouldPropagate) as? [String: Any]
         let reason = attachments?[kCMSampleBufferAttachmentKey_DroppedFrameReason as String]
             .map { String(describing: $0) } ?? "unknown"
         queue.async {
             self.telemetry.captureDrops += 1
             self.telemetry.dropReasons[reason, default: 0] += 1
+            self.activeWindow?.captureDrops += 1
         }
     }
 
@@ -113,31 +354,116 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
     }
 
-    // Stop camera first when changing tier. Wait for callbacks AND lease recycling,
-    // rather than relying on ordering of different command-buffer completion blocks.
-    func drain() async {
+    func beginWindow() async {
         await withCheckedContinuation { continuation in
             queue.async {
-                if self.freeBuffers.count == 3 { continuation.resume() }
-                else { self.drainWaiters.append(continuation) }
+                let id = self.nextWindowId
+                self.nextWindowId += 1
+                self.activeWindow = ActiveWindow(
+                    id: id,
+                    startDate: Date(),
+                    startMediaTime: CACurrentMediaTime(),
+                    baseline: self.telemetry)
+                continuation.resume()
             }
         }
     }
 
-    func saveStripes() async throws -> URL {
+    func endWindow() async -> WindowTelemetry {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                let nowDate = Date()
+                let nowMedia = CACurrentMediaTime()
+                guard let window = self.activeWindow else {
+                    continuation.resume(returning: WindowTelemetry(
+                        windowId: 0, startTimestamp: nowDate, endTimestamp: nowDate,
+                        captureWindowSeconds: 0, drainTailSeconds: 0,
+                        submitted: 0, completed: 0, captureDrops: 0, inFlightDrops: 0,
+                        noDrawableDrops: 0, mappingErrors: 0, formatErrors: 0,
+                        gpuErrors: 0, tearingErrors: 0, checksumFrames: 0,
+                        gpuTimings: GpuTimingSummary(counterSamplingSupported: self.counterBuffer != nil),
+                        pyramidAudit: PyramidAuditSummary(),
+                        mockEncodeAudit: MockEncodeAuditSummary(),
+                        lastHistogram: nil,
+                        baselineSnapshot: self.telemetry,
+                        endSnapshot: self.telemetry))
+                    return
+                }
+                window.endDate = nowDate
+                window.endMediaTime = nowMedia
+                // Detach immediately so frames arriving after endWindow never enter this window.
+                self.activeWindow = nil
+                if window.pendingSubmitted == 0 {
+                    continuation.resume(returning: self.finalizeWindow(window))
+                } else {
+                    window.endContinuation = continuation
+                }
+            }
+        }
+    }
+
+    private func finalizeWindow(_ window: ActiveWindow) -> WindowTelemetry {
+        let endMedia = window.endMediaTime ?? CACurrentMediaTime()
+        let endDate = window.endDate ?? Date()
+        let captureSeconds = max(0, endMedia - window.startMediaTime)
+        let drainTail = max(0, CACurrentMediaTime() - endMedia)
+        return WindowTelemetry(
+            windowId: window.id,
+            startTimestamp: window.startDate,
+            endTimestamp: endDate,
+            captureWindowSeconds: captureSeconds,
+            drainTailSeconds: drainTail,
+            submitted: window.submitted,
+            completed: window.completed,
+            captureDrops: window.captureDrops,
+            inFlightDrops: window.inFlightDrops,
+            noDrawableDrops: window.noDrawableDrops,
+            mappingErrors: window.mappingErrors,
+            formatErrors: window.formatErrors,
+            gpuErrors: window.gpuErrors,
+            tearingErrors: window.tearingErrors,
+            checksumFrames: window.checksumFrames,
+            gpuTimings: GpuTimingSummary(
+                counterSamplingSupported: counterBuffer != nil,
+                pass0MS: TimingDistribution(window.pass0Samples),
+                pass1MS: TimingDistribution(window.pass1Samples),
+                pass2MS: TimingDistribution(window.pass2Samples),
+                totalGpuMS: TimingDistribution(window.totalGpuSamples)),
+            pyramidAudit: window.pyramidAudit,
+            mockEncodeAudit: window.mockEncodeAudit,
+            lastHistogram: window.lastHistogram,
+            baselineSnapshot: window.baseline,
+            endSnapshot: self.telemetry)
+    }
+
+    // Stop camera first when changing tier. Wait for callbacks AND lease recycling.
+    func drain() async {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                if self.freeBuffers.count == 3 && self.activeInFlight == 0 {
+                    self.mapper.flushCache()
+                    continuation.resume()
+                } else {
+                    self.drainWaiters.append(continuation)
+                }
+            }
+        }
+    }
+
+    func saveSnapshot(viewMode: DebugViewMode) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 guard self.screenshot == nil else {
                     continuation.resume(throwing: NSError(domain: "Halation65.Screenshot", code: 1))
                     return
                 }
-                self.stripes = true
+                self.debugViewMode = viewMode
                 self.screenshot = { continuation.resume(with: $0) }
-                // No indefinite UI wait when capture has stopped or the app is backgrounded.
                 self.queue.asyncAfter(deadline: .now() + 5) {
                     if let pending = self.screenshot {
                         self.screenshot = nil
-                        pending(.failure(NSError(domain: "Halation65.Screenshot", code: 2,
+                        pending(.failure(NSError(
+                            domain: "Halation65.Screenshot", code: 2,
                             userInfo: [NSLocalizedDescriptionKey: "5 秒内未收到可截图的相机帧"])))
                     }
                 }
@@ -145,135 +471,542 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
     }
 
+    private func updateGpuClockCalibrationIfNeeded() {
+        let nowWall = CACurrentMediaTime()
+        let dtWall = nowWall - calibrationStartWall
+        if dtWall >= 0.05 {
+            let nowGpu = mapper.sampleGpuTimestamp()
+            if nowGpu > calibrationStartGpu {
+                gpuSecondsPerTick = dtWall / Double(nowGpu - calibrationStartGpu)
+            }
+        }
+    }
+
     private func render(_ sample: CMSampleBuffer) {
+        let windowRef = activeWindow
         telemetry.received += 1
+
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sample) else {
-            telemetry.formatErrors += 1; ring.inFlight.signal(); return
+            telemetry.formatErrors += 1
+            windowRef?.formatErrors += 1
+            ring.inFlight.signal()
+            return
         }
         guard CVPixelBufferGetPixelFormatType(pixelBuffer) == tier.pixelFormat else {
-            telemetry.formatErrors += 1; ring.inFlight.signal(); return
+            telemetry.formatErrors += 1
+            windowRef?.formatErrors += 1
+            ring.inFlight.signal()
+            return
         }
         let mapped: MappedCameraFrame
-        do { mapped = try mapper.mapPixelBuffer(pixelBuffer) }
-        catch {
+        do {
+            mapped = try mapper.mapPixelBuffer(pixelBuffer)
+        } catch {
             telemetry.mappingErrors += 1
+            windowRef?.mappingErrors += 1
             if telemetry.errors.count < 20 { telemetry.errors.append(error.localizedDescription) }
-            ring.inFlight.signal(); return
+            ring.inFlight.signal()
+            return
         }
-        guard let lease = ring.acquire() else { ring.inFlight.signal(); return }
+        guard let lease = ring.acquire() else {
+            ring.inFlight.signal()
+            return
+        }
         guard lease.tier == tier else {
-            telemetry.formatErrors += 1; ring.release(lease); ring.inFlight.signal(); return
+            telemetry.formatErrors += 1
+            windowRef?.formatErrors += 1
+            ring.release(lease)
+            ring.inFlight.signal()
+            return
         }
-        guard let drawable = layer?.nextDrawable(), let command = commandQueue.makeCommandBuffer() else {
-            telemetry.noDrawableDrops += 1; ring.release(lease); ring.inFlight.signal(); return
+
+        let currentWorkMode = workMode
+        let needsDrawable = (currentWorkMode != .recNoPreviewWrite) || (screenshot != nil)
+        let drawable: CAMetalDrawable?
+        if needsDrawable {
+            guard let nextDrawable = layer?.nextDrawable() else {
+                telemetry.noDrawableDrops += 1
+                windowRef?.noDrawableDrops += 1
+                ring.release(lease)
+                ring.inFlight.signal()
+                return
+            }
+            drawable = nextDrawable
+        } else {
+            drawable = nil
         }
+
+        var mockOut: MappedCameraFrame?
+        if currentWorkMode != .idle1080p {
+            let pool = (tier == .b) ? mockPool8Bit : mockPool10Bit
+            do {
+                mockOut = try pool.acquireFrame(mapper)
+            } catch {
+                telemetry.mappingErrors += 1
+                windowRef?.mappingErrors += 1
+                if telemetry.errors.count < 20 { telemetry.errors.append(error.localizedDescription) }
+                ring.release(lease)
+                ring.inFlight.signal()
+                return
+            }
+        }
+
+        guard let command = commandQueue.makeCommandBuffer() else {
+            ring.release(lease)
+            ring.inFlight.signal()
+            return
+        }
+
+        if !routeAuditCaptured {
+            routeAuditCaptured = true
+            telemetry.lastAudit = mapped.buildAuditDictionary().mapValues { String(describing: $0) }
+            telemetry.attachmentValues = mapped.buildAttachmentValues()
+        }
+
         let bufferIndex = freeBuffers.removeLast()
-        let audit = mapped.audit
-        telemetry.lastAudit = audit.mapValues { String(describing: $0) }
-        let attachments = (CVBufferCopyAttachments(pixelBuffer, .shouldPropagate) as? [String: Any]) ?? [:]
-        telemetry.attachmentValues = attachments.mapValues { String(describing: $0) }
-        let topLeft = (attachments[kCVImageBufferChromaLocationTopFieldKey as String] as? String)
-            == (kCVImageBufferChromaLocation_TopLeft as String)
+        activeInFlight += 1
+        if activeInFlight > telemetry.inFlightHighWaterMark {
+            telemetry.inFlightHighWaterMark = activeInFlight
+        }
+
+        // Read the previously completed histogram ring slot (3-deep ring ensures zero GPU race)
+        if let completedHistSlot = lastSubmittedHistSlot, activeInFlight <= 2 {
+            let snap = pyramid.readHistogram(slot: completedHistSlot, frameSequenceId: lastSubmittedHistSeq)
+            telemetry.lastHistogram = snap
+            windowRef?.lastHistogram = snap
+            lastSubmittedHistSlot = nil
+        }
+
+        let seq = frameSequenceId
+        frameSequenceId &+= 1
+        let enableHist = (seq % 4u) == 0u
+        let histSlot = Int(seq % 3u)
+        if enableHist {
+            lastSubmittedHistSlot = histSlot
+            lastSubmittedHistSeq = seq
+        }
+
+        let currentDebugView = debugViewMode
+        let currentDiagnostics = diagnosticAuditsEnabled
+        let topLeft = mapped.chromaTopLeft
+        var uniforms = modulator.makeUniforms(
+            tier: tier,
+            topLeftChroma: topLeft,
+            params: opticalParams,
+            rotationQuadrants: 1,
+            histSlot: UInt32(histSlot),
+            frameSeq: seq,
+            debugViewMode: currentDebugView.rawValue)
+
         let pendingScreenshot = screenshot
         screenshot = nil
         var captureTexture: MTLTexture?
-        if pendingScreenshot != nil {
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
-                width: drawable.texture.width, height: drawable.texture.height, mipmapped: false)
-            descriptor.storageMode = .shared
-            descriptor.usage = [.renderTarget, .shaderRead]
-            captureTexture = device.makeTexture(descriptor: descriptor)
+        if pendingScreenshot != nil, let d = drawable {
+            let desc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .bgra8Unorm, width: d.texture.width, height: d.texture.height, mipmapped: false)
+            desc.storageMode = .shared
+            desc.usage = [.renderTarget, .shaderRead]
+            captureTexture = device.makeTexture(descriptor: desc)
         }
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = captureTexture ?? drawable.texture
-        pass.colorAttachments[0].loadAction = .dontCare
-        pass.colorAttachments[0].storeAction = .store
-        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass),
-              let pipeline = pipelines[Self.key(tier, stripes, topLeft)] else {
-            freeBuffers.append(bufferIndex); ring.release(lease); ring.inFlight.signal()
-            telemetry.gpuErrors += 1
-            pendingScreenshot?(.failure(NSError(domain: "Halation65.Render", code: 3)))
-            return
-        }
-        encoder.setRenderPipelineState(pipeline)
-        encoder.setFragmentTexture(mapped.luma, index: 0)
-        encoder.setFragmentTexture(mapped.chroma, index: 1)
-        encoder.setFragmentTexture(lease.texture, index: 2)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-        guard let compute = command.makeComputeCommandEncoder() else {
-            freeBuffers.append(bufferIndex); ring.release(lease); ring.inFlight.signal()
-            telemetry.gpuErrors += 1
-            pendingScreenshot?(.failure(NSError(domain: "Halation65.Render", code: 4)))
-            return
-        }
-        compute.setComputePipelineState(checksumPipeline)
-        compute.setTexture(lease.texture, index: 0)
-        compute.setBuffer(checksums[bufferIndex], offset: 0, index: 0)
-        compute.dispatchThreads(MTLSize(width: 256, height: 1, depth: 1),
-                                threadsPerThreadgroup: MTLSize(width: 64, height: 1, depth: 1))
-        compute.endEncoding()
-        if let captureTexture, let blit = command.makeBlitCommandEncoder() {
-            blit.copy(from: captureTexture, to: drawable.texture)
+
+        let counterBase = bufferIndex * 8
+        let hasCounters = (counterBuffer != nil)
+
+        // Zero histogram slot via GPU Blit before Pass 0A on histogram frames
+        if enableHist, let blit = command.makeBlitCommandEncoder() {
+            blit.fill(buffer: pyramid.histRingBuffers[histSlot],
+                      range: 0..<(MicroPyramidResources.histogramBins * MemoryLayout<UInt32>.stride),
+                      value: 0)
             blit.endEncoding()
         }
-        command.present(drawable)
+
+        // --- Pass 0A + 0B + 0C ---
+        let p0aDesc = MTLComputePassDescriptor()
+        if hasCounters {
+            p0aDesc.sampleBufferAttachments[0].sampleBuffer = counterBuffer
+            p0aDesc.sampleBufferAttachments[0].startOfEncoderSampleIndex = counterBase + 0
+            p0aDesc.sampleBufferAttachments[0].endOfEncoderSampleIndex = MTLCounterDontSample
+        }
+        guard let p0aPSO = pass0APipelines[tier.idtMode * 2 + (enableHist ? 1 : 0)],
+              let p0aEnc = command.makeComputeCommandEncoder(descriptor: p0aDesc) else {
+            abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
+            return
+        }
+        p0aEnc.setComputePipelineState(p0aPSO)
+        p0aEnc.setTexture(mapped.luma, index: 0)
+        p0aEnc.setTexture(pyramid.texPyr0A, index: 1)
+        p0aEnc.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
+        p0aEnc.setBuffer(pyramid.histRingBuffers[histSlot], offset: 0, index: 1)
+        p0aEnc.dispatchThreadgroups(MTLSize(width: 40, height: 23, depth: 1),
+                                    threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        p0aEnc.endEncoding()
+
+        guard let p0bEnc = command.makeComputeCommandEncoder() else {
+            abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
+            return
+        }
+        p0bEnc.setComputePipelineState(pass0BPipeline)
+        p0bEnc.setTexture(pyramid.texPyr0A, index: 0)
+        p0bEnc.setTexture(pyramid.texPyr0B, index: 1)
+        p0bEnc.dispatchThreadgroups(MTLSize(width: 20, height: 12, depth: 1),
+                                    threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        p0bEnc.endEncoding()
+
+        let p0cDesc = MTLComputePassDescriptor()
+        if hasCounters {
+            p0cDesc.sampleBufferAttachments[0].sampleBuffer = counterBuffer
+            p0cDesc.sampleBufferAttachments[0].startOfEncoderSampleIndex = MTLCounterDontSample
+            p0cDesc.sampleBufferAttachments[0].endOfEncoderSampleIndex = counterBase + 1
+        }
+        guard let p0cEnc = command.makeComputeCommandEncoder(descriptor: p0cDesc) else {
+            abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
+            return
+        }
+        p0cEnc.setComputePipelineState(pass0CPipeline)
+        p0cEnc.setTexture(pyramid.texPyr0B, index: 0)
+        p0cEnc.setTexture(pyramid.texPyr0C, index: 1)
+        p0cEnc.dispatchThreadgroups(MTLSize(width: 10, height: 6, depth: 1),
+                                    threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        p0cEnc.endEncoding()
+
+        // --- Pass 1: Spatial 3-band optical pipeline + LUT + IDLE / REC DualOut / NoPreviewWrite ---
+        let p1Desc = MTLComputePassDescriptor()
+        if hasCounters {
+            p1Desc.sampleBufferAttachments[0].sampleBuffer = counterBuffer
+            p1Desc.sampleBufferAttachments[0].startOfEncoderSampleIndex = counterBase + 2
+            p1Desc.sampleBufferAttachments[0].endOfEncoderSampleIndex = counterBase + 3
+        }
+        let p1Key = Self.pass1Key(tier, currentWorkMode, topLeft, opticalParams.seriousThermal1Tap)
+        guard let p1PSO = pass1Pipelines[p1Key],
+              let p1Enc = command.makeComputeCommandEncoder(descriptor: p1Desc) else {
+            abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
+            return
+        }
+        p1Enc.setComputePipelineState(p1PSO)
+        p1Enc.setTexture(mapped.luma, index: 0)
+        p1Enc.setTexture(mapped.chroma, index: 1)
+        p1Enc.setTexture(lease.texture, index: 2)
+        p1Enc.setTexture(pyramid.texPyr0B, index: 3)
+        p1Enc.setTexture(pyramid.texPyr0C, index: 4)
+        p1Enc.setTexture(pyramid.texBlueNoise, index: 5)
+        p1Enc.setTexture(pyramid.texPreview1080p, index: 6)
+        p1Enc.setTexture(mockOut?.luma, index: 7)
+        p1Enc.setTexture(mockOut?.chroma, index: 8)
+        p1Enc.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
+        if currentWorkMode == .idle1080p {
+            p1Enc.dispatchThreadgroups(MTLSize(width: 120, height: 68, depth: 1),
+                                       threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        } else {
+            p1Enc.dispatchThreadgroups(MTLSize(width: 240, height: 135, depth: 1),
+                                       threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        }
+        p1Enc.endEncoding()
+
+        // --- Pass 2: 1-Tap display (skipped in REC_NoPreviewWrite unless capturing PNG) ---
+        let useDebugPass2 = (currentDebugView != .normal)
+        if let drawable {
+            let p2Desc = MTLRenderPassDescriptor()
+            p2Desc.colorAttachments[0].texture = drawable.texture
+            p2Desc.colorAttachments[0].loadAction = .dontCare
+            p2Desc.colorAttachments[0].storeAction = .store
+            if hasCounters {
+                p2Desc.sampleBufferAttachments[0].sampleBuffer = counterBuffer
+                p2Desc.sampleBufferAttachments[0].startOfVertexSampleIndex = counterBase + 4
+                p2Desc.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample
+                p2Desc.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample
+                p2Desc.sampleBufferAttachments[0].endOfFragmentSampleIndex = counterBase + 5
+            }
+            guard let p2PSO = pass2Pipelines[tier.idtMode * 2 + (useDebugPass2 ? 1 : 0)],
+                  let p2Enc = command.makeRenderCommandEncoder(descriptor: p2Desc) else {
+                abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
+                return
+            }
+            encodePass2(
+                encoder: p2Enc, pipeline: p2PSO, mapped: mapped,
+                mockOut: mockOut, uniforms: &uniforms)
+            p2Enc.endEncoding()
+
+            if let captureTexture,
+               let capPSO = pass2ScreenshotPipelines[tier.idtMode] {
+                let capPass = MTLRenderPassDescriptor()
+                capPass.colorAttachments[0].texture = captureTexture
+                capPass.colorAttachments[0].loadAction = .dontCare
+                capPass.colorAttachments[0].storeAction = .store
+                if let capEnc = command.makeRenderCommandEncoder(descriptor: capPass) {
+                    encodePass2(
+                        encoder: capEnc, pipeline: capPSO, mapped: mapped,
+                        mockOut: mockOut, uniforms: &uniforms)
+                    capEnc.endEncoding()
+                }
+            }
+            command.present(drawable)
+        }
+
+        // --- Optional Diagnostic Audits (excluded during pure PoC 4 GPU benchmarking) ---
+        if currentDiagnostics {
+            memset(pyramidAuditBuffers[bufferIndex].contents(), 0, MemoryLayout<PyramidAuditResult>.stride)
+            memset(mockAuditBuffers[bufferIndex].contents(), 0, MemoryLayout<MockEncodeAuditResult>.stride)
+
+            if let diagEnc = command.makeComputeCommandEncoder() {
+                diagEnc.setComputePipelineState(checksumPipeline)
+                diagEnc.setTexture(lease.texture, index: 0)
+                diagEnc.setBuffer(checksums[bufferIndex], offset: 0, index: 0)
+                diagEnc.dispatchThreads(MTLSize(width: 256, height: 1, depth: 1),
+                                        threadsPerThreadgroup: MTLSize(width: 64, height: 1, depth: 1))
+
+                diagEnc.setComputePipelineState(auditPyramidPipeline)
+                diagEnc.setTexture(pyramid.texPyr0A, index: 0)
+                diagEnc.setTexture(pyramid.texPyr0B, index: 1)
+                diagEnc.setTexture(pyramid.texPyr0C, index: 2)
+                diagEnc.setBuffer(pyramidAuditBuffers[bufferIndex], offset: 0, index: 0)
+                diagEnc.dispatchThreads(MTLSize(width: 256, height: 1, depth: 1),
+                                        threadsPerThreadgroup: MTLSize(width: 64, height: 1, depth: 1))
+
+                if let mockOut, let verifyPSO = verifyMockEncodePipelines[tier.idtMode] {
+                    diagEnc.setComputePipelineState(verifyPSO)
+                    diagEnc.setTexture(mockOut.luma, index: 0)
+                    diagEnc.setTexture(mockOut.chroma, index: 1)
+                    diagEnc.setBuffer(mockAuditBuffers[bufferIndex], offset: 0, index: 0)
+                    diagEnc.dispatchThreads(MTLSize(width: 256, height: 1, depth: 1),
+                                            threadsPerThreadgroup: MTLSize(width: 64, height: 1, depth: 1))
+                }
+                diagEnc.endEncoding()
+            }
+        }
+
+        windowRef?.submitted += 1
+        windowRef?.pendingSubmitted += 1
+
+        let ranDiagnostics = currentDiagnostics
+        let hadDrawable = (drawable != nil)
+        let hadMockOut = (mockOut != nil)
         let capturedTexture = captureTexture
+
         command.addCompletedHandler { completed in
-            // Keep the buffer, IOSurface, CVMetalTexture wrappers and LUT lease alive here.
-            withExtendedLifetime(mapped) {
-                let partial = self.checksums[bufferIndex].contents().bindMemory(to: UInt32.self, capacity: 256)
-                let sum = (0..<256).reduce(UInt32(0)) { $0 &+ partial[$1] }
+            withExtendedLifetime((mapped, mockOut)) {
+                var lutChecksumSum: UInt32 = 0
+                var pyrAudit = PyramidAuditResult(nanCount: 0, infCount: 0, negCount: 0, maxHalationBits: 0)
+                var mockAudit = MockEncodeAuditResult(
+                    sampleCount: 0, rangeViolations: 0, lsbAlignmentViolations: 0, nonZeroLumaSamples: 0)
+                if ranDiagnostics {
+                    let partial = self.checksums[bufferIndex].contents().bindMemory(to: UInt32.self, capacity: 256)
+                    lutChecksumSum = (0..<256).reduce(UInt32(0)) { $0 &+ partial[$1] }
+                    pyrAudit = self.pyramidAuditBuffers[bufferIndex].contents()
+                        .bindMemory(to: PyramidAuditResult.self, capacity: 1).pointee
+                    if hadMockOut {
+                        mockAudit = self.mockAuditBuffers[bufferIndex].contents()
+                            .bindMemory(to: MockEncodeAuditResult.self, capacity: 1).pointee
+                    }
+                }
+
                 self.queue.async {
+                    self.updateGpuClockCalibrationIfNeeded()
+                    let totalCmdMS = max(0, (completed.gpuEndTime - completed.gpuStartTime) * 1000.0)
+                    var p0MS = 0.0
+                    var p1MS = 0.0
+                    var p2MS = 0.0
+                    if let cb = self.counterBuffer,
+                       let data = try? cb.resolveCounterRange(NSRange(location: counterBase, length: 6)) {
+                        data.withUnsafeBytes { raw in
+                            let stamps = raw.bindMemory(to: MTLCounterResultTimestamp.self)
+                            if stamps.count >= 6 {
+                                let t0 = stamps[0].timestamp
+                                let t1 = stamps[1].timestamp
+                                let t2 = stamps[2].timestamp
+                                let t3 = stamps[3].timestamp
+                                let t4 = stamps[4].timestamp
+                                let t5 = stamps[5].timestamp
+                                let err = UInt64.max
+                                let d0 = (t0 != err && t1 != err && t1 >= t0) ? Double(t1 - t0) : 0
+                                let d1 = (t2 != err && t3 != err && t3 >= t2) ? Double(t3 - t2) : 0
+                                let d2 = (hadDrawable && t4 != err && t5 != err && t5 >= t4) ? Double(t5 - t4) : 0
+                                if let secPerTick = self.gpuSecondsPerTick {
+                                    p0MS = d0 * secPerTick * 1000.0
+                                    p1MS = d1 * secPerTick * 1000.0
+                                    p2MS = d2 * secPerTick * 1000.0
+                                } else if !ranDiagnostics {
+                                    let tLast = (hadDrawable && t5 != err && t5 > t0) ? t5 : t3
+                                    if t0 != err && tLast != err && tLast > t0 {
+                                        let scale = totalCmdMS / Double(tLast - t0)
+                                        p0MS = d0 * scale
+                                        p1MS = d1 * scale
+                                        p2MS = d2 * scale
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if completed.status == .completed {
                         self.telemetry.rendered += 1
-                        self.telemetry.checksumFrames += 1
-                        if sum != lease.checksum { self.telemetry.tearingErrors += 1 }
                         self.telemetry.lastGeneration = lease.generation
+                        self.telemetry.lastPass0MS = p0MS
+                        self.telemetry.lastPass1MS = p1MS
+                        self.telemetry.lastPass2MS = p2MS
+                        self.telemetry.lastTotalGpuMS = totalCmdMS
+
+                        windowRef?.completed += 1
+                        windowRef?.pass0Samples.append(p0MS)
+                        windowRef?.pass1Samples.append(p1MS)
+                        windowRef?.pass2Samples.append(p2MS)
+                        windowRef?.totalGpuSamples.append(totalCmdMS)
+
+                        if ranDiagnostics {
+                            self.telemetry.checksumFrames += 1
+                            windowRef?.checksumFrames += 1
+                            if lutChecksumSum != lease.checksum {
+                                self.telemetry.tearingErrors += 1
+                                windowRef?.tearingErrors += 1
+                            }
+                            self.telemetry.pyramidAudit.auditedFrames += 1
+                            self.telemetry.pyramidAudit.nanCount += UInt64(pyrAudit.nanCount)
+                            self.telemetry.pyramidAudit.infCount += UInt64(pyrAudit.infCount)
+                            self.telemetry.pyramidAudit.negCount += UInt64(pyrAudit.negCount)
+                            let frameMaxHal = Float(bitPattern: pyrAudit.maxHalationBits)
+                            if frameMaxHal.isFinite && frameMaxHal > self.telemetry.pyramidAudit.maxHalation {
+                                self.telemetry.pyramidAudit.maxHalation = frameMaxHal
+                            }
+                            if let w = windowRef {
+                                w.pyramidAudit.auditedFrames += 1
+                                w.pyramidAudit.nanCount += UInt64(pyrAudit.nanCount)
+                                w.pyramidAudit.infCount += UInt64(pyrAudit.infCount)
+                                w.pyramidAudit.negCount += UInt64(pyrAudit.negCount)
+                                if frameMaxHal.isFinite && frameMaxHal > w.pyramidAudit.maxHalation {
+                                    w.pyramidAudit.maxHalation = frameMaxHal
+                                }
+                            }
+                            if hadMockOut {
+                                self.telemetry.mockEncodeAudit.auditedFrames += 1
+                                self.telemetry.mockEncodeAudit.samplesChecked += UInt64(mockAudit.sampleCount)
+                                self.telemetry.mockEncodeAudit.rangeViolations += UInt64(mockAudit.rangeViolations)
+                                self.telemetry.mockEncodeAudit.lsbAlignmentViolations += UInt64(mockAudit.lsbAlignmentViolations)
+                                if mockAudit.nonZeroLumaSamples > 0 {
+                                    self.telemetry.mockEncodeAudit.nonZeroLumaFrames += 1
+                                }
+                                if let w = windowRef {
+                                    w.mockEncodeAudit.auditedFrames += 1
+                                    w.mockEncodeAudit.samplesChecked += UInt64(mockAudit.sampleCount)
+                                    w.mockEncodeAudit.rangeViolations += UInt64(mockAudit.rangeViolations)
+                                    w.mockEncodeAudit.lsbAlignmentViolations += UInt64(mockAudit.lsbAlignmentViolations)
+                                    if mockAudit.nonZeroLumaSamples > 0 {
+                                        w.mockEncodeAudit.nonZeroLumaFrames += 1
+                                    }
+                                }
+                            }
+                        }
                     } else {
                         self.telemetry.gpuErrors += 1
+                        windowRef?.gpuErrors += 1
                         if self.telemetry.errors.count < 20 {
                             self.telemetry.errors.append(completed.error?.localizedDescription ?? "GPU command failed")
                         }
                     }
+
                     self.ring.release(lease)
                     self.freeBuffers.append(bufferIndex)
+                    self.activeInFlight -= 1
                     self.ring.inFlight.signal()
-                    if self.freeBuffers.count == 3 {
+
+                    if self.telemetry.rendered % 60 == 0 {
+                        self.mapper.flushCache()
+                    }
+                    if let w = windowRef {
+                        w.pendingSubmitted -= 1
+                        if w.pendingSubmitted == 0, let cont = w.endContinuation {
+                            w.endContinuation = nil
+                            cont.resume(returning: self.finalizeWindow(w))
+                        }
+                    }
+                    if self.freeBuffers.count == 3 && self.activeInFlight == 0 {
+                        self.mapper.flushCache()
                         self.drainWaiters.forEach { $0.resume() }
                         self.drainWaiters.removeAll()
                     }
                 }
             }
+
             if let pendingScreenshot {
                 do {
                     guard completed.status == .completed, let capturedTexture else {
                         throw NSError(domain: "Halation65.Screenshot", code: 3)
                     }
-                    pendingScreenshot(.success(try Self.writePNG(capturedTexture)))
-                } catch { pendingScreenshot(.failure(error)) }
+                    pendingScreenshot(.success(try Self.writePNG(capturedTexture, viewMode: currentDebugView)))
+                } catch {
+                    pendingScreenshot(.failure(error))
+                }
             }
         }
         command.commit()
     }
 
-    private static func writePNG(_ texture: MTLTexture) throws -> URL {
+    private func encodePass2(
+        encoder: MTLRenderCommandEncoder,
+        pipeline: MTLRenderPipelineState,
+        mapped: MappedCameraFrame,
+        mockOut: MappedCameraFrame?,
+        uniforms: inout FrameUniforms
+    ) {
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentTexture(pyramid.texPreview1080p, index: 0)
+        encoder.setFragmentTexture(mapped.luma, index: 1)
+        encoder.setFragmentTexture(pyramid.texPyr0A, index: 2)
+        encoder.setFragmentTexture(pyramid.texPyr0B, index: 3)
+        encoder.setFragmentTexture(pyramid.texPyr0C, index: 4)
+        encoder.setFragmentTexture(mockOut?.luma ?? mapped.luma, index: 5)
+        encoder.setFragmentTexture(mockOut?.chroma ?? mapped.chroma, index: 6)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+
+    private func abortFrame(
+        bufferIndex: Int,
+        lease: LutTextureRing.Lease,
+        pendingScreenshot: ((Result<URL, Error>) -> Void)?
+    ) {
+        freeBuffers.append(bufferIndex)
+        activeInFlight -= 1
+        ring.release(lease)
+        ring.inFlight.signal()
+        telemetry.gpuErrors += 1
+        activeWindow?.gpuErrors += 1
+        pendingScreenshot?(.failure(NSError(domain: "Halation65.Render", code: 3)))
+    }
+
+    private static func writePNG(_ texture: MTLTexture, viewMode: DebugViewMode) throws -> URL {
         let row = texture.width * 4
         var bytes = [UInt8](repeating: 0, count: row * texture.height)
         texture.getBytes(&bytes, bytesPerRow: row,
                          from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
         let data = Data(bytes) as CFData
-        guard let provider = CGDataProvider(data: data), let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let image = CGImage(width: texture.width, height: texture.height, bitsPerComponent: 8,
-                bitsPerPixel: 32, bytesPerRow: row, space: space,
-                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
-                    .union(.byteOrder32Little), provider: provider, decode: nil,
-                shouldInterpolate: false, intent: .defaultIntent),
+        guard let provider = CGDataProvider(data: data),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let image = CGImage(
+                  width: texture.width,
+                  height: texture.height,
+                  bitsPerComponent: 8,
+                  bitsPerPixel: 32,
+                  bytesPerRow: row,
+                  space: space,
+                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
+                      .union(.byteOrder32Little),
+                  provider: provider,
+                  decode: nil,
+                  shouldInterpolate: false,
+                  intent: .defaultIntent),
               let png = UIImage(cgImage: image).pngData() else {
             throw NSError(domain: "Halation65.Screenshot", code: 4)
         }
         let directory = try M0ReportStore.directory()
-        let url = directory.appendingPathComponent("m0_batch1_stripes_\(Int(Date().timeIntervalSince1970)).png")
+        let tag: String
+        switch viewMode {
+        case .stripes10Bit: tag = "stripes"
+        case .pyr0A: tag = "pyr0a"
+        case .pyr0CHalation: tag = "pyr0c"
+        case .nanOverlay: tag = "nan"
+        case .mockEncodeReadback: tag = "mockenc"
+        case .normal: tag = "normal"
+        }
+        let url = directory.appendingPathComponent("m0_batch2_\(tag)_\(Int(Date().timeIntervalSince1970)).png")
         try png.write(to: url, options: .atomic)
         return url
     }

@@ -4,6 +4,7 @@ import Metal
 struct ScreenshotEvidence: Codable {
     let filename: String
     let selection: CaptureSelection
+    let viewMode: DebugViewMode
     let sampling: String
     let timestamp: Date
 }
@@ -13,28 +14,37 @@ struct RouteEvidence: Codable {
     let configuration: [String: String]
     let render: RenderTelemetry
     let stressRuns: [StressTelemetry]
+    let gpuBenchmarks: [GpuBenchmarkRun]
 }
 
-struct M0Batch1Report: Encodable {
-    let schemaVersion = 1
-    let batch = 1
+struct BuildConfigurationAudit: Codable {
+    let cxxOptimizationLevel: String
+    let ltoMode: String
+}
+
+struct M0Batch2Report: Encodable {
+    let schemaVersion = 2
+    let batch = 2
     let timestamp = Date()
     let deviceModel: String
     let iOSVersion: String
     let gitCommit: String
+    let buildConfig: BuildConfigurationAudit
     let metalDevice: String
     let gpuFamily: String
+    let thermalState: String
+    let quadShuffleSelfTest: QuadShuffleSelfTestResult
     let capability: CapabilityReport
     let routes: [String: [CaptureSelection]]
     let routePolicy = "S AppleLog x420 -> A HLG x420 -> B explicit sRGB 420v; requested tier never silently falls back"
     let edr: [String: Double]
+    let currentCalibration: OpticalControlParams
     let current: RouteEvidence
     let history: [RouteEvidence]
     let screenshots: [ScreenshotEvidence]
-    let auditMethod = "All 35,937 RGBA16F nodes GPU checksum per completed frame vs CPU payload; GPU references released only at completion"
+    let auditMethod = "Window-bounded frame & GPU timestamp telemetry; Pass 0-2 production timings exclude trailing diagnostic kernels when diagnosticsEnabled=false"
     let slotContentionMeaning = "Nonblocking reserve failures (skipped update); no thread waits or overwriting GPU-owned slots"
-    let manualReview = "PENDING: white-wall stripe smoothness and visible tearing require device review; checksum is not visual sign-off"
-    let encoderScope = "iOS17.4+ ProRes hardware-required 4K sessions: create + ExpectedFrameRate + prepare + usingHardware; earlier iOS cannot verify hardware (usingHardware=false); sustained encoding deferred to Batch 3"
+    let scopeNote = "Covers Batch 1 follow-ups (M0-B1-01/02/03) + Batch 2 PoC 3-4 (3-level micro-pyramid, 15Hz 256-bin histogram, Pass 1 spatial 3-band + quad_shuffle_xor SLC dual-output, Pass 2 1-Tap display)"
 }
 
 enum M0ReportStore {
@@ -43,6 +53,7 @@ enum M0ReportStore {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
     }
+
     static func write<T: Encodable>(_ value: T, name: String) throws -> URL {
         let url = try directory().appendingPathComponent(name)
         let encoder = JSONEncoder()
@@ -76,6 +87,17 @@ func appleGPUFamily(_ gpu: MTLDevice) -> String {
     let families: [(MTLGPUFamily, String)] = [
         (.apple9, "Apple9"), (.apple8, "Apple8"), (.apple7, "Apple7"),
         (.apple6, "Apple6"), (.apple5, "Apple5"), (.apple4, "Apple4"),
-        (.apple3, "Apple3"), (.apple2, "Apple2"), (.apple1, "Apple1")]
+        (.apple3, "Apple3"), (.apple2, "Apple2"), (.apple1, "Apple1")
+    ]
     return families.first { gpu.supportsFamily($0.0) }?.1 ?? "Unknown"
+}
+
+func thermalStateString(_ state: ProcessInfo.ThermalState) -> String {
+    switch state {
+    case .nominal: return "nominal"
+    case .fair: return "fair"
+    case .serious: return "serious"
+    case .critical: return "critical"
+    @unknown default: return "unknown"
+    }
 }
