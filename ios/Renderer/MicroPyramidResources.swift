@@ -75,7 +75,7 @@ final class MicroPyramidResources {
                           userInfo: [NSLocalizedDescriptionKey: "无法创建蓝噪声纹理"])
         }
         noiseTex.label = "BlueNoise 64x64"
-        var noiseBytes = Self.generateTileableBlueNoise64x64()
+        let noiseBytes = Self.generateTileableBlueNoise64x64()
         noiseBytes.withUnsafeBytes { raw in
             noiseTex.replace(
                 region: MTLRegionMake2D(0, 0, 64, 64),

@@ -806,7 +806,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     var p1MS = 0.0
                     var p2MS = 0.0
                     if let cb = self.counterBuffer,
-                       let data = try? cb.resolveCounterRange(NSRange(location: counterBase, length: 6)) {
+                       let data = try? cb.resolveCounterRange(counterBase..<(counterBase + 6)) {
                         data.withUnsafeBytes { raw in
                             let stamps = raw.bindMemory(to: MTLCounterResultTimestamp.self)
                             if stamps.count >= 6 {
