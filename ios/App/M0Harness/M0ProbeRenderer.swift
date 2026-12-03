@@ -579,8 +579,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
         let seq = frameSequenceId
         frameSequenceId &+= 1
-        let enableHist = (seq % 4u) == 0u
-        let histSlot = Int(seq % 3u)
+        let enableHist = (seq % 4) == 0
+        let histSlot = Int(seq % 3)
         if enableHist {
             lastSubmittedHistSlot = histSlot
             lastSubmittedHistSeq = seq
