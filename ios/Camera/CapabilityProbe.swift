@@ -158,10 +158,13 @@ enum CapabilityProbe {
                                              value: NSNumber(value: fps))
             prepareStatus = VTCompressionSessionPrepareToEncodeFrames(encoder)
             if #available(iOS 17.4, *) {
-                var value: CFTypeRef?
+                // This C API has a void* out parameter. Use an unmanaged CF slot
+                // and consume its Copy ownership explicitly (no raw pointer to ARC storage).
+                var value: Unmanaged<CFTypeRef>?
                 queryStatus = VTSessionCopyProperty(encoder, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
                                                    allocator: kCFAllocatorDefault, valueOut: &value)
-                hardware = queryStatus == noErr && (value as? NSNumber)?.boolValue == true
+                let copiedValue = value?.takeRetainedValue()
+                hardware = queryStatus == noErr && (copiedValue as? NSNumber)?.boolValue == true
             }
             VTCompressionSessionInvalidate(encoder)
         }
