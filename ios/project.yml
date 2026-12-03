@@ -8,6 +8,7 @@ targets:
       # Xcode's automatic App Intents metadata extraction requires an explicit
       # framework dependency even when this probe app declares no custom intents.
       - sdk: AppIntents.framework
+      - sdk: IOSurface.framework
     sources:
       - path: App/M0Harness
         excludes:

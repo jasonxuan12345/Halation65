@@ -1,5 +1,5 @@
 #import "MetalPipelineBridge.h"
-#import <IOSurface/IOSurface.h>
+#import <IOSurface/IOSurfaceRef.h>
 
 @implementation MappedCameraFrame {
     CVPixelBufferRef _buffer;

@@ -146,6 +146,13 @@ add_test(NAME scene_referred_idt_folding COMMAND test_scene_referred_idt_folding
 add_test(NAME baker_seams COMMAND test_scene_referred_idt_folding --seams)
 
 add_executable(test_baker_perf test_baker_perf.cpp)
+
+# Explicit user waiver for GitHub's virtualized M1 (2026-12-03). Default stays strict.
+# Only wall-clock throughput is waived; Bake status and allocation checks still fail.
+option(M0_WAIVE_VIRTUALIZED_BAKER_TIMING "Record throughput without gating on a shared virtualized CI CPU" OFF)
+if(M0_WAIVE_VIRTUALIZED_BAKER_TIMING)
+    target_compile_definitions(test_baker_perf PRIVATE M0_VIRTUALIZED_TIMING_WAIVER)
+endif()
 target_link_libraries(test_baker_perf PRIVATE lut_color_engine)
 target_compile_definitions(test_baker_perf PRIVATE $<$<CONFIG:Release>:CHECK_BAKE_THROUGHPUT>)
 if(color_engine_lto)
