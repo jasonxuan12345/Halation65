@@ -1,7 +1,8 @@
 import Foundation
 import QuartzCore
 
-final class M0LutStressRunner {
+// All producer work (including timer handlers) is serialized by queue.
+final class M0LutStressRunner: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.halation65.m0.bake", qos: .userInitiated)
     private let ring: LutTextureRing
     init(ring: LutTextureRing) { self.ring = ring }

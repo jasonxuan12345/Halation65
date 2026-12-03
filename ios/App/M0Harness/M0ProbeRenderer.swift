@@ -3,7 +3,9 @@ import Metal
 import QuartzCore
 import UIKit
 
-final class M0ProbeRenderer {
+// Mutable rendering state is queue-confined. attach configures UIKit's layer on
+// main before publishing it to queue. LUT ownership crosses queues via atomic leases.
+final class M0ProbeRenderer: @unchecked Sendable {
     let device: MTLDevice
     let ring: LutTextureRing
     private let commandQueue: MTLCommandQueue

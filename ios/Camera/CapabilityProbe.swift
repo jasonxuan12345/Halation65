@@ -141,7 +141,10 @@ enum CapabilityProbe {
 
     private static func probeEncoder(name: String, codec: CMVideoCodecType, fps: Int) -> EncoderCapability {
         var encoder: VTCompressionSession?
-        let specification = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true] as CFDictionary
+        var specification: CFDictionary?
+        if #available(iOS 17.4, *) {
+            specification = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true] as CFDictionary
+        }
         let status = VTCompressionSessionCreate(allocator: kCFAllocatorDefault,
             width: 3840, height: 2160, codecType: codec, encoderSpecification: specification,
             imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil,
@@ -156,7 +159,7 @@ enum CapabilityProbe {
             prepareStatus = VTCompressionSessionPrepareToEncodeFrames(encoder)
             var value: CFTypeRef?
             queryStatus = VTSessionCopyProperty(encoder, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
-                                               allocator: kCFAllocatorDefault, propertyValueOut: &value)
+                                               allocator: kCFAllocatorDefault, valueOut: &value)
             hardware = (value as? NSNumber)?.boolValue == true
             VTCompressionSessionInvalidate(encoder)
         }

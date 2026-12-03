@@ -1,6 +1,8 @@
 import AVFoundation
 
-final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+// Session mutations are confined to queue; frame callbacks run only on frames.
+// Callback closures are installed once before the first session start.
+final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     enum SetupError: LocalizedError {
         case unavailableSelection, connectionRejected, pixelFormatRejected
         var errorDescription: String? {
