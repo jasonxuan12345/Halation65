@@ -91,8 +91,11 @@ jobs:
             echo 'Batch 1 requires zero build warnings.'
             exit 1
           fi
-          grep -E 'lut_baker\.cpp' "$RUNNER_TEMP/ios-m0-build.log" | grep -q -- '-O3'
-          grep -E 'lut_baker\.cpp' "$RUNNER_TEMP/ios-m0-build.log" | grep -q -- '-flto=thin'
+          resp=$(grep -E 'lut_baker\.cpp' "$RUNNER_TEMP/ios-m0-build.log" | sed -nE 's/.*@([^ ]*-common-args\.resp).*/\1/p' | head -n 1)
+          test -n "$resp" && test -f "$resp"
+          echo "lut_baker.cpp response file: $resp"
+          grep -q -- '-O3' "$resp"
+          grep -q -- '-flto=thin' "$resp"
       - name: Upload iOS build log
         if: always()
         uses: actions/upload-artifact@v6

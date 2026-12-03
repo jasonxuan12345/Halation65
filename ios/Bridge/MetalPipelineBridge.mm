@@ -226,16 +226,16 @@ static_assert(sizeof(MockEncodeAuditResult) == 16, "MockEncodeAuditResult size m
     }
     CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey,
                           kCVImageBufferColorPrimaries_ITU_R_709_2,
-                          kCMAttachmentMode_ShouldPropagate);
+                          kCVAttachmentMode_ShouldPropagate);
     CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey,
                           kCVImageBufferTransferFunction_ITU_R_709_2,
-                          kCMAttachmentMode_ShouldPropagate);
+                          kCVAttachmentMode_ShouldPropagate);
     CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey,
                           kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-                          kCMAttachmentMode_ShouldPropagate);
+                          kCVAttachmentMode_ShouldPropagate);
     CVBufferSetAttachment(buffer, kCVImageBufferChromaLocationTopFieldKey,
                           kCVImageBufferChromaLocation_Center,
-                          kCMAttachmentMode_ShouldPropagate);
+                          kCVAttachmentMode_ShouldPropagate);
     MappedCameraFrame *mapped = [bridge mapPixelBuffer:buffer writable:YES error:error];
     CVPixelBufferRelease(buffer);
     return mapped;
