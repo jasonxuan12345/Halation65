@@ -379,15 +379,17 @@ NaN. **落地 ADR-iOS-02 静态三模式 PSO 与 SLC 双输出**：
   - 颗粒 UV 严格锚定在片门物理归一化坐标 `uv_gate`（由 Q0.32 定点 R2​ 低差异序列每帧无周期平移），当 `grainSigma == 0.0` 时自动回退至 ±0.5 LSB 三角概率密度（TPDF）防断层微抖动。
 
 - **3. `quad_shuffle_xor` 寄存器内零拷贝直写 4K YUV + 1080p SLC 预览**：
+
+  - 输入 Y′CbCr → RGB 按采集格式的矩阵和量化范围解码。输出 RGB → Y′CbCr 按交付档选择矩阵和量化范围。常规 SDR（`1-1-1`）与兼容 SDR（`1-13-1`）固定使用 BT.709 非恒定亮度矩阵。将来增加 BT.2020 HDR 交付时，按输出格式独立静态特化。
   
   ```
   // Pass1MainOptical.metal (RECORDING 态核心写出段示意)
   // rgbClean 为四面体查表后纯净色彩，grainDelta 为当帧银盐颗粒增量
   half3 rgbMaster = saturate(rgbClean + grainDelta);
   
-  // 1. RGB -> 编码目标 YCbCr (BT.709 或 BT.2020 矩阵，由 kFC_BaseplateMode 静态选定)
-  half yNorm  = dot(rgbMaster, kLumaCoeffs);
-  half2 cbcrNorm = half2(dot(rgbMaster, kCbCoeffs), dot(rgbMaster, kCrCoeffs));
+  // 1. V1.0 的 SDR 编码固定使用 BT.709 矩阵
+  half yNorm  = dot(rgbMaster, kOut709LumaCoeffs);
+  half2 cbcrNorm = half2(dot(rgbMaster, kOut709CbCoeffs), dot(rgbMaster, kOut709CrCoeffs));
   
   // 写出 4K Luma Plane 0 (10-bit x420 MSB 左对齐映射 / 8-bit 420v 映射)
   half yLimited = yNorm * (56064.0h / 65535.0h) + (4096.0h / 65535.0h);
@@ -539,6 +541,8 @@ NaN. 在主力真机上同时跑通 **Tier S（Apple Log 10-bit）**、**Tier A�
     - **全管线单帧总 GPU 耗时稳定** <5.0 ms（远低于 60fps 的 16.67 ms 预算，SLC 缓存命中率 >90%）。
 
 - **门禁 3（光学质感与数学正确性实拍核验）**：
+
+  - **SDR 输出矩阵**：将固定灰、红、绿、蓝色块送入 Pass 1 的编码写出段，关闭颗粒和抖动，每个色块覆盖完整的 2×2 色度采样块。用 Apple Log 和 HLG 的采集配置分别写出常规 SDR `x420` 与兼容 SDR `420v`。在压缩前读取 Y/UV 码值，按各自位深和视频范围与独立的 BT.709 参考计算逐项比较，允许最多 1 个对应位深的码值误差。
   
   - **太阳/强光防 `NaN` 门禁**：对准正午烈日反光与夜间路灯，微金字塔 `<= 32.0h` 钳位生效，全画面 **0 处黑块/坏点**；`halationDampRate = 8.0` 下高光红晕自然柔和无“岩浆硬红边”；
   

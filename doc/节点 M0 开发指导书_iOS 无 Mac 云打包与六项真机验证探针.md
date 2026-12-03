@@ -92,6 +92,7 @@
 3. **静态无分支双输出管线（`ios/Renderer/Shaders/Pass1MainOptical.metal` + `Pass2Display1Tap.metal` + `ios/Renderer/MetalRenderer.swift`，PoC 4）**：
    - 使用 `MTLFunctionConstantValues` 编译静态无分支 PSO 家族（`IDLE_1080p` / `REC_DualOut` / `REC_NoPreviewWrite`、`TopLeft` vs `Center` Chroma 相位等）。
    - `REC_DualOut` 模式下，在 4K Compute Kernel 寄存器内通过 `quad_shuffle_xor` 同时写出 `4K x420` 编码缓冲与 `1080p bgr10a2Unorm` 预览纹理（颗粒项乘 `previewGrainCompGain`），`Pass 2` 统一走 `1-Tap linear` 上屏。
+   - 用同一帧关闭颗粒和抖动，在编码量化前比较红晕旁路与红晕强度为零时的线性化、回映路径。记录最大差值，误差须在对应采集档的参考往返精度内。锁定曝光和白平衡后，用 HLG 和 8-bit 档分别对拍霓虹或车尾灯、逆光人像和金属反光，检查红晕开关是否造成灯边硬切、色相断层或整幅亮度跳变。
 4. **无 Mac 核心黑匣子仪器（代替 Instruments / Metal 抓帧，必须精准实现）**：
    - **硬件 GPU 耗时统计**：利用 `MTLCommandBuffer.gpuStartTime` 与 `gpuEndTime` 分别统计 **Pass 0 / Pass 1 / Pass 2 / 全管线总 GPU 耗时** 的 P50 / P95 / P99 / max（ms），并在屏幕 HUD 实时刷新；
    - **可视化切图调试**：提供切换按钮：`正常画面` / `Pass 0 微金字塔` / `NaN/Inf 标红报警层（检测到任何非有限像素值全屏亮品红并累加 NaN 帧计数）`；
@@ -117,6 +118,7 @@
 2. **VT 预热池零拷贝直写与封装路由验证（`ios/Media/VideoEncoderSinkProtocol.swift` & `VTPrewarmEncoderSink.swift`，PoC 6）**：
    - 使用 `VTCompressionSessionPrepareToEncodeFrames` 预热编码池，Pass 1 直接渲染至编码池取出的 `CVPixelBuffer`（记录取帧 `IOSurfaceID` 与送编 `IOSurfaceID` 比对零隐式拷贝）；
    - 开录首帧强刷 IDR，通过 `VTSessionSetProperty` 前移注入 `colr`（10-bit HEVC Main10 写 `1-1-1`，8-bit 兼容档写 `1-13-1`）与 `tkhd` 方向矩阵，配合同会话音频双微队列对齐 PTS 写入 `.mov`；
+   - 用同一套数字灰阶和同一段肤色素材，比较现行 `1-1-1`、仅用于实验的回放补偿版 `1-1-1` 和 `1-13-1`。记录补偿版的实际输出曲线，并核对 iPhone 取景器、相册和目标社交平台上传转码后的暗部、中灰与肤色。用校准到 BT.1886（Gamma 2.4）的监看作基准，记录设备和播放环境。根据结果决定是否需要调整交付曲线。
    - 提供 ProRes 422 LT 录制测试开关，实测 Passthrough 与 `AVAssetWriterInput` 原生窄池两条路径的 `colr` / `clap` 透传兼容性。
 3. **数据与样片导出**：
    - 保存 `m0_batch3_report.json` 及三段 5~10 秒实录样片（`poc6_hevc10_111.mov`、`poc6_srgb8_1131.mov`、`poc6_prores422lt.mov`）至 `Documents/M0Reports/`。
@@ -135,7 +137,7 @@
 | :--- | :--- | :--- | :--- |
 | **Batch 0** | 下载 `Halation65M0-unsigned.ipa`，Windows 用 Sideloadly 装机，授权相机并确认后摄出图，点击导出。 | 1. Actions `m1-arm64-ctest-log`<br>2. `m0_batch0_smoke.json` | 1. M1 ARM64 CTest 全绿且性能达标<br>2. 真机预览正常出图、文件可导出 |
 | **Batch 1** | 切到 `fract(Y*64)` 对准**均匀渐变白墙**截图；执行「10 秒 LUT 自动扫频热切压测」；点击导出。 | 1. `m0_batch1_report.json`<br>2. 白墙验身条纹截图 PNG | 1. 物理镜头与 S/A/B 格式底牌完整<br>2. `x420` 16 级条纹平滑无截断、热切 0 撕裂 0 报错 |
-| **Batch 2** | 对准**强光灯丝/高光反光**切 NaN 标红层确认无红块；4K60 下反复切 `IDLE ↔ REC`，现场标定最清晰无彩边的 Chroma 相位与颗粒零跳变的 `kPreviewGrainCompGain`；点击导出。 | 1. `m0_batch2_report.json`<br>2. 主观观感备注（有无黑闪/颗粒或锐度跳变） | 1. 4K60 双输出全管线 GPU 总耗时 `< 5.5 ms`<br>2. NaN 计数为 0，Chroma 相位与颗粒补偿参数签字锁定 |
-| **Batch 3** | 跑完「100 次唤醒自动压测」+ 30 秒模拟 `.fair` 30Hz 监看 + 分别录制 HEVC 10-bit / 8-bit / ProRes 样片各 5~10 秒；从「文件」App 拷回电脑。 | 1. `m0_batch3_report.json`<br>2. 3 段 `.mov` 样片 | 1. 100 次唤醒 0 黑闪 0 崩溃，30Hz 监看 0 异常吞帧<br>2. `IOSurfaceID` 零拷贝核验通过；`ffprobe` 确认 `1-1-1` / `1-13-1` `colr`、`tkhd`、首帧 PTS 与 ProRes 最终路线 |
+| **Batch 2** | 对准**强光灯丝/高光反光**切 NaN 标红层确认无红块；4K60 下反复切 `IDLE ↔ REC`，现场标定最清晰无彩边的 Chroma 相位与颗粒零跳变的 `kPreviewGrainCompGain`。完成 §3.1 的红晕对照后导出。 | 1. `m0_batch2_report.json`<br>2. 观感备注、红晕零强度差值和对拍样片 | 1. 4K60 双输出全管线 GPU 总耗时 `< 5.5 ms`<br>2. NaN 计数为 0，Chroma 相位与颗粒补偿参数签字锁定<br>3. 红晕零强度误差在参考精度内，实拍无可见硬切、色相断层或整幅亮度跳变 |
+| **Batch 3** | 跑完「100 次唤醒自动压测」+ 30 秒模拟 `.fair` 30Hz 监看 + 分别录制 HEVC 10-bit / 8-bit / ProRes 样片各 5~10 秒；从「文件」App 拷回电脑。完成 §4.1 的跨端回放对照。 | 1. `m0_batch3_report.json`<br>2. 3 段 `.mov` 样片<br>3. 回放对照样片与记录 | 1. 100 次唤醒 0 黑闪 0 崩溃，30Hz 监看 0 异常吞帧<br>2. `IOSurfaceID` 零拷贝核验通过；`ffprobe` 确认 `1-1-1` / `1-13-1` `colr`、`tkhd`、首帧 PTS 与 ProRes 最终路线<br>3. 记录各端的灰阶和肤色差异，确认 SDR 交付曲线 |
 
 > **收口交付**：4 个 Batch 全部放行后，将 `m0_batch0~3_report.json` 关键结论与标定参数回填至 `ColorCalibrationConfig` / `FrameUniforms` 契约，正式解锁 **iOS M2 Metal 渲染**开发。
