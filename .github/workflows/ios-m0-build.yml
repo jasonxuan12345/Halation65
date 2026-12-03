@@ -21,7 +21,7 @@ permissions:
 jobs:
   m1-arm64-regression:
     name: M1 ARM64 regression
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v6
         with:
@@ -30,6 +30,7 @@ jobs:
         run: |
           xcodebuild -version
           uname -m
+          sysctl -n machdep.cpu.brand_string
           test "$(uname -m)" = arm64
       - name: Build native color tests (Release + LTO)
         run: |
@@ -54,7 +55,7 @@ jobs:
 
   ios-m0-package:
     name: iOS M0 unsigned IPA
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v6
         with:
@@ -94,3 +95,4 @@ jobs:
           path: ${{ runner.temp }}/Halation65M0-unsigned.ipa
           if-no-files-found: error
           compression-level: 0
+
