@@ -1,0 +1,274 @@
+{
+  "schemaVersion": 1,
+  "archivedDateLocal": "2026-12-03",
+  "timezone": "Asia/Shanghai",
+  "scope": "All Batch 1 and Batch 2 device evidence currently supplied for the 2026-12-03 nightly archive; Batch 0 raw smoke report was not supplied.",
+  "files": [
+    {
+      "path": "batch1/m0_batch1_report.json",
+      "bytes": 284885,
+      "sha256": "99f0ae3f093afd6145f54fb4f9c3d31cd542b912f4dad13a10fd1b54e12f21a0",
+      "kind": "raw-report"
+    },
+    {
+      "path": "batch1/m0_batch1_review.json",
+      "bytes": 25010,
+      "sha256": "a4dfa96e5ff6adf3649646d8fca1e6ed5611438082b50703b477d185b14b9f9d",
+      "kind": "review"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796300612.png",
+      "bytes": 1343540,
+      "sha256": "58f4ba067ef55f4a9152f3e53e0e62b08aec853d6a6338b46bba21a74b48f231",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796300944.png",
+      "bytes": 1290866,
+      "sha256": "45f2bc30f902fae3489db9576c9432a5d4ce5336f7e3e050d01ac4f34c9021b2",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301003.png",
+      "bytes": 2207627,
+      "sha256": "c7062a07655f27b0aac0f6ac7cb7850780c3d57ca8dbbc14dd3ebcae74ed37ed",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301030.png",
+      "bytes": 1346421,
+      "sha256": "5f30b6b8b8b969276df50d1a9beb5da660e0bc3c153c171775b88bffd0615835",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301061.png",
+      "bytes": 1299425,
+      "sha256": "b65e539ca566db942fbd3628ce18098394a57eec348ddf357c87ffbd4a715747",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301087.png",
+      "bytes": 1378377,
+      "sha256": "ecf21d8e2a2609db7a3cbfc64312923533ad2f18a83c1855cc9336e55f19464c",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301094.png",
+      "bytes": 2180497,
+      "sha256": "27bb2f0e4bf65cc8e83de51e4e1fd07b33d9a76d430aa45c80b008fd92815c95",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301114.png",
+      "bytes": 1345350,
+      "sha256": "039aae70ff3aaefd61406c1b2a47473072c908a417939899fd6ed2d71bafae31",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301141.png",
+      "bytes": 1310085,
+      "sha256": "dc759fee0fc9190b73083e5129c51ee13867b0141a1937280ce7192f417d8505",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301159.png",
+      "bytes": 2116969,
+      "sha256": "79e3c6fbf4aacd4d0619cc34f65c618b8417e261b4d3261bd49383dd4cb5d2e1",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301196.png",
+      "bytes": 1322465,
+      "sha256": "b73175fa5ad17ea72e6a4b17c19d724035999352a22d4152a371f5f3c57d690c",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301213.png",
+      "bytes": 1245710,
+      "sha256": "83c23865ab6dd6f6d1a3b3a79ca6da0bc2581b244fc097c3075d03632bda40b3",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301238.png",
+      "bytes": 2211489,
+      "sha256": "4497f098638c21452b631af3ed7eb451146e1d51734d337cb2cce588fd3d0b61",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301261.png",
+      "bytes": 2152486,
+      "sha256": "7bc246d15a25efab4e6cf2762effa233b4ad2827681d8db2ce152a6b82bceccc",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301274.png",
+      "bytes": 1298837,
+      "sha256": "d4bc16a31c463d2602f9f5693ef7be703526e7ab618cd8690df373b4d5db43b1",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301294.png",
+      "bytes": 1340875,
+      "sha256": "06e8975e6367920b6d291828a4516cef47fa18fa9a47c533afdfeb65c9c10d85",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301313.png",
+      "bytes": 2147978,
+      "sha256": "b9f5bbdd56b1d53a7419453479d0e4c315c17e8c3b8b9981707c5e9378c930e0",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301335.png",
+      "bytes": 1333402,
+      "sha256": "c88dae4fdc51ad89bd4328d787acd1d6e7f6a311ebf1c126630b069e4fac74ee",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301354.png",
+      "bytes": 1335879,
+      "sha256": "aa6bd1736ddec7e59992916b6470a9735c06e6f66f7c3e6fbdfbc7deacaa9049",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301372.png",
+      "bytes": 2178954,
+      "sha256": "867dd922493b0c37001147767efd607b7208a90639ba8d04e075091770c99452",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301394.png",
+      "bytes": 1360217,
+      "sha256": "a327a1979ec7feb71a644deb3179cf0afd3f61f2fe3edf0d4c79df9437731796",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301419.png",
+      "bytes": 1312981,
+      "sha256": "ab8a5d3ce68d01c59bc8092a484499c562914ef3750d44591ef7137e7e292e99",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301436.png",
+      "bytes": 2202224,
+      "sha256": "5fbcb92a84aa9971086fca466eb10788f8e95ca66092e8a2329cf83847ef0afa",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch1/m0_batch1_stripes_1796301455.png",
+      "bytes": 1380185,
+      "sha256": "2658693843e9352bf2fbfb366bebf43066c5882d21deed1f5e1565c600d5b53f",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch2/m0_batch2_mockenc_1796308065.png",
+      "bytes": 4238738,
+      "sha256": "975a41389cb43a9d9795782f4103b3009d6a54e6d0582815906819f3bc380414",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch2/m0_batch2_nan_1796307984.png",
+      "bytes": 2759323,
+      "sha256": "c24eab74da3e7cae17ac00bac77420c98941a512c8e2d49dd395dc060e42ab7e",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch2/m0_batch2_normal_1796307912.png",
+      "bytes": 3576190,
+      "sha256": "b56bcc363c928b93bec1e8dd2f47c779a318dae5ada3cafd9d69d7c876629ff8",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch2/m0_batch2_normal_1796308071.png",
+      "bytes": 2314335,
+      "sha256": "498a33d371ce541192ef7ccb256fc34db5a96c232d971da50694ea8470c660fd",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch2/m0_batch2_pyr0a_1796307961.png",
+      "bytes": 683749,
+      "sha256": "0ce52146a2407014f4401e816615febf1c1f8e646aeb7362d8da96beebc3ce46",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch2/m0_batch2_pyr0c_1796307975.png",
+      "bytes": 126525,
+      "sha256": "2025b6cfb5b366734b47d095eda9d00e8724a39ab78b588ac4057fed7da9d017",
+      "width": 1080,
+      "height": 1920,
+      "kind": "raw-png"
+    },
+    {
+      "path": "batch2/m0_batch2_report.json",
+      "bytes": 356367,
+      "sha256": "aba0fed164ed06fbb3605e193f5afd98ac4a8397aa242b1b59bbc94a8aaefc0e",
+      "kind": "raw-report"
+    },
+    {
+      "path": "batch2/m0_batch2_review.json",
+      "bytes": 20000,
+      "sha256": "30506f653024c2f2fd57bff0f1ae5e11409386aabb6b15b8ec22156bbc56b8b6",
+      "kind": "review"
+    }
+  ],
+  "fileCount": 34,
+  "totalBytes": 53027961
+}

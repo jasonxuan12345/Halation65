@@ -1,0 +1,3 @@
+# Preserve device exports and their SHA-256 across Windows/macOS checkouts.
+*.json -text
+*.png binary
