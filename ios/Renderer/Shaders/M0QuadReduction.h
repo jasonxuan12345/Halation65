@@ -1,7 +1,9 @@
 #pragma once
 
-constexpr uint kM0QuadTileWidth = 16;
-constexpr uint kM0QuadTilePixels = kM0QuadTileWidth * kM0QuadTileWidth;
+enum : uint {
+    kM0QuadTileWidth = 16,
+    kM0QuadTilePixels = kM0QuadTileWidth * kM0QuadTileWidth
+};
 
 inline uint m0QuadTileIndex(uint2 local) {
     return local.y * kM0QuadTileWidth + local.x;
