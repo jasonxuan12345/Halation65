@@ -1,10 +1,12 @@
 # Halation65 iOS 项目节点安排与分模块独立开发路线图
 
-**路线图 v1.1 · 2026-12-03**
+**路线图 v1.2 · 2026-12-04**
+
+阶段边界更新：按 DR-011，M0 以能力/接口/关键正确性及路线可行性摸底为目标；性能数值和精细标定移交正式工程阶段，不在 M0 优化至最终目标。Batch 2 基本摸底完成，Batch 3 开发中、待真机验证。原计划窗口与性能目标保留为后续参考。
 
 先完成 **M1 Step 5** 并冻结 C++ 色彩核心，再通过 Windows 编码、XcodeGen 与 GitHub Actions（Apple Silicon runner）云打包并在主力 iPhone 上完成 **iOS M0**。M0 六项真机验证通过后，开始 **iOS M2 Metal 渲染**。M2 的设计和指导书可以提前评审。
 
-当前 Step 1–4 已通过回归，Step 5 的烘焙器和测试已实现。12 月 2 日的 Windows 测试记录显示双 LUT 烘焙均值仍高于 1.2 ms。Apple Log 相机输入、iOS 工程和真机结果仍待完成。[Step 5 实测记录](../tests/native_color_unit/step5_seam_results.md) · [iOS 技术架构书](iOS原生_Real-Time_LUT_影像引擎技术架构书.md)
+当前色彩核心、Apple Log 输入和 iOS 验证工程已实现，Batch 0–2 已回传真机材料；烘焙及 GPU 性能优化尚待正式工程阶段完成。[Step 5 实测记录](../tests/native_color_unit/step5_seam_results.md) · [iOS 技术架构书](iOS原生_Real-Time_LUT_影像引擎技术架构书.md)
 
 ## 一、开发环境与节点顺序
 

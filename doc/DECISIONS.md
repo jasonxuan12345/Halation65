@@ -366,3 +366,20 @@ DR-003 初版通过阈值重投影激活了软膝，但后续独立专家评审�
 Windows x64 数值回归结果为 Debug 10/10、Release AVX2+LTO 10/10、ASan 10/10（含零堆分配与符号审计，三模式均 0 编译告警）。BT.1886 2.4 / 1/2.4 与 `cbrt` 采用对称 `[2/3, 4/3]` 指数-尾数查表 + 7 阶尾项 Estrin 无分支核，Release AVX2+LTO（i7-11850H 2.50 GHz）双 LUT 实测为常规档 Base 100% `1.448 ms`（P50 `1.196 ms`）、Base 70% `1.761 ms`（P50 `1.688 ms`）、兼容档 Base 70% `1.904 ms`（P50 `1.764 ms`）；PC 端防退化性能门禁已放宽为 `mean < 2.0 ms`。Apple Silicon ARM64 NEON 回归（含 `TableLookup8` 可选 `vqtbl2q_u8` 硬件加速核对）、实拍人像与 iPhone M0 取景验收待完成。
 
 [Apple 播放亮度说明](https://developer.apple.com/documentation/avfoundation/evaluating-an-app-s-video-color-using-light-measurement-instruments?language=objc)
+
+
+## DR-011 · M0 基本摸底边界与 Batch 2 结论（2026-12-04）
+
+状态：ADOPTED。决策人：项目负责人，本轮明确要求 M0 不承担完整性能优化。
+
+M0 用最小真机包确认能力、接口契约、关键正确性和路线可行性，并记录限制。`Bake <1.2 ms`、M0 GPU `<5.5 ms`、M2 GPU `<5.0 ms` 保留为后续优化/工程验收目标；前两项不再阻塞 M0 继续推进。零动态分配和数值正确性不因此豁免；崩溃、资源所有权错误、格式/标签错误和破坏数据的错误仍需处理。
+
+Batch 2 按此边界记为 `BASELINE_COMPLETE_WITH_FOLLOWUPS`，可进入 Batch 3，不代表性能、最终画质或 M0 整体通过。被测提交 `4fdf52c`，证据见 [第二轮](../tests/m0/batch2_2nd/m0_batch2_review.json) 和 [补测](../tests/m0/batch2_2nd_supplement/m0_batch2_review.json)。历史 Review 保留当时的门禁和结论，阶段调整不回写测量结果。
+
+- 原 `quad_shuffle_xor` 将 SIMD quad 等同空间 2×2 邻域的假设不成立；原始诊断仍为 maxError=7。生产归约改为按二维坐标访问 threadgroup 邻域，64 组修正归约误差为 0；S x420 / B 420v 各 256 组输出的 UV/预览误差和低位对齐违例均为 0。后续不得依赖未验证的 lane 到像素映射。
+- 诊断开启的 S/A/B 4K60 热切共校验 1756 帧，每个窗口 checksumFrames 与 completed/submitted 相等，撕裂/GPU/映射/格式/烘焙错误均为 0。独立 PoC 3 校验 603 帧，NaN/Inf/负值均为 0，最大红晕 1.90625<=32；编码缓冲 154368 样本无量程或对齐违例；直方图 230400 像素，最后回读约 1.58 us。
+- 性能实测不改写为达标：第二轮纯 GPU S/A/B P50 为 7.026/11.168/6.875 ms；补测 Bake P50 为 2.772/4.821/4.627 ms。逐 Pass 计时归属、GPU/CPU 性能、在途丢帧和槽位竞争交给 M1/M2 工程优化。
+- 诊断开销与生产负载分开记录。未运行 checksum 时 tearingErrors=0 不构成完整性证据。跳过 LUT 更新与采集/在途丢帧分别统计。
+- HLG/8-bit 锁曝光对照、红晕零强度参考、色度/颗粒最终签字交给 M2/M4 标定；Batch 3 仍需验证真实编码、MOV 标签、方向、音画时间戳及基本睡眠/热控可行性。Mock 编码缓冲不能替代真实文件证据。
+
+关联：TRACKING_LIST.md 的 M0 待办、[M0 验证记录](M0真机验证记录.md)、Batch 3 真机操作说明。
