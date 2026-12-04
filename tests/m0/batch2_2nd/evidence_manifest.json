@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "archivedDateLocal": "2026-12-04",
+  "timezone": "Asia/Shanghai",
+  "scope": "Original raw report and five PNGs from Batch 2 second device test; generated review is excluded from this raw-evidence manifest.",
+  "files": [
+    {
+      "path": "m0_batch2_mockenc_1796384763.png",
+      "bytes": 3515049,
+      "sha256": "be289aecf83a0cc26a82e12be10c1b946780eaab612ce778afa2b12990a8c137",
+      "kind": "raw-png",
+      "width": 1080,
+      "height": 1920
+    },
+    {
+      "path": "m0_batch2_nan_1796384757.png",
+      "bytes": 2700807,
+      "sha256": "bc8ae6e31bd59255fbb531f8c712d8094777e92ad52c28598ea2a7f44d56018d",
+      "kind": "raw-png",
+      "width": 1080,
+      "height": 1920
+    },
+    {
+      "path": "m0_batch2_normal_1796384734.png",
+      "bytes": 3568513,
+      "sha256": "5b99ccc6acbfdd4fde2281c0f4571ef5a9805f9f494bc1993a006df0c55257b6",
+      "kind": "raw-png",
+      "width": 1080,
+      "height": 1920
+    },
+    {
+      "path": "m0_batch2_pyr0a_1796384744.png",
+      "bytes": 706350,
+      "sha256": "a9c5fa52162b57d33031de6716f52bb7282864e364e1a2fbc13bfada563ca709",
+      "kind": "raw-png",
+      "width": 1080,
+      "height": 1920
+    },
+    {
+      "path": "m0_batch2_pyr0c_1796384751.png",
+      "bytes": 82735,
+      "sha256": "394d72be3a22e71839f235dfc56157baf1c6f7779e3c238e5140e07fafc62383",
+      "kind": "raw-png",
+      "width": 1080,
+      "height": 1920
+    },
+    {
+      "path": "m0_batch2_report.json",
+      "bytes": 442664,
+      "sha256": "4fd0a7512912e176572090d5f010c2f1572ca1c9e986a33eb76284a8f6e53afa",
+      "kind": "raw-report"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "archivedDateLocal": "2026-12-04",
+  "timezone": "Asia/Shanghai",
+  "scope": "Original supplementary device report; generated review excluded.",
+  "files": [
+    {
+      "path": "m0_batch2_report.json",
+      "bytes": 326283,
+      "sha256": "f097480c312f14797c91aa606d4bcbf570a4c15ad67d2b5d23c44555118ff42e",
+      "kind": "raw-report"
+    }
+  ]
+}

@@ -1,0 +1,661 @@
+{
+  "reviewDateLocal": "2026-12-04",
+  "timezone": "Asia/Shanghai",
+  "sourceReport": "m0_batch2_report.json",
+  "sourceReportSHA256": "4fd0a7512912e176572090d5f010c2f1572ca1c9e986a33eb76284a8f6e53afa",
+  "testedCommit": "4fdf52ceba12d3d7c8e3b336d2b24869371dad80",
+  "reportTimestamp": "2026-12-04T11:46:30Z",
+  "verdict": "NOT_RELEASED",
+  "scope": "Second device-evidence review. Corrected 2x2 reduction and synthetic output readback pass; performance and evidence completeness still block Batch 2 release. No app code changed by this review.",
+  "buildConfig": {
+    "cxxOptimizationLevel": "3",
+    "ltoMode": "YES_THIN"
+  },
+  "quadValidation": {
+    "corrected": {
+      "maxError": 0,
+      "passed": true,
+      "quadsChecked": 64
+    },
+    "original": {
+      "maxError": 7,
+      "passed": false,
+      "quadsChecked": 64
+    },
+    "outputs": [
+      {
+        "blocksChecked": 256,
+        "format": "S x420",
+        "lsbAlignmentViolations": 0,
+        "maxPreviewErrorLSB": 0,
+        "maxUVErrorLSB": 0,
+        "passed": true
+      },
+      {
+        "blocksChecked": 256,
+        "format": "B 420v",
+        "lsbAlignmentViolations": 0,
+        "maxPreviewErrorLSB": 0,
+        "maxUVErrorLSB": 0,
+        "passed": true
+      }
+    ],
+    "passed": true
+  },
+  "quadValidationNotes": [
+    "All 64 diagnostic blocks have one write.",
+    "Legacy quadShuffleSelfTest mirrors quadValidation.original; its failure is retained diagnostic evidence, not the corrected-path verdict.",
+    "Synthetic S x420 and B 420v outputs each check 256 blocks. This does not validate real VT encoding or MOV files."
+  ],
+  "stressRuns": [
+    {
+      "selection": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock": false,
+        "formatIndex": 62,
+        "fps": 60,
+        "tier": "S AppleLog"
+      },
+      "bakeMS": {
+        "max": 8.308916818350554,
+        "mean": 4.9496320717055315,
+        "p50": 4.9722082912921906,
+        "p95": 5.916458321735263,
+        "p99": 6.549000041559339,
+        "samples": 601
+      },
+      "bakeErrors": 0,
+      "ticks": 601,
+      "published": 601,
+      "slotContentionAttempts": 0,
+      "window": {
+        "captureWindowSeconds": 10.00642166659236,
+        "drainTailSeconds": 0.0054947915486991405,
+        "completed": 600,
+        "submitted": 600,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "tearingErrors": 0,
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "checksumFrames": 0
+      }
+    },
+    {
+      "selection": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock": false,
+        "formatIndex": 61,
+        "fps": 60,
+        "tier": "A HLG"
+      },
+      "bakeMS": {
+        "max": 7.373000029474497,
+        "mean": 3.4607423712714835,
+        "p50": 3.2673331443220377,
+        "p95": 5.513958400115371,
+        "p99": 6.093374919146299,
+        "samples": 601
+      },
+      "bakeErrors": 0,
+      "ticks": 601,
+      "published": 601,
+      "slotContentionAttempts": 0,
+      "window": {
+        "captureWindowSeconds": 10.004811291582882,
+        "drainTailSeconds": 0.010998500045388937,
+        "completed": 601,
+        "submitted": 601,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "tearingErrors": 0,
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "checksumFrames": 0
+      }
+    },
+    {
+      "selection": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock": true,
+        "formatIndex": 59,
+        "fps": 60,
+        "tier": "B Mock 8-bit"
+      },
+      "bakeMS": {
+        "max": 7.891666609793901,
+        "mean": 4.511141574222493,
+        "p50": 4.5421249233186245,
+        "p95": 5.560916615650058,
+        "p99": 6.447749910876155,
+        "samples": 588
+      },
+      "bakeErrors": 0,
+      "ticks": 601,
+      "published": 588,
+      "slotContentionAttempts": 13,
+      "window": {
+        "captureWindowSeconds": 10.015106583246961,
+        "drainTailSeconds": 0.015705791767686605,
+        "completed": 593,
+        "submitted": 593,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "tearingErrors": 0,
+        "captureDrops": 0,
+        "inFlightDrops": 7,
+        "noDrawableDrops": 0,
+        "checksumFrames": 0
+      }
+    },
+    {
+      "selection": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock": false,
+        "formatIndex": 58,
+        "fps": 30,
+        "tier": "S AppleLog"
+      },
+      "bakeMS": {
+        "max": 7.00637511909008,
+        "mean": 5.046971779573901,
+        "p50": 5.078125046566129,
+        "p95": 5.9610833413898945,
+        "p99": 6.473666755482554,
+        "samples": 601
+      },
+      "bakeErrors": 0,
+      "ticks": 601,
+      "published": 601,
+      "slotContentionAttempts": 0,
+      "window": {
+        "captureWindowSeconds": 10.006822166731581,
+        "drainTailSeconds": 8.749775588512421e-07,
+        "completed": 300,
+        "submitted": 300,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "tearingErrors": 0,
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "checksumFrames": 0
+      }
+    },
+    {
+      "selection": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock": false,
+        "formatIndex": 57,
+        "fps": 30,
+        "tier": "A HLG"
+      },
+      "bakeMS": {
+        "max": 7.544124964624643,
+        "mean": 4.878675469434425,
+        "p50": 4.892250057309866,
+        "p95": 5.8270415756851435,
+        "p99": 6.5946250688284636,
+        "samples": 601
+      },
+      "bakeErrors": 0,
+      "ticks": 601,
+      "published": 601,
+      "slotContentionAttempts": 0,
+      "window": {
+        "captureWindowSeconds": 10.00644954177551,
+        "drainTailSeconds": 6.249174475669861e-07,
+        "completed": 300,
+        "submitted": 300,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "tearingErrors": 0,
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "checksumFrames": 0
+      }
+    },
+    {
+      "selection": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock": true,
+        "formatIndex": 55,
+        "fps": 30,
+        "tier": "B Mock 8-bit"
+      },
+      "bakeMS": {
+        "max": 7.141791749745607,
+        "mean": 4.661947245494201,
+        "p50": 4.639708437025547,
+        "p95": 5.769958253949881,
+        "p99": 6.246333243325353,
+        "samples": 601
+      },
+      "bakeErrors": 0,
+      "ticks": 601,
+      "published": 601,
+      "slotContentionAttempts": 0,
+      "window": {
+        "captureWindowSeconds": 10.00694587500766,
+        "drainTailSeconds": 0.0034412082750350237,
+        "completed": 300,
+        "submitted": 300,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "tearingErrors": 0,
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "checksumFrames": 0
+      }
+    }
+  ],
+  "gpuBenchmarks": [
+    {
+      "selection": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock": false,
+        "formatIndex": 62,
+        "fps": 60,
+        "tier": "S AppleLog"
+      },
+      "label": "PoC4_REC_DualOut_PureGPU",
+      "thermalState": "nominal",
+      "diagnosticsEnabled": false,
+      "seriousThermal1Tap": false,
+      "calibration": {
+        "chromaOffsetScale": 1,
+        "desharpStrength": 0.25,
+        "grainSigma": 0.012,
+        "halationDampRate": 8,
+        "halationStrength": 0.35,
+        "invLtmStrength": 0.2,
+        "previewGrainCompGain": 1.35,
+        "seriousThermal1Tap": false,
+        "vignetteStrength": 0.15
+      },
+      "window": {
+        "captureWindowSeconds": 10.025143083417788,
+        "drainTailSeconds": 0.0032095415517687798,
+        "completed": 602,
+        "submitted": 602,
+        "gpuTimings": {
+          "counterSamplingSupported": true,
+          "pass0MS": {
+            "max": 2.2720840016367476,
+            "mean": 1.1713435754244228,
+            "p50": 1.184834000680073,
+            "p95": 1.5501250004456009,
+            "p99": 1.723209000489233,
+            "samples": 602
+          },
+          "pass1MS": {
+            "max": 9.864333007117576,
+            "mean": 5.464441664557782,
+            "p50": 5.2467500037873736,
+            "p95": 7.4516249967742345,
+            "p99": 8.838415993713031,
+            "samples": 602
+          },
+          "pass2MS": {
+            "max": 12.82725000742785,
+            "mean": 7.1639673366735455,
+            "p50": 7.026333015452317,
+            "p95": 9.442792004058107,
+            "p99": 10.685500014095766,
+            "samples": 602
+          },
+          "totalGpuMS": {
+            "max": 12.827249942347407,
+            "mean": 7.167339217044611,
+            "p50": 7.02633336186409,
+            "p95": 9.442791575565934,
+            "p99": 10.685499990358949,
+            "samples": 602
+          }
+        },
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "tearingErrors": 0,
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "checksumFrames": 0
+      }
+    },
+    {
+      "selection": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock": false,
+        "formatIndex": 62,
+        "fps": 60,
+        "tier": "S AppleLog"
+      },
+      "label": "PoC4_IDLE_1080p_PureGPU",
+      "thermalState": "nominal",
+      "diagnosticsEnabled": false,
+      "seriousThermal1Tap": false,
+      "calibration": {
+        "chromaOffsetScale": 1,
+        "desharpStrength": 0.25,
+        "grainSigma": 0.012,
+        "halationDampRate": 8,
+        "halationStrength": 0.35,
+        "invLtmStrength": 0.2,
+        "previewGrainCompGain": 1.35,
+        "seriousThermal1Tap": false,
+        "vignetteStrength": 0.15
+      },
+      "window": {
+        "captureWindowSeconds": 10.157802416710183,
+        "drainTailSeconds": 2.624932676553726e-06,
+        "completed": 609,
+        "submitted": 609,
+        "gpuTimings": {
+          "counterSamplingSupported": true,
+          "pass0MS": {
+            "max": 1.9948750030072613,
+            "mean": 1.2330340554625334,
+            "p50": 1.1983330040834754,
+            "p95": 1.6460000067810372,
+            "p99": 1.7690830074247426,
+            "samples": 609
+          },
+          "pass1MS": {
+            "max": 2.6734160060690293,
+            "mean": 2.3273553765001895,
+            "p50": 2.31495800153831,
+            "p95": 2.5010840046579825,
+            "p99": 2.5755840093523403,
+            "samples": 609
+          },
+          "pass2MS": {
+            "max": 4.742500019904007,
+            "mean": 3.9726682490118708,
+            "p50": 3.9578330121699508,
+            "p95": 4.533750012812498,
+            "p99": 4.629583016876693,
+            "samples": 609
+          },
+          "totalGpuMS": {
+            "max": 4.742500139400363,
+            "mean": 3.973636840820337,
+            "p50": 3.9578331634402275,
+            "p95": 4.537499975413084,
+            "p99": 4.63750003837049,
+            "samples": 609
+          }
+        },
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "tearingErrors": 0,
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "checksumFrames": 0
+      }
+    },
+    {
+      "selection": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock": false,
+        "formatIndex": 61,
+        "fps": 60,
+        "tier": "A HLG"
+      },
+      "label": "PoC4_REC_DualOut_PureGPU",
+      "thermalState": "nominal",
+      "diagnosticsEnabled": false,
+      "seriousThermal1Tap": false,
+      "calibration": {
+        "chromaOffsetScale": 1,
+        "desharpStrength": 0.55,
+        "grainSigma": 0.012,
+        "halationDampRate": 8,
+        "halationStrength": 0.35,
+        "invLtmStrength": 0.5,
+        "previewGrainCompGain": 1.35,
+        "seriousThermal1Tap": false,
+        "vignetteStrength": 0.15
+      },
+      "window": {
+        "captureWindowSeconds": 10.037836833391339,
+        "drainTailSeconds": 0.00031849998049438,
+        "completed": 594,
+        "submitted": 594,
+        "gpuTimings": {
+          "counterSamplingSupported": true,
+          "pass0MS": {
+            "max": 3.221332999639304,
+            "mean": 1.3623299872911658,
+            "p50": 1.309375003360499,
+            "p95": 1.72429100058314,
+            "p99": 2.663791013056316,
+            "samples": 594
+          },
+          "pass1MS": {
+            "max": 12.208166024503186,
+            "mean": 9.355168058724345,
+            "p50": 9.120583976413856,
+            "p95": 10.810209003623887,
+            "p99": 12.072375029591253,
+            "samples": 594
+          },
+          "pass2MS": {
+            "max": 14.313917052680827,
+            "mean": 11.283251699580504,
+            "p50": 11.165166010089257,
+            "p95": 13.297458018075412,
+            "p99": 14.00966606867292,
+            "samples": 594
+          },
+          "totalGpuMS": {
+            "max": 14.35979176312685,
+            "mean": 11.290280591313937,
+            "p50": 11.168125085532665,
+            "p95": 13.431499944999814,
+            "p99": 14.009624952450395,
+            "samples": 594
+          }
+        },
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "tearingErrors": 0,
+        "captureDrops": 0,
+        "inFlightDrops": 8,
+        "noDrawableDrops": 0,
+        "checksumFrames": 0
+      }
+    },
+    {
+      "selection": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock": true,
+        "formatIndex": 59,
+        "fps": 60,
+        "tier": "B Mock 8-bit"
+      },
+      "label": "PoC4_REC_DualOut_PureGPU",
+      "thermalState": "nominal",
+      "diagnosticsEnabled": false,
+      "seriousThermal1Tap": false,
+      "calibration": {
+        "chromaOffsetScale": 1,
+        "desharpStrength": 0.65,
+        "grainSigma": 0.012,
+        "halationDampRate": 8,
+        "halationStrength": 0.3,
+        "invLtmStrength": 0.55,
+        "previewGrainCompGain": 1.35,
+        "seriousThermal1Tap": false,
+        "vignetteStrength": 0.15
+      },
+      "window": {
+        "captureWindowSeconds": 10.025987666798756,
+        "drainTailSeconds": 0.00533499987795949,
+        "completed": 595,
+        "submitted": 595,
+        "gpuTimings": {
+          "counterSamplingSupported": true,
+          "pass0MS": {
+            "max": 1.4156670051483842,
+            "mean": 0.6252178964975885,
+            "p50": 0.5759580005462259,
+            "p95": 0.9654590009372253,
+            "p99": 1.0873750016333503,
+            "samples": 595
+          },
+          "pass1MS": {
+            "max": 8.837000009352897,
+            "mean": 5.922612544223617,
+            "p50": 5.717208018287753,
+            "p95": 8.254291993016343,
+            "p99": 8.806083010234433,
+            "samples": 595
+          },
+          "pass2MS": {
+            "max": 10.503625010147154,
+            "mean": 7.09678675558927,
+            "p50": 6.8729170226896805,
+            "p95": 9.443083031175322,
+            "p99": 9.933749987447115,
+            "samples": 595
+          },
+          "totalGpuMS": {
+            "max": 10.503624798730016,
+            "mean": 7.099745517299206,
+            "p50": 6.874500075355172,
+            "p95": 9.448875207453966,
+            "p99": 9.964624885469675,
+            "samples": 595
+          }
+        },
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "tearingErrors": 0,
+        "captureDrops": 0,
+        "inFlightDrops": 7,
+        "noDrawableDrops": 0,
+        "checksumFrames": 0
+      }
+    }
+  ],
+  "cumulativeAtExport": {
+    "gpuErrors": 0,
+    "mappingErrors": 0,
+    "formatErrors": 0,
+    "tearingErrors": 0,
+    "captureDrops": 61,
+    "inFlightDrops": 353,
+    "noDrawableDrops": 0,
+    "checksumFrames": 5307,
+    "rendered": 23560,
+    "received": 23914,
+    "pyramidAudit": {
+      "auditedFrames": 5307,
+      "infCount": 0,
+      "maxHalation": 2.8125,
+      "nanCount": 0,
+      "negCount": 0
+    },
+    "mockEncodeAudit": {
+      "auditedFrames": 4245,
+      "lsbAlignmentViolations": 0,
+      "nonZeroLumaFrames": 4245,
+      "rangeViolations": 0,
+      "samplesChecked": 1086720
+    },
+    "lastHistogram": {
+      "frameSequenceId": 23556,
+      "readbackMicroseconds": 1.5418045222759247,
+      "slotIndex": 0,
+      "totalPixels": 230400,
+      "yP50": 0.31764707,
+      "yP95": 0.6392157,
+      "yP99": 0.8392157,
+      "yP999": 0.8392157
+    },
+    "errors": []
+  },
+  "gates": [
+    {
+      "id": "corrected_2x2",
+      "status": "PASS",
+      "evidence": "Corrected error 0 over 64 blocks; S x420 / B 420v each 256 output blocks, UV/preview errors 0 LSB and alignment violations 0."
+    },
+    {
+      "id": "b1_window_isolation",
+      "status": "PASS_FOR_SUPPLIED_WINDOWS",
+      "evidence": "Six LUT stress windows 10.0048-10.0152 seconds; all submitted frames complete. Drain tails recorded separately."
+    },
+    {
+      "id": "b1_bake_performance",
+      "status": "FAIL",
+      "targetMS": 1.2,
+      "evidence": "Six P50 results range 3.2673-5.0781 ms; none meets <1.2 ms."
+    },
+    {
+      "id": "b1_zero_drops",
+      "status": "NOT_MET",
+      "evidence": "B 4K60 stress has 7 in-flight drops and 13 skipped LUT updates. All six stress windows have zero capture drops. These two counters describe different events."
+    },
+    {
+      "id": "b1_hot_swap_integrity",
+      "status": "INSUFFICIENT_EVIDENCE_THIS_ROUND",
+      "evidence": "All six stress windows have checksumFrames=0. tearingErrors=0 does not establish integrity when validation did not run. Earlier test instructions disabled diagnostics; this omission is a procedure issue, not a reported user error."
+    },
+    {
+      "id": "b2_rec_dualout_performance",
+      "status": "NOT_MET_AS_REPORTED",
+      "targetMS": 5.5,
+      "evidence": "S/A/B reported GPU P50 7.0263/11.1681/6.8745 ms. Pass timing fields still resemble cumulative boundaries; independently attributed pass costs are not established."
+    },
+    {
+      "id": "b2_poc3_dedicated_window",
+      "status": "MISSING",
+      "evidence": "No PoC3_Pyramid_NaN_Hist_Audit benchmark is present. Cumulative diagnostics are useful but do not replace this bounded test."
+    },
+    {
+      "id": "b2_cumulative_diagnostics",
+      "status": "PASS_FOR_OBSERVED_SAMPLES",
+      "evidence": "Pyramid 5307 audited frames: NaN/Inf/negative=0, max energy 2.8125<=32. Mock encode 4245 frames / 1086720 samples: range and LSB violations=0. Last histogram 230400 pixels, readback 1.5418 us. Maximum energy is cumulative; counts are not summed across route snapshots."
+    },
+    {
+      "id": "b2_visual_calibration",
+      "status": "INCOMPLETE",
+      "evidence": "Five supplied PNGs decoded and visually inspected. No obvious red fault overlay or corrupt image blocks observed; diagnostic pyramid/heatmap colors are expected. Static, non-simultaneous images do not establish matched grain/chroma, locked-exposure HLG/8-bit comparison, or zero-halation roundtrip error."
+    }
+  ],
+  "coverage": {
+    "stressRunCount": 6,
+    "gpuBenchmarkCount": 4,
+    "pngCount": 5,
+    "allScreenshotReferencesPresent": true,
+    "allWindowSubmittedFramesCompleted": true,
+    "dedicatedPoC3BenchmarkPresent": false
+  },
+  "nextActions": [
+    "No reinstall is needed solely to supply the missing tests; use the same 4fdf52c build.",
+    "For LUT-integrity follow-up, enable diagnostic audits, REC DualOut, normal view and no serious-thermal simulation, then run S/A/B 4K60 LUT stress. Require checksumFrames>0 (normally matching completed frames) before interpreting tearingErrors. Keep these diagnostic-on runs separate from diagnostic-off performance baselines.",
+    "Run the dedicated 10-second PoC3 diagnostic benchmark at S 4K60 with a high-highlight scene, then export before closing the app.",
+    "Keep the existing raw report and PNGs unchanged; save any supplementary export in a new folder.",
+    "Resolve timestamp interpretation, GPU workload performance and C++ bake performance before another full release-validation round; retain outstanding visual calibration gates."
+  ],
+  "imageInspection": {
+    "method": "Each of the five original PNGs was opened for visual inspection; Pillow verified decode and image dimensions.",
+    "limitation": "No temporal tearing signoff or final visual calibration from still images."
+  }
+}
