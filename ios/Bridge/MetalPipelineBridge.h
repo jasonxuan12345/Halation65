@@ -11,6 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) uint32_t ioSurfaceID;
 @property(nonatomic, readonly) OSType pixelFormat;
 @property(nonatomic, readonly) BOOL chromaTopLeft;
+@property(nonatomic, readonly) CVPixelBufferRef pixelBuffer;
 - (NSDictionary<NSString *, id> *)buildAuditDictionary;
 - (NSDictionary<NSString *, NSString *> *)buildAttachmentValues;
 @end

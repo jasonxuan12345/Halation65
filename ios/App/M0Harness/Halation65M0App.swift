@@ -8,11 +8,12 @@ struct Halation65M0App: App {
 
 private struct M0Batch2View: View {
     @StateObject private var model = M0Batch1Model()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("M0 · Batch 2 (PoC 1–4)").font(.title2.bold())
+                Text("M0 · Batch 3 (PoC 1–6)").font(.title2.bold())
                 Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
                     .font(.caption)
                 Text("Git \(model.gitCommit)").font(.caption2.monospaced()).textSelection(.enabled)
@@ -26,7 +27,8 @@ private struct M0Batch2View: View {
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
 
-                if let capability = model.capability {
+                M0Batch3Controls(model: model)
+                if let capability = model.capability, !model.recordingActive, !model.batch3Busy, model.sleepStage == "awake" {
                     Group {
                         Picker("物理镜头", selection: $model.lensID) {
                             ForEach(capability.lenses) { lens in
@@ -171,7 +173,18 @@ private struct M0Batch2View: View {
             }
             .padding()
         }
+        .simultaneousGesture(TapGesture().onEnded { model.touchBatch3() })
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { Task { await model.batch3Background() } }
+            else if phase == .active { model.batch3InBackground = false; model.touchBatch3() }
+        }
         .task { await model.initialize() }
+        .task {
+            while !Task.isCancelled {
+                await model.batch3Tick()
+                try? await Task.sleep(for: .milliseconds(32))
+            }
+        }
         .task {
             while !Task.isCancelled {
                 await model.refreshTelemetry()

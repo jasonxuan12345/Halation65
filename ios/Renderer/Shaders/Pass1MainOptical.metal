@@ -4,6 +4,7 @@
 constant uint kBaseplateMode      [[function_constant(kFC_BaseplateMode)]];
 constant uint kPipelineWorkMode   [[function_constant(kFC_PipelineWorkMode)]];
 constant bool kChromaSampleTopLeft [[function_constant(kFC_ChromaSampleTopLeft)]];
+constant bool kRecordingBT1886 [[function_constant(kFC_RecordingBT1886)]];
 constant bool kSeriousThermal1Tap [[function_constant(kFC_SeriousThermal1Tap)]];
 
 static inline half decodeLumaFull(float raw) {
@@ -79,11 +80,19 @@ static inline half3 sampleTetrahedral33(texture3d<half, access::read> lut, half3
 }
 
 static inline void writeRecordingPixel(
-    half3 rgbMaster, half3 rgbPreview, uint2 gid, uint2 local, bool writesPreview,
+    half3 rgbMaster, half3 rgbPreview, uint2 gid, uint2 local, bool writesPreview, bool encodeBT1886,
     threadgroup half2* uvTile, threadgroup half3* previewTile,
     texture2d<float, access::write> texOutY, texture2d<float, access::write> texOutUV,
     texture2d<half, access::write> texPreview1080)
 {
+    // Existing LUT/preview uses sRGB. Real Main10/ProRes recording uses the
+    // common SDR BT.1886 reference (gamma 2.4), tagged 1-1-1; preview stays sRGB.
+    if (encodeBT1886) {
+        float3 signal = saturate(float3(rgbMaster));
+        float3 linear = select(pow((signal + 0.055f) / 1.055f, float3(2.4f)),
+                               signal / 12.92f, signal <= 0.04045f);
+        rgbMaster = half3(pow(linear, float3(1.0f / 2.4f)));
+    }
     half yNorm = rgbMaster.r * 0.2126h + rgbMaster.g * 0.7152h + rgbMaster.b * 0.0722h;
     uint tileIndex = m0QuadTileIndex(local);
     uvTile[tileIndex] = half2(
@@ -252,7 +261,7 @@ kernel void pass1MainOptical(
     }
 
     half3 rgbPreview = saturate(rgbClean + grainDelta * half(uniforms.previewGrainCompGain));
-    writeRecordingPixel(rgbMaster, rgbPreview, gid, local, kPipelineWorkMode == 1u,
+    writeRecordingPixel(rgbMaster, rgbPreview, gid, local, kPipelineWorkMode == 1u, kRecordingBT1886,
                         uvTile, previewTile, texOutY, texOutUV, texPreview1080);
 }
 
@@ -271,7 +280,7 @@ kernel void m0WriteQuadTestPattern(
                      half(3u + ((gid.x / 2u + gid.y / 2u) & 3u) +
                           (gid.x & 1u) + (gid.y & 1u))) / 16.0h;
     half grain = (gid.x & 1u) == 0u ? -0.015625h : 0.015625h;
-    writeRecordingPixel(rgb + grain, rgb + grain * 1.5h, gid, local, true,
+    writeRecordingPixel(rgb + grain, rgb + grain * 1.5h, gid, local, true, false,
                         uvTile, previewTile, texOutY, texOutUV, texPreview1080);
 }
 

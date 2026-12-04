@@ -64,6 +64,8 @@ static_assert(sizeof(MockEncodeAuditResult) == 16, "MockEncodeAuditResult size m
     return result;
 }
 
+- (CVPixelBufferRef)pixelBuffer { return _buffer; }
+
 - (NSDictionary<NSString *, NSString *> *)buildAttachmentValues {
     CFDictionaryRef attachments =
         CVBufferCopyAttachments(_buffer, kCVAttachmentMode_ShouldPropagate);

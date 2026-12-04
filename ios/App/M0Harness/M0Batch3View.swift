@@ -1,0 +1,56 @@
+import SwiftUI
+
+struct M0Batch3Controls: View {
+    @ObservedObject var model: M0Batch1Model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Batch 3 · 基本可行性验证").font(.headline)
+            Text(model.batch3Status).font(.footnote).textSelection(.enabled)
+            Text("状态 \(model.sleepStage) · 唤醒记录 \(model.wakeEvidence.count) · MOV 记录 \(model.recordingEvidence.count)")
+                .font(.caption.monospaced())
+            Toggle("8 秒轻睡眠 / 45 秒深睡眠（空闲计时）", isOn: $model.autoSleep)
+                .disabled(model.isRunningAction)
+                .onChange(of: model.autoSleep) { _, _ in model.touchBatch3() }
+            HStack {
+                Button("轻睡眠") { Task { await model.sleepBatch3(deep: false) } }
+                    .disabled(model.isRunningAction || !model.ready)
+                Button("深睡眠") { Task { await model.sleepBatch3(deep: true) } }
+                    .disabled(model.isRunningAction || !model.ready)
+                Button("唤醒") { Task { await model.wakeBatch3() } }
+                    .disabled(model.sleepStage == "awake" || model.batch3Busy)
+            }.buttonStyle(.bordered)
+            Button("100 次快速唤醒（轻/深交替）") { Task { await model.runWakeCycles() } }
+                .disabled(model.isRunningAction || !model.controlsMatchCapture)
+            Picker("热状态策略", selection: $model.simulatedThermal) {
+                Text("系统实测").tag("system")
+                Text("模拟 fair").tag("fair")
+                Text("模拟 serious").tag("serious")
+                Text("模拟 critical").tag("critical")
+            }.disabled(model.batch3Busy || model.sleepStage != "awake")
+            Button("10 秒显示节奏采样（生产模式，诊断关）") { Task { await model.runDisplayProbe() } }
+                .disabled(model.isRunningAction || !model.controlsMatchCapture)
+            Text("模拟值与真实热状态分别记录；当前预览是 SDR，软钳位测试不代表 HDR/EDR 验收。").font(.caption)
+            Divider()
+            Picker("真实编码", selection: $model.probeCodec) {
+                Text("HEVC Main10 / Main").tag("HEVC")
+                Text("ProRes 422 LT（尝试）").tag("ProRes422LT")
+                Text("ProRes 422（尝试）").tag("ProRes422")
+            }.disabled(model.isRunningAction)
+            Toggle("采集同源麦克风音频", isOn: $model.recordAudio).disabled(model.isRunningAction)
+            if model.recordingActive {
+                Button("停止并封装 MOV") { Task { await model.stopBatch3Recording() } }
+                    .buttonStyle(.borderedProminent).disabled(model.batch3Busy)
+            } else {
+                Button("开始真实录制（当前档位）") { Task { await model.startBatch3Recording() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.isRunningAction || !model.controlsMatchCapture)
+            }
+            Text("S/A 输出 10-bit SDR；B 输出 8-bit sRGB。文件写入 M0Reports。请录 5–10 秒并说话，停止后检查报告和 MOV。").font(.caption)
+            Button("导出 Batch 3 报告 (m0_batch3_report.json)") { Task { await model.exportBatch3() } }
+                .disabled(model.batch3Busy || model.recordingActive || model.renderer == nil)
+            Text("文件 App → 我的 iPhone → Halation65 M0 → M0Reports").font(.caption)
+        }
+        .padding(.vertical, 8)
+    }
+}

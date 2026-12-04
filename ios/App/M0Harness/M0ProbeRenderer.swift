@@ -29,6 +29,15 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "com.halation65.m0.render", qos: .userInteractive)
     private var layer: CAMetalLayer?
+    private var recording: M0RecordingProbe?
+    private var sleeping = false
+    private var previewInterval = 0.0
+    private var lastPreviewRequest = -Double.infinity
+    private var displayAudit = M0DisplayAudit()
+    private var displayHeadroom: Float = 2
+    private var headroomTarget: Float = 2
+    private var headroomChangeTime = CACurrentMediaTime()
+    private var lastPresentedTime: Double?
     private var tier: CaptureTier = .b
     private var workMode: PipelineWorkMode = .idle1080p
     private var debugViewMode: DebugViewMode = .normal
@@ -177,9 +186,18 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         values.setConstantValue(&work, type: .uint, index: Int(kFC_PipelineWorkMode.rawValue))
                         values.setConstantValue(&tl, type: .bool, index: Int(kFC_ChromaSampleTopLeft.rawValue))
                         values.setConstantValue(&s1, type: .bool, index: Int(kFC_SeriousThermal1Tap.rawValue))
+                        var recordingTransfer = false
+                        values.setConstantValue(&recordingTransfer, type: .bool, index: Int(kFC_RecordingBT1886.rawValue))
                         let fn = try library.makeFunction(name: "pass1MainOptical", constantValues: values)
                         pass1Pipelines[Self.pass1Key(tier, mode, topLeft, serious1Tap)] =
                             try device.makeComputePipelineState(function: fn)
+                        if tier != .b && mode != .idle1080p {
+                            recordingTransfer = true
+                            values.setConstantValue(&recordingTransfer, type: .bool, index: Int(kFC_RecordingBT1886.rawValue))
+                            let recordingFn = try library.makeFunction(name: "pass1MainOptical", constantValues: values)
+                            pass1Pipelines[Self.pass1Key(tier, mode, topLeft, serious1Tap) + 64] =
+                                try device.makeComputePipelineState(function: recordingFn)
+                        }
                     }
                 }
             }
@@ -287,6 +305,44 @@ final class M0ProbeRenderer: @unchecked Sendable {
             self.debugViewMode = debugViewMode
             self.diagnosticAuditsEnabled = diagnosticAuditsEnabled
             self.opticalParams = opticalParams
+        }
+    }
+
+    func setRecording(_ probe: M0RecordingProbe?) async {
+        await withCheckedContinuation { continuation in
+            queue.async { self.recording = probe; continuation.resume() }
+        }
+    }
+
+    func receiveAudio(_ sample: CMSampleBuffer) {
+        queue.async { self.recording?.receiveAudio(sample) }
+    }
+
+    func setSleeping(_ value: Bool) async {
+        await withCheckedContinuation { continuation in
+            queue.async { self.sleeping = value; continuation.resume() }
+        }
+    }
+
+    func setDisplayPolicy(interval: Double, clampToSDR: Bool) {
+        queue.async {
+            self.previewInterval = interval
+            let target: Float = clampToSDR ? 1 : 2
+            if target != self.headroomTarget {
+                self.headroomTarget = target
+                self.headroomChangeTime = CACurrentMediaTime()
+            }
+        }
+    }
+
+    func displaySnapshot() async -> M0DisplayAudit {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                var result = self.displayAudit
+                result.requestedIntervalSeconds = self.previewInterval
+                result.displayClamp = self.displayHeadroom
+                continuation.resume(returning: result)
+            }
         }
     }
 
@@ -453,6 +509,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private func render(_ sample: CMSampleBuffer) {
         let windowRef = activeWindow
         telemetry.received += 1
+        if sleeping { ring.inFlight.signal(); return }
 
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sample) else {
             telemetry.formatErrors += 1
@@ -489,26 +546,31 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
 
         let currentWorkMode = workMode
-        let needsDrawable = (currentWorkMode != .recNoPreviewWrite) || (screenshot != nil)
+        let currentRecording = recording
+        let now = CACurrentMediaTime()
+        let previewDue = now - lastPreviewRequest >= previewInterval
+        let needsDrawable = ((currentWorkMode != .recNoPreviewWrite) && previewDue) || (screenshot != nil)
+        if !previewDue { displayAudit.suppressedFrames += 1 }
         let drawable: CAMetalDrawable?
         if needsDrawable {
-            guard let nextDrawable = layer?.nextDrawable() else {
-                telemetry.noDrawableDrops += 1
-                windowRef?.noDrawableDrops += 1
-                ring.release(lease)
-                ring.inFlight.signal()
-                return
+            drawable = layer?.nextDrawable()
+            if drawable != nil { lastPreviewRequest = now }
+            else {
+                displayAudit.drawableUnavailable += 1
+                if currentWorkMode == .idle1080p {
+                    telemetry.noDrawableDrops += 1
+                    windowRef?.noDrawableDrops += 1
+                    ring.release(lease); ring.inFlight.signal(); return
+                }
             }
-            drawable = nextDrawable
-        } else {
-            drawable = nil
-        }
+        } else { drawable = nil }
 
         var mockOut: MappedCameraFrame?
         if currentWorkMode != .idle1080p {
             let pool = (tier == .b) ? mockPool8Bit : mockPool10Bit
             do {
-                mockOut = try pool.acquireFrame(mapper)
+                if let currentRecording { mockOut = try currentRecording.acquireFrame(mapper) }
+                else { mockOut = try pool.acquireFrame(mapper) }
             } catch {
                 telemetry.mappingErrors += 1
                 windowRef?.mappingErrors += 1
@@ -566,6 +628,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
             frameSeq: seq,
             debugViewMode: currentDebugView.rawValue)
 
+        let ramp = Float(min(1, max(0, (now - headroomChangeTime) / 1.5)))
+        displayHeadroom = headroomTarget == 1 ? 2 - ramp : 1 + ramp
+        uniforms.maxEdrHeadroom = displayHeadroom
         let pendingScreenshot = screenshot
         screenshot = nil
         var captureTexture: MTLTexture?
@@ -644,7 +709,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             p1Desc.sampleBufferAttachments[0].startOfEncoderSampleIndex = counterBase + 2
             p1Desc.sampleBufferAttachments[0].endOfEncoderSampleIndex = counterBase + 3
         }
-        let p1Key = Self.pass1Key(tier, currentWorkMode, topLeft, opticalParams.seriousThermal1Tap)
+        let p1Key = Self.pass1Key(tier, currentWorkMode, topLeft, opticalParams.seriousThermal1Tap) + ((currentRecording != nil && tier != .b) ? 64 : 0)
         guard let p1PSO = pass1Pipelines[p1Key],
               let p1Enc = command.makeComputeCommandEncoder(descriptor: p1Desc) else {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
@@ -707,6 +772,19 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     capEnc.endEncoding()
                 }
             }
+            drawable.addPresentedHandler { presented in
+                self.queue.async {
+                    let time = presented.presentedTime
+                    if time > 0 {
+                        if let previous = self.lastPresentedTime, time > previous {
+                            if self.displayAudit.intervalMS.count >= 3600 { self.displayAudit.intervalMS.removeFirst() }
+                            self.displayAudit.intervalMS.append((time - previous) * 1000)
+                        }
+                        self.lastPresentedTime = time
+                        self.displayAudit.presentedFrames += 1
+                    }
+                }
+            }
             command.present(drawable)
         }
 
@@ -749,6 +827,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let hadDrawable = (drawable != nil)
         let hadMockOut = (mockOut != nil)
         let capturedTexture = captureTexture
+        let capturePTS = CMSampleBufferGetPresentationTimeStamp(sample)
+        let captureDuration = CMSampleBufferGetDuration(sample)
 
         command.addCompletedHandler { completed in
             withExtendedLifetime((mapped, mockOut)) {
@@ -806,6 +886,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     }
 
                     if completed.status == .completed {
+                        if let currentRecording, let mockOut {
+                            currentRecording.submitFrame(mockOut, presentationTime: capturePTS, duration: captureDuration)
+                        }
                         self.telemetry.rendered += 1
                         self.telemetry.lastGeneration = lease.generation
                         self.telemetry.lastPass0MS = p0MS

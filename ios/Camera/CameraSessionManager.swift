@@ -2,7 +2,7 @@ import AVFoundation
 
 // Session mutations are confined to queue; frame callbacks run only on frames.
 // Callback closures are installed once before the first session start.
-final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     enum SetupError: LocalizedError {
         case unavailableSelection, connectionRejected, pixelFormatRejected
         var errorDescription: String? {
@@ -17,9 +17,11 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private let queue = DispatchQueue(label: "com.halation65.camera.session")
     private let frames = DispatchQueue(label: "com.halation65.camera.frames", qos: .userInteractive)
     private let output = AVCaptureVideoDataOutput()
+    private let audioOutput = AVCaptureAudioDataOutput()
     // Assigned once before capture; delegate ownership stays in the harness.
     var onFrame: ((CMSampleBuffer) -> Void)?
     var onDrop: ((CMSampleBuffer) -> Void)?
+    var onAudio: ((CMSampleBuffer) -> Void)?
 
     func probe() async -> CapabilityReport {
         await withCheckedContinuation { continuation in
@@ -27,11 +29,11 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
     }
 
-    func start(selection: CaptureSelection) async throws -> [String: String] {
+    func start(selection: CaptureSelection, audioEnabled: Bool = false) async throws -> [String: String] {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
-                    let result = try self.configure(selection)
+                    let result = try self.configure(selection, audioEnabled: audioEnabled)
                     if !self.session.isRunning { self.session.startRunning() }
                     let stabilization = self.output.connection(with: .video)?.activeVideoStabilizationMode.rawValue
                     continuation.resume(returning: result.merging([
@@ -52,7 +54,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
     }
 
-    private func configure(_ selection: CaptureSelection) throws -> [String: String] {
+    private func configure(_ selection: CaptureSelection, audioEnabled: Bool) throws -> [String: String] {
         guard let device = CapabilityProbe.physicalDevices.first(where: { $0.uniqueID == selection.deviceID }),
               device.formats.indices.contains(selection.formatIndex) else { throw SetupError.unavailableSelection }
         let format = device.formats[selection.formatIndex]
@@ -70,6 +72,15 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         guard session.canAddOutput(output) else { throw SetupError.connectionRejected }
         session.addOutput(output)
         session.sessionPreset = .inputPriority
+        if audioEnabled {
+            guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+                  let microphone = AVCaptureDevice.default(for: .audio) else { throw SetupError.connectionRejected }
+            let audioInput = try AVCaptureDeviceInput(device: microphone)
+            guard session.canAddInput(audioInput), session.canAddOutput(audioOutput) else { throw SetupError.connectionRejected }
+            session.addInput(audioInput)
+            session.addOutput(audioOutput)
+            audioOutput.setSampleBufferDelegate(self, queue: frames)
+        }
         try device.lockForConfiguration()
         device.activeFormat = format
         device.activeColorSpace = selection.tier.colorSpace
@@ -90,11 +101,15 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         return ["deviceID": device.uniqueID, "formatIndex": String(selection.formatIndex),
                 "tier": selection.tier.rawValue, "fps": String(selection.fps),
                 "pixelFormat": fourCC(selection.tier.pixelFormat),
-                "activeColorSpace": String(describing: device.activeColorSpace)]
+                "activeColorSpace": String(describing: device.activeColorSpace),
+                "audioEnabled": String(audioEnabled),
+                "clock": "audio/video from same AVCaptureSession; original capture PTS"]
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
-                       from connection: AVCaptureConnection) { onFrame?(sampleBuffer) }
+                       from connection: AVCaptureConnection) {
+        if output === audioOutput { onAudio?(sampleBuffer) } else { onFrame?(sampleBuffer) }
+    }
     func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) { onDrop?(sampleBuffer) }
 }

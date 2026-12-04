@@ -30,7 +30,7 @@ final class M0Batch1Model: ObservableObject {
     let ltoMode = Bundle.main.object(forInfoDictionaryKey: "LtoMode") as? String ?? "unknown"
 
     private var worker: M0LutStressRunner?
-    private var selection: CaptureSelection?
+    private(set) var selection: CaptureSelection?
     private var configuration: [String: String] = [:]
     private var history: [RouteEvidence] = []
     private var stressRuns: [StressTelemetry] = []
@@ -44,7 +44,27 @@ final class M0Batch1Model: ObservableObject {
                                                        forceTierBMock: forceTierBMock) }
     }
     var controlsMatchCapture: Bool { selection == candidate && ready }
-    var isRunningAction: Bool { busy || sweeping || benchmarking }
+    var isRunningAction: Bool { busy || sweeping || benchmarking || batch3Busy || recordingActive || sleepStage != "awake" }
+
+    @Published var batch3Busy = false
+    @Published var recordingActive = false
+    @Published var sleepStage = "awake"
+    @Published var autoSleep = false
+    @Published var probeCodec = "HEVC"
+    @Published var recordAudio = true
+    @Published var simulatedThermal = "system"
+    @Published var batch3Status = "Batch 3 待真机验证"
+    @Published var wakeEvidence: [M0WakeEvidence] = []
+    @Published var recordingEvidence: [M0RecordingEvidence] = []
+    @Published var policyEvidence: [M0PolicyEvidence] = []
+    @Published var displayRuns: [M0DisplayRun] = []
+    var batch3Recorder: M0RecordingProbe?
+    var batch3MovieURL: URL?
+    var lastActivity = Date()
+    var batch3InBackground = false
+    var wakeLoopCancelled = false
+    var lastPolicy = ""
+    var recordingRestore: M0RecordingRestore?
 
     func initialize() async {
         guard !initialized else { return }
@@ -60,6 +80,7 @@ final class M0Batch1Model: ObservableObject {
             worker = M0LutStressRunner(ring: renderer.ring)
             camera.onFrame = { [weak renderer] in renderer?.receive($0) }
             camera.onDrop = { [weak renderer] in renderer?.dropped($0) }
+            camera.onAudio = { [weak renderer] in renderer?.receiveAudio($0) }
             status = "正在逐物理镜头探测 4K24/30/60、色彩与硬编能力…"
             let report = await camera.probe()
             capability = report
