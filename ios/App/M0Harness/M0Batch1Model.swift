@@ -55,6 +55,7 @@ final class M0Batch1Model: ObservableObject {
     @Published var simulatedThermal = "system"
     @Published var batch3Status = "Batch 3 待真机验证"
     @Published var wakeEvidence: [M0WakeEvidence] = []
+    @Published var sleepEvidence: [M0SleepEvidence] = []
     @Published var recordingEvidence: [M0RecordingEvidence] = []
     @Published var policyEvidence: [M0PolicyEvidence] = []
     @Published var displayRuns: [M0DisplayRun] = []

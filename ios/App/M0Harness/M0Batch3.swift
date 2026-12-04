@@ -15,6 +15,14 @@ struct M0DisplayAudit: Codable {
     var extendedDynamicRangeEnabled = false
 }
 
+struct M0SleepEvidence: Codable {
+    let timestamp: Date
+    let kind: String
+    let trigger: String
+    let idleSeconds: Double
+    let captureStopped: Bool
+}
+
 struct M0WakeEvidence: Codable {
     let timestamp: Date
     let kind: String
@@ -70,6 +78,7 @@ struct M0Batch3Report: Encodable {
     let sleepStage: String
     let autoSleep: Bool
     let wakeEvidence: [M0WakeEvidence]
+    let sleepEvidence: [M0SleepEvidence]
     let thermalPolicies: [M0PolicyEvidence]
     let display: M0DisplayAudit
     let recordings: [M0RecordingEvidence]
@@ -150,24 +159,26 @@ extension M0Batch1Model {
         }
         guard autoSleep, !busy, !sweeping, !benchmarking, !batch3Busy, !recordingActive else { return }
         let idle = Date().timeIntervalSince(lastActivity)
-        if idle >= 45, sleepStage != "deep" { await sleepBatch3(deep: true) }
-        else if idle >= 8, sleepStage == "awake" { await sleepBatch3(deep: false) }
+        if idle >= 45, sleepStage != "deep" { await sleepBatch3(deep: true, trigger: "automatic") }
+        else if idle >= 8, sleepStage == "awake" { await sleepBatch3(deep: false, trigger: "automatic") }
     }
 
-    func sleepBatch3(deep: Bool) async {
+    func sleepBatch3(deep: Bool, trigger: String = "manual") async {
         guard !batch3Busy, !recordingActive, !busy, !sweeping, !benchmarking else { return }
         batch3Busy = true
-        await enterProbeSleep(deep: deep)
+        await enterProbeSleep(deep: deep, trigger: trigger)
         batch3Busy = false
     }
 
-    private func enterProbeSleep(deep: Bool) async {
+    private func enterProbeSleep(deep: Bool, trigger: String = "manual") async {
         guard let renderer else { return }
         ready = false
         await renderer.setSleeping(true)
         if deep { await camera.stop() }
         await renderer.drain()
         sleepStage = deep ? "deep" : "light"
+        sleepEvidence.append(M0SleepEvidence(timestamp: Date(), kind: sleepStage, trigger: trigger,
+            idleSeconds: Date().timeIntervalSince(lastActivity), captureStopped: deep))
         batch3Status = deep ? "深睡眠：相机已停止，GPU 已排空" : "轻睡眠：保留采集，GPU 已暂停"
     }
 
@@ -219,7 +230,7 @@ extension M0Batch1Model {
         wakeLoopCancelled = false
         for index in 0..<100 {
             if wakeLoopCancelled || batch3InBackground { break }
-            await enterProbeSleep(deep: index % 2 == 1)
+            await enterProbeSleep(deep: index % 2 == 1, trigger: "accelerated_cycle")
             try? await Task.sleep(for: .milliseconds(150))
             if wakeLoopCancelled || batch3InBackground { break }
             await performProbeWake()
@@ -305,7 +316,7 @@ extension M0Batch1Model {
             }
             batch3Recorder = nil; batch3MovieURL = nil
             restoreBatch3Controls()
-            if !batch3InBackground { _ = try? await camera.start(selection: selection) }
+            await resumeCaptureAfterRecording(selection)
             batch3Status = "录制探针失败：\(error.localizedDescription)；不会静默降级"
         }
     }
@@ -323,11 +334,24 @@ extension M0Batch1Model {
             stopReason: reason, audit: audit, movieInspection: inspection, renderWindow: window))
         batch3Recorder = nil; batch3MovieURL = nil
         restoreBatch3Controls()
-        if !batch3InBackground { _ = try? await camera.start(selection: selection) }
+        await resumeCaptureAfterRecording(selection)
         batch3Busy = false
         lastActivity = Date()
         batch3Status = "MOV 已结束：\(audit["result"] ?? "unknown") · 首帧解码 \(inspection["firstFrameDecoded"] ?? "未知")"
         await exportBatch3()
+    }
+
+    private func resumeCaptureAfterRecording(_ selection: CaptureSelection) async {
+        guard !batch3InBackground else { ready = false; return }
+        do {
+            _ = try await camera.start(selection: selection)
+            if batch3InBackground { await camera.stop(); ready = false }
+            else { ready = true }
+        } catch {
+            ready = false
+            sleepStage = "deep"
+            batch3Status = "采集恢复失败：\(error.localizedDescription)"
+        }
     }
 
     private func restoreBatch3Controls() {
@@ -355,7 +379,7 @@ extension M0Batch1Model {
         let report = M0Batch3Report(gitCommit: gitCommit,
             buildConfig: BuildConfigurationAudit(cxxOptimizationLevel: cxxOptimizationLevel, ltoMode: ltoMode),
             deviceModel: hardwareModel(), iOSVersion: UIDevice.current.systemVersion,
-            sleepStage: sleepStage, autoSleep: autoSleep, wakeEvidence: wakeEvidence,
+            sleepStage: sleepStage, autoSleep: autoSleep, wakeEvidence: wakeEvidence, sleepEvidence: sleepEvidence,
             thermalPolicies: policyEvidence, display: await renderer.displaySnapshot(),
             recordings: recordingEvidence, displayRuns: displayRuns, proResCapability: capability?.proResHardware ?? [],
             currentRender: await renderer.snapshot())

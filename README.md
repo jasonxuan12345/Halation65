@@ -6,7 +6,7 @@ Halation65 是一个面向 iPhone 的实时调色和视频录制项目。它以�
 
 ## 当前进度
 
-M1 色彩核心与 Apple Log 输入已实现，iOS M0 工程通过 XcodeGen 和 GitHub Actions 云打未签名 IPA。2026 年 12 月 4 日，Batch 0 真机通过，Batch 1 功能通过；Batch 2 的 2×2 修复、热切完整性和 PoC 3 补测通过，按 DR-011 完成基本摸底。CPU/GPU 性能、计时归属、丢帧和精细标定转后续工程阶段，Batch 3 开发中、待构建与真机验证。虚拟化 M1 的耗时豁免仅作用于 CI，不改写真机实测。[M0 真机验证记录](doc/M0真机验证记录.md) · [原始材料](tests/m0/README.md)
+M1 色彩核心与 Apple Log 输入已实现，iOS M0 工程通过 XcodeGen 和 GitHub Actions 云打未签名 IPA。2026 年 12 月 4 日，Batch 0 真机通过，Batch 1 功能通过；Batch 2 的 2×2 修复、热切完整性和 PoC 3 补测通过，按 DR-011 完成基本摸底。CPU/GPU 性能、计时归属、丢帧和精细标定转后续工程阶段，Batch 3 最小验证包已实现，已取得云构建双绿，真机结果待回传。虚拟化 M1 的耗时豁免仅作用于 CI，不改写真机实测。[M0 真机验证记录](doc/M0真机验证记录.md) · [原始材料](tests/m0/README.md)
 
 色差按 DR-009 分开验收烘焙误差和 33³ 网格采样误差。[Step 5 实测记录](tests/native_color_unit/step5_seam_results.md) · [技术决策记录（DR-009）](doc/DECISIONS.md)
 

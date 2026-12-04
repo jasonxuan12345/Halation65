@@ -10,7 +10,7 @@
 
 | 节点编号 | 模块名称 | 责任工程师 | 计划状态 | 当前进展 |
 | :--- | :--- | :--- | :--- | :--- |
-| **M0** | iOS 无 Mac 云打包与六项真机验证探针 | 阶段 A/B | 分批验证中 | Batch 0 真机 PASS；Batch 1 功能 PASS_WITH_FOLLOWUPS；Batch 2 基本摸底完成 BASELINE_COMPLETE_WITH_FOLLOWUPS，正确性复测通过，性能与精细标定按 DR-011 转后续阶段；Batch 3 开发中、待构建和真机验证。详见 [M0 真机验证记录](doc/M0真机验证记录.md) |
+| **M0** | iOS 无 Mac 云打包与六项真机验证探针 | 阶段 A/B | 分批验证中 | Batch 0 真机 PASS；Batch 1 功能 PASS_WITH_FOLLOWUPS；Batch 2 基本摸底完成 BASELINE_COMPLETE_WITH_FOLLOWUPS，正确性复测通过，性能与精细标定按 DR-011 转后续阶段；Batch 3 最小验证包已实现，构建 #24 双绿；最终补强包跟进 Actions，真机结果待回传。详见 [M0 真机验证记录](doc/M0真机验证记录.md) |
 | **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 收口待真机复验 | **Step 1~5 研发与红蓝对抗收口完成（精度/接缝/零分配/Debug 10/10 / ASan 9/9 全绿；Release AVX2+LTO 8/10 正确性全过，两项耗时用例受笔记本当前 2.50GHz/34%负载尾部抖动影响，`dual LUT 100%` 0.931ms 过线，`dual LUT 70%` P50=1.098ms/mean=1.326ms 待静置或 ARM64 真机复验）** |
 | **M2** | GPU 空间三频段渲染管线与零旋转录制 | 阶段 B (渲染/系统) | 待启动 | 依赖 M1 3D LUT 数据契约冻结 |
 | **M3** | 录前高光优先测光、Auto-Motion 与实体键 | 阶段 C (光学控制) | 待启动 | - |
@@ -242,6 +242,8 @@
 - [ ] M0-F04 → M2/M4：HLG/8-bit 对拍、零红晕参考、UV 相位/预览颗粒及最终标定。
 - [ ] M0-B3-P05：8 秒轻睡眠、45 秒深睡眠、100 次快速唤醒探针；真实/模拟热状态、约 30 Hz 预览及 SDR/EDR 边界记录。需要真机证据。
 - [ ] M0-B3-P06：VT 编码池 Metal 写入、关键首帧、同源音频 PTS、HEVC Main10/Main 与支持设备 ProRes 的真实 MOV；文件标签/方向与回放。需要真机证据。
-- [ ] M0-B3-CI：Batch 3 新包的 M1 ARM64 regression 和 iOS M0 unsigned IPA 两个 Job 全绿；CI 不代替真机放行。
+- [x] M0-B3-CI：Batch 3 构建 [#24](https://github.com/jasonxuan12345/Halation65/actions/runs/47333029278) 的 M1 ARM64 regression 和 iOS M0 unsigned IPA 两个 Job 全绿，提交 `4f5361d`；最终补强提交仍须双绿后交付。CI 不代替真机放行。
 
 证据：[第二轮](tests/m0/batch2_2nd/m0_batch2_review.json)、[补测](tests/m0/batch2_2nd_supplement/m0_batch2_review.json)。
+
+Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约 32 ms 热策略轮询、显示回调区间采样、VT 真实源池写入与 HEVC/可选 ProRes MOV、同源麦克风音频、首帧/时间戳和文件首帧解码检查。上述 P05/P06 复选框保持待真机验证。操作见 [Batch 3 真机验证](ios/App/M0Harness/Batch3-真机验证.md)；文件核验工具为 `tests/m0/verify_batch3_movie.py`，4 项解析器测试纳入 ARM64 Job。

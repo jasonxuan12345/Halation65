@@ -11,7 +11,7 @@
 1. 选 S AppleLog / 30 fps 并应用。点击轻睡眠，确认状态为 light；点击唤醒。再测试一次深睡眠和唤醒。
 2. 打开“8 秒轻睡眠 / 45 秒深睡眠”，不触碰界面。约 8 秒 light，约 45 秒 deep。轻睡眠保留采集并暂停 GPU，深睡眠停止采集且排空 GPU。点击唤醒恢复。关闭自动睡眠再继续其他测试。
 3. 点击“100 次快速唤醒”，等待完成。该探针以 150 ms 暂停交替测试 light/deep，不等待每轮 8/45 秒；真实阈值由上一步单独验证。失败即停止，不将未执行次数记为通过。
-4. 报告 `wakeEvidence` 应有对应次数；逐项检查 `firstGPUFrameSeen`、`firstPresentedFrameSeen`、`gpuErrorDelta` 与 error。唤醒耗时记录到 GPU 完成及实际呈现回调，5 秒超时记失败。目视确认无黑闪/花屏；程序的首帧计数不替代目视。
+4. 报告 `sleepEvidence` 记录手动/自动/快速循环来源和进入睡眠时实际 idleSeconds；`wakeEvidence` 应有对应次数；逐项检查 `firstGPUFrameSeen`、`firstPresentedFrameSeen`、`gpuErrorDelta` 与 error。唤醒耗时记录到 GPU 完成及实际呈现回调，5 秒超时记失败。目视确认无黑闪/花屏；程序的首帧计数不替代目视。
 
 ## 3. PoC 5 热状态与显示节奏
 
@@ -32,7 +32,7 @@
 
 文件流程：VT 自有源池 → Core Video/Metal 映射 → Pass 1 写入 → GPU 完成 → VT 编码 → AVAssetWriter 压缩视频直通 MOV。10-bit 录制分支将既有 sRGB LUT 信号解码为线性再按 gamma 2.4 编码，预览保持 sRGB；B 保持 sRGB。编码池映射证据不能证明编码器内部从未转换/复制。
 
-音频来自同一 AVCaptureSession，保留原始采集 PTS，首个关键帧确定文件起点。起点前的音频包会丢弃，记录开始偏移与末尾差值；本包不做包内精确裁切、音频限幅或 20 分钟漂移优化。`firstInputPreserved` 指首个交给 VT 的帧是否成为首个关键帧，不等同于整个采集链路绝对无丢帧。
+音频来自同一 AVCaptureSession，保留原始采集 PTS，首个关键帧确定文件起点。起点前的音频包会丢弃，记录开始偏移与末尾差值；本包不做包内精确裁切、音频限幅或 20 分钟漂移优化。`firstDeliveredCapturePTS` 与 `firstDeliveredCapturePreserved` 另核对首个交付给渲染器的采集帧是否保留；`firstInputPreserved` 只核对首个交给 VT 的帧。两者不等同于传感器/ISP 全链路绝对无丢帧。
 
 ## 5. 导出与核验
 

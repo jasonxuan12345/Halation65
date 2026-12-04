@@ -11,6 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
                       audioEnabled:(BOOL)audioEnabled error:(NSError **)error;
 - (nullable MappedCameraFrame *)acquireFrame:(MetalPipelineBridge *)bridge error:(NSError **)error;
 - (void)markRecordRequest;
+- (void)observeCapturePTS:(CMTime)pts;
 - (void)submitFrame:(MappedCameraFrame *)frame presentationTime:(CMTime)pts duration:(CMTime)duration;
 - (void)receiveAudio:(CMSampleBufferRef)sample;
 - (void)finishWithCompletion:(void (^)(NSDictionary<NSString *, NSString *> *audit))completion;

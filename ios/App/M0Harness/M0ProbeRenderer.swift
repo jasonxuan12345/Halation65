@@ -36,6 +36,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var displayAudit = M0DisplayAudit()
     private var displayHeadroom: Float = 2
     private var headroomTarget: Float = 2
+    private var headroomRampStart: Float = 2
     private var headroomChangeTime = CACurrentMediaTime()
     private var lastPresentedTime: Double?
     private var tier: CaptureTier = .b
@@ -329,6 +330,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             self.previewInterval = interval
             let target: Float = clampToSDR ? 1 : 2
             if target != self.headroomTarget {
+                self.headroomRampStart = self.displayHeadroom
                 self.headroomTarget = target
                 self.headroomChangeTime = CACurrentMediaTime()
             }
@@ -347,6 +349,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     func receive(_ sample: CMSampleBuffer) {
+        let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+        queue.async { self.recording?.observeCapturePTS(pts) }
         guard ring.inFlight.wait(timeout: .now()) == .success else {
             queue.async {
                 self.telemetry.received += 1
@@ -629,7 +633,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             debugViewMode: currentDebugView.rawValue)
 
         let ramp = Float(min(1, max(0, (now - headroomChangeTime) / 1.5)))
-        displayHeadroom = headroomTarget == 1 ? 2 - ramp : 1 + ramp
+        displayHeadroom = headroomRampStart + (headroomTarget - headroomRampStart) * ramp
         uniforms.maxEdrHeadroom = displayHeadroom
         let pendingScreenshot = screenshot
         screenshot = nil

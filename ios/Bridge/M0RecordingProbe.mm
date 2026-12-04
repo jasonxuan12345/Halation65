@@ -11,6 +11,7 @@ static NSError *probeError(NSInteger code, NSString *message) {
 
 @interface M0RecordingProbe ()
 - (void)encodedSample:(CMSampleBufferRef _Nullable)sample status:(OSStatus)status flags:(VTEncodeInfoFlags)flags;
+- (void)appendAudio:(CMSampleBufferRef)sample;
 @end
 
 static void encoded(void *context, void *source, OSStatus status,
@@ -32,9 +33,10 @@ static void encoded(void *context, void *source, OSStatus status,
     BOOL _tenBit, _finishing, _started;
     NSInteger _fps;
     std::atomic<int> _pendingAudio;
+    std::atomic<int> _audioBacklogDrops;
     NSMutableDictionary<NSString *, NSString *> *_audit;
     NSMutableArray *_earlyAudio;
-    CMTime _firstInput, _startPTS, _lastVideo, _firstAudio, _lastAudio;
+    CMTime _firstCaptured, _firstInput, _startPTS, _lastVideo, _firstAudio, _lastAudio;
     double _requestWall;
     NSUInteger _submitted, _encoded, _written, _audioWritten, _audioDrops, _videoDrops;
     OSStatus _lastEncodeStatus;
@@ -45,9 +47,9 @@ static void encoded(void *context, void *source, OSStatus status,
     self = [super init];
     if (!self) return nil;
     _queue = dispatch_queue_create("com.halation65.m0.recording", DISPATCH_QUEUE_SERIAL);
-    _url = url; _tenBit = tenBit; _fps = fps; _pendingAudio = 0;
+    _url = url; _tenBit = tenBit; _fps = fps; _pendingAudio = 0; _audioBacklogDrops = 0;
     _earlyAudio = [NSMutableArray array];
-    _firstInput = _startPTS = _lastVideo = _firstAudio = _lastAudio = kCMTimeInvalid;
+    _firstCaptured = _firstInput = _startPTS = _lastVideo = _firstAudio = _lastAudio = kCMTimeInvalid;
     _audit = [@{@"codecRequested": codec, @"file": url.lastPathComponent,
                 @"outputTransfer": tenBit ? @"BT.709 (1-1-1)" : @"sRGB (1-13-1)",
                 @"audioRequested": audioEnabled ? @"true" : @"false",
@@ -141,6 +143,12 @@ static void encoded(void *context, void *source, OSStatus status,
 
 - (void)markRecordRequest { dispatch_sync(_queue, ^{ self->_requestWall = CACurrentMediaTime(); }); }
 
+- (void)observeCapturePTS:(CMTime)pts {
+    dispatch_async(_queue, ^{
+        if (!self->_finishing && !CMTIME_IS_NUMERIC(self->_firstCaptured)) self->_firstCaptured = pts;
+    });
+}
+
 - (MappedCameraFrame *)acquireFrame:(MetalPipelineBridge *)bridge error:(NSError **)error {
     CVPixelBufferRef pixel = nullptr;
     NSDictionary *limit = @{(__bridge NSString *)kCVPixelBufferPoolAllocationThresholdKey: @8};
@@ -225,7 +233,7 @@ static void encoded(void *context, void *source, OSStatus status,
 
 - (void)receiveAudio:(CMSampleBufferRef)sample {
     // Bound callback-to-writer backlog independently of the VT source pool.
-    if (_pendingAudio.fetch_add(1) >= 32) { _pendingAudio.fetch_sub(1); return; }
+    if (_pendingAudio.fetch_add(1) >= 32) { _pendingAudio.fetch_sub(1); _audioBacklogDrops.fetch_add(1); return; }
     CFRetain(sample);
     dispatch_async(_queue, ^{
         if (!self->_finishing) {
@@ -252,9 +260,12 @@ static void encoded(void *context, void *source, OSStatus status,
             self->_audit[@"videoDropsOrFailures"] = @(self->_videoDrops).stringValue;
             self->_audit[@"audioWritten"] = @(self->_audioWritten).stringValue;
             self->_audit[@"audioDropped"] = @(self->_audioDrops).stringValue;
+            self->_audit[@"audioBacklogDropped"] = @(self->_audioBacklogDrops.load()).stringValue;
+            self->_audit[@"firstDeliveredCapturePTS"] = CMTIME_IS_NUMERIC(self->_firstCaptured) ? @(CMTimeGetSeconds(self->_firstCaptured)).stringValue : @"unavailable";
             self->_audit[@"firstInputPTS"] = CMTIME_IS_NUMERIC(self->_firstInput) ? @(CMTimeGetSeconds(self->_firstInput)).stringValue : @"unavailable";
             self->_audit[@"firstKeyframePTS"] = CMTIME_IS_NUMERIC(self->_startPTS) ? @(CMTimeGetSeconds(self->_startPTS)).stringValue : @"unavailable";
             self->_audit[@"firstInputPreserved"] = CMTIME_IS_NUMERIC(self->_startPTS) && CMTimeCompare(self->_firstInput, self->_startPTS)==0 ? @"true" : @"false";
+            self->_audit[@"firstDeliveredCapturePreserved"] = CMTIME_IS_NUMERIC(self->_firstCaptured) && CMTIME_IS_NUMERIC(self->_startPTS) && CMTimeCompare(self->_firstCaptured, self->_startPTS)==0 ? @"true" : @"false";
             self->_audit[@"firstAudioOffsetMS"] = CMTIME_IS_NUMERIC(self->_firstAudio) ? @(CMTimeGetSeconds(CMTimeSubtract(self->_firstAudio,self->_startPTS))*1000).stringValue : @"unavailable";
             self->_audit[@"audioEndMinusVideoEndMS"] = CMTIME_IS_NUMERIC(self->_lastAudio) && CMTIME_IS_NUMERIC(self->_lastVideo) ? @(CMTimeGetSeconds(CMTimeSubtract(self->_lastAudio,self->_lastVideo))*1000).stringValue : @"unavailable";
             if (!self->_started) {
