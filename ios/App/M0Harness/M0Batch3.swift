@@ -1,6 +1,9 @@
 import AVFoundation
 import UIKit
 
+// Native implementation serializes encoder/writer mutations and retains immutable pool configuration.
+extension M0RecordingProbe: @unchecked Sendable {}
+
 struct M0DisplayAudit: Codable {
     var presentedFrames = 0
     var suppressedFrames = 0
@@ -9,7 +12,7 @@ struct M0DisplayAudit: Codable {
     var displayClamp: Float = 2
     var intervalMS: [Double] = []
     // The current surface is SDR. A clamp-policy ramp is not HDR/EDR certification.
-    let extendedDynamicRangeEnabled = false
+    var extendedDynamicRangeEnabled = false
 }
 
 struct M0WakeEvidence: Codable {

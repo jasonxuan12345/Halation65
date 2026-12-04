@@ -7,6 +7,8 @@ on:
       - core/color/**
       - tests/native_color_unit/**
       - tests/ios_m0_ring/**
+      - tests/m0/verify_batch3_movie.py
+      - tests/m0/test_verify_batch3_movie.py
       - .github/workflows/ios-m0-build.yml
   pull_request:
     paths:
@@ -14,6 +16,8 @@ on:
       - core/color/**
       - tests/native_color_unit/**
       - tests/ios_m0_ring/**
+      - tests/m0/verify_batch3_movie.py
+      - tests/m0/test_verify_batch3_movie.py
       - .github/workflows/ios-m0-build.yml
   workflow_dispatch:
 
@@ -34,6 +38,8 @@ jobs:
           uname -m
           sysctl -n machdep.cpu.brand_string
           test "$(uname -m)" = arm64
+      - name: Verify MOV metadata inspector
+        run: python3 -m unittest discover -s tests/m0 -p test_verify_batch3_movie.py -v
       - name: Build native color tests (Release + LTO)
         run: |
           cmake -S tests/native_color_unit -B "$RUNNER_TEMP/native-color" \
