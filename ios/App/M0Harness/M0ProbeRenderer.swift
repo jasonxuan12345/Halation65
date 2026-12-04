@@ -8,7 +8,7 @@ import UIKit
 final class M0ProbeRenderer: @unchecked Sendable {
     let device: MTLDevice
     let ring: LutTextureRing
-    let quadShuffleSelfTest: QuadShuffleSelfTestResult
+    let quadValidation: M0QuadValidation
 
     private let commandQueue: MTLCommandQueue
     private let mapper: MetalPipelineBridge
@@ -108,13 +108,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
         self.commandQueue = commands
         self.mapper = mapper
         self.ring = try LutTextureRing(device: device)
-        self.pyramid = try MicroPyramidResources(device: device)
-        self.mockPool10Bit = try MockEncodeBufferPool(
+        let pyramid = try MicroPyramidResources(device: device)
+        let mockPool10Bit = try MockEncodeBufferPool(
             width: 3840, height: 2160,
             pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
-        self.mockPool8Bit = try MockEncodeBufferPool(
+        let mockPool8Bit = try MockEncodeBufferPool(
             width: 3840, height: 2160,
             pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+        self.pyramid = pyramid
+        self.mockPool10Bit = mockPool10Bit
+        self.mockPool8Bit = mockPool8Bit
 
         self.checksumPipeline = try device.makeComputePipelineState(function: checksumFn)
         self.pass0BPipeline = try device.makeComputePipelineState(function: pass0BFn)
@@ -226,9 +229,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
         self.calibrationStartWall = CACurrentMediaTime()
         self.calibrationStartGpu = mapper.sampleGpuTimestamp()
 
-        let quadPipeline = try device.makeComputePipelineState(function: quadTestFn)
-        self.quadShuffleSelfTest = Self.runQuadShuffleSelfTest(
-            device: device, commandQueue: commands, pipeline: quadPipeline)
+        self.quadValidation = try M0QuadValidation.run(
+            device: device, queue: commands, library: library, shuffleFunction: quadTestFn,
+            mapper: mapper, preview: pyramid.texPreview1080p,
+            pool10Bit: mockPool10Bit, pool8Bit: mockPool8Bit)
     }
 
     private static func pass1Key(
@@ -238,42 +242,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
         _ serious1Tap: Bool
     ) -> Int {
         ((tier.idtMode * 3 + mode.rawValue) * 2 + (topLeft ? 1 : 0)) * 2 + (serious1Tap ? 1 : 0)
-    }
-
-    private static func runQuadShuffleSelfTest(
-        device: MTLDevice,
-        commandQueue: MTLCommandQueue,
-        pipeline: MTLComputePipelineState
-    ) -> QuadShuffleSelfTestResult {
-        guard let buf = device.makeBuffer(length: 64 * MemoryLayout<SIMD2<Float>>.stride, options: .storageModeShared),
-              let cmd = commandQueue.makeCommandBuffer(),
-              let enc = cmd.makeComputeCommandEncoder() else {
-            return QuadShuffleSelfTestResult(passed: false, quadsChecked: 0, maxError: .infinity)
-        }
-        enc.setComputePipelineState(pipeline)
-        enc.setBuffer(buf, offset: 0, index: 0)
-        enc.dispatchThreadgroups(MTLSize(width: 1, height: 1, depth: 1),
-                                 threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
-        enc.endEncoding()
-        cmd.commit()
-        cmd.waitUntilCompleted()
-        guard cmd.status == .completed else {
-            return QuadShuffleSelfTestResult(passed: false, quadsChecked: 0, maxError: .infinity)
-        }
-        let ptr = buf.contents().bindMemory(to: SIMD2<Float>.self, capacity: 64)
-        var maxErr: Float = 0
-        for qy in 0..<8 {
-            for qx in 0..<8 {
-                let x0 = Float(qx * 2)
-                let y0 = Float(qy * 2)
-                let expectedX = (3.0 * (x0 + 0.5)) + (5.0 * (y0 + 0.5))
-                let expectedY = (7.0 * (x0 + 0.5)) + 11.0
-                let actual = ptr[qy * 8 + qx]
-                let err = max(abs(actual.x - expectedX), abs(actual.y - expectedY))
-                if err > maxErr { maxErr = err }
-            }
-        }
-        return QuadShuffleSelfTestResult(passed: maxErr < 1e-4, quadsChecked: 64, maxError: maxErr)
     }
 
     func attach(_ layer: CAMetalLayer) {

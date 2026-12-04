@@ -251,7 +251,8 @@ final class M0Batch1Model: ObservableObject {
             metalDevice: renderer.device.name,
             gpuFamily: appleGPUFamily(renderer.device),
             thermalState: thermalStateString(ProcessInfo.processInfo.thermalState),
-            quadShuffleSelfTest: renderer.quadShuffleSelfTest,
+            quadShuffleSelfTest: renderer.quadValidation.original,
+            quadValidation: renderer.quadValidation,
             capability: capability,
             routes: Dictionary(uniqueKeysWithValues: capability.lenses.map { ($0.id, $0.supportedRoutes) }),
             edr: ["potentialHeadroom": Double(screen?.potentialEDRHeadroom ?? 1),
@@ -262,7 +263,8 @@ final class M0Batch1Model: ObservableObject {
             screenshots: screenshots)
         do {
             let url = try M0ReportStore.write(report, name: "m0_batch2_report.json")
-            status = "已保存 M0Reports/\(url.lastPathComponent)"
+            let quadStatus = report.quadValidation.passed ? "通过" : "失败"
+            status = "已保存 M0Reports/\(url.lastPathComponent) · 2×2 验证\(quadStatus)"
         } catch { status = "导出失败：\(error.localizedDescription)" }
     }
 

@@ -1,4 +1,5 @@
 #include "CommonUniforms.h"
+#include "M0QuadReduction.h"
 
 constant uint kBaseplateMode   [[function_constant(kFC_BaseplateMode)]];
 constant bool kEnableHistogram [[function_constant(kFC_EnableHistogram)]];
@@ -194,19 +195,34 @@ kernel void m0AuditPyramid(
     }
 }
 
-// Verifies Apple Silicon SIMD-group quad_shuffle_xor 2x2 horizontal+vertical reduction semantics.
+// Compare the old shuffle and the coordinate-based reduction in one dispatch.
 kernel void m0QuadShuffleSelfTest(
-    device float2* outAverages [[buffer(0)]],
-    uint2          gid [[thread_position_in_grid]])
+    device float4*       outAverages [[buffer(0)]],
+    device uint4*        outSources  [[buffer(1)]],
+    device atomic_uint* outWrites   [[buffer(2)]],
+    uint2               gid         [[thread_position_in_grid]],
+    uint2               local       [[thread_position_in_threadgroup]],
+    uint                quad        [[quadgroup_index_in_threadgroup]],
+    uint                lane        [[thread_index_in_quadgroup]])
 {
+    threadgroup float2 tile[kM0QuadTilePixels];
     float2 v = float2(float(gid.x) * 3.0f + float(gid.y) * 5.0f,
                       float(gid.x) * 7.0f + 11.0f);
     float2 avg = v;
     avg += quad_shuffle_xor(avg, 1);
     avg += quad_shuffle_xor(avg, 2);
     avg *= 0.25f;
-    if (gid.x < 16u && gid.y < 16u && (((gid.x | gid.y) & 1u) == 0u)) {
-        uint2 halfCoord = gid >> 1;
-        outAverages[halfCoord.y * 8u + halfCoord.x] = avg;
+    uint source = (quad << 24) | (lane << 16) | (gid.y << 8) | gid.x;
+    uint4 sources = uint4(source, quad_shuffle_xor(source, 1), quad_shuffle_xor(source, 2),
+                          quad_shuffle_xor(source, 3));
+    uint tileIndex = m0QuadTileIndex(local);
+    tile[tileIndex] = v;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (((gid.x | gid.y) & 1u) == 0u) {
+        uint2 dst = gid >> 1;
+        uint index = dst.y * 8u + dst.x;
+        outAverages[index] = float4(avg, m0AverageQuad(tile, tileIndex));
+        outSources[index] = sources;
+        atomic_fetch_add_explicit(&outWrites[index], 1u, memory_order_relaxed);
     }
 }

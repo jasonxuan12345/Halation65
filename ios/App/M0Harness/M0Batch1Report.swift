@@ -34,6 +34,7 @@ struct M0Batch2Report: Encodable {
     let gpuFamily: String
     let thermalState: String
     let quadShuffleSelfTest: QuadShuffleSelfTestResult
+    let quadValidation: M0QuadValidation
     let capability: CapabilityReport
     let routes: [String: [CaptureSelection]]
     let routePolicy = "S AppleLog x420 -> A HLG x420 -> B explicit sRGB 420v; requested tier never silently falls back"
@@ -44,7 +45,7 @@ struct M0Batch2Report: Encodable {
     let screenshots: [ScreenshotEvidence]
     let auditMethod = "Window-bounded frame & GPU timestamp telemetry; Pass 0-2 production timings exclude trailing diagnostic kernels when diagnosticsEnabled=false"
     let slotContentionMeaning = "Nonblocking reserve failures (skipped update); no thread waits or overwriting GPU-owned slots"
-    let scopeNote = "Covers Batch 1 follow-ups (M0-B1-01/02/03) + Batch 2 PoC 3-4 (3-level micro-pyramid, 15Hz 256-bin histogram, Pass 1 spatial 3-band + quad_shuffle_xor SLC dual-output, Pass 2 1-Tap display)"
+    let scopeNote = "Covers Batch 1 follow-ups and Batch 2 PoC 3-4, including diagnostic shuffle coordinates and coordinate-based 2x2 dual-output validation."
 }
 
 enum M0ReportStore {

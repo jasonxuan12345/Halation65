@@ -1,4 +1,5 @@
 #include "CommonUniforms.h"
+#include "M0QuadReduction.h"
 
 constant uint kBaseplateMode      [[function_constant(kFC_BaseplateMode)]];
 constant uint kPipelineWorkMode   [[function_constant(kFC_PipelineWorkMode)]];
@@ -77,6 +78,50 @@ static inline half3 sampleTetrahedral33(texture3d<half, access::read> lut, half3
     return v0 + a * (v1 - v0) + b * (v2 - v1) + c * (v3 - v2);
 }
 
+static inline void writeRecordingPixel(
+    half3 rgbMaster, half3 rgbPreview, uint2 gid, uint2 local, bool writesPreview,
+    threadgroup half2* uvTile, threadgroup half3* previewTile,
+    texture2d<float, access::write> texOutY, texture2d<float, access::write> texOutUV,
+    texture2d<half, access::write> texPreview1080)
+{
+    half yNorm = rgbMaster.r * 0.2126h + rgbMaster.g * 0.7152h + rgbMaster.b * 0.0722h;
+    uint tileIndex = m0QuadTileIndex(local);
+    uvTile[tileIndex] = half2(
+        rgbMaster.r * -0.114572h + rgbMaster.g * -0.385428h + rgbMaster.b * 0.5h,
+        rgbMaster.r *  0.5h      + rgbMaster.g * -0.454153h + rgbMaster.b * -0.045847h);
+    if (writesPreview) {
+        previewTile[tileIndex] = rgbPreview;
+    }
+
+    // All recording threads publish before any 2x2 block reads its neighbours.
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    if (gid.x < 3840u && gid.y < 2160u) {
+        if (kBaseplateMode != 1u) {
+            uint y10 = uint(clamp(round(float(yNorm) * 876.0f + 64.0f), 64.0f, 940.0f));
+            texOutY.write(float4(float(y10 << 6) / 65535.0f, 0.0f, 0.0f, 1.0f), gid);
+        } else {
+            uint y8 = uint(clamp(round(float(yNorm) * 219.0f + 16.0f), 16.0f, 235.0f));
+            texOutY.write(float4(float(y8) / 255.0f, 0.0f, 0.0f, 1.0f), gid);
+        }
+
+        if (((gid.x | gid.y) & 1u) == 0u) {
+            uint2 halfGid = gid >> 1;
+            half2 uvAvg = m0AverageQuad(uvTile, tileIndex);
+            if (kBaseplateMode != 1u) {
+                uint2 uv10 = uint2(clamp(round(float2(uvAvg) * 896.0f + 512.0f), 64.0f, 960.0f));
+                texOutUV.write(float4(float2(uv10 << 6) / 65535.0f, 0.0f, 1.0f), halfGid);
+            } else {
+                uint2 uv8 = uint2(clamp(round(float2(uvAvg) * 224.0f + 128.0f), 16.0f, 240.0f));
+                texOutUV.write(float4(float2(uv8) / 255.0f, 0.0f, 1.0f), halfGid);
+            }
+            if (writesPreview) {
+                texPreview1080.write(half4(m0AverageQuad(previewTile, tileIndex), 1.0h), halfGid);
+            }
+        }
+    }
+}
+
 kernel void pass1MainOptical(
     texture2d<float, access::sample> texCamY        [[texture(0)]],
     texture2d<float, access::sample> texCamUV       [[texture(1)]],
@@ -88,8 +133,11 @@ kernel void pass1MainOptical(
     texture2d<float, access::write>  texOutY        [[texture(7)]],
     texture2d<float, access::write>  texOutUV       [[texture(8)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]],
-    uint2                            gid            [[thread_position_in_grid]])
+    uint2                            gid            [[thread_position_in_grid]],
+    uint2                            local          [[thread_position_in_threadgroup]])
 {
+    threadgroup half2 uvTile[kM0QuadTilePixels];
+    threadgroup half3 previewTile[kM0QuadTilePixels];
     constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
     constexpr sampler noiseRepeat(coord::normalized, address::repeat, filter::nearest);
 
@@ -203,51 +251,40 @@ kernel void pass1MainOptical(
         return;
     }
 
-    // RECORDING modes: compute BT.709 YCbCr + quad_shuffle_xor BEFORE any bounds return.
-    half yNorm = rgbMaster.r * 0.2126h + rgbMaster.g * 0.7152h + rgbMaster.b * 0.0722h;
-    half2 cbcrNorm = half2(
-        rgbMaster.r * -0.114572h + rgbMaster.g * -0.385428h + rgbMaster.b * 0.5h,
-        rgbMaster.r *  0.5h      + rgbMaster.g * -0.454153h + rgbMaster.b * -0.045847h);
+    half3 rgbPreview = saturate(rgbClean + grainDelta * half(uniforms.previewGrainCompGain));
+    writeRecordingPixel(rgbMaster, rgbPreview, gid, local, kPipelineWorkMode == 1u,
+                        uvTile, previewTile, texOutY, texOutUV, texPreview1080);
+}
 
-    half2 uvAvg = cbcrNorm;
-    uvAvg += quad_shuffle_xor(uvAvg, 1);
-    uvAvg += quad_shuffle_xor(uvAvg, 2);
-    uvAvg *= 0.25h;
+// Feed fixed colours directly into the same reduction, packing and writes as REC DualOut.
+kernel void m0WriteQuadTestPattern(
+    texture2d<float, access::write> texOutY        [[texture(0)]],
+    texture2d<float, access::write> texOutUV       [[texture(1)]],
+    texture2d<half, access::write>  texPreview1080 [[texture(2)]],
+    uint2                          gid            [[thread_position_in_grid]],
+    uint2                          local          [[thread_position_in_threadgroup]])
+{
+    threadgroup half2 uvTile[kM0QuadTilePixels];
+    threadgroup half3 previewTile[kM0QuadTilePixels];
+    half3 rgb = half3(half((gid.x >= 15 ? 8u : 2u) + (gid.x & 1u)),
+                     half((gid.y >= 17 ? 9u : 3u) + (gid.y & 1u)),
+                     half(3u + ((gid.x / 2u + gid.y / 2u) & 3u) +
+                          (gid.x & 1u) + (gid.y & 1u))) / 16.0h;
+    half grain = (gid.x & 1u) == 0u ? -0.015625h : 0.015625h;
+    writeRecordingPixel(rgb + grain, rgb + grain * 1.5h, gid, local, true,
+                        uvTile, previewTile, texOutY, texOutUV, texPreview1080);
+}
 
-    half3 rgbPrevAvg = half3(0.0h);
-    if (kPipelineWorkMode == 1u) {
-        half3 rgbPrev = saturate(rgbClean + grainDelta * half(uniforms.previewGrainCompGain));
-        rgbPrevAvg = rgbPrev;
-        rgbPrevAvg += quad_shuffle_xor(rgbPrevAvg, 1);
-        rgbPrevAvg += quad_shuffle_xor(rgbPrevAvg, 2);
-        rgbPrevAvg *= 0.25h;
-    }
-
-    if (gid.x < 3840u && gid.y < 2160u) {
-        if (kBaseplateMode != 1u) {
-            // 10-bit x420 MSB-aligned video range: Y in [64, 940], shifted left by 6 bits into UNorm16
-            uint y10 = uint(clamp(round(float(yNorm) * 876.0f + 64.0f), 64.0f, 940.0f));
-            texOutY.write(float4(float(y10 << 6) / 65535.0f, 0.0f, 0.0f, 1.0f), gid);
-        } else {
-            // 8-bit 420v video range: Y in [16, 235]
-            uint y8 = uint(clamp(round(float(yNorm) * 219.0f + 16.0f), 16.0f, 235.0f));
-            texOutY.write(float4(float(y8) / 255.0f, 0.0f, 0.0f, 1.0f), gid);
-        }
-
-        if (((gid.x | gid.y) & 1u) == 0u) {
-            uint2 halfGid = gid >> 1;
-            if (kBaseplateMode != 1u) {
-                uint2 uv10 = uint2(clamp(round(float2(uvAvg) * 896.0f + 512.0f), 64.0f, 960.0f));
-                texOutUV.write(float4(float2(uv10 << 6) / 65535.0f, 0.0f, 1.0f), halfGid);
-            } else {
-                uint2 uv8 = uint2(clamp(round(float2(uvAvg) * 224.0f + 128.0f), 16.0f, 240.0f));
-                texOutUV.write(float4(float2(uv8) / 255.0f, 0.0f, 1.0f), halfGid);
-            }
-            if (kPipelineWorkMode == 1u) {
-                texPreview1080.write(half4(rgbPrevAvg, 1.0h), halfGid);
-            }
-        }
-    }
+kernel void m0ReadQuadTestPattern(
+    texture2d<float, access::read> texOutUV       [[texture(0)]],
+    texture2d<float, access::read> texPreview1080 [[texture(1)]],
+    device uint4*                 samples       [[buffer(0)]],
+    constant uint&                maxRawUV      [[buffer(1)]],
+    uint2                         gid           [[thread_position_in_grid]])
+{
+    uint index = gid.y * kM0QuadTileWidth + gid.x;
+    samples[index * 2u] = uint4(uint2(round(texOutUV.read(gid).rg * float(maxRawUV))), 0u, 0u);
+    samples[index * 2u + 1u] = uint4(round(texPreview1080.read(gid) * float4(1023.0f, 1023.0f, 1023.0f, 3.0f)));
 }
 
 // Samples a 16x16 grid (256 samples) across written 4K Y/UV mock encode planes to verify
