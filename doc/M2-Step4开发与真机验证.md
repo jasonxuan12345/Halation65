@@ -25,7 +25,7 @@ Pass1沿用已有三频段和33³四面体基础，实现静态IDLE/REC_DualOut/
 1. 场景固定：明亮有反光金属/灯具、高对比文字与暗部同时入镜；手机支架固定，确保温控nominal，关闭低电量模式。避免全黑、遮住镜头；测试期间不触摸画面、不切后台。
 2. 后置主摄、60fps、目标底片S AppleLog；forceTierBMock关闭；模拟温控选system；点击“重置光学默认参数”；调试视图正常。点击应用采集配置，等曝光/对焦稳定。
 3. 点击“Step 4：本档 4K60 真实录制审计”。应用自动运行10秒IDLE，然后开启真实HEVC视频录制（本项无音频），预热1秒后分别记录10秒关闭审计和10秒开启审计。约32秒后自动停止并封装MOV。原录制设置完成后恢复。
-4. 等明确“实采完成”后导出文件到电脑独立目录，例如`tests/m2/step4/S/`：`m2_step4_report.json`、`m0_batch3_report.json`和对应`m0_batch3_HEVC_*.mov`。JSON中的liveRuns按标签区分两类窗口，完整保留丢帧与热状态，不以均值隐藏尖峰。
+4. 等明确“实采完成”后导出文件到电脑独立目录，例如`tests/m2/step4/S/`：`m2_step4_report.json`、`m0_batch3_report.json`和对应`m0_batch3_HEVC_*.mov`。Step4 JSON中的liveRuns按标签区分两类窗口；该录制的Batch3 renderWindow为空时，表示窗口已分阶段保存到Step4报告，不是零帧录制。完整保留丢帧与热状态，不以均值隐藏尖峰。
 5. 换A HLG，应用配置，重复本项；再换B Mock 8-bit（正常B档，forceTierBMock仍关闭），重复。报告在当前启动中累积各档；每档及时备份，重启应用后内存历史会重置。设备不支持的档位按不可测记录。
 6. 数值开审计窗口核对0 GPU/mapping/format错误、完整直方图8,294,400、0 NaN/Inf/负值、编码legal-range/低6位对齐0违规。性能窗口查看Pass0/1/2及整体分布、提交/完成、capture/inflight/noDrawable drops和真实编码结果；有丢帧原样保留。
 

@@ -418,7 +418,10 @@ extension M0Batch1Model {
         recordingActive = false
         batch3Status = "停止提交，排空 GPU/编码器并完成 MOV…"
         await camera.stop(); await renderer.drain(); await renderer.setRecording(nil)
-        let window = await renderer.endWindow()
+        let measuredWindow = await renderer.endWindow()
+        // Step4 consumes separate performance/audit windows before stopping.
+        // Do not present a synthetic empty window as a measurement of the MOV.
+        let window: WindowTelemetry? = measuredWindow.windowId == 0 ? nil : measuredWindow
         let audit: [String: String] = await withCheckedContinuation { c in probe.finish { c.resume(returning: $0) } }
         let inspection = if let url = batch3MovieURL { await M0MovieInspector.inspect(url) } else { ["result":"NO_FILE"] }
         recordingEvidence.append(M0RecordingEvidence(timestamp: Date(), selection: selection,
