@@ -4,7 +4,7 @@
 
 生产Pass0固定单桶gather，Step3按用户批准条件放行，详见[M2-Step3条件放行记录](M2-Step3条件放行记录.md)。不新增金字塔副本，不再扩展微基准。
 
-Pass1沿用已有三频段和33³四面体基础，实现静态IDLE/REC_DualOut/REC_NoPreviewWrite共享PSO和编码入口。REC按实际`quadgroup_index_in_threadgroup`与`thread_index_in_quadgroup`主动分配逻辑2×2像素，`quad_shuffle_xor`归约色度和预览，线程组共享内存必须为0。完整4K网格240×135组、每组16×16；IDLE120×68组，提前屏蔽尾行。
+Pass1沿用已有三频段和33³四面体基础，实现静态IDLE/REC_DualOut/REC_NoPreviewWrite共享PSO和编码入口。REC按实际`quadgroup_index_in_threadgroup`与`thread_index_in_quadgroup`主动分配逻辑2×2像素，`quad_shuffle_xor`归约色度和预览，线程组共享内存必须为0。温控预览节流的省略呈现帧会选择NoPreview静态PSO，仍逐帧写完整4K编码主片；截图请求例外保留预览写入，复用现有呈现节拍，不修改Step5调度。完整4K网格240×135组、每组16×16；IDLE120×68组，提前屏蔽尾行。
 
 逆LTM的detail与局部均值统一在sqrt(scene-linear/16)域，回写使用信号域差值，避免平场亮度变化。R2固定点状态不变，Float转换仅取高24位，保证相位严格[0,1)。解锐焦距比例读取逐帧内参，按本次采集首个有效fx归一并限制0.85–1.15；无内参回退1，几何中心不读EIS主点。颗粒坐标以cropGate归一片门锚定。
 

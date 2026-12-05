@@ -516,10 +516,13 @@ final class M0ProbeRenderer: @unchecked Sendable {
             return
         }
 
-        let currentWorkMode = workMode
         let currentRecording = recording
         let now = CACurrentMediaTime()
         let previewDue = now - lastPreviewRequest >= previewInterval
+        // Reuse the established thermal preview cadence. A suppressed preview
+        // must also select the static no-write PSO, while every 4K master stays encoded.
+        let currentWorkMode: PipelineWorkMode = workMode == .recDualOut && !previewDue && screenshot == nil
+            ? .recNoPreviewWrite : workMode
         let needsDrawable = ((currentWorkMode != .recNoPreviewWrite) && previewDue) || (screenshot != nil)
         if !previewDue { displayAudit.suppressedFrames += 1 }
         let drawable: CAMetalDrawable?
