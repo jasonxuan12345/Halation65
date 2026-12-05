@@ -98,6 +98,13 @@ jobs:
             ios/Renderer/M2ExitGatePolicy.swift tests/ios_m2_step6/main.swift \
             -o "$RUNNER_TEMP/m2-step6-tests"
           "$RUNNER_TEMP/m2-step6-tests"
+      - name: Verify full M2 recipe bridge on native ARM64
+        run: |
+          xcrun clang++ -std=c++17 -fobjc-arc -O3 -flto=thin -Wall -Wextra -Werror \
+            tests/ios_m2_step6/test_recipe_bridge.mm ios/Bridge/LutEngineBridge.mm \
+            -I core/color "$RUNNER_TEMP/native-color/color_engine_build/liblut_color_engine.a" \
+            -framework Foundation -o "$RUNNER_TEMP/m2-recipe-bridge"
+          "$RUNNER_TEMP/m2-recipe-bridge"
       - name: Run CTest and print baker timings
         id: ctest
         shell: bash
