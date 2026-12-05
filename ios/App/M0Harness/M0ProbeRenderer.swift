@@ -30,6 +30,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var displayRefresh: DisplayRefreshController?
     private var surfaceMode: DisplaySurfaceMode = .sdr
     private var attachedSurfaceMode: DisplaySurfaceMode = .sdr // main only
+    private var attachedLayer: CAMetalLayer? // main only; never transferred between actors
+    // An immutable reference transfer, not permission to mutate the LUT storage.
+    private struct AssistLutBinding: @unchecked Sendable {
+        let texture: MTLTexture?
+    }
     private var captureFPS = 30
 
     private let queue = DispatchQueue(label: "com.halation65.m0.render", qos: .userInteractive)
@@ -200,6 +205,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     func attach(_ layer: CAMetalLayer) {
+        attachedLayer = layer
         layer.device = device
         layer.pixelFormat = attachedSurfaceMode == .sdr ? .bgr10a2Unorm : .rgba16Float
         layer.colorspace = CGColorSpace(name: attachedSurfaceMode == .sdr ? CGColorSpace.itur_709 : CGColorSpace.extendedLinearSRGB)
@@ -298,22 +304,22 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
     // Call only after stopping capture and drain(); never from a thermal policy.
     func configureDisplaySurface(_ mode: DisplaySurfaceMode) async throws {
-        let surface: CAMetalLayer? = try await withCheckedThrowingContinuation { c in
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             queue.async {
                 guard self.sleeping, self.activeInFlight == 0, self.recording == nil else {
                     c.resume(throwing: NSError(domain: "M2.DisplaySurface", code: 1,
                         userInfo: [NSLocalizedDescriptionKey: "显示格式变更需先停止采集并排空 GPU，且不能正在录制"]))
                     return
                 }
-                c.resume(returning: self.layer)
+                c.resume()
             }
         }
         await MainActor.run {
             guard self.attachedSurfaceMode != mode else { return }
             self.attachedSurfaceMode = mode
-            surface?.pixelFormat = mode == .sdr ? .bgr10a2Unorm : .rgba16Float
-            surface?.colorspace = CGColorSpace(name: mode == .sdr ? CGColorSpace.itur_709 : CGColorSpace.extendedLinearSRGB)
-            surface?.wantsExtendedDynamicRangeContent = mode != .sdr
+            self.attachedLayer?.pixelFormat = mode == .sdr ? .bgr10a2Unorm : .rgba16Float
+            self.attachedLayer?.colorspace = CGColorSpace(name: mode == .sdr ? CGColorSpace.itur_709 : CGColorSpace.extendedLinearSRGB)
+            self.attachedLayer?.wantsExtendedDynamicRangeContent = mode != .sdr
         }
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             queue.async {
@@ -346,8 +352,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 throw NSError(domain: "M2.AssistLut", code: 1)
             }
         }
+        let binding = AssistLutBinding(texture: texture)
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-            queue.async { self.assistLut = texture; c.resume() }
+            queue.async { self.assistLut = binding.texture; c.resume() }
         }
     }
 

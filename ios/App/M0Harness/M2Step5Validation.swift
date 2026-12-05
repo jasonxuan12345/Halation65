@@ -116,9 +116,17 @@ enum M2Step5Validation {
                         } else {
                             var bytes = [UInt32](repeating: 0, count: 64)
                             bytes.withUnsafeMutableBytes { output.getBytes($0.baseAddress!, bytesPerRow: 32, from: MTLRegionMake2D(0,0,8,8), mipmapLevel: 0) }
-                            actual = bytes.map { p in format == .bgr10a2Unorm
-                                ? SIMD3(Float((p>>20)&1023),Float((p>>10)&1023),Float(p&1023))/1023
-                                : SIMD3(Float((p>>16)&255),Float((p>>8)&255),Float(p&255))/255 }
+                            let tenBit = format == .bgr10a2Unorm
+                            let mask: UInt32 = tenBit ? 1023 : 255
+                            let redShift = tenBit ? 20 : 16
+                            let greenShift = tenBit ? 10 : 8
+                            let scale: Float = tenBit ? 1023 : 255
+                            actual = bytes.map { p in
+                                let red = Float((p >> redShift) & mask)
+                                let green = Float((p >> greenShift) & mask)
+                                let blue = Float(p & mask)
+                                return SIMD3<Float>(red, green, blue) / scale
+                            }
                         }
                         var error: Float = 0, black = 0, nonFinite = 0
                         for y in 0..<8 { for x in 0..<8 {
@@ -243,7 +251,12 @@ extension M0Batch1Model {
         // Drain makes both GPU completion and the master frame counts stable.
         // A concurrent manual stop/background finalizer owns the recorder until
         // batch3Busy clears; do not race its restart or export an unfinished MOV.
-        while batch3Busy { try? await Task.sleep(for: .milliseconds(100)) }
+        while batch3Busy {
+            // Cleanup must keep yielding even if this task has been cancelled.
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { c.resume() }
+            }
+        }
         await camera.stop(); await renderer.drain()
         for _ in 0..<100 {
             let snapshot = await renderer.displaySnapshot()
