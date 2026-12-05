@@ -11,6 +11,9 @@ struct M0DisplayAudit: Codable {
     var drawableRequests = 0
     var pass2Encoded = 0
     var pendingPresentations = 0
+    var presentationCallbacks = 0
+    var nonPositivePresentationTimes = 0
+    var presentationTraceOverflow = 0
     var minimumDurationPresents = 0
     var noPreviewFrames = 0
     var oddFairRecordingFrames = 0

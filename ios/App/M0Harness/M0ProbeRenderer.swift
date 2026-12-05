@@ -44,6 +44,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var previewInterval = 0.0
     private var lastPreviewRequest = -Double.infinity
     private var displayAudit = M0DisplayAudit()
+    private var presentationTraceEnabled = false
+    private var presentationTrace: [DisplayPresentationEvent] = []
     private var displayPower = DisplayPowerState()
     private var cinema = false
     private var rotationQuadrants: UInt32 = 1
@@ -381,6 +383,51 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 self.lastCapturePTS = nil
                 c.resume()
             }
+        }
+    }
+
+    func setPresentationTrace(_ enabled: Bool) async -> [DisplayPresentationEvent] {
+        await withCheckedContinuation { c in
+            queue.async {
+                self.presentationTraceEnabled = enabled
+                if enabled {
+                    self.presentationTrace.removeAll(keepingCapacity: true)
+                    self.presentationTrace.reserveCapacity(4096)
+                }
+                c.resume(returning: self.presentationTrace)
+            }
+        }
+    }
+
+    func displayVisibility() async -> DisplayVisibilitySample {
+        await MainActor.run {
+            let view = self.attachedLayer?.delegate as? UIView
+            let window = view?.window
+            var hidden = false
+            var fraction = 0.0
+            if let view, let window {
+                let rect = view.convert(view.bounds, to: window)
+                var clipped = rect.intersection(window.bounds)
+                var ancestor: UIView? = view
+                while let current = ancestor {
+                    hidden = hidden || current.isHidden || current.alpha <= 0.01
+                    if current.clipsToBounds {
+                        clipped = clipped.intersection(current.convert(current.bounds, to: window))
+                    }
+                    ancestor = current.superview
+                }
+                let area = rect.width * rect.height
+                if area > 0 && !clipped.isNull && !hidden {
+                    fraction = Double(clipped.width * clipped.height / area)
+                }
+            }
+            return DisplayVisibilitySample(hostTime: CACurrentMediaTime(),
+                appState: UIApplication.shared.applicationState.rawValue,
+                sceneState: window?.windowScene?.activationState.rawValue ?? -1,
+                hasWindow: window != nil, visibleFraction: fraction, hidden: hidden,
+                brightness: Double(window?.windowScene?.screen.brightness ?? 0),
+                extendedRange: self.attachedLayer?.wantsExtendedDynamicRangeContent ?? false,
+                pixelFormat: self.attachedLayer?.pixelFormat.rawValue ?? 0)
         }
     }
 
@@ -758,10 +805,24 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 }
             }
             displayAudit.pendingPresentations += 1
+            let sourcePTS = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
+            let traceThisFrame = presentationTraceEnabled
             drawable.addPresentedHandler { presented in
+                // Snapshot in the callback, before hopping to the render queue.
+                let time = presented.presentedTime
+                let callbackTime = CACurrentMediaTime()
                 self.queue.async {
                     self.displayAudit.pendingPresentations -= 1
-                    let time = presented.presentedTime
+                    self.displayAudit.presentationCallbacks += 1
+                    if time <= 0 { self.displayAudit.nonPositivePresentationTimes += 1 }
+                    if traceThisFrame {
+                        if self.presentationTrace.count < 4096 {
+                            self.presentationTrace.append(DisplayPresentationEvent(frameSequence: seq,
+                                requestHostTime: now, sourcePTS: sourcePTS, callbackHostTime: callbackTime,
+                                presentedHostTime: time, renderQueueHostTime: CACurrentMediaTime(),
+                                deferredPresentedHostTime: presented.presentedTime))
+                        } else { self.displayAudit.presentationTraceOverflow += 1 }
+                    }
                     self.frameFlow.wakeGate.presented(wakeToken, visible: time > 0)
                     if time > 0 {
                         if let previous = self.lastPresentedTime, time > previous {
@@ -899,7 +960,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         windowRef?.completed += 1
                         windowRef?.pass0Samples.append(p0MS)
                         windowRef?.pass1Samples.append(p1MS)
-                        windowRef?.pass2Samples.append(p2MS)
+                        if hadDrawable { windowRef?.pass2Samples.append(p2MS) }
                         windowRef?.totalGpuSamples.append(totalCmdMS)
 
                         if ranDiagnostics {

@@ -12,9 +12,11 @@ private struct M0Batch2View: View {
     @GestureState private var touchActive = false
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("M2 · Step 5 监看与无闪省电").font(.title2.bold())
+                    .id("monitorTop")
                 Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
                     .font(.caption)
                 Text("Git \(model.gitCommit)").font(.caption2.monospaced()).textSelection(.enabled)
@@ -38,6 +40,9 @@ private struct M0Batch2View: View {
                 }
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
+                Button("Step 5：一键 30 秒 EDR 诊断") { Task { await model.runM2Step5ShortDiagnostic() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!model.ready || model.isRunningAction || model.shortDisplayDiagnosticRunning)
 
                 M0Batch3Controls(model: model)
                 Button("Step 4：数值回归（包含 Pass 0）") { Task { await model.validateM2Step4() } }
@@ -196,6 +201,10 @@ private struct M0Batch2View: View {
             }
             .padding()
         }
+        .scrollDisabled(model.shortDisplayDiagnosticRunning)
+        .onChange(of: model.shortDisplayDiagnosticRunning) { _, running in
+            if running { proxy.scrollTo("monitorTop", anchor: .top) }
+        }
         .simultaneousGesture(DragGesture(minimumDistance: 0)
             .updating($touchActive) { _, active, _ in active = true }
             .onChanged { _ in model.touchBatch3() })
@@ -219,6 +228,7 @@ private struct M0Batch2View: View {
                 await model.refreshTelemetry()
                 try? await Task.sleep(for: .milliseconds(500))
             }
+        }
         }
     }
 }

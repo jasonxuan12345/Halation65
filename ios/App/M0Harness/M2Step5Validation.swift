@@ -210,7 +210,8 @@ enum M2Step5Validation {
 }
 
 extension M0Batch1Model {
-    func runM2Step5Live() async {
+    func runM2Step5Live(durationSeconds: Int = 600) async {
+        guard durationSeconds == 30 || durationSeconds == 600 else { return }
         guard controlsMatchCapture, !isRunningAction, let renderer, let selection, selection.fps == 60 else { return }
         autoSleep = false
         let oldIdle = UIApplication.shared.isIdleTimerDisabled
@@ -248,8 +249,8 @@ extension M0Batch1Model {
                 samples.append(M2Step5TransitionSample(elapsedSeconds: ProcessInfo.processInfo.systemUptime-start,
                                                       headroom: d.displayClamp, dim: d.cinemaDimFactor))
             }
-            while ProcessInfo.processInfo.systemUptime-start < 600 {
-                status = "Step5 fair 真实录制：\(Int(ProcessInfo.processInfo.systemUptime-start))/600秒，保持应用前台…"
+            while ProcessInfo.processInfo.systemUptime-start < Double(durationSeconds) {
+                status = "Step5 fair 真实录制：\(Int(ProcessInfo.processInfo.systemUptime-start))/\(durationSeconds)秒，保持应用前台…"
                 try await Task.sleep(for: .seconds(1))
                 guard !batch3InBackground, recordingActive else { throw CancellationError() }
                 guard ProcessInfo.processInfo.thermalState != .critical else { throw CancellationError() }
@@ -272,17 +273,52 @@ extension M0Batch1Model {
         }
         let window = await renderer.endWindow()
         let after = await renderer.displaySnapshot()
-        step5LiveRuns.append(M2Step5LiveRun(selection: selection, requestedSeconds: 600,
+        step5LiveRuns.append(M2Step5LiveRun(selection: selection, requestedSeconds: durationSeconds,
             elapsedSeconds: ProcessInfo.processInfo.systemUptime-start, interrupted: interrupted,
             before: before, after: after, transitions: samples, window: window,
             actualThermalAtEnd: thermalStateString(ProcessInfo.processInfo.thermalState)))
-        await stopBatch3Recording(reason: interrupted == nil ? "m2_step5_600s" : "m2_step5_interrupted")
+        await stopBatch3Recording(reason: interrupted == nil ? "m2_step5_\(durationSeconds)s" : "m2_step5_interrupted")
         do {
             _ = try M0ReportStore.write(M2Step5LiveReport(gitCommit: gitCommit, runs: step5LiveRuns,
                                                         recordings: recordingEvidence),name:"m2_step5_live_report.json")
-            status = interrupted == nil ? "Step5 600秒录制已导出，需复核原始节奏、MOV 和 Trace；未自动判定通过。"
+            status = interrupted == nil ? "Step5 \(durationSeconds)秒录制已导出，需复核原始节奏、MOV 和 Trace；未自动判定通过。"
                 : "Step5 中断，原始窗口已保存：\(interrupted!)"
         } catch { status = "Step5 实采报告写入失败：\(error.localizedDescription)" }
+    }
+
+    func runM2Step5ShortDiagnostic() async {
+        guard ready, !isRunningAction, !shortDisplayDiagnosticRunning, let renderer, let active = selection else { return }
+        shortDisplayDiagnosticRunning = true
+        defer { shortDisplayDiagnosticRunning = false }
+        fps = 60; tier = active.tier; forceTierBMock = false
+        displaySurfaceMode = .extendedLinear
+        cinemaMonitor = false; monitorAspect = "full"; monitorRotation = 1; syncMonitorControls()
+        await applyControls()
+        guard controlsMatchCapture, selection?.fps == 60 else {
+            status = "30秒诊断未开始：请确认当前镜头支持本底片4K60。"; return
+        }
+        _ = await renderer.setPresentationTrace(true)
+        let marker = Date()
+        let collector = Task { @MainActor in
+            var samples: [DisplayVisibilitySample] = []
+            while !Task.isCancelled {
+                samples.append(await renderer.displayVisibility())
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { break }
+            }
+            return samples
+        }
+        await runM2Step5Live(durationSeconds: 30)
+        collector.cancel()
+        let visibility = await collector.value
+        let events = await renderer.setPresentationTrace(false)
+        guard let run = step5LiveRuns.last, run.timestamp >= marker else {
+            status = "30秒诊断未生成有效录制窗口：\(batch3Status)"; return
+        }
+        do {
+            _ = try M0ReportStore.write(M2Step5PresentationReport(gitCommit: gitCommit, run: run,
+                events: events, visibility: visibility), name: "m2_step5_presentation_diagnostic.json")
+            status = "30秒诊断完成：只需导出 m2_step5_presentation_diagnostic.json，不用传视频。"
+        } catch { status = "30秒诊断报告保存失败：\(error.localizedDescription)" }
     }
 
     func validateM2Step5() async {
@@ -343,4 +379,13 @@ struct M2Step5LiveReport: Encodable {
     let runs: [M2Step5LiveRun]
     let recordings: [M0RecordingEvidence]
     let scope = "Simulated fair policy, real HEVC. Review sourceIntervalMS to establish actual camera cadence; a configured 60fps route is not proof of 59.94fps. Raw presentation intervals and all drops remain in report. 30Hz and zero flashes/power are not automatically certified."
+}
+
+struct M2Step5PresentationReport: Encodable {
+    let schemaVersion = 1
+    let gitCommit: String
+    let run: M2Step5LiveRun
+    let events: [DisplayPresentationEvent]
+    let visibility: [DisplayVisibilitySample]
+    let scope = "30-second EDR/fair real HEVC diagnostic. Callback and deferred presentedTime captured separately; bounded 4096 events. Visibility is UIKit clipping/hidden state, not proof of compositor visibility. Pass2 samples exclude no-display frames but stage intervals still require Trace."
 }
