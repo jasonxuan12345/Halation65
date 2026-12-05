@@ -24,8 +24,13 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private let pass1: OpticalPipeline
     private var focalScale = FocalBreathingScale()
     private var verifyMockEncodePipelines: [Int: MTLComputePipelineState] = [:]
-    private var pass2Pipelines: [Int: MTLRenderPipelineState] = [:]
-    private var pass2ScreenshotPipelines: [Int: MTLRenderPipelineState] = [:]
+    private let pass2: DisplayPipeline
+    private var assistLut: MTLTexture?
+    // Owned on main; the layer format is configured only while capture is drained.
+    private var displayRefresh: DisplayRefreshController?
+    private var surfaceMode: DisplaySurfaceMode = .sdr
+    private var attachedSurfaceMode: DisplaySurfaceMode = .sdr // main only
+    private var captureFPS = 30
 
     private let queue = DispatchQueue(label: "com.halation65.m0.render", qos: .userInteractive)
     private var layer: CAMetalLayer?
@@ -34,11 +39,13 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var previewInterval = 0.0
     private var lastPreviewRequest = -Double.infinity
     private var displayAudit = M0DisplayAudit()
-    private var displayHeadroom: Float = 2
-    private var headroomTarget: Float = 2
-    private var headroomRampStart: Float = 2
-    private var headroomChangeTime = CACurrentMediaTime()
+    private var displayPower = DisplayPowerState()
+    private var cinema = false
+    private var rotationQuadrants: UInt32 = 1
+    private var cropMin = SIMD2<Float>(0, 0)
+    private var cropMax = SIMD2<Float>(1, 1)
     private var lastPresentedTime: Double?
+    private var lastCapturePTS: Double?
     private var tier: CaptureTier = .b
     private var workMode: PipelineWorkMode = .idle1080p
     private var debugViewMode: DebugViewMode = .normal
@@ -103,7 +110,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
               let commands = device.makeCommandQueue(),
               let mapper = MetalPipelineBridge(device: device),
               let library = device.makeDefaultLibrary(),
-              let pass2Vertex = library.makeFunction(name: "pass2Vertex"),
               let checksumFn = library.makeFunction(name: "m0LutChecksum"),
               let auditPyrFn = library.makeFunction(name: "m0AuditPyramid"),
               let quadTestFn = library.makeFunction(name: "m0QuadShuffleSelfTest") else {
@@ -159,34 +165,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
         self.pass1 = try OpticalPipeline(device: device, library: library)
 
-        // Build static Pass 2 PSOs (.bgr10a2Unorm for live display, .bgra8Unorm for PNG capture)
-        for tier in CaptureTier.allCases {
-            for enableDebug in [false, true] {
-                let values = MTLFunctionConstantValues()
-                var dbg = enableDebug
-                var baseMode = UInt32(tier.idtMode)
-                values.setConstantValue(&dbg, type: .bool, index: Int(kFC_EnableDebugView.rawValue))
-                values.setConstantValue(&baseMode, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
-                let fn = try library.makeFunction(name: "pass2Fragment", constantValues: values)
-                let desc = MTLRenderPipelineDescriptor()
-                desc.vertexFunction = pass2Vertex
-                desc.fragmentFunction = fn
-                desc.colorAttachments[0].pixelFormat = .bgr10a2Unorm
-                pass2Pipelines[tier.idtMode * 2 + (enableDebug ? 1 : 0)] =
-                    try device.makeRenderPipelineState(descriptor: desc)
-            }
-            let capValues = MTLFunctionConstantValues()
-            var capDbg = true
-            var capBase = UInt32(tier.idtMode)
-            capValues.setConstantValue(&capDbg, type: .bool, index: Int(kFC_EnableDebugView.rawValue))
-            capValues.setConstantValue(&capBase, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
-            let capFn = try library.makeFunction(name: "pass2Fragment", constantValues: capValues)
-            let capDesc = MTLRenderPipelineDescriptor()
-            capDesc.vertexFunction = pass2Vertex
-            capDesc.fragmentFunction = capFn
-            capDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
-            pass2ScreenshotPipelines[tier.idtMode] = try device.makeRenderPipelineState(descriptor: capDesc)
-        }
+        self.pass2 = try DisplayPipeline(device: device, library: library)
 
         // Optional per-pass stage-boundary counter sampling
         var resolvedCounterBuffer: MTLCounterSampleBuffer?
@@ -200,6 +179,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
         self.counterBuffer = resolvedCounterBuffer
         self.telemetry.counterSamplingSupported = (resolvedCounterBuffer != nil)
+        self.displayAudit.intervalMS.reserveCapacity(36_064)
+        self.displayAudit.sourceIntervalMS.reserveCapacity(40_064)
         let clock = device.sampleTimestamps()
         self.calibrationStartCpu = clock.cpu
         self.calibrationStartGpu = clock.gpu
@@ -220,18 +201,21 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
     func attach(_ layer: CAMetalLayer) {
         layer.device = device
-        layer.pixelFormat = .bgr10a2Unorm
-        layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-        layer.wantsExtendedDynamicRangeContent = false
+        layer.pixelFormat = attachedSurfaceMode == .sdr ? .bgr10a2Unorm : .rgba16Float
+        layer.colorspace = CGColorSpace(name: attachedSurfaceMode == .sdr ? CGColorSpace.itur_709 : CGColorSpace.extendedLinearSRGB)
+        layer.wantsExtendedDynamicRangeContent = attachedSurfaceMode != .sdr
         layer.framebufferOnly = false
         layer.drawableSize = CGSize(width: 1080, height: 1920)
         layer.maximumDrawableCount = 3
         layer.allowsNextDrawableTimeout = true
+        displayRefresh = DisplayRefreshController()
+        displayRefresh?.update(limited: false, captureFPS: 30)
         queue.async { self.layer = layer }
     }
 
     func configure(
         tier: CaptureTier,
+        captureFPS: Int,
         workMode: PipelineWorkMode,
         debugViewMode: DebugViewMode,
         diagnosticAuditsEnabled: Bool,
@@ -241,6 +225,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
             queue.async {
                 self.focalScale.reset()
                 self.tier = tier
+                self.captureFPS = captureFPS
+                let limited = self.displayPower.limited
+                DispatchQueue.main.async { self.displayRefresh?.update(limited: limited, captureFPS: captureFPS) }
                 self.workMode = workMode
                 self.debugViewMode = debugViewMode
                 self.diagnosticAuditsEnabled = diagnosticAuditsEnabled
@@ -299,13 +286,68 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
     func setDisplayPolicy(interval: Double, clampToSDR: Bool) {
         queue.async {
+            let changed = self.displayPower.limited != clampToSDR
             self.previewInterval = interval
-            let target: Float = clampToSDR ? 1 : 2
-            if target != self.headroomTarget {
-                self.headroomRampStart = self.displayHeadroom
-                self.headroomTarget = target
-                self.headroomChangeTime = CACurrentMediaTime()
+            self.displayPower.update(limited: clampToSDR, cinema: self.cinema, at: CACurrentMediaTime())
+            if changed {
+                let fps = self.captureFPS
+                DispatchQueue.main.async { self.displayRefresh?.update(limited: clampToSDR, captureFPS: fps) }
             }
+        }
+    }
+
+    // Call only after stopping capture and drain(); never from a thermal policy.
+    func configureDisplaySurface(_ mode: DisplaySurfaceMode) async throws {
+        let surface: CAMetalLayer? = try await withCheckedThrowingContinuation { c in
+            queue.async {
+                guard self.sleeping, self.activeInFlight == 0, self.recording == nil else {
+                    c.resume(throwing: NSError(domain: "M2.DisplaySurface", code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: "显示格式变更需先停止采集并排空 GPU，且不能正在录制"]))
+                    return
+                }
+                c.resume(returning: self.layer)
+            }
+        }
+        await MainActor.run {
+            guard self.attachedSurfaceMode != mode else { return }
+            self.attachedSurfaceMode = mode
+            surface?.pixelFormat = mode == .sdr ? .bgr10a2Unorm : .rgba16Float
+            surface?.colorspace = CGColorSpace(name: mode == .sdr ? CGColorSpace.itur_709 : CGColorSpace.extendedLinearSRGB)
+            surface?.wantsExtendedDynamicRangeContent = mode != .sdr
+        }
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            queue.async {
+                self.surfaceMode = mode
+                self.displayAudit.extendedDynamicRangeEnabled = mode != .sdr
+                c.resume()
+            }
+        }
+    }
+
+    // Monitor-only controls; never enter Pass 0/1 or encoded master buffers.
+    func setMonitorControls(cinema: Bool, rotation: UInt32, aspect: Float?) {
+        queue.async {
+            self.cinema = cinema
+            self.displayPower.update(limited: self.displayPower.limited, cinema: cinema, at: CACurrentMediaTime())
+            self.rotationQuadrants = rotation & 3
+            let height = aspect.map { min(1, (16.0 / 9.0) / max(1, $0)) } ?? 1
+            self.cropMin = SIMD2(0, (1 - height) * 0.5)
+            self.cropMax = SIMD2(1, (1 + height) * 0.5)
+        }
+    }
+
+    // Caller supplies an immutable, shader-readable display-signal RGB LUT.
+    // The command buffer retains the bound texture through GPU completion.
+    func setAssistLut(_ texture: MTLTexture?) async throws {
+        if let texture {
+            guard texture.device.registryID == device.registryID, texture.textureType == .type3D,
+                  texture.pixelFormat == .rgba16Float, texture.width == 33, texture.height == 33,
+                  texture.depth == 33, texture.usage.contains(.shaderRead) else {
+                throw NSError(domain: "M2.AssistLut", code: 1)
+            }
+        }
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            queue.async { self.assistLut = texture; c.resume() }
         }
     }
 
@@ -314,18 +356,44 @@ final class M0ProbeRenderer: @unchecked Sendable {
             queue.async {
                 var result = self.displayAudit
                 result.requestedIntervalSeconds = self.previewInterval
-                result.displayClamp = self.displayHeadroom
+                let values = self.displayPower.values(at: CACurrentMediaTime())
+                result.displayClamp = values.x
+                result.cinemaDimFactor = values.y
+                result.surfaceMode = self.surfaceMode.rawValue
                 continuation.resume(returning: result)
+            }
+        }
+    }
+
+    func resetDisplayIntervals() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            queue.async {
+                self.displayAudit.intervalMS.removeAll(keepingCapacity: true)
+                self.displayAudit.sourceIntervalMS.removeAll(keepingCapacity: true)
+                self.lastPresentedTime = nil
+                self.lastCapturePTS = nil
+                c.resume()
             }
         }
     }
 
     func receive(_ sample: CMSampleBuffer) {
         let pts = CMSampleBufferGetPresentationTimeStamp(sample)
-        queue.async { self.recording?.observeCapturePTS(pts) }
+        queue.async {
+            self.recording?.observeCapturePTS(pts)
+            let time = CMTimeGetSeconds(pts)
+            if time.isFinite {
+                if let last = self.lastCapturePTS, time > last {
+                    if self.displayAudit.sourceIntervalMS.count >= 40_000 { self.displayAudit.sourceIntervalMS.removeFirst() }
+                    self.displayAudit.sourceIntervalMS.append((time-last)*1000)
+                }
+                self.lastCapturePTS = time
+            }
+        }
         guard frameFlow.tryBeginFrame() else {
             queue.async {
                 self.telemetry.received += 1
+                self.frameSequenceId &+= 1
                 self.telemetry.inFlightDrops += 1
                 self.activeWindow?.inFlightDrops += 1
             }
@@ -479,6 +547,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
     private func render(_ sample: CMSampleBuffer) {
         let windowRef = activeWindow
+        let seq = frameSequenceId
+        frameSequenceId &+= 1
         telemetry.received += 1
         if sleeping { frameFlow.endFrame(); return }
 
@@ -518,15 +588,21 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
         let currentRecording = recording
         let now = CACurrentMediaTime()
-        let previewDue = now - lastPreviewRequest >= previewInterval
-        // Reuse the established thermal preview cadence. A suppressed preview
-        // must also select the static no-write PSO, while every 4K master stays encoded.
-        let currentWorkMode: PipelineWorkMode = workMode == .recDualOut && !previewDue && screenshot == nil
+        let parityCadence = displayPower.limited && captureFPS == 60 && workMode == .recDualOut
+        let previewDue = parityCadence
+            ? !displayPower.skipsRecordingPreview(sequence: seq, captureFPS: captureFPS)
+            : now - lastPreviewRequest >= previewInterval
+        let currentWorkMode: PipelineWorkMode = workMode == .recDualOut && !previewDue
             ? .recNoPreviewWrite : workMode
-        let needsDrawable = ((currentWorkMode != .recNoPreviewWrite) && previewDue) || (screenshot != nil)
+        let needsDrawable = currentWorkMode != .recNoPreviewWrite && previewDue
+        let oddFairRecording = parityCadence && (seq & 1) == 1
+        if oddFairRecording { displayAudit.oddFairRecordingFrames += 1 }
+        if currentWorkMode == .recNoPreviewWrite { displayAudit.noPreviewFrames += 1 }
         if !previewDue { displayAudit.suppressedFrames += 1 }
         let drawable: CAMetalDrawable?
         if needsDrawable {
+            displayAudit.drawableRequests += 1
+            if oddFairRecording { displayAudit.oddDrawableRequests += 1 }
             drawable = layer?.nextDrawable()
             if drawable != nil { lastPreviewRequest = now }
             else {
@@ -574,8 +650,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
             telemetry.inFlightHighWaterMark = activeInFlight
         }
 
-        let seq = frameSequenceId
-        frameSequenceId &+= 1
         let enableHist = (seq % 4) == 0
         // The frame owns its histogram slot through GPU completion + CPU read.
         let histSlot = bufferIndex
@@ -587,17 +661,17 @@ final class M0ProbeRenderer: @unchecked Sendable {
             tier: tier,
             topLeftChroma: topLeft,
             params: opticalParams,
-            rotationQuadrants: 1,
+            rotationQuadrants: rotationQuadrants,
             histSlot: UInt32(histSlot),
             frameSeq: seq,
             debugViewMode: currentDebugView.rawValue,
             focalLengthNormScale: focalScale.update(focalPixels: Self.focalPixels(sample)))
 
-        let ramp = Float(min(1, max(0, (now - headroomChangeTime) / 1.5)))
-        displayHeadroom = headroomRampStart + (headroomTarget - headroomRampStart) * ramp
-        uniforms.maxEdrHeadroom = displayHeadroom
-        let pendingScreenshot = screenshot
-        screenshot = nil
+        let displayValues = displayPower.values(at: now)
+        uniforms.maxEdrHeadroom = displayValues.x
+        uniforms.cinemaDimFactor = displayValues.y
+        let pendingScreenshot = drawable == nil ? nil : screenshot
+        if drawable != nil { screenshot = nil }
         var captureTexture: MTLTexture?
         if pendingScreenshot != nil, let d = drawable {
             let desc = MTLTextureDescriptor.texture2DDescriptor(
@@ -633,6 +707,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
 
         // --- Pass 2: 1-Tap display (skipped in REC_NoPreviewWrite unless capturing PNG) ---
+        // Apply monitor crop only after Pass 1 copied its uniforms: its grain
+        // phase also uses cropGate, so changing it earlier would alter the master.
+        uniforms.cropGateMinUV = cropMin
+        uniforms.cropGateMaxUV = cropMax
         let useDebugPass2 = (currentDebugView != .normal)
         if let drawable {
             let p2Desc = MTLRenderPassDescriptor()
@@ -646,7 +724,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 p2Desc.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample
                 p2Desc.sampleBufferAttachments[0].endOfFragmentSampleIndex = counterBase + 5
             }
-            guard let p2PSO = pass2Pipelines[tier.idtMode * 2 + (useDebugPass2 ? 1 : 0)],
+            guard let p2PSO = pass2.state(tier: tier, debug: useDebugPass2, assist: assistLut != nil,
+                                        format: drawable.texture.pixelFormat),
                   let p2Enc = command.makeRenderCommandEncoder(descriptor: p2Desc) else {
                 abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
                 return
@@ -655,9 +734,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 encoder: p2Enc, pipeline: p2PSO, mapped: mapped,
                 mockOut: mockOut, uniforms: &uniforms)
             p2Enc.endEncoding()
+            displayAudit.pass2Encoded += 1
+            if oddFairRecording { displayAudit.oddPass2Encoded += 1 }
 
             if let captureTexture,
-               let capPSO = pass2ScreenshotPipelines[tier.idtMode] {
+               let capPSO = pass2.state(tier: tier, debug: true, assist: assistLut != nil, format: .bgra8Unorm) {
                 let capPass = MTLRenderPassDescriptor()
                 capPass.colorAttachments[0].texture = captureTexture
                 capPass.colorAttachments[0].loadAction = .dontCare
@@ -669,13 +750,15 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     capEnc.endEncoding()
                 }
             }
+            displayAudit.pendingPresentations += 1
             drawable.addPresentedHandler { presented in
                 self.queue.async {
+                    self.displayAudit.pendingPresentations -= 1
                     let time = presented.presentedTime
                     self.frameFlow.wakeGate.presented(wakeToken, visible: time > 0)
                     if time > 0 {
                         if let previous = self.lastPresentedTime, time > previous {
-                            if self.displayAudit.intervalMS.count >= 3600 { self.displayAudit.intervalMS.removeFirst() }
+                            if self.displayAudit.intervalMS.count >= 36_000 { self.displayAudit.intervalMS.removeFirst() }
                             self.displayAudit.intervalMS.append((time - previous) * 1000)
                         }
                         self.lastPresentedTime = time
@@ -683,7 +766,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     }
                 }
             }
-            command.present(drawable)
+            if displayPower.limited {
+                command.present(drawable, afterMinimumDuration: DisplayPowerState.minimumDuration)
+                displayAudit.minimumDurationPresents += 1
+            } else { command.present(drawable) }
         }
 
         // --- Optional Diagnostic Audits (excluded during pure PoC 4 GPU benchmarking) ---
@@ -912,6 +998,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         encoder.setFragmentTexture(pyramid.texPyr0C, index: 4)
         encoder.setFragmentTexture(mockOut?.luma ?? mapped.luma, index: 5)
         encoder.setFragmentTexture(mockOut?.chroma ?? mapped.chroma, index: 6)
+        encoder.setFragmentTexture(assistLut, index: 7)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }

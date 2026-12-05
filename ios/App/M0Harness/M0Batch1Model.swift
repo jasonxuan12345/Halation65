@@ -11,6 +11,10 @@ final class M0Batch1Model: ObservableObject {
     @Published var workMode: PipelineWorkMode = .idle1080p
     @Published var debugViewMode: DebugViewMode = .normal
     @Published var diagnosticAuditsEnabled = true
+    @Published var displaySurfaceMode: DisplaySurfaceMode = .sdr
+    @Published var cinemaMonitor = false
+    @Published var monitorAspect = "full"
+    @Published var monitorRotation: UInt32 = 1
     @Published var opticalParams = OpticalControlParams.defaults(for: .s)
     @Published var strength: Float = 0
     @Published var busy = false
@@ -25,6 +29,7 @@ final class M0Batch1Model: ObservableObject {
     var step3LiveRuns: [GpuBenchmarkRun] = []
     var step4Synthetic: M2Step4Validation.Result?
     var step4LiveRuns: [GpuBenchmarkRun] = []
+    var step5LiveRuns: [M2Step5LiveRun] = []
     @Published var renderer: M0ProbeRenderer?
     @Published var thermalState = thermalStateString(ProcessInfo.processInfo.thermalState)
 
@@ -134,8 +139,10 @@ final class M0Batch1Model: ObservableObject {
     private func apply(_ next: CaptureSelection) async throws {
         guard let renderer, let worker else { return }
         ready = false
+        await renderer.setSleeping(true)
         await camera.stop()
         await renderer.drain()
+        try await renderer.configureDisplaySurface(displaySurfaceMode)
         if let selection {
             history.append(RouteEvidence(
                 selection: selection,
@@ -155,11 +162,13 @@ final class M0Batch1Model: ObservableObject {
         }
         await renderer.configure(
             tier: next.tier,
+            captureFPS: next.fps,
             workMode: workMode,
             debugViewMode: debugViewMode,
             diagnosticAuditsEnabled: diagnosticAuditsEnabled,
             opticalParams: opticalParams)
         configuration = try await camera.start(selection: next)
+        await renderer.setSleeping(false)
         selection = next
         ready = true
         status = "正在采集：\(next.tier.rawValue) · 4K\(next.fps) · \(workMode.label)"

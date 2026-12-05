@@ -32,7 +32,25 @@ struct M0Batch3Controls: View {
             }.disabled(model.batch3Busy || model.sleepStage != "awake")
             Button("10 秒显示节奏采样（生产模式，诊断关）") { Task { await model.runDisplayProbe() } }
                 .disabled(model.isRunningAction || !model.controlsMatchCapture)
-            Text("模拟值与真实热状态分别记录；当前预览是 SDR，软钳位测试不代表 HDR/EDR 验收。").font(.caption)
+            Picker("监看表面（应用采集配置后生效）", selection: $model.displaySurfaceMode) {
+                Text("SDR 10-bit / Rec.709").tag(DisplaySurfaceMode.sdr)
+                Text("EDR Float / Linear sRGB").tag(DisplaySurfaceMode.extendedLinear)
+            }.disabled(model.isRunningAction)
+            Toggle("三脚架暗场监看（1.5 秒过渡）", isOn: $model.cinemaMonitor)
+                .onChange(of: model.cinemaMonitor) { _, _ in model.syncMonitorControls() }
+            Picker("监看片门", selection: $model.monitorAspect) {
+                Text("完整").tag("full")
+                Text("2.35:1").tag("wide")
+                Text("XPAN 65:24").tag("xpan")
+            }.onChange(of: model.monitorAspect) { _, _ in model.syncMonitorControls() }
+            Picker("监看方向", selection: $model.monitorRotation) {
+                ForEach(0..<4) { Text("\($0 * 90)°").tag(UInt32($0)) }
+            }.onChange(of: model.monitorRotation) { _, _ in model.syncMonitorControls() }
+            Button("Step 5：Pass 2 GPU 数值验证") { Task { await model.validateM2Step5() } }
+                .disabled(model.isRunningAction || !model.controlsMatchCapture)
+            Button("Step 5：10 分钟 fair 真实录制与暗场过渡") { Task { await model.runM2Step5Live() } }
+                .disabled(model.isRunningAction || !model.controlsMatchCapture || model.selection?.fps != 60)
+            Text("模拟值与真实热状态分别记录。EDR 表面不等于 HDR 源内容；当前 Pass1 预览为 SDR，辅助 LUT 接口预留给 Pure Log。功耗与黑闪须真机检查。").font(.caption)
             Divider()
             Picker("真实编码", selection: $model.probeCodec) {
                 Text("HEVC Main10 / Main").tag("HEVC")

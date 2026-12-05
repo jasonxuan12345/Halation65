@@ -10,6 +10,7 @@ on:
       - tests/ios_m2_step2/**
       - tests/ios_m2_step3/**
       - tests/ios_m2_step4/**
+      - tests/ios_m2_step5/**
       - tests/m0/verify_batch3_movie.py
       - tests/m0/test_verify_batch3_movie.py
       - .github/workflows/ios-m0-build.yml
@@ -22,6 +23,7 @@ on:
       - tests/ios_m2_step2/**
       - tests/ios_m2_step3/**
       - tests/ios_m2_step4/**
+      - tests/ios_m2_step5/**
       - tests/m0/verify_batch3_movie.py
       - tests/m0/test_verify_batch3_movie.py
       - .github/workflows/ios-m0-build.yml
@@ -76,6 +78,12 @@ jobs:
             ios/Renderer/OpticalMath.swift tests/ios_m2_step4/main.swift \
             -o "$RUNNER_TEMP/m2-step4-tests"
           "$RUNNER_TEMP/m2-step4-tests"
+      - name: Verify M2 Step 5 NTSC cadence and display transitions
+        run: |
+          swiftc -swift-version 5 -warnings-as-errors -O \
+            ios/Camera/StreamPowerState.swift ios/Renderer/MetalRenderer.swift \
+            tests/ios_m2_step5/main.swift -o "$RUNNER_TEMP/m2-step5-tests"
+          "$RUNNER_TEMP/m2-step5-tests"
       - name: Verify LUT ownership with delayed GPU readers
         run: |
           cmake -S tests/ios_m0_ring -B "$RUNNER_TEMP/m0-ring" -DCMAKE_BUILD_TYPE=Release

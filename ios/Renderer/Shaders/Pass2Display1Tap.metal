@@ -2,6 +2,8 @@
 
 constant bool kEnableDebugView [[function_constant(kFC_EnableDebugView)]];
 constant uint kBaseplateMode   [[function_constant(kFC_BaseplateMode)]];
+constant bool kEnableAssistLut [[function_constant(kFC_EnableAssistLut)]];
+constant bool kDisplayExtendedRange [[function_constant(kFC_DisplayExtendedRange)]];
 
 struct Pass2Vertex {
     float4 position [[position]];
@@ -15,27 +17,40 @@ vertex Pass2Vertex pass2Vertex(uint index [[vertex_id]]) {
 
 static inline float2 rotateQuadrantsUV(float2 uv, uint q) {
     uint qr = q & 3u;
-    if (qr == 1u) return float2(uv.y, 1.0f - uv.x);
-    if (qr == 2u) return float2(1.0f - uv.x, 1.0f - uv.y);
-    if (qr == 3u) return float2(1.0f - uv.y, uv.x);
-    return uv;
+    float2 p = select(uv, uv.yx, bool2((qr & 1u) != 0u));
+    return select(p, 1.0f - p, bool2(qr == 2u || qr == 3u, qr == 1u || qr == 2u));
 }
 
-static inline half3 applyDisplayFinish(half3 color, float2 uvRot, constant FrameUniforms& uniforms) {
-    if (uvRot.x < uniforms.cropGateMinUV.x || uvRot.x > uniforms.cropGateMaxUV.x ||
-        uvRot.y < uniforms.cropGateMinUV.y || uvRot.y > uniforms.cropGateMaxUV.y) {
-        return half3(0.0h);
+static inline half displayDither(uint2 pixel, uint sequence) {
+    uint hash = pixel.x * 1973u + pixel.y * 9277u + sequence * 26699u;
+    hash = (hash ^ (hash >> 16u)) * 2246822519u;
+    uint other = (hash ^ (hash >> 13u)) * 3266489917u;
+    // Two uniform variates: triangular, zero mean, bounded +/-0.5 of a 10-bit LSB.
+    return ((half(hash & 1023u) - half(other & 1023u)) / 1023.0h) * (0.5h / 1023.0h);
+}
+
+static inline half3 applyDisplayFinish(half3 color, float2 uvRot, uint2 pixel,
+                                      constant FrameUniforms& uniforms) {
+    color = clamp(color, half3(0.0h), half3(32.0h));
+    if (kDisplayExtendedRange) {
+        color = select(color / 12.92h, pow((color + 0.055h) / 1.055h, half3(2.4h)), color > 0.04045h);
     }
-    half maxH = half(uniforms.maxEdrHeadroom);
+    half maxH = clamp(half(uniforms.maxEdrHeadroom), 1.0h, 32.0h);
     half peak = max3(color.r, color.g, color.b);
-    if (peak > 0.85h && maxH < 2.0h) {
-        half knee = 0.85h;
-        half span = max(maxH - knee, 0.001h);
-        half compressed = knee + span * tanh((peak - knee) / span);
-        color *= (compressed / max(peak, 1e-4h));
-    }
-    color = min(color, half3(maxH));
-    return saturate(color * half(uniforms.cinemaDimFactor));
+    half knee = 0.85h;
+    half span = max(maxH - knee, 0.001h);
+    half compressed = min(peak, knee) + span * tanh(max(peak - knee, 0.0h) / span);
+    // Blend in the shoulder continuously from headroom 2 to 1. A hard test at
+    // maxH == 2 would jump for genuine >1 EDR highlights on the first ramp frame.
+    half shoulder = saturate(2.0h - maxH);
+    half mappedPeak = (1.0h - shoulder) * peak + shoulder * compressed;
+    color *= mappedPeak / max(peak, 1e-4h);
+    color = clamp(color, half3(0.0h), half3(maxH));
+    color = clamp(color * half(uniforms.cinemaDimFactor) + displayDither(pixel, uniforms.frameSequenceId),
+                  half3(0.0h), half3(maxH));
+    bool inside = all(uvRot >= uniforms.cropGateMinUV) && all(uvRot <= uniforms.cropGateMaxUV);
+    // Mask after dither so XPAN bars remain exact OLED black.
+    return select(half3(0.0h), color, inside);
 }
 
 fragment half4 pass2Fragment(
@@ -47,6 +62,7 @@ fragment half4 pass2Fragment(
     texture2d<half, access::sample>  texPyr0C       [[texture(4)]],
     texture2d<float, access::sample> texMockY       [[texture(5)]],
     texture2d<float, access::sample> texMockUV      [[texture(6)]],
+    texture3d<half, access::sample>  texAssistLut   [[texture(7)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]])
 {
     constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
@@ -54,7 +70,11 @@ fragment half4 pass2Fragment(
 
     if (!kEnableDebugView || uniforms.debugViewMode == kDebugView_Normal) {
         half3 color = texPreview1080.sample(linearClamp, uvRot).rgb;
-        return half4(applyDisplayFinish(color, uvRot, uniforms), 1.0h);
+        if (kEnableAssistLut) {
+            half3 uvLut = saturate(color) * (32.0h / 33.0h) + (0.5h / 33.0h);
+            color = texAssistLut.sample(linearClamp, float3(uvLut)).rgb;
+        }
+        return half4(applyDisplayFinish(color, uvRot, uint2(in.position.xy), uniforms), 1.0h);
     }
 
     if (uniforms.debugViewMode == kDebugView_Stripes10Bit) {
@@ -104,5 +124,5 @@ fragment half4 pass2Fragment(
         yFull + 1.5748h * chroma.y,
         yFull - 0.187324h * chroma.x - 0.468124h * chroma.y,
         yFull + 1.8556h * chroma.x);
-    return half4(applyDisplayFinish(saturate(rgb), uvRot, uniforms), 1.0h);
+    return half4(applyDisplayFinish(saturate(rgb), uvRot, uint2(in.position.xy), uniforms), 1.0h);
 }

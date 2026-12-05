@@ -14,7 +14,7 @@ private struct M0Batch2View: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("M2 · Step 4 空间三频段与双输出").font(.title2.bold())
+                Text("M2 · Step 5 监看与无闪省电").font(.title2.bold())
                 Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
                     .font(.caption)
                 Text("Git \(model.gitCommit)").font(.caption2.monospaced()).textSelection(.enabled)

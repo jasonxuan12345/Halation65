@@ -8,10 +8,21 @@ struct M0DisplayAudit: Codable {
     var presentedFrames = 0
     var suppressedFrames = 0
     var drawableUnavailable = 0
+    var drawableRequests = 0
+    var pass2Encoded = 0
+    var pendingPresentations = 0
+    var minimumDurationPresents = 0
+    var noPreviewFrames = 0
+    var oddFairRecordingFrames = 0
+    var oddDrawableRequests = 0
+    var oddPass2Encoded = 0
+    var cinemaDimFactor: Float = 1
+    var surfaceMode = "sdr"
     var requestedIntervalSeconds = 0.0
     var displayClamp: Float = 2
     var intervalMS: [Double] = []
-    // The current surface is SDR. A clamp-policy ramp is not HDR/EDR certification.
+    var sourceIntervalMS: [Double] = []
+    // A float surface alone does not certify HDR source content or OLED power.
     var extendedDynamicRangeEnabled = false
 }
 
@@ -90,7 +101,7 @@ struct M0Batch3Report: Encodable {
     let currentRender: RenderTelemetry
     let scope = "DR-011 baseline feasibility only. Actual wake, heat, MOV and playback results require device review; performance and fine calibration are follow-ups."
     let sleepPolicy = "M2 Step 2: at 60fps, 8s idle AND gyro norm<0.05 drops odd capture callbacks; sensor timing unchanged. 45s idle or face-down parks capture. Deep wake restores clamped controls before restart, waits for two GPU-completed AND presented frames, fades mask 120ms, then restores auto controls. 50 accelerated deep cycles do not replace real threshold or visual checks."
-    let limits = "SDR layer; thermal overrides are simulations. No power measurements, final HLG calibration, long-duration A/V sync or production interruption recovery certification. Inspect exported MOV colr/tkhd using verify_batch3_movie.py and external players."
+    let limits = "Surface mode is recorded; thermal overrides are simulations. No OLED power, final HLG calibration, long-duration A/V sync or production interruption recovery certification. Inspect exported MOV using verify_batch3_movie.py and external players."
 }
 
 struct M2Step2Report: Encodable {
@@ -155,6 +166,10 @@ enum M0MovieInspector {
 }
 
 extension M0Batch1Model {
+    func syncMonitorControls() {
+        let aspect: Float? = monitorAspect == "xpan" ? 65.0 / 24.0 : (monitorAspect == "wide" ? 2.35 : nil)
+        renderer?.setMonitorControls(cinema: cinemaMonitor, rotation: monitorRotation, aspect: aspect)
+    }
     func touchBatch3() {
         lastActivity = Date()
         lastActivityUptime = ProcessInfo.processInfo.systemUptime
