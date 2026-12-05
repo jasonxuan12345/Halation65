@@ -2,6 +2,8 @@
 
 日期：2026-12-05。范围：640×360 → 320×180 → 160×90 金字塔、融合直方图、完成回调读回和可复核的精度/耗时验证。M1 色彩核心无修改。
 
+状态：**开发与 CI 编译/CPU 回归完成；真机 GPU 数值与性能门禁待回传，不提前标记达标。**
+
 ## 实现与指导书差异
 
 - 复用 M0 的 Private `rg11b10Float / rg11b10Float / r16Float` 三级纹理、5-Tap 降采样和 9-Tap 红晕扩散。每个编码帧都运行 0A/B/C，不隔帧复用；红晕钳位 `<=32`。
@@ -14,7 +16,9 @@
 
 ## 验证
 
-本地已独立核对所有 256+1024 个输入码值，整数分箱均与归一化 Double 参考一致；Step 2 六份原始报告 SHA-256 保持不变。Windows 没有 Swift/Metal 工具链，云端结果待 Actions 完成。
+本地已独立核对所有 256+1024 个输入码值，整数分箱均与归一化 Double 参考一致；Step 2 六份原始报告 SHA-256 保持不变。Windows 没有 Swift/Metal 工具链；已通过 Apple Silicon / Xcode 27.1 的 [Actions #31](https://github.com/jasonxuan12345/Halation65/actions/runs/47481195622) 双绿，测试提交 `873bdf6e98185dfb944889046e423ca23a5763f9`，分支 `codex/ios-m2-step3`。iOS arm64 Release 零告警编译和 IPA 打包上传成功；新增直方图 CPU 检查 **266/266**、Step 2 **37/37**、三槽/ABI **2/2**、M1 ARM64 回归 **9/9** 通过。虚拟机原有 M1 吞吐豁免未扩展到 Step 3 的 0.45ms 真机门禁。
+
+[下载本轮未签名 IPA](https://github.com/jasonxuan12345/Halation65/actions/runs/47481195622/artifacts/15916412165)，解压后用 Sideloadly 签名安装，App 顶部 Git 应为 `873bdf6`。以下文档同步不改变已编译的测试代码。
 
 Actions 新增 `tests/ios_m2_step3/main.swift`：空直方图、单像素、最近秩边界、全码值常量图、64-bit 溢出保护与独立排序样本 CDF；继续执行 Step 2、三槽/ABI 和 M1 ARM64 回归。
 

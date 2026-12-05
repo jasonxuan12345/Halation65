@@ -275,7 +275,7 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] 复用三级 Private 金字塔和双域统计，提取统一 Pass 0 编码路径，保证每编码帧更新。
 - [x] 直方图帧覆盖全部 UHD 像素；修复 GPU 完成前读回风险，槽位读回绑定帧租约；CPU 百分位采用 nearest-rank 与 UInt64 总量。
 - [x] 加入独立排序参考回归、15 个 UHD 合成场景、全金字塔数值审计、plain 帧新鲜性及六组独立 GPU 基准和亮场报告入口。
-- [ ] Actions iOS 编译打包与 ARM64 回归双绿。
+- [x] `873bdf6` 的 [Actions #31](https://github.com/jasonxuan12345/Halation65/actions/runs/47481195622) 双绿：iOS arm64 Release 零告警编译/IPA 打包、直方图 266 项、Step 2 37 项、三槽/ABI 2/2 与 M1 ARM64 9/9 通过。
 - [ ] 真机 P99 误差 <0.005、全图数值安全及 Pass 0 <0.45ms 验收。
 
 实现差异、计时口径与操作见 [M2 Step 3 开发与验证记录](doc/M2-Step3开发与验证记录.md)。
