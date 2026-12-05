@@ -200,10 +200,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
         self.counterBuffer = resolvedCounterBuffer
         self.telemetry.counterSamplingSupported = (resolvedCounterBuffer != nil)
-        var cpu: UInt64 = 0, gpu: UInt64 = 0
-        device.sampleTimestamps(&cpu, gpuTimestamp: &gpu)
-        self.calibrationStartCpu = cpu
-        self.calibrationStartGpu = gpu
+        let clock = device.sampleTimestamps()
+        self.calibrationStartCpu = clock.cpu
+        self.calibrationStartGpu = clock.gpu
 
         self.quadValidation = try M0QuadValidation.run(
             device: device, queue: commands, library: library, shuffleFunction: quadTestFn,
@@ -473,10 +472,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     private func updateGpuClockCalibrationIfNeeded() {
-        var cpu: UInt64 = 0, gpu: UInt64 = 0
-        device.sampleTimestamps(&cpu, gpuTimestamp: &gpu)
-        if let ms = PyramidDiagnosticMath.millisecondsPerTick(cpuStart: calibrationStartCpu, cpuEnd: cpu,
-            gpuStart: calibrationStartGpu, gpuEnd: gpu) { gpuSecondsPerTick = ms / 1000 }
+        let clock = device.sampleTimestamps()
+        if let ms = PyramidDiagnosticMath.millisecondsPerTick(cpuStart: calibrationStartCpu, cpuEnd: clock.cpu,
+            gpuStart: calibrationStartGpu, gpuEnd: clock.gpu) { gpuSecondsPerTick = ms / 1000 }
     }
 
     private func render(_ sample: CMSampleBuffer) {

@@ -14,7 +14,7 @@ final class M2Step4Validation: @unchecked Sendable {
         let masterPlanesUnchanged: Bool
         let passed: Bool
     }
-    struct Result: Codable {
+    struct Result: Encodable {
         let cases: [Case]
         let passed: Bool
         let scope = "3 tiers; 256 nonlinear-LUT/flat-field probes each; full-4K three-mode shared production encoder, constant-field preview comparison, full-surface SHA-256 for NoPreviewWrite and master equality; not a camera, SLC hit-rate or performance certification."
