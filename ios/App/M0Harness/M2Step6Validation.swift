@@ -97,6 +97,9 @@ extension M0Batch1Model {
             step6Running = false; busy = false; benchmarking = false; batch3Busy = false
         }
         do {
+            // Replace a previous run immediately, including if this process is
+            // later terminated during the synthetic phase.
+            try saveStep6()
             try step6Checkpoint("合成回归 Pass0/1/2")
             busy = true; ready = false
             await renderer.setSleeping(true); await camera.stop(); await renderer.drain()
