@@ -42,4 +42,8 @@
 
 ## 编译与检查
 
-待本轮 Actions 编译完成后补充提交、运行链接和 IPA。
+测试提交 **`9c751f966970f1b3f99987f479346cdea0a1064c`**，分支 `codex/ios-m2-step3`。[Actions #33](https://github.com/jasonxuan12345/Halation65/actions/runs/47486167787) 两个 Job 均成功：iOS arm64 Release 零告警编译并完成 IPA 打包；Step 3 **281/281**（包含严格样本门禁和时钟校准边界）、Step 2 **37/37**、三槽/ABI **2/2**、M1 ARM64 **9/9** 及 MOV 元数据检查 **4/4** 通过。原有 M1 虚拟机吞吐豁免未扩展至本步。首轮 #32 的可选 counter 读回类型错误已修复，以 #33 产物为准。
+
+[下载这一份未签名 IPA](https://github.com/jasonxuan12345/Halation65/actions/runs/47486167787/artifacts/15918641836)，解压后用 Sideloadly 签名安装，顶部 Git 核对 **`9c751f9`**。GitHub Artifact 压缩包大小 707,838 字节，SHA-256 `9ca7d29b4223b70fefa3e05527b3f66cc4d954542c719a893c50beca7c127f11`（这是 Artifact 外层包摘要，不是内部 IPA 的摘要）。后续文档同步不改变该测试二进制。
+
+真机 90 项 GPU 正确性、54 组性能和阶段采集完整性尚待回传；CI 编译成功不代表这些实测已经通过。旧报告原始摘要仍为 `49c42a1e5df4f4d3702e5fd25cbdf0d6372170d7611f686cc6ed9170981cddf7`。
