@@ -170,6 +170,10 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/halation65-tests" \
             ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build-for-testing 2>&1 | tee "$RUNNER_TEMP/ios-m2-test-build.log"
+          if grep -E '(^|[[:space:]])warning:' "$RUNNER_TEMP/ios-m2-test-build.log"; then
+            echo 'M2 XCTest bundle requires zero build warnings.'
+            exit 1
+          fi
       - name: Upload XCTest compile log
         if: always()
         uses: actions/upload-artifact@v6

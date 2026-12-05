@@ -66,6 +66,7 @@ targets:
       - Tests/MetalPipelineTests
     dependencies:
       - target: Halation65M0
+      - sdk: AppIntents.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.halation65.m2tests
