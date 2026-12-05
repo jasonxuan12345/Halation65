@@ -67,6 +67,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var activeInFlight = 0
     private var drainWaiters: [CheckedContinuation<Void, Never>] = []
     private var screenshot: ((Result<URL, Error>) -> Void)?
+    private var profileFrameRequest: (id: UUID, reply: CheckedContinuation<MappedCameraFrame?, Never>)?
     private var activeWindow: ActiveWindow?
     private var nextWindowId: UInt64 = 1
     private var frameSequenceId: UInt32 = 0
@@ -641,6 +642,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
             frameFlow.endFrame()
             return
         }
+        if let request = profileFrameRequest {
+            profileFrameRequest = nil
+            request.reply.resume(returning: mapped)
+        }
         guard let lease = ring.acquire() else {
             frameFlow.endFrame()
             return
@@ -1062,6 +1067,98 @@ final class M0ProbeRenderer: @unchecked Sendable {
             }
         }
         command.commit()
+    }
+
+    func nextProfileFrame() async -> MappedCameraFrame? {
+        await withCheckedContinuation { reply in
+            queue.async {
+                guard self.profileFrameRequest == nil else { reply.resume(returning: nil); return }
+                let id = UUID()
+                self.profileFrameRequest = (id, reply)
+                self.queue.asyncAfter(deadline: .now() + 3) {
+                    guard self.profileFrameRequest?.id == id else { return }
+                    self.profileFrameRequest = nil
+                    reply.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    func profileGPU(frame: MappedCameraFrame) async throws -> [M2ProfileMeasurement] {
+        try await withCheckedThrowingContinuation { reply in
+            queue.async {
+                do { reply.resume(returning: try self.measureGPU(frame)) }
+                catch { reply.resume(throwing: error) }
+            }
+        }
+    }
+
+    // The caller pauses capture and drains the production queue before reusing its resources.
+    private func measureGPU(_ frame: MappedCameraFrame) throws -> [M2ProfileMeasurement] {
+        func failure(_ message: String) -> NSError {
+            NSError(domain: "M2.GPUProfile", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+        }
+        guard sleeping, activeInFlight == 0, frame.luma.width == 3840, frame.luma.height == 2160,
+              let lease = ring.acquire() else { throw failure("4K 输入或 LUT 尚未就绪") }
+        defer { ring.release(lease) }
+        guard lease.tier == tier else { throw failure("LUT 与输入档位不一致") }
+        let output = try (tier == .b ? mockPool8Bit : mockPool10Bit).acquireFrame(mapper)
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgr10a2Unorm,
+            width: 1080, height: 1920, mipmapped: false)
+        desc.storageMode = .private
+        desc.usage = .renderTarget
+        guard let target = device.makeTexture(descriptor: desc),
+              let display = pass2.state(tier: tier, debug: false, assist: assistLut != nil, format: target.pixelFormat)
+        else { throw failure("无法创建离屏预览") }
+        let renderPass = MTLRenderPassDescriptor()
+        renderPass.colorAttachments[0].texture = target
+        renderPass.colorAttachments[0].loadAction = .dontCare
+        renderPass.colorAttachments[0].storeAction = .store
+        let params = OpticalControlParams.defaults(for: tier)
+        let profileModulator = OpticalModulator()
+        let textures = [frame.luma, frame.chroma, lease.texture, pyramid.texPyr0B, pyramid.texPyr0C,
+                        pyramid.texBlueNoise, pyramid.texPreview1080p, output.luma, output.chroma]
+        func measure(_ stage: M2ProfileStage, _ i: Int) throws -> Double {
+            guard let cmd = commandQueue.makeCommandBuffer() else { throw failure("无法创建 GPU 命令") }
+            let slot = i % 3
+            var u = profileModulator.makeUniforms(tier: tier, topLeftChroma: frame.chromaTopLeft, params: params,
+                rotationQuadrants: 1, histSlot: UInt32(slot), frameSeq: UInt32(i), debugViewMode: 0)
+            u.maxEdrHeadroom = 1
+            if stage == .pass0 || stage == .full {
+                try pass0.encode(command: cmd, luma: frame.luma, uniforms: &u, mode: tier.idtMode,
+                                 histogram: i % 4 == 0, slot: slot)
+            }
+            if stage == .pass1 || stage == .full {
+                try pass1.encode(command: cmd, tier: tier, mode: .recDualOut, topLeft: frame.chromaTopLeft,
+                    serious: false, recordingTransfer: tier != .b, uniforms: &u, textures: textures)
+            }
+            if stage == .pass2 || stage == .full {
+                u.cropGateMinUV = cropMin
+                u.cropGateMaxUV = cropMax
+                guard let enc = cmd.makeRenderCommandEncoder(descriptor: renderPass) else { throw failure("预览编码失败") }
+                encodePass2(encoder: enc, pipeline: display, mapped: frame, mockOut: output, uniforms: &u)
+                enc.endEncoding()
+            }
+            cmd.commit()
+            cmd.waitUntilCompleted()
+            guard cmd.status == .completed, cmd.gpuStartTime > 0, cmd.gpuEndTime > cmd.gpuStartTime else {
+                throw failure(cmd.error?.localizedDescription ?? "GPU 时间戳无效")
+            }
+            return (cmd.gpuEndTime - cmd.gpuStartTime) * 1000
+        }
+        // Seed the pyramid and preview before any isolated consumer. Rotate the
+        // stage order to distribute clock/thermal drift over all four measurements.
+        _ = try measure(.full, 0)
+        let stages = M2ProfileStage.allCases
+        var samples = Array(repeating: [Double](), count: stages.count)
+        for round in 0..<68 {
+            for offset in stages.indices {
+                let index = (round + round / 4 + offset) % stages.count
+                let ms = try measure(stages[index], round)
+                if round >= 4 { samples[index].append(ms) }
+            }
+        }
+        return stages.indices.map { M2ProfileMeasurement(stage: stages[$0], milliseconds: samples[$0]) }
     }
 
     private func encodePass2(
