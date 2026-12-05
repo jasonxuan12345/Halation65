@@ -31,6 +31,9 @@ final class M0Batch1Model: ObservableObject {
     var step4LiveRuns: [GpuBenchmarkRun] = []
     var step5LiveRuns: [M2Step5LiveRun] = []
     @Published var shortDisplayDiagnosticRunning = false
+    @Published var step6Running = false
+    var step6CancelRequested = false
+    var step6Report: M2Step6Report?
     @Published var renderer: M0ProbeRenderer?
     @Published var thermalState = thermalStateString(ProcessInfo.processInfo.thermalState)
 
@@ -99,6 +102,7 @@ final class M0Batch1Model: ObservableObject {
     var recordingRestore: M0RecordingRestore?
 
     func initialize() async {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         guard !initialized else { return }
         initialized = true
         busy = true
@@ -127,6 +131,22 @@ final class M0Batch1Model: ObservableObject {
             opticalParams = OpticalControlParams.defaults(for: initial.tier)
             try await apply(initial)
         } catch { status = error.localizedDescription }
+    }
+
+    func prepareStep6Recipes() async -> Int { await worker?.prepareStep6() ?? -1 }
+    func clearStep6Recipes(tier: CaptureTier) async { await worker?.clearStep6(tier: tier) }
+    func sweepStep6Recipes(tier: CaptureTier) async -> StressTelemetry? {
+        guard let worker, let renderer else { return nil }
+        return await worker.sweepStep6(tier: tier) { phase in
+            var controls = H65OpticalControls()
+            controls.desharp = phase; controls.inverseLTM = 1 - phase
+            controls.halation = 0.2 + phase * 0.6; controls.halationDamping = 8
+            controls.vignette = phase * 0.5; controls.grainSigma = phase * 0.025
+            controls.previewGrainCompensation = 1.35; controls.chromaOffsetScale = 1
+            let thermal = ProcessInfo.processInfo.thermalState
+            controls.seriousThermal1Tap = (thermal == .serious || thermal == .critical) ? 1 : 0
+            renderer.updateOpticalControls(controls)
+        }
     }
 
     func applyControls() async {

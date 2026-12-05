@@ -1,0 +1,38 @@
+# M2 Step6 开发与验证记录（2026-12-05）
+
+状态：**本地实现已补齐，尚未编译、未生成Step6 IPA、未执行Step6真机套件；M2 Exit Gate未关闭。** 开发基线为Step5诊断版 `0fe0e5cb2928f353871ae479820cfeb855300ac8`，M1 `core/color`未修改。
+
+## 实现范围
+
+- 新增 `ios/Tests/MetalPipelineTests/MetalPipelineBenchmarkTests.swift` 和 XcodeGen unit-test target/scheme。包含全量配方桥接/解析失败原子性、Pass0 18项、Pass1三档双平面与三模式、Pass2 432项/抖动及基准附件、缺证据不能关闭门禁的测试。严格Pass2命令区间预算测试需要在物理设备显式设置 `H65_STRICT_GPU_GATES=1`，默认XCTSkip并给出原因；不将skip当作性能通过。
+- Debug启用testability，XCTest host启动时不自动打开相机，避免GPU测试与相机抢资源；Release打包保留原设置。CI增加20项纯Swift门禁策略回归，以及unsigned物理设备XCTest bundle的 `build-for-testing`。后者只编译，不声称在CI执行了物理GPU测试。依据：[Apple testability](https://developer.apple.com/documentation/xcode/adding-tests-to-your-xcode-project)、[XcodeGen规范](https://github.com/yonaskolb/XcodeGen/blob/master/Docs/ProjectSpec.md)。
+- `LutEngineBridge`暴露值类型完整色彩配方：IDT/ODT、双LUT不透明度、色域覆写、双轴WB、CCT、肤色/密度/高光参数及全部M1标定字段，直接映射到M1配方。双cube冷加载成功后同时替换，失败保留旧数据，支持原始文件名判型；仅单生产者队列调用。旧WB入口继续可用。
+- `H65OpticalControls`经Swift渲染队列更新解锐、逆LTM、红晕、暗角与颗粒等参数，入口做有限值/范围保护；不在ObjC++桥内增加GPU业务逻辑。
+- Mock输出继续使用生产双平面池、每帧Pass0/1与可用drawable的Pass2；GPU完成后原路径审计采样Y/UV范围/10-bit对齐、金字塔非有限值和全LUT checksum。新增mapped wrapper原子存活计数与进程physical footprint采样，两者都只作为诊断代理，不冒充Allocations/Leaks或热路径零分配证明。
+
+## 手机端一键套件
+
+新增顶部“Step 6：一键完整验证（不生成视频）”，自动滚到预览、运行时禁用其他设置，提供单独停止按钮。无需手工配三档，输出 `m2_step6_report.json` 与小进度文件 `m2_step6_progress.json`。
+
+执行顺序：
+
+1. 停相机、排空GPU，在独立worker执行生产Pass0/1/2合成正确性；失败保存结果并停止。
+2. 自动选物理后置主摄4K60，依次S AppleLog、A HLG、forceTierBMock=true的B/sRGB；不支持的路由明确记录UNSUPPORTED，不能算三轨覆盖完成。每档核对实际activeColorSpace。
+3. 每档各10秒IDLE、REC性能、REC数值审计，再10秒双LUT/双轴WB/三频段120Hz压力。记录实际timer尝试与成功发布频率、slot争用和Bake分布。仅尝试与成功发布都达到119Hz以上（10秒定时容差）时，计入近120Hz自动检查完成；请求120Hz本身不等于实测达到。
+4. 每档停采集排空、采样存活wrapper与footprint，保存完整窗口。然后50轮IDLE↔REC（每态至少两个GPU完成帧），50次继承Step2的深睡眠/第二帧有效呈现/揭幕与自动控制恢复测试。
+5. 在REC Mock输出继续运行，补足累计10,000个已完成测试窗口帧，补帧最多240秒，保留超时与实际数量；这10,000帧不是传感器回调数。内存样本与所有capture/inflight/drawable/GPU错误不删。
+6. 最终排空并恢复进入套件前的采集设置/控制参数；取消、后台或critical中断会保存状态和已完成窗口。压力阶段最多等当前10秒段收尾，睡眠循环可停止。
+
+预计数分钟，取决于设备帧率、Bake速度和50次唤醒。没有写MOV或采集音频，回传只需JSON。定时序列/解析cube是合成fixture，用来确保两个LUT输入和WB轴确实在变化，不是实拍色彩或达芬奇golden reference。
+
+## 验收边界
+
+报告将“自动功能检查”与五项正式门禁分开。五项均保留 passed/failed/notMeasured 状态；缺少Trace/SLC、Allocations/Leaks、真实8s/45s睡眠、观感、59.94输入十分钟节奏、OLED>0.5W与达芬奇匹配证据时，`exitGatePassed`保持false。当前硬门禁不具备自动签字入口。旧Step3条件放行、Step4计时归属、Step5十分钟EDR缺口及150ms间隔尖峰继续保留，不由新套件覆盖或豁免。
+
+正式目标不改：Step6 Pass0<0.5ms、Pass1<3.8ms、Pass2<0.3ms、全管线<5ms、SLC>90%；Step5独立Pass2<0.25ms仍保留。Command区间仅作代理，阶段时长重叠待Trace分离；footprint水平或wrapper排空也不能证明malloc/new=0。
+
+## 本地检查与发布状态
+
+项目/工作流YAML解析、源码括号检查、Pass0六个冻结锚点及diff空白检查通过。新增Swift/XCTest和ObjC++接口尚未得到编译验证；当前Windows无相应工具链。
+
+首次自动审批拒绝本次Step6公开发布后，用户明确回复“允许发布 Step 6 并打包”。现按该授权发布到现有公开仓库 `jasonxuan12345/Halation65` 的新分支 `codex/ios-m2-step6`，运行CI并生成可重签IPA，结果待补。真机报告、视频及用户原有未提交修改不包含在发布范围内。

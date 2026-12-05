@@ -11,6 +11,7 @@ on:
       - tests/ios_m2_step3/**
       - tests/ios_m2_step4/**
       - tests/ios_m2_step5/**
+      - tests/ios_m2_step6/**
       - tests/m0/verify_batch3_movie.py
       - tests/m0/test_verify_batch3_movie.py
       - .github/workflows/ios-m0-build.yml
@@ -24,6 +25,7 @@ on:
       - tests/ios_m2_step3/**
       - tests/ios_m2_step4/**
       - tests/ios_m2_step5/**
+      - tests/ios_m2_step6/**
       - tests/m0/verify_batch3_movie.py
       - tests/m0/test_verify_batch3_movie.py
       - .github/workflows/ios-m0-build.yml
@@ -85,10 +87,17 @@ jobs:
             tests/ios_m2_step5/main.swift -o "$RUNNER_TEMP/m2-step5-tests"
           "$RUNNER_TEMP/m2-step5-tests"
       - name: Verify LUT ownership with delayed GPU readers
+        # Existing ring ownership and ABI tests remain mandatory.
         run: |
           cmake -S tests/ios_m0_ring -B "$RUNNER_TEMP/m0-ring" -DCMAKE_BUILD_TYPE=Release
           cmake --build "$RUNNER_TEMP/m0-ring" --parallel
           ctest --test-dir "$RUNNER_TEMP/m0-ring" --verbose --no-tests=error
+      - name: Verify M2 Step6 exit gates cannot pass missing evidence
+        run: |
+          swiftc -swift-version 5 -warnings-as-errors -O \
+            ios/Renderer/M2ExitGatePolicy.swift tests/ios_m2_step6/main.swift \
+            -o "$RUNNER_TEMP/m2-step6-tests"
+          "$RUNNER_TEMP/m2-step6-tests"
       - name: Run CTest and print baker timings
         id: ctest
         shell: bash
@@ -144,6 +153,22 @@ jobs:
         with:
           name: ios-m0-build-log
           path: ${{ runner.temp }}/ios-m0-build.log
+          if-no-files-found: warn
+      - name: Compile device XCTest bundle (execution requires a signed physical device)
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/Halation65M0.xcodeproj -scheme MetalPipelineTests \
+            -sdk iphoneos -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/halation65-tests" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build-for-testing 2>&1 | tee "$RUNNER_TEMP/ios-m2-test-build.log"
+      - name: Upload XCTest compile log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-m2-test-build-log
+          path: ${{ runner.temp }}/ios-m2-test-build.log
           if-no-files-found: warn
       - name: Package the IPA
         run: |

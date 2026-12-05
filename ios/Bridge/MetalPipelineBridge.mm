@@ -2,6 +2,8 @@
 #import "../Renderer/Shaders/CommonUniforms.h"
 #import <IOSurface/IOSurfaceRef.h>
 #import <cstddef>
+#include <atomic>
+static std::atomic<uint64_t> h65LiveMappedFrames{0};
 
 static_assert(sizeof(FrameUniforms) == 112, "FrameUniforms size must remain 112 bytes");
 static_assert(alignof(FrameUniforms) == 16, "FrameUniforms must be 16-byte aligned");
@@ -22,6 +24,7 @@ static_assert(sizeof(MockEncodeAuditResult) == 16, "MockEncodeAuditResult size m
                    pixelFormat:(OSType)pixelFormat {
     self = [super init];
     if (self) {
+        h65LiveMappedFrames.fetch_add(1, std::memory_order_relaxed);
         _buffer = CVPixelBufferRetain(buffer);
         _y = (CVMetalTextureRef)CFRetain(y);
         _uv = (CVMetalTextureRef)CFRetain(uv);
@@ -65,6 +68,7 @@ static_assert(sizeof(MockEncodeAuditResult) == 16, "MockEncodeAuditResult size m
 }
 
 - (CVPixelBufferRef)pixelBuffer { return _buffer; }
++ (uint64_t)liveInstanceCount { return h65LiveMappedFrames.load(std::memory_order_relaxed); }
 
 - (NSDictionary<NSString *, NSString *> *)buildAttachmentValues {
     CFDictionaryRef attachments =
@@ -81,6 +85,7 @@ static_assert(sizeof(MockEncodeAuditResult) == 16, "MockEncodeAuditResult size m
 }
 
 - (void)dealloc {
+    h65LiveMappedFrames.fetch_sub(1, std::memory_order_relaxed);
     CVPixelBufferRelease(_buffer);
     CFRelease(_y);
     CFRelease(_uv);

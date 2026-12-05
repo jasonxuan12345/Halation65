@@ -260,6 +260,19 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
     }
 
+    // Value-only runtime endpoint for M3/M5; the render queue owns mutation.
+    func updateOpticalControls(_ controls: H65OpticalControls) {
+        func bounded(_ value: Float, _ lower: Float, _ upper: Float) -> Float {
+            CameraControlLimits.clamp(value,lower:lower,upper:upper)
+        }
+        let params = OpticalControlParams(desharpStrength: bounded(controls.desharp,0,1),
+            invLtmStrength: bounded(controls.inverseLTM,0,1), halationStrength: bounded(controls.halation,0,1),
+            halationDampRate: bounded(controls.halationDamping,0,16), vignetteStrength: bounded(controls.vignette,0,1),
+            grainSigma: bounded(controls.grainSigma,0,0.04), previewGrainCompGain: bounded(controls.previewGrainCompensation,0.8,2),
+            chromaOffsetScale: bounded(controls.chromaOffsetScale,0,2), seriousThermal1Tap: controls.seriousThermal1Tap != 0)
+        queue.async { self.opticalParams = params }
+    }
+
     func setRecording(_ probe: M0RecordingProbe?) async {
         await withCheckedContinuation { continuation in
             queue.async { self.recording = probe; continuation.resume() }

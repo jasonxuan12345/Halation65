@@ -49,12 +49,23 @@ final class LutTextureRing {
 
     // Single producer queue only. No Data/NSData staging copy; upload the Bake payload.
     func bake(tier: CaptureTier, whiteBalance: Float) -> BakeResult {
+        var recipe = LutEngineBridge.defaultRecipe(mode: tier.idtMode)
+        recipe.whiteBalanceAB = whiteBalance
+        return bake(tier: tier, recipe: recipe)
+    }
+
+    func loadCubes(base: Data, look: Data) -> Int { bridge.loadCubes(base: base, look: look) }
+    func clearCubes() { bridge.clearCubes() }
+
+    func bake(tier: CaptureTier, recipe: H65ColorRecipe) -> BakeResult {
         let slot = bridge.reserveWriteSlot()
         guard slot >= 0 else {
             return BakeResult(milliseconds: 0, published: false, contended: true, status: 0)
         }
         let start = CACurrentMediaTime()
-        let status = bridge.bakeSlot(slot, mode: tier.idtMode, whiteBalance: whiteBalance)
+        var controls = recipe
+        controls.idtMode = UInt32(tier.idtMode)
+        let status = bridge.bake(slot: slot, recipe: controls)
         let milliseconds = (CACurrentMediaTime() - start) * 1000
         guard status == 0 else {
             bridge.cancelWrite()

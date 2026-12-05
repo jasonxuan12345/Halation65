@@ -35,6 +35,8 @@ targets:
           - "$(SRCROOT)/../core/color"
           - "$(SRCROOT)/Renderer/Shaders"
       configs:
+        Debug:
+          ENABLE_TESTABILITY: YES
         Release:
           GCC_OPTIMIZATION_LEVEL: "3"
           LLVM_LTO: YES_THIN
@@ -56,8 +58,34 @@ targets:
         GitCommitHash: "$(GIT_COMMIT_HASH)"
         CxxOptimizationLevel: "$(GCC_OPTIMIZATION_LEVEL)"
         LtoMode: "$(LLVM_LTO)"
+  MetalPipelineTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Tests/MetalPipelineTests
+    dependencies:
+      - target: Halation65M0
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.halation65.m2tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+        SWIFT_OBJC_BRIDGING_HEADER: Bridge/Halation65-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/Renderer/Shaders"
 schemes:
   Halation65M0:
     build:
       targets:
         Halation65M0: all
+  MetalPipelineTests:
+    build:
+      targets:
+        Halation65M0: all
+        MetalPipelineTests: [test]
+    test:
+      config: Debug
+      targets:
+        - MetalPipelineTests

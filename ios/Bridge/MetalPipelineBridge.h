@@ -5,6 +5,7 @@
 NS_ASSUME_NONNULL_BEGIN
 // Owns the pixel buffer AND both CVMetalTexture wrappers until GPU completion.
 @interface MappedCameraFrame : NSObject
++ (uint64_t)liveInstanceCount;
 @property(nonatomic, readonly) id<MTLTexture> luma;
 @property(nonatomic, readonly) id<MTLTexture> chroma;
 @property(nonatomic, readonly) BOOL hasIOSurface;

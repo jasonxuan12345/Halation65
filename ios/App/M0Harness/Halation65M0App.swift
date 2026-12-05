@@ -40,6 +40,9 @@ private struct M0Batch2View: View {
                 }
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
+                Button("Step 6：一键完整验证（不生成视频）") { Task { await model.runM2Step6() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!model.ready || model.isRunningAction || model.step6Running)
                 Button("Step 5：一键 30 秒 EDR 诊断") { Task { await model.runM2Step5ShortDiagnostic() } }
                     .buttonStyle(.borderedProminent)
                     .disabled(!model.ready || model.isRunningAction || model.shortDisplayDiagnosticRunning)
@@ -201,7 +204,17 @@ private struct M0Batch2View: View {
             }
             .padding()
         }
-        .scrollDisabled(model.shortDisplayDiagnosticRunning)
+        .scrollDisabled(model.shortDisplayDiagnosticRunning || model.step6Running)
+        .disabled(model.step6Running)
+        .overlay(alignment: .topTrailing) {
+            if model.step6Running {
+                Button("停止 Step6") { model.step6CancelRequested = true; model.wakeLoopCancelled = true }
+                    .buttonStyle(.borderedProminent).padding()
+            }
+        }
+        .onChange(of: model.step6Running) { _, running in
+            if running { proxy.scrollTo("monitorTop", anchor: .top) }
+        }
         .onChange(of: model.shortDisplayDiagnosticRunning) { _, running in
             if running { proxy.scrollTo("monitorTop", anchor: .top) }
         }
