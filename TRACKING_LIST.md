@@ -304,7 +304,8 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] 诊断五策略：orig_873 / cooperative / gather 1-bank / gather 4-bank / split concurrent；90 项精度、54 组主基准、6 组新旧锚点、36 组并发控制、45 组 3:1 稳态流及54组阶段诊断。生产默认保持 legacy baseline。
 - [x] 明确槽租约、360/120 样本数与双口径标志；输出 PSO 属性及真实 counter 能力；顶层显式区分 orig 锚点和生产验收。
 - [x] `97b3715` Actions #34 双绿：iOS arm64 Release 零告警/IPA、Step3 1570/1570、源码锚点5/5、Step2 37/37、三槽/ABI 2/2、M1 ARM64 9/9、MOV 4/4。
-- [ ] 本轮 A19 Pro 全桶/散列、稳态流和候选性能待真机回传；最终生产实采与 System Trace 证据仍待后续。
+- [x] 修复版 `a308489` 真机全流程完成：90项全桶/散列、45组稳态流和54组阶段采集完整；见后续复核。
+- [ ] 最终生产实采、System Trace与统一性能验收仍未完成。
 
 下载与一次点击取数见 [M2 Step3 专家方案验证包](doc/M2-Step3专家方案验证包.md)。
 
@@ -314,6 +315,10 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] 用户崩溃日志确认 stream 收尾信号量被取到0后释放，触发 libdispatch SIGTRAP；修复 drain 等待后恢复3个许可，不改GPU算法与阈值。
 - [x] `a308489` 的 Actions #35 双绿；旧错误在 macOS 子进程成功复现，修复回归及 Step3 1586/1586、源码锚点5/5、Step2 37/37、三槽/ABI 2/2、M1 ARM64 9/9、MOV 4/4通过；iOS arm64 Release零告警打包。
 - [x] 增加独立 progress JSON，保留启动与测试阶段，避免异常退出无诊断线索。
-- [ ] 修复版 A19 Pro 完整流程及数值/性能待重新回传；不将CI通过等同真机GPU验收。
+- [x] 修复版 A19 Pro 完整回传：进度 COMPLETED，90/90 正确性、45/45 稳态流及最终 bins、54/54 阶段采集通过；GPU/租约错误0，收尾闪退本轮未复现。
+- [ ] 性能未整体验收：gather单/四桶隔离严格各8/9、建议统计口径各9/9；饱和稳态流S/A全部hist失败，GPU command区间存在重叠，需明确与真实Pass0计时的关系。
 
 当前IPA及取数见 [专家方案验证包](doc/M2-Step3专家方案验证包.md)，崩溃技术摘录见 `tests/m2/step3_crash_review.json`。
+
+
+本轮33,120个正式样本、新旧内核同包退化对照、split串/并发与稳态区间复核见 [专家方案真机复核与后续问题](doc/M2-Step3专家方案真机复核与后续问题.md)，派生数据 `tests/m2/step3_expert_validation_review.json`。

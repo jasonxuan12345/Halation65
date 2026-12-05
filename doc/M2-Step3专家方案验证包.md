@@ -1,6 +1,6 @@
 # M2 Step 3 专家方案验证包
 
-日期：2026-12-05。本包用于一次安装集中验证专家第二轮建议。真机结果尚待回传，不自动推广候选；原有两轮报告及 SHA-256 保留。
+日期：2026-12-05。本包用于一次安装集中验证专家第二轮建议。修复版真机流程已完整回传、90/90 正确性通过，性能仍未整体验收；详见 [修复版真机复核与后续问题](M2-Step3专家方案真机复核与后续问题.md)。原有报告及 SHA-256 保留，候选未自动推广。
 
 **当前使用修复版 `a308489`：[下载 #35 IPA](https://github.com/jasonxuan12345/Halation65/actions/runs/47494508092/artifacts/15921394562)。旧版 `97b3715` 已确认存在稳态流收尾闪退。**
 
@@ -62,7 +62,7 @@
 
 补充 `M0Reports/m2_step3_progress.json`，在计时窗口之外原子写入当前阶段及 Git。成功时状态为 COMPLETED，正常捕获的错误为 FAILED；异常退出时保留最后 RUNNING 阶段。它不是数值/性能通过报告，不替代 `m2_step3_report.json`。
 
-修复版 [Actions #35](https://github.com/jasonxuan12345/Halation65/actions/runs/47494508092) 双绿：Apple Silicon 上成功在子进程复现旧代码的原生 trap；实际 drain helper 的平衡回归通过，Step3 **1586/1586**、源码锚点 **5/5**、Step2 **37/37**、三槽/ABI **2/2**、M1 ARM64 **9/9**、MOV **4/4** 通过；iOS arm64 Release 零告警编译/打包成功。A19 Pro 完整流程仍待用户复测，不把 CPU 生命周期回归当作全部 GPU 测试通过。
+修复版 [Actions #35](https://github.com/jasonxuan12345/Halation65/actions/runs/47494508092) 双绿：Apple Silicon 上成功在子进程复现旧代码的原生 trap；实际 drain helper 的平衡回归通过，Step3 **1586/1586**、源码锚点 **5/5**、Step2 **37/37**、三槽/ABI **2/2**、M1 ARM64 **9/9**、MOV **4/4** 通过；iOS arm64 Release 零告警编译/打包成功。A19 Pro 本轮已完整跑完，45/45 稳态流无 GPU/租约错误，收尾闪退未复现；正确性与性能分开复核，不把完整跑完等同于性能验收。
 
 [下载修复版未签名 IPA](https://github.com/jasonxuan12345/Halation65/actions/runs/47494508092/artifacts/15921394562)，安装后核对顶部 Git **`a308489`**。Artifact 外层 ZIP 为 756,832 字节，SHA-256 `4b8d091de071fe6c6f7dd1e599ca9b1c53f8982f3442c7c0d36bc36b8bbda02e`。后续文档同步不改变该测试二进制。
 
