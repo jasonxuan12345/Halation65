@@ -21,6 +21,7 @@ struct M2Step6Report: Encodable {
     var state = "RUNNING"
     var phase = "initializing"
     var error: String?
+    var restorationError: String?
     var pass0: M2Step3Validation.Result?
     var pass1: M2Step4Validation.Result?
     var pass2: M2Step5Validation.Result?
@@ -36,7 +37,7 @@ struct M2Step6Report: Encodable {
     let scope = "Production camera->Pass0/1/2->Mock pool, no MOV. Synthetic cubes exercise both opacity paths, 2D WB and optics at requested120Hz; achieved cadence reported. Sampled GPU audits and wrapper counts do not certify malloc/Leaks, full-pixel legality or human image appearance. SystemTrace/SLC, real8s/45s sleep, 59.94fps ten-minute pacing, power and Resolve checks remain external; no M3 release implied."
 
     enum CodingKeys: String, CodingKey {
-        case schemaVersion, timestamp, gitCommit, deviceModel, iOSVersion, state, phase, error
+        case schemaVersion, timestamp, gitCommit, deviceModel, iOSVersion, state, phase, error, restorationError
         case pass0, pass1, pass2, routes, enduranceWindows, wakes, memoryBytes, facts, gates
         case automatedChecksPassed, exitGatePassed, scope, thermalPolicies
     }
@@ -46,6 +47,7 @@ struct M2Step6Report: Encodable {
         try c.encode(gitCommit,forKey:.gitCommit); try c.encode(deviceModel,forKey:.deviceModel)
         try c.encode(iOSVersion,forKey:.iOSVersion); try c.encode(state,forKey:.state); try c.encode(phase,forKey:.phase)
         try c.encodeIfPresent(error,forKey:.error); try c.encodeIfPresent(pass0,forKey:.pass0)
+        try c.encodeIfPresent(restorationError,forKey:.restorationError)
         try c.encodeIfPresent(pass1,forKey:.pass1); try c.encodeIfPresent(pass2,forKey:.pass2)
         try c.encode(routes,forKey:.routes); try c.encode(enduranceWindows,forKey:.enduranceWindows)
         try c.encode(wakes,forKey:.wakes); try c.encode(memoryBytes,forKey:.memoryBytes)
@@ -233,9 +235,31 @@ extension M0Batch1Model {
         workMode = originalMode; debugViewMode = originalDebug; diagnosticAuditsEnabled = originalDiagnostic
         strength = originalStrength
         if !batch3InBackground {
+            let masked = wakeMaskOpacity > 0
             sleepStage = "awake"; await applyControls()
             try? await camera.finishWake()
             opticalParams = originalOptical; syncOpticalControls()
+            if ready && masked {
+                let epoch = await renderer.beginWake()
+                let deadline = ProcessInfo.processInfo.systemUptime + 5
+                var revealed = false
+                while ProcessInfo.processInfo.systemUptime < deadline && !batch3InBackground {
+                    let gate = await renderer.wakeSnapshot()
+                    if gate.epoch == epoch && gate.ready { revealed = true; break }
+                    // Recovery must yield even when the test task was cancelled.
+                    await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.01) { c.resume() }
+                    }
+                }
+                if revealed { wakeMaskOpacity = 0; sleepRestoreMode = nil }
+                else { ready = false }
+            }
+            if !ready {
+                step6Report?.restorationError = "原采集配置恢复失败或未完成第二帧有效揭幕"
+                step6Report?.facts.errors += 1
+                wakeMaskOpacity = 1; sleepStage = "deep"
+                await camera.suspendForDeepSleep(); await renderer.setSleeping(true); await renderer.drain()
+            }
         }
         do {
             step6Report?.thermalPolicies = policyEvidence
