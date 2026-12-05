@@ -1,6 +1,6 @@
 # M2 Step 5 开发与验证记录（2026-12-05）
 
-状态：**本地实现与验证入口已补齐；尚未通过 Xcode 编译和真机验收，未生成新 IPA。** 基线为 `eb29f4727eee3fefbc82d64325d03072209dc7d3`，当前改动尚未提交。Step 3 的条件放行和 Step 4 未关闭的性能/Trace/SLC 项继续保留，不改变指导书阈值。
+状态：**Step 5 实现、Xcode arm64 Release 零告警编译与 IPA 打包完成，真机验收待执行。** 代码提交为 `a462f675ea18a4955fe68fb4772f9bb2526c51cc`，分支 `codex/ios-m2-step5`；开发基线为 `eb29f4727eee3fefbc82d64325d03072209dc7d3`。Step 3 的条件放行和 Step 4 未关闭的性能/Trace/SLC 项继续保留，不改变指导书阈值。
 
 ## 实现
 
@@ -20,11 +20,11 @@
 - Pass 0 六个冻结源码锚点通过；已有 90/90 精度、严格 8/9 与样本 111 的条件放行证据完整性复核通过。这是历史证据复核，不是重新执行真机 GPU。
 - 正常路径仅一次预览采样、旋转/finishing 无运行时 if、片门注入晚于 Pass 1、截图不突破门控等源码检查通过；工程/CI YAML 解析及 Step 5 CI 检查项存在性通过，diff 无空白错误。
 - 独立 CPU 数值范围研究：峰值 0…32、headroom 1…2，共 16,843,009 个标量样本，数学结果有限、单调且不超 headroom；NumPy FP16 算术近似最大误差 0.0016977467。1,048,576 组抖动输入组合有限、零均值、非零方差且在 ±0.5/1023 内。这些检查**不代替 Metal 编译或 GPU 精度实测**。
-- 当前 Windows 环境没有 Swift/Xcode 工具链；新增 Swift 策略测试与 GPU 测试均尚未执行。
+- 当前 Windows 环境没有 Swift/Xcode 工具链；Swift 策略测试与 iOS/Metal 编译已由下述远端 ARM64 CI 完成。GPU 功能测试尚未在真机执行。
 
-## 待编译与真机验证
+## CI 与真机验证
 
-CI 已加入 `tests/ios_m2_step5/main.swift`：144,013 项断言，包含 36,000 个序列的严格奇偶行为、NTSC 抖动独立性、24/30fps 不减半、序列回绕和中途反转/重复过渡。与原 Step 2、3、4、三槽/ABI、M1 回归及 arm64 iOS/Metal 零告警打包一起执行。
+CI 中 `tests/ios_m2_step5/main.swift` 的 144,013 项断言通过，包含 36,000 个序列的严格奇偶行为、NTSC 抖动独立性、24/30fps 不减半、序列回绕和中途反转/重复过渡。原 Step 2、3、4、三槽/ABI、M1 回归及 arm64 iOS/Metal 零告警打包均通过。该策略测试不执行 GPU，也不证明真实刷新率。
 
 应用新增“Step 5：Pass 2 GPU 数值验证”：停相机并排空后，在 detached worker 上运行生产 PSO，恢复相机。432 组数值覆盖三底片、BGR10A2/RGBA16Float/BGRA8、Assist 开关、四方向、裁切开关和三组 headroom/暗场组合。独立 CPU 双线性参考与仿射 LUT 解析参考对照，误差 <0.007、黑边 0、非有限值 0，另验证浮点高光 >1 及 4,096 像素平场抖动非零方差/均值/幅度。保存 `m2_step5_report.json`。两种真实显示尺寸的隔离 Pass 2 基准各预热 8 次、保存 120 个 Command Buffer 耗时统计，不含 drawable 与 counter，不能替代 System Trace 的 <0.25ms 验收。
 
@@ -39,8 +39,16 @@ CI 已加入 `tests/ios_m2_step5/main.swift`：144,013 项断言，包含 36,000
 
 ## 发布与 CI
 
-拟将上述 Step 5 源码、测试和 CI 改动提交到现有公开仓库 `jasonxuan12345/Halation65` 的新分支 `codex/ios-m2-step5`，用于运行已有 GitHub Actions、生成 unsigned IPA。已核对该地址与本地 origin 完全一致，当前基线提交存在于远端，连接账户具备管理/推送权限。
+上述 Step 5 源码、测试与 CI 已按用户授权发布到现有公开仓库 `jasonxuan12345/Halation65` 的新分支 `codex/ios-m2-step5`。用户原有 `tests/m0` 改动、实拍文件与其他未跟踪材料未纳入提交。
 
-首次自动审批拒绝公开源码上传后，用户于本聊天明确回复“允许”，授权发布这批 Step 5 改动并运行 CI/生成 IPA。现按此授权推进；用户原有 `tests/m0` 改动、实拍文件与其他未跟踪材料不包含在发布范围内。构建结果与制品链接将在完成后补记。
+[Actions #43](https://github.com/jasonxuan12345/Halation65/actions/runs/47513408584) 双绿：Xcode 27.1 / arm64 iOS Release，Swift/C++/Metal `-Werror`，构建日志零告警检查通过；Step5 144,013、Step4 2,000,028、Step3 1,585 与源码锚点6、Step2 37、三槽/ABI 2/2、M1 9/9、MOV 4/4通过。历史90/90与严格8/9条件证据复核通过，旧信号量崩溃复现/修复回归通过。既有虚拟机 M1 wall-clock 计时豁免原样保留，不延伸到 GPU 性能门禁。
+
+构建已解决 CAMetalLayer/辅助 LUT 引用跨队列的 Sendable 诊断与 Float16 读回表达式的类型推断超时；主线程层属性所有权与不可变 LUT 引用交接范围明确，未关闭并发检查或降低告警门槛。10分钟验证收尾在任务取消时仍能让出主线程，避免与手动停录最终封装互相阻塞。
+
+[下载 unsigned IPA 制品](https://github.com/jasonxuan12345/Halation65/actions/runs/47513408584/artifacts/15930600536)，解压后按原流程重签安装。顶部 Git 应显示 `a462f675ea18a4955fe68fb4772f9bb2526c51cc`。后续纯文档提交不会改变此安装包。
+
+GitHub 制品归档 793,044 bytes，归档 SHA-256 为 `c4aec26a662cbcda6ad1cf5e6f9ddda68315b8d21f4ef2efa231e4e558165431`；这是 GitHub 上传归档的摘要，不是解压后 IPA 文件本身的摘要。打包作业已核验 IPA ZIP 完整性、arm64、Info.plist 提交号、O3/ThinLTO 与 unsigned 属性，制品下载接口已成功返回文件。
+
+尚未判定通过：432组生产 PSO 的真机数值与平场抖动、高光保留、Pass2<0.25ms、1.5秒无黑闪、59.94输入下10分钟实际显示节奏及OLED功耗。按上文顺序执行并回传报告/MOV后复核。
 
 API 对照：[BGR10A2 位布局](https://developer.apple.com/documentation/metal/mtlpixelformat/bgr10a2unorm)、[ProMotion 工程配置](https://developer.apple.com/documentation/quartzcore/optimizing-iphone-and-ipad-apps-to-support-promotion-displays)、[Metal 语言规范](https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf)。

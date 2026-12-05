@@ -332,11 +332,11 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] Step4真机数值通过：Pass0 18/18、Pass1三档合成/quad写出；3,003帧审计与768,768编码采样点0违规，S/A/B三段MOV共3,776帧完整解码通过；用户反馈无切换跳变、主观略偏好IDLE。
 - [ ] Step4性能未关闭：最新实录CommandBuffer均值S/A/B为7.485/7.141/7.175ms；15个去重窗口保留32次在途丢帧，分段计时存在区间归属异常。Trace/SLC及Step3正式结项挂到Step6，见 [Step4真机复核记录](doc/M2-Step4真机复核记录.md)。
 
-### Step5 本地实现（2026-12-05，待编译与真机验收）
+### Step5 实现与 CI（2026-12-05，待真机验收）
 
 - [x] 补齐 Pass2 单采样、无分支旋转/片门、静态 Assist LUT、浮点 EDR 输出、1.5秒软肩/暗场过渡及10-bit抖动。
 - [x] fair 4K60 REC 奇数帧 NoPreviewWrite、不取 drawable/不编码 Pass2，偶数帧 `afterMinimumDuration(0.032)`；ProMotion 24/30/30 提示与工程开关；格式变更只允许停采集排空后执行。
-- [x] 加入策略回归、432组生产PSO GPU数值检查、平场抖动审计、独立Pass2基准和10分钟真实HEVC/显示节奏取数入口；尚未运行新增Swift/GPU检查。
+- [x] 加入并通过144,013项策略回归；432组生产PSO GPU数值检查、平场抖动审计、独立Pass2基准和10分钟真实HEVC/显示节奏取数入口待真机执行。
 - [x] 本地源码/YAML/diff检查及历史Pass0锚点/证据复核通过；16,843,009个CPU数值样本与1,048,576组抖动范围检查通过，不能替代Metal编译或真机。
-- [x] 用户明确授权将本批源码发布到公开origin的新分支 `codex/ios-m2-step5`，用于CI和IPA打包；构建结果待补。
-- [ ] Xcode arm64零告警编译、真机数值、Pass2<0.25ms、1.5秒无黑闪与59.94输入下10分钟实际显示节奏待验证。操作和限制见 [Step5开发与验证记录](doc/M2-Step5开发与验证记录.md)。
+- [x] 用户授权后已发布新分支 `codex/ios-m2-step5`；代码 `a462f67` 的 [Actions #43](https://github.com/jasonxuan12345/Halation65/actions/runs/47513408584) 双绿：iOS arm64 Release Swift/C++/Metal零告警与IPA；Step5 144,013、Step4 2,000,028、Step3 1,585/锚点6、Step2 37、三槽/ABI 2、M1 9、MOV 4通过。
+- [ ] 真机数值、Pass2<0.25ms、1.5秒无黑闪与59.94输入下10分钟实际显示节奏待验证。安装包、操作和限制见 [Step5开发与验证记录](doc/M2-Step5开发与验证记录.md)。
