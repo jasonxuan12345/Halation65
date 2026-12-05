@@ -253,6 +253,7 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] 复用 M0 三槽/桥接底座，补齐 Uniform 全字段编译断言、LUT 对齐契约、双平面映射及输出池审计；M1 核心无修改。
 - [x] Windows Debug / Release 三槽与 ABI 各 2/2 PASS；10,000 次完整 LUT 大小载荷发布，延迟读取校验零撕裂。
 - [x] 测试 App 增加独立的 500Hz / 120Hz、10,000 次专项入口与原始 JSON 导出；分别报告完整性、样本数、抖动和实测频率。
-- [ ] Apple 工具链编译、真机 Uniform/双平面 GPU 预检、完整纹理压测与 `<0.02 ms` 抖动验收；Windows 无法代替这些证据。
+- [x] Apple Silicon CI：`85bd38a` 的 [Actions #27](https://github.com/jasonxuan12345/Halation65/actions/runs/47469806522) 双绿，iOS arm64 Release 零告警编译/IPA 打包及 ARM64 回归通过。
+- [ ] 真机 Uniform/双平面 GPU 预检、完整纹理压测与 `<0.02 ms` 抖动验收，等待新版本原始报告。
 
 实现差异、复跑命令、真机操作及判定口径见 [M2 Step 1 开发与验证记录](doc/M2-Step1开发与验证记录.md)。
