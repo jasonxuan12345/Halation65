@@ -264,7 +264,7 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] 复用物理单摄与 S/A/B 路由，补齐 UHD/standard 防抖校验、自动 HDR 关闭及相同配置复用。
 - [x] 60fps 下 8s 静止隔帧轻睡眠、45s/朝下深睡眠、唤醒前控制钳位与第二帧呈现/120ms 揭幕已接入。
 - [x] 新增 MetalRenderer 三帧非阻塞准入、纯 Swift 状态机回归、50 次深睡眠循环与 Step 2 JSON 报告。
-- [ ] Actions iOS arm64 Release 零告警编译/IPA 打包与 ARM64 回归双绿。
+- [x] `983c3f8` 的 [Actions #29](https://github.com/jasonxuan12345/Halation65/actions/runs/47474696235) 双绿：iOS arm64 Release 零告警编译/IPA 打包、新增 37 项检查、三槽/ABI 2/2 与 ARM64 回归 9/9 通过。
 - [ ] 真机 forceTierBMock、8s/45s 无闪切换及 50 次深睡眠唤醒观感与报告验收。
 
 操作与实现边界见 [M2 Step 2 开发与验证记录](doc/M2-Step2开发与验证记录.md)。Step 1 频率边界待办继续保留。

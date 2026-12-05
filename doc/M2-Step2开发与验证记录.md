@@ -19,7 +19,9 @@
 
 `tests/ios_m2_step2/main.swift` 编入现有 Actions 的 ARM64 Job，使用 Swift 5 模式、优化编译与 warnings-as-errors。覆盖 8s/45s 边界、未知运动数据、录制态保护、60→30 隔帧、迟到回调、WB 非有限值、相同帧双事件、第二帧门控、乱序/重复/失败/旧代际回调及三帧准入/归还。
 
-Windows 无 Swift/iOS 工具链；本次状态机执行和 Swift/ObjC++/Metal 编译结果以 Actions 为准，尚待云端构建完成。CI 继续运行 M1 数值/分配回归及 Step 1 三槽/ABI 测试，原有虚拟机吞吐豁免不扩展到真机验收。
+Windows 无 Swift/iOS 工具链；已在 Apple Silicon / Xcode 27.1 云端验证。最终代码为 `983c3f823e4c99de2bb46067f712d2562e9fe387`，分支 `codex/ios-m2-step2`，[Actions #29](https://github.com/jasonxuan12345/Halation65/actions/runs/47474696235) 两个 Job 全绿：iOS arm64 Release 编译零告警、IPA 打包上传成功，新增纯 Swift 检查 **37/37**，三槽/ABI **2/2**，M1 ARM64 回归 **9/9**。原有虚拟机吞吐豁免不扩展到真机验收；本轮未修改 M1 核心。原始 Step 1 报告在 Git 中的 SHA-256 与回传字节一致，频率未通过结论保留。
+
+首轮 #28 已双绿；交付前补齐点击以外的拖动/长按活动判定及回归后，#29 完整重编译通过。真机请使用 [#29 测试包](https://github.com/jasonxuan12345/Halation65/actions/runs/47474696235/artifacts/15913124154)，解压后用 Sideloadly 签名安装，并核对 App 顶部 Git 为 `983c3f8`。本记录后续更新仅涉及文档，不改变该测试包中的代码。
 
 ## 真机操作
 
