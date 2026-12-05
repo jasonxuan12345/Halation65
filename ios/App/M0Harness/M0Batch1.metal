@@ -1,5 +1,5 @@
 #include <metal_stdlib>
-#include "CommonUniforms.h"
+#include "../../Renderer/Shaders/CommonUniforms.h"
 using namespace metal;
 
 // Full payload checksum (all 35,937 nodes), not a generation-tag-only test.
