@@ -39,4 +39,10 @@ API依据：[Metal语言规范](https://developer.apple.com/metal/Metal-Shading-
 
 ## CI与交付
 
-待本轮Actions完成后补充精确提交、run、回归结果与IPA下载链接。
+代码提交：`c12d2c896ff5cbea3d2c56e6bfbfd4eae0d1e1f6`，分支`codex/ios-m2-step4`。
+
+[Actions #40](https://github.com/jasonxuan12345/Halation65/actions/runs/47497846624) 两个job均success：iOS arm64 Release以Swift/C++/Metal `-Werror`构建并通过零告警检查；ARM64 Step3 1585项、6个生产Shader源码锚点、历史90/90与组合9/9证据复核、旧信号量崩溃复现/修复回归、Step4 2,000,028项相位/焦距检查、Step2 37项、三槽/ABI 2/2、M1 9/9、MOV 4/4通过。既有M1虚拟机吞吐计时豁免保持原范围，不适用于GPU门禁。
+
+[下载 unsigned IPA 制品](https://github.com/jasonxuan12345/Halation65/actions/runs/47497846624/artifacts/15923480507)，按原流程重签安装。GitHub制品归档717,234 bytes，归档SHA-256：`60b0855bf47b98df55fe12e3585fc49c23a3f05b49f4e3b56e6b464d0435a5b9`（不是解包后IPA文件的散列）。顶部Git应为上述代码提交，后续纯文档提交不改变此包。
+
+真机GPU数值、真实录制耗时、30轮观感与SLC/Trace尚未回传，不标记这些项目通过。

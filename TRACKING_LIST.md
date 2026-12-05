@@ -328,4 +328,5 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 
 - [x] 用户批准单桶gather作为唯一生产实现；历史90/90、严格8/9及S白场下标111原样保留，见 [条件放行记录](doc/M2-Step3条件放行记录.md)。
 - [x] Step4实现quad寄存器双输出/三静态模式、感知域逆LTM、焦距呼吸和闭开区间R2；同包加入数值与真实HEVC审计入口。
-- [ ] 本轮Actions双绿、真机数值/录制/30次观感切换待核验；Trace/SLC及Step3正式结项挂到Step6，详见 [Step4开发与真机验证](doc/M2-Step4开发与真机验证.md)。
+- [x] `c12d2c8` Actions #40 双绿：iOS arm64 Release `-Werror`零告警、IPA；Step3 1585/源码锚点6/历史90项证据，Step4相位焦距2,000,028项、Step2 37、三槽/ABI 2、M1 9、MOV 4通过。
+- [ ] 真机数值/录制/30轮观感切换待核验；Trace/SLC及Step3正式结项挂到Step6，详见 [Step4开发与真机验证](doc/M2-Step4开发与真机验证.md)。
