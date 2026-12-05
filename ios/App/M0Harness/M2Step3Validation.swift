@@ -266,7 +266,9 @@ final class M2Step3Validation: @unchecked Sendable {
                 result.profiledCommandBufferMS.append(try execute(input: input, tier: tier, histogram: histogram,
                     slot: slot, candidate: candidate, counters: counters))
                 let range = histogram ? 0..<8 : 2..<8
-                let data = try counters.resolveCounterRange(range)
+                guard let data = try counters.resolveCounterRange(range) else {
+                    throw Self.failure("阶段时间戳读回为空")
+                }
                 let ticks = data.withUnsafeBytes { $0.bindMemory(to: MTLCounterResultTimestamp.self).map { $0.timestamp } }
                 guard ticks.count == range.count else { throw Self.failure("阶段时间戳读回长度异常") }
                 result.rawTicks.append(histogram ? ticks : [0, 0] + ticks)
