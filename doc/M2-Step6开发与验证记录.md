@@ -1,6 +1,6 @@
 # M2 Step6 开发与验证记录（2026-12-05）
 
-状态：**Step6实现、原生回归、iOS Release和XCTest构建及IPA打包完成；手机端完整套件尚未运行，M2 Exit Gate未关闭。** 代码为 `32c39c2823135a96ce25f917f0122c2295e4d577`，分支 `codex/ios-m2-step6`；开发基线为Step5诊断版 `0fe0e5cb2928f353871ae479820cfeb855300ac8`，M1 `core/color`未修改。
+状态：**Step6实现、CI与手机端自动功能检查通过；M2性能门禁未通过，Exit Gate未关闭。** 代码为 `32c39c2823135a96ce25f917f0122c2295e4d577`，分支 `codex/ios-m2-step6`；开发基线为Step5诊断版 `0fe0e5cb2928f353871ae479820cfeb855300ac8`，M1 `core/color`未修改。最新结果见[Step6真机复核记录](M2-Step6真机复核记录.md)。
 
 ## 实现范围
 
@@ -42,7 +42,7 @@
 
 [Actions #49](https://github.com/jasonxuan12345/Halation65/actions/runs/47522640211) 双绿：iOS arm64 Release Swift/C++/Metal零告警、Debug物理设备XCTest bundle零告警 `build-for-testing`、IPA打包；Step6门禁20项与原生桥接39项执行通过。既有Step2 37、Step3 1,585/源码锚点6/历史条件证据、Step4 2,000,028、Step5 144,013、三槽/ABI 2、M1 9、MOV 4回归通过。既有虚拟机M1吞吐计时豁免原样保留，不延伸到GPU门禁。
 
-XCTest的物理GPU方法、严格预算测试、手机一键10,000帧/50轮切换/50次唤醒尚未执行；不能把构建成功当成这些项目通过。早期构建的test bundle产生AppIntents元数据提示，已补显式框架依赖并在最终CI中增加零告警检查，未降低告警门槛。
+XCTest的物理GPU方法和严格预算测试尚未通过XCTest执行。手机一键套件已回传：三轨、合成18/3/432项、10,124个测量窗口完成帧、近120Hz压力、50轮切换与50次唤醒自动检查通过；这不等于正式性能/泄漏/观感门禁通过。早期构建的test bundle产生AppIntents元数据提示，已补显式框架依赖并在最终CI中增加零告警检查，未降低告警门槛。
 
 ## 给用户的操作
 

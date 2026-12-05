@@ -11,9 +11,14 @@ import struct
 import subprocess
 
 
-def boxes(data, start=0, end=None):
+def boxes(data, start=0, end=None, allow_sample_terminator=False):
     end = len(data) if end is None else end
     while start < end:
+        # QuickTime visual sample descriptions may end in exactly four zero
+        # bytes, included in the entry size. This is not a truncated atom.
+        # https://developer.apple.com/documentation/quicktime-file-format/video_sample_description
+        if allow_sample_terminator and end - start == 4 and data[start:end] == bytes(4):
+            return
         if end - start < 8:
             raise ValueError("Truncated MOV atom header")
         size, kind = struct.unpack_from(">I4s", data, start)
@@ -34,15 +39,17 @@ def boxes(data, start=0, end=None):
 def inspect_atoms(data):
     tracks = []
 
-    def walk(start, end, track=None):
-        for kind, body, stop in boxes(data, start, end):
+    def walk(start, end, track=None, sample_extensions=False, parent=None):
+        for kind, body, stop in boxes(data, start, end, sample_extensions):
             if kind == b"trak":
                 item = {"colr": []}
                 tracks.append(item)
-                walk(body, stop, item)
+                walk(body, stop, item, parent=kind)
             elif kind in (b"moov", b"mdia", b"minf", b"stbl"):
-                walk(body, stop, track)
-            elif kind == b"hdlr" and track is not None:
+                walk(body, stop, track, parent=kind)
+            elif kind == b"hdlr" and track is not None and parent == b"mdia":
+                # minf can contain a separate data handler ('alis'); it must
+                # not overwrite the media handler ('vide' / 'soun') in mdia.
                 if stop - body < 12:
                     raise ValueError("Truncated hdlr")
                 track["handler"] = data[body + 8:body + 12].decode("ascii")
@@ -67,7 +74,7 @@ def inspect_atoms(data):
                             raise ValueError("Truncated visual sample entry")
                         if track is not None:
                             track["codec"] = entry.decode("ascii")
-                        walk(payload + 78, limit, track)
+                        walk(payload + 78, limit, track, sample_extensions=True)
             elif kind == b"colr" and track is not None:
                 if stop - body < 10:
                     raise ValueError("Truncated colr")

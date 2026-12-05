@@ -336,14 +336,17 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 
 - [x] 补齐 Pass2 单采样、无分支旋转/片门、静态 Assist LUT、浮点 EDR 输出、1.5秒软肩/暗场过渡及10-bit抖动。
 - [x] fair 4K60 REC 奇数帧 NoPreviewWrite、不取 drawable/不编码 Pass2，偶数帧 `afterMinimumDuration(0.032)`；ProMotion 24/30/30 提示与工程开关；格式变更只允许停采集排空后执行。
-- [x] 加入并通过144,013项策略回归；432组生产PSO GPU数值检查、平场抖动审计、独立Pass2基准和10分钟真实HEVC/显示节奏取数入口待真机执行。
+- [x] 加入并通过144,013项策略回归；432组生产PSO GPU数值检查、平场抖动审计、独立Pass2基准和两轮10分钟真实HEVC/显示节奏取数已执行，结果见后续复核。
 - [x] 本地源码/YAML/diff检查及历史Pass0锚点/证据复核通过；16,843,009个CPU数值样本与1,048,576组抖动范围检查通过，不能替代Metal编译或真机。
 - [x] 用户授权后已发布新分支 `codex/ios-m2-step5`；代码 `a462f67` 的 [Actions #43](https://github.com/jasonxuan12345/Halation65/actions/runs/47513408584) 双绿：iOS arm64 Release Swift/C++/Metal零告警与IPA；Step5 144,013、Step4 2,000,028、Step3 1,585/锚点6、Step2 37、三槽/ABI 2、M1 9、MOV 4通过。
-- [ ] 真机数值、Pass2<0.25ms、1.5秒无黑闪与59.94输入下10分钟实际显示节奏待验证。安装包、操作和限制见 [Step5开发与验证记录](doc/M2-Step5开发与验证记录.md)。
+- [x] 真机432/432数值、平场抖动、高光保留与奇数帧门控通过；SDR/EDR各完成600秒，两个MOV的轻量元数据/样本数匹配。用户报告无异常、全程静置；未全量解码9GB视频。
+- [ ] 性能/节奏未通过：独立Pass2 Command均值0.519/0.558ms，真实整条Command均值11.477/11.263ms；SDR最长呈现间隔150ms、在途丢帧1009，EDR 18013次呈现提交仅8282次正值时间、在途丢帧35。持续59.94输入、EDR 2→1过渡与Trace/OLED待补。见 [Step5真机复核记录](doc/M2-Step5真机复核记录.md)。
+- [x] `0fe0e5c`短测诊断包Actions #44双绿；30秒真机912/912上屏回调均为正值、即时/延后读数一致、61次可见性全为1，在途丢帧0。旧漏记未复现，未证明十分钟修复；仍有7次采集丢帧和150ms尖峰。详见 [短时呈现诊断](doc/M2-Step5短时呈现诊断.md)。
 
-### Step6 集成套件与门禁（2026-12-05，待手机执行）
+### Step6 集成套件与门禁（2026-12-05，自动功能通过，正式门禁未闭环）
 
 - [x] 补齐全量配方/双LUT加载与双轴WB桥接、三频段值接口、wrapper存活计数与footprint代理；M1核心未改。
 - [x] 一键三轨4K60/forceTierBMock、Mock编码池完成后审计、120Hz配方与光学压力、50轮IDLE↔REC、50次深睡眠与补足10,000个GPU完成帧；不生成MOV，增量保存报告/进度。
 - [x] `32c39c2` 的 [Actions #49](https://github.com/jasonxuan12345/Halation65/actions/runs/47522640211) 双绿：iOS Release与设备XCTest构建零告警、IPA；Step6 20项门禁策略和39项原生桥接执行通过，原Step2–5、三槽/ABI、M1、MOV回归通过。
-- [ ] 一键手机套件和物理GPU XCTest尚未运行；五项Exit Gate依然未关闭，旧性能/显示问题、Trace/SLC、Allocations/Leaks、观感/真实睡眠阈值、功耗与Resolve对照不自动豁免。下载与操作见 [Step6开发与验证记录](doc/M2-Step6开发与验证记录.md)。
+- [x] 真机一键套件COMPLETED、自动功能检查通过：三轨4K60/forceB、合成18/3/432项、10,124个窗口完成帧；6,317帧审计/1,617,152编码采样点0违规，近120Hz三轨通过，50轮切换和50次唤醒成功，排空wrapper0，恢复正常。
+- [ ] 正式门禁未闭环：REC Mock Command均值S/A/B=7.406/7.181/7.061ms，高于5ms；窗口丢帧24/1，末测量累计丢帧367/3，均保留。XCTest物理执行、Trace/SLC、Allocations/Leaks、观感/真实睡眠阈值、功耗与Resolve对照未签字。见 [Step6真机复核记录](doc/M2-Step6真机复核记录.md)。
