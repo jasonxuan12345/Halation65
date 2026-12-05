@@ -45,4 +45,4 @@ API依据：[Metal语言规范](https://developer.apple.com/metal/Metal-Shading-
 
 [下载 unsigned IPA 制品](https://github.com/jasonxuan12345/Halation65/actions/runs/47497846624/artifacts/15923480507)，按原流程重签安装。GitHub制品归档717,234 bytes，归档SHA-256：`60b0855bf47b98df55fe12e3585fc49c23a3f05b49f4e3b56e6b464d0435a5b9`（不是解包后IPA文件的散列）。顶部Git应为上述代码提交，后续纯文档提交不改变此包。
 
-真机GPU数值、真实录制耗时、30轮观感与SLC/Trace尚未回传，不标记这些项目通过。
+2026-12-05真机已回传：数值与输出功能通过，三段MOV完整解码通过，用户反馈无切换跳变；整体命令区间>5ms且部分窗口有在途丢帧，分段计时存在区间归属异常，性能与SLC/Trace尚未关闭。详见 [Step4真机复核记录](M2-Step4真机复核记录.md)。
