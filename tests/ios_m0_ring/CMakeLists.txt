@@ -11,6 +11,7 @@ else()
   target_compile_options(test_lut_slot_state PRIVATE -Wall -Wextra -Werror)
 endif()
 add_test(NAME lut_slot_state COMMAND test_lut_slot_state)
+set_tests_properties(lut_slot_state PROPERTIES TIMEOUT 60)
 
 add_executable(test_common_uniforms test_common_uniforms.cpp)
 target_compile_features(test_common_uniforms PRIVATE cxx_std_17)

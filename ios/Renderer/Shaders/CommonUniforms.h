@@ -64,8 +64,40 @@ typedef struct H65_ALIGN16 FrameUniforms {
     uint32_t rotationQuadrants;      // offset 96
     uint32_t histRingSlotIndex;      // offset 100
     uint32_t frameSequenceId;        // offset 104
-    uint32_t debugViewMode;          // offset 108
+    uint32_t debugViewMode;          // offset 108; M0 uses M2's reserved word, ABI unchanged
 } FrameUniforms;
+
+// Compile this contract wherever the host header is included, not only in tests.
+#if defined(__cplusplus) && !defined(__METAL_VERSION__)
+#include <stddef.h>
+static_assert(sizeof(FrameUniforms) == 112, "FrameUniforms size changed");
+static_assert(alignof(FrameUniforms) == 16, "FrameUniforms alignment changed");
+#define H65_CHECK_OFFSET(field, offset) \
+    static_assert(offsetof(FrameUniforms, field) == offset, "FrameUniforms offset: " #field)
+H65_CHECK_OFFSET(invSource4KSize, 0);
+H65_CHECK_OFFSET(invChromaSize, 8);
+H65_CHECK_OFFSET(chromaPhaseOffset, 16);
+H65_CHECK_OFFSET(grainPhaseOffset, 24);
+H65_CHECK_OFFSET(desharpStrength, 32);
+H65_CHECK_OFFSET(focalLengthNormScale, 36);
+H65_CHECK_OFFSET(invLtmStrength, 40);
+H65_CHECK_OFFSET(noiseFloorY, 44);
+H65_CHECK_OFFSET(halationStrength, 48);
+H65_CHECK_OFFSET(halationDampRate, 52);
+H65_CHECK_OFFSET(vignetteStrength, 56);
+H65_CHECK_OFFSET(vignetteAspect, 60);
+H65_CHECK_OFFSET(grainSigma, 64);
+H65_CHECK_OFFSET(previewGrainCompGain, 68);
+H65_CHECK_OFFSET(maxEdrHeadroom, 72);
+H65_CHECK_OFFSET(cinemaDimFactor, 76);
+H65_CHECK_OFFSET(cropGateMinUV, 80);
+H65_CHECK_OFFSET(cropGateMaxUV, 88);
+H65_CHECK_OFFSET(rotationQuadrants, 96);
+H65_CHECK_OFFSET(histRingSlotIndex, 100);
+H65_CHECK_OFFSET(frameSequenceId, 104);
+H65_CHECK_OFFSET(debugViewMode, 108);
+#undef H65_CHECK_OFFSET
+#endif
 
 typedef struct H65_ALIGN16 PyramidAuditResult {
     uint32_t nanCount;

@@ -247,3 +247,12 @@
 证据：[第二轮](tests/m0/batch2_2nd/m0_batch2_review.json)、[补测](tests/m0/batch2_2nd_supplement/m0_batch2_review.json)。
 
 Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约 32 ms 热策略轮询、显示回调区间采样、VT 真实源池写入与 HEVC/可选 ProRes MOV、同源麦克风音频、首帧/时间戳和文件首帧解码检查。上述 P05/P06 复选框保持待真机验证。操作见 [Batch 3 真机验证](ios/App/M0Harness/Batch3-真机验证.md)；文件核验工具为 `tests/m0/verify_batch3_movie.py`，4 项解析器测试纳入 ARM64 Job。
+
+## 六、M2 Step 1（2026-12-05）
+
+- [x] 复用 M0 三槽/桥接底座，补齐 Uniform 全字段编译断言、LUT 对齐契约、双平面映射及输出池审计；M1 核心无修改。
+- [x] Windows Debug / Release 三槽与 ABI 各 2/2 PASS；10,000 次完整 LUT 大小载荷发布，延迟读取校验零撕裂。
+- [x] 测试 App 增加独立的 500Hz / 120Hz、10,000 次专项入口与原始 JSON 导出；分别报告完整性、样本数、抖动和实测频率。
+- [ ] Apple 工具链编译、真机 Uniform/双平面 GPU 预检、完整纹理压测与 `<0.02 ms` 抖动验收；Windows 无法代替这些证据。
+
+实现差异、复跑命令、真机操作及判定口径见 [M2 Step 1 开发与验证记录](doc/M2-Step1开发与验证记录.md)。

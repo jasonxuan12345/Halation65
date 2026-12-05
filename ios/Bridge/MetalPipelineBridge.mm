@@ -118,7 +118,13 @@ static_assert(sizeof(MockEncodeAuditResult) == 16, "MockEncodeAuditResult size m
     CVReturn status = kCVReturnInvalidPixelFormat;
     CVMetalTextureRef y = nullptr;
     CVMetalTextureRef uv = nullptr;
-    if ((ten || eight) && CVPixelBufferGetPlaneCount(buffer) == 2 && surface != nullptr) {
+    const bool validPlanes = (ten || eight) && CVPixelBufferGetPlaneCount(buffer) == 2 &&
+        CVPixelBufferGetWidthOfPlane(buffer, 0) == CVPixelBufferGetWidth(buffer) &&
+        CVPixelBufferGetHeightOfPlane(buffer, 0) == CVPixelBufferGetHeight(buffer) &&
+        CVPixelBufferGetWidthOfPlane(buffer, 1) * 2 == CVPixelBufferGetWidth(buffer) &&
+        CVPixelBufferGetHeightOfPlane(buffer, 1) * 2 == CVPixelBufferGetHeight(buffer);
+    // Reject non-IOSurface input in every build; never fall back to a CPU copy.
+    if (validPlanes && surface != nullptr) {
         const MTLTextureUsage usage =
             writable ? (MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite)
                      : MTLTextureUsageShaderRead;
@@ -137,13 +143,16 @@ static_assert(sizeof(MockEncodeAuditResult) == 16, "MockEncodeAuditResult size m
         }
     }
     MappedCameraFrame *mapped = nil;
-    if (status == kCVReturnSuccess && y != nullptr && uv != nullptr) {
+    if (status == kCVReturnSuccess && y != nullptr && uv != nullptr &&
+        CVMetalTextureGetTexture(y) != nil && CVMetalTextureGetTexture(uv) != nil) {
+        NSCAssert(surface != nullptr, @"Metal mapping requires IOSurface backing");
         mapped = [[MappedCameraFrame alloc] initWithBuffer:buffer
                                                          y:y
                                                         uv:uv
                                                    surface:surface
                                                pixelFormat:format];
     } else if (error) {
+        if (status == kCVReturnSuccess) status = kCVReturnError;
         *error = [NSError errorWithDomain:@"Halation65.SurfaceMapping"
                                      code:status
                                  userInfo:@{
@@ -154,6 +163,17 @@ static_assert(sizeof(MockEncodeAuditResult) == 16, "MockEncodeAuditResult size m
     if (y) CFRelease(y);
     if (uv) CFRelease(uv);
     return mapped;
+}
+
++ (BOOL)auditPixelBufferPool:(CVPixelBufferPoolRef)pool error:(NSError **)error {
+    NSDictionary *attrs = (__bridge NSDictionary *)CVPixelBufferPoolGetPixelBufferAttributes(pool);
+    const BOOL valid = [attrs[(__bridge NSString *)kCVPixelBufferMetalCompatibilityKey] isEqual:@YES] &&
+        [attrs[(__bridge NSString *)kCVPixelBufferIOSurfacePropertiesKey] isKindOfClass:[NSDictionary class]];
+    if (!valid && error) {
+        *error = [NSError errorWithDomain:@"Halation65.SurfaceMapping" code:kCVReturnInvalidArgument
+            userInfo:@{NSLocalizedDescriptionKey: @"输出池必须声明 Metal 兼容和 IOSurface 属性"}];
+    }
+    return valid;
 }
 
 - (void)flushCache {
@@ -206,6 +226,7 @@ static_assert(sizeof(MockEncodeAuditResult) == 16, "MockEncodeAuditResult size m
             }
             return nil;
         }
+        if (![MetalPipelineBridge auditPixelBufferPool:_pool error:error]) return nil;
     }
     return self;
 }

@@ -98,6 +98,9 @@ private struct M0Batch2View: View {
 
                     Group {
                         Text("LUT 烘焙与 PoC 3–4 压测").font(.subheadline.bold())
+                        Button("M2 Step 1：10,000 次三槽 / 零拷贝专项验证") {
+                            Task { await model.validateM2Step1() }
+                        }.disabled(!model.controlsMatchCapture || model.isRunningAction)
                         Text("LUT 高频滑块 · 白平衡 \(model.strength, specifier: "%.2f")")
                             .font(.caption)
                         Slider(value: $model.strength, in: -1...1)

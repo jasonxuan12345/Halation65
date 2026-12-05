@@ -2,9 +2,12 @@
 #include "LutSlotState.h"
 #include "lut_baker.h"
 #include <memory>
+#include <cstddef>
 
 using namespace lut_engine::color;
 static_assert(sizeof(BakedLut33::rgba16f) == 287496);
+static_assert(alignof(BakedLut33) == 64);
+static_assert(offsetof(BakedLut33, rgba16f) == 0);
 
 @implementation LutEngineBridge {
     std::unique_ptr<BakedLut33[]> _slots;
@@ -17,6 +20,8 @@ static_assert(sizeof(BakedLut33::rgba16f) == 287496);
 }
 - (NSInteger)reserveWriteSlot { return _state.reserveWrite(); }
 - (NSInteger)bakeSlot:(NSInteger)slot mode:(NSInteger)mode whiteBalance:(float)whiteBalance {
+    NSParameterAssert(slot >= 0 && slot < 3);
+    NSParameterAssert(mode >= 0 && mode <= 2);
     DualLutRecipeParams recipe;
     recipe.idt_mode = static_cast<IdtBaseplateMode>(mode);
     recipe.wb_ab_offset = whiteBalance;
@@ -24,8 +29,12 @@ static_assert(sizeof(BakedLut33::rgba16f) == 287496);
     recipe.odt_mode = OdtOutputMode::kSdrSrgbFilmic;
     return static_cast<NSInteger>(LutBaker33::Bake(recipe, _slots[slot]));
 }
-- (const void *)bytesForSlot:(NSInteger)slot { return _slots[slot].rgba16f; }
+- (const void *)bytesForSlot:(NSInteger)slot {
+    NSParameterAssert(slot >= 0 && slot < 3);
+    return _slots[slot].rgba16f;
+}
 - (uint32_t)checksumForSlot:(NSInteger)slot {
+    NSParameterAssert(slot >= 0 && slot < 3);
     uint32_t sum = 0;
     const auto *bytes = _slots[slot].rgba16f;
     for (uint32_t i = 0; i < BakedLut33::kTotalNodes; ++i) {

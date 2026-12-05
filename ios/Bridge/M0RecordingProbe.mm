@@ -105,6 +105,7 @@ static void encoded(void *context, void *source, OSStatus status,
         return nil;
     }
     CFRetain(_pool);
+    if (![MetalPipelineBridge auditPixelBufferPool:_pool error:error]) return nil;
     _audit[@"prepareMS"] = [NSString stringWithFormat:@"%.3f", (CACurrentMediaTime()-begin)*1000];
     CFTypeRef hardware = nullptr;
     OSStatus hw = -1;
