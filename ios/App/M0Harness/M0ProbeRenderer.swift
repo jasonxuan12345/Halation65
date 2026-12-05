@@ -69,6 +69,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var screenshot: ((Result<URL, Error>) -> Void)?
     private var profileFrameRequest: (id: UUID, reply: CheckedContinuation<Bool, Never>)?
     private var profileFrame: MappedCameraFrame?
+    private var liveProfileCase: M2LiveGPUCase?
+    private var liveProfileTargets: [MTLTexture] = []
     private var activeWindow: ActiveWindow?
     private var nextWindowId: UInt64 = 1
     private var frameSequenceId: UInt32 = 0
@@ -101,6 +103,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
         var pass1Samples: [Double] = []
         var pass2Samples: [Double] = []
         var totalGpuSamples: [Double] = []
+        var liveProfileFrames: [M2LiveGPUFrame]?
+        var liveProfileDrops: [M2LiveGPUDrop]?
         var pyramidAudit = PyramidAuditSummary()
         var mockEncodeAudit = MockEncodeAuditSummary()
         var lastHistogram: HistogramSnapshot?
@@ -447,6 +451,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     func receive(_ sample: CMSampleBuffer) {
+        let receivedHostTime = CACurrentMediaTime()
         let pts = CMSampleBufferGetPresentationTimeStamp(sample)
         queue.async {
             self.recording?.observeCapturePTS(pts)
@@ -465,13 +470,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 self.frameSequenceId &+= 1
                 self.telemetry.inFlightDrops += 1
                 self.activeWindow?.inFlightDrops += 1
+                self.appendLiveProfileDrop(kind: "inFlight", hostTime: receivedHostTime, pts: pts, reason: nil)
             }
             return
         }
-        queue.async { self.render(sample) }
+        queue.async { self.render(sample, receivedHostTime: receivedHostTime) }
     }
 
     func dropped(_ sample: CMSampleBuffer) {
+        let hostTime = CACurrentMediaTime()
+        let pts = CMSampleBufferGetPresentationTimeStamp(sample)
         let attachments = CMCopyDictionaryOfAttachments(
             allocator: kCFAllocatorDefault,
             target: sample,
@@ -482,7 +490,15 @@ final class M0ProbeRenderer: @unchecked Sendable {
             self.telemetry.captureDrops += 1
             self.telemetry.dropReasons[reason, default: 0] += 1
             self.activeWindow?.captureDrops += 1
+            self.appendLiveProfileDrop(kind: "capture", hostTime: hostTime, pts: pts, reason: reason)
         }
+    }
+
+    private func appendLiveProfileDrop(kind: String, hostTime: Double, pts: CMTime, reason: String?) {
+        guard let window = activeWindow, let count = window.liveProfileDrops?.count, count < 1200 else { return }
+        let source = CMTimeGetSeconds(pts)
+        window.liveProfileDrops?.append(M2LiveGPUDrop(kind: kind, hostTime: hostTime,
+            sourcePTS: source.isFinite ? source : nil, reason: reason))
     }
 
     func snapshot() async -> RenderTelemetry {
@@ -491,7 +507,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
     }
 
-    func beginWindow() async {
+    func beginWindow(collectLiveProfile: Bool = false) async {
         await withCheckedContinuation { continuation in
             queue.async {
                 let id = self.nextWindowId
@@ -501,6 +517,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     startDate: Date(),
                     startMediaTime: CACurrentMediaTime(),
                     baseline: self.telemetry)
+                if collectLiveProfile {
+                    self.activeWindow?.liveProfileFrames = []
+                    self.activeWindow?.liveProfileDrops = []
+                }
                 continuation.resume()
             }
         }
@@ -570,7 +590,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
             mockEncodeAudit: window.mockEncodeAudit,
             lastHistogram: window.lastHistogram,
             baselineSnapshot: window.baseline,
-            endSnapshot: self.telemetry)
+            endSnapshot: self.telemetry,
+            liveProfileFrames: window.liveProfileFrames,
+            liveProfileDrops: window.liveProfileDrops)
     }
 
     // Stop camera first when changing tier. Wait for callbacks AND lease recycling.
@@ -614,8 +636,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
             gpuStart: calibrationStartGpu, gpuEnd: clock.gpu) { gpuSecondsPerTick = ms / 1000 }
     }
 
-    private func render(_ sample: CMSampleBuffer) {
+    private func render(_ sample: CMSampleBuffer, receivedHostTime: Double) {
         let windowRef = activeWindow
+        let collectLiveProfile = windowRef?.liveProfileFrames != nil
+        let renderStart = collectLiveProfile ? CACurrentMediaTime() : 0
+        let profileCase = liveProfileCase
         let seq = frameSequenceId
         frameSequenceId &+= 1
         telemetry.received += 1
@@ -666,14 +691,17 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let previewDue = parityCadence
             ? !displayPower.skipsRecordingPreview(sequence: seq, captureFPS: captureFPS)
             : now - lastPreviewRequest >= previewInterval
-        let currentWorkMode: PipelineWorkMode = workMode == .recDualOut && !previewDue
+        let currentWorkMode: PipelineWorkMode = profileCase?.output == .masterOnly ||
+            (workMode == .recDualOut && !previewDue)
             ? .recNoPreviewWrite : workMode
-        let needsDrawable = currentWorkMode != .recNoPreviewWrite && previewDue
+        let needsDrawable = currentWorkMode != .recNoPreviewWrite && previewDue &&
+            (profileCase == nil || profileCase?.output == .screen)
         let oddFairRecording = parityCadence && (seq & 1) == 1
         if oddFairRecording { displayAudit.oddFairRecordingFrames += 1 }
         if currentWorkMode == .recNoPreviewWrite { displayAudit.noPreviewFrames += 1 }
         if !previewDue { displayAudit.suppressedFrames += 1 }
         let drawable: CAMetalDrawable?
+        let drawableRequest = collectLiveProfile && needsDrawable ? CACurrentMediaTime() : nil
         if needsDrawable {
             displayAudit.drawableRequests += 1
             if oddFairRecording { displayAudit.oddDrawableRequests += 1 }
@@ -688,6 +716,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 }
             }
         } else { drawable = nil }
+        let drawableWaitMS = drawableRequest.map { (CACurrentMediaTime() - $0) * 1000 }
 
         var mockOut: MappedCameraFrame?
         if currentWorkMode != .idle1080p {
@@ -756,13 +785,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
 
         let counterBase = bufferIndex * 8
-        let hasCounters = (counterBuffer != nil)
+        let frameCounters = profileCase?.sampleCounters == false ? nil : counterBuffer
+        let hasCounters = frameCounters != nil
+        let recordingTransfer = tier != .b && (profileCase?.recordingTransfer ?? (currentRecording != nil))
+        let thermalOneTap = opticalParams.seriousThermal1Tap
 
         // Pass 0 executes on EVERY encoded frame; only histogram work is 1/4.
         do {
             try pass0.encode(command: command, luma: mapped.luma, uniforms: &uniforms,
                 mode: tier.idtMode, histogram: enableHist, slot: histSlot,
-                counters: counterBuffer, counterBase: counterBase)
+                counters: frameCounters, counterBase: counterBase)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
             return
@@ -771,10 +803,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
         // --- Pass 1: Spatial 3-band optical pipeline + LUT + IDLE / REC DualOut / NoPreviewWrite ---
         do {
             try pass1.encode(command: command, tier: tier, mode: currentWorkMode, topLeft: topLeft,
-                serious: opticalParams.seriousThermal1Tap, recordingTransfer: currentRecording != nil && tier != .b,
+                serious: thermalOneTap, recordingTransfer: recordingTransfer,
                 uniforms: &uniforms, textures: [mapped.luma, mapped.chroma, lease.texture,
                     pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, pyramid.texPreview1080p,
-                    mockOut?.luma, mockOut?.chroma], counters: counterBuffer, counterBase: counterBase + 2)
+                    mockOut?.luma, mockOut?.chroma], counters: frameCounters, counterBase: counterBase + 2)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
             return
@@ -786,20 +818,24 @@ final class M0ProbeRenderer: @unchecked Sendable {
         uniforms.cropGateMinUV = cropMin
         uniforms.cropGateMaxUV = cropMax
         let useDebugPass2 = (currentDebugView != .normal)
-        if let drawable {
+        let offscreen = profileCase?.output == .offscreen && currentWorkMode == .recDualOut
+            ? liveProfileTargets[bufferIndex] : nil
+        let previewTarget = drawable?.texture ?? offscreen
+        let encodedPreview = previewTarget != nil
+        if let previewTarget {
             let p2Desc = MTLRenderPassDescriptor()
-            p2Desc.colorAttachments[0].texture = drawable.texture
+            p2Desc.colorAttachments[0].texture = previewTarget
             p2Desc.colorAttachments[0].loadAction = .dontCare
             p2Desc.colorAttachments[0].storeAction = .store
             if hasCounters {
-                p2Desc.sampleBufferAttachments[0].sampleBuffer = counterBuffer
+                p2Desc.sampleBufferAttachments[0].sampleBuffer = frameCounters
                 p2Desc.sampleBufferAttachments[0].startOfVertexSampleIndex = counterBase + 4
                 p2Desc.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample
                 p2Desc.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample
                 p2Desc.sampleBufferAttachments[0].endOfFragmentSampleIndex = counterBase + 5
             }
             guard let p2PSO = pass2.state(tier: tier, debug: useDebugPass2, assist: assistLut != nil,
-                                        format: drawable.texture.pixelFormat),
+                                        format: previewTarget.pixelFormat),
                   let p2Enc = command.makeRenderCommandEncoder(descriptor: p2Desc) else {
                 abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
                 return
@@ -810,7 +846,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
             p2Enc.endEncoding()
             displayAudit.pass2Encoded += 1
             if oddFairRecording { displayAudit.oddPass2Encoded += 1 }
-
+        }
+        if let drawable {
             if let captureTexture,
                let capPSO = pass2.state(tier: tier, debug: true, assist: assistLut != nil, format: .bgra8Unorm) {
                 let capPass = MTLRenderPassDescriptor()
@@ -897,12 +934,15 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
         let ranDiagnostics = currentDiagnostics
         let hadDrawable = (drawable != nil)
+        let masterOnly = currentWorkMode == .recNoPreviewWrite
         let hadMockOut = (mockOut != nil)
         let capturedTexture = captureTexture
         let capturePTS = CMSampleBufferGetPresentationTimeStamp(sample)
         let captureDuration = CMSampleBufferGetDuration(sample)
 
+        let commitHostTime = collectLiveProfile ? CACurrentMediaTime() : 0
         command.addCompletedHandler { completed in
+            let callbackHostTime = collectLiveProfile ? CACurrentMediaTime() : 0
             withExtendedLifetime((mapped, mockOut)) {
                 var lutChecksumSum: UInt32 = 0
                 var pyrAudit = PyramidAuditResult(nanCount: 0, infCount: 0, negCount: 0, maxHalationBits: 0)
@@ -925,7 +965,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     var p0MS = 0.0
                     var p1MS = 0.0
                     var p2MS = 0.0
-                    if let cb = self.counterBuffer,
+                    var stageTicks: [String]?
+                    if hasCounters, let cb = self.counterBuffer,
                        let data = try? cb.resolveCounterRange(counterBase..<(counterBase + 6)) {
                         data.withUnsafeBytes { raw in
                             let stamps = raw.bindMemory(to: MTLCounterResultTimestamp.self)
@@ -936,16 +977,20 @@ final class M0ProbeRenderer: @unchecked Sendable {
                                 let t3 = stamps[3].timestamp
                                 let t4 = stamps[4].timestamp
                                 let t5 = stamps[5].timestamp
+                                if collectLiveProfile {
+                                    stageTicks = [t0, t1, t2, t3].map(String.init)
+                                    if encodedPreview { stageTicks?.append(contentsOf: [t4, t5].map(String.init)) }
+                                }
                                 let err = UInt64.max
                                 let d0 = (t0 != err && t1 != err && t1 >= t0) ? Double(t1 - t0) : 0
                                 let d1 = (t2 != err && t3 != err && t3 >= t2) ? Double(t3 - t2) : 0
-                                let d2 = (hadDrawable && t4 != err && t5 != err && t5 >= t4) ? Double(t5 - t4) : 0
+                                let d2 = (encodedPreview && t4 != err && t5 != err && t5 >= t4) ? Double(t5 - t4) : 0
                                 if let secPerTick = self.gpuSecondsPerTick {
                                     p0MS = d0 * secPerTick * 1000.0
                                     p1MS = d1 * secPerTick * 1000.0
                                     p2MS = d2 * secPerTick * 1000.0
                                 } else if !ranDiagnostics {
-                                    let tLast = (hadDrawable && t5 != err && t5 > t0) ? t5 : t3
+                                    let tLast = (encodedPreview && t5 != err && t5 > t0) ? t5 : t3
                                     if t0 != err && tLast != err && tLast > t0 {
                                         let scale = totalCmdMS / Double(tLast - t0)
                                         p0MS = d0 * scale
@@ -957,6 +1002,23 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         }
                     }
 
+                    if let w = windowRef, let count = w.liveProfileFrames?.count, count < 1200 {
+                        let pts = CMTimeGetSeconds(capturePTS)
+                        let started = completed.gpuStartTime
+                        let ended = completed.gpuEndTime
+                        let validTiming = started.isFinite && ended.isFinite && started > 0 && ended > started
+                        w.liveProfileFrames?.append(M2LiveGPUFrame(sequence: seq, capturePTS: pts.isFinite ? pts : nil,
+                            receivedHostTime: receivedHostTime, renderStart: renderStart,
+                            drawableWaitMS: drawableWaitMS, commitHostTime: commitHostTime,
+                            gpuStart: validTiming ? started : nil, gpuEnd: validTiming ? ended : nil,
+                            callbackHostTime: callbackHostTime, completionQueueHostTime: CACurrentMediaTime(),
+                            completed: completed.status == .completed, sampledCounters: hasCounters,
+                            stageTicks: stageTicks, gpuSecondsPerTick: hasCounters ? self.gpuSecondsPerTick : nil,
+                            histogram: enableHist, encodedPreview: encodedPreview, drewToScreen: hadDrawable,
+                            masterOnly: masterOnly, recordingTransfer: recordingTransfer,
+                            thermalOneTap: thermalOneTap, histogramSlot: histSlot, lutGeneration: lease.generation,
+                            displayHeadroom: displayValues.x, displayDimFactor: displayValues.y))
+                    }
                     self.frameFlow.wakeGate.completed(wakeToken, success: completed.status == .completed)
                     if completed.status == .completed {
                         if let currentRecording, let mockOut {
@@ -980,7 +1042,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         windowRef?.completed += 1
                         windowRef?.pass0Samples.append(p0MS)
                         windowRef?.pass1Samples.append(p1MS)
-                        if hadDrawable { windowRef?.pass2Samples.append(p2MS) }
+                        if encodedPreview { windowRef?.pass2Samples.append(p2MS) }
                         windowRef?.totalGpuSamples.append(totalCmdMS)
 
                         if ranDiagnostics {
@@ -1069,6 +1131,29 @@ final class M0ProbeRenderer: @unchecked Sendable {
             }
         }
         command.commit()
+    }
+
+    func setLiveProfileCase(_ config: M2LiveGPUCase?) async throws {
+        try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, Error>) in
+            queue.async {
+                if config?.output == .offscreen && self.liveProfileTargets.isEmpty {
+                    let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgr10a2Unorm,
+                        width: 1080, height: 1920, mipmapped: false)
+                    desc.storageMode = .private
+                    desc.usage = .renderTarget
+                    let targets = (0..<3).compactMap { _ in self.device.makeTexture(descriptor: desc) }
+                    guard targets.count == 3 else {
+                        reply.resume(throwing: NSError(domain: "M2.LiveGPUProfile", code: 1,
+                            userInfo: [NSLocalizedDescriptionKey: "无法创建离屏预览纹理"]))
+                        return
+                    }
+                    self.liveProfileTargets = targets
+                }
+                self.liveProfileCase = config
+                if config == nil { self.liveProfileTargets.removeAll() }
+                reply.resume()
+            }
+        }
     }
 
     func captureProfileFrame() async -> Bool {

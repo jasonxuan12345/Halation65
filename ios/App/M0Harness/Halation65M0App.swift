@@ -40,8 +40,10 @@ private struct M0Batch2View: View {
                 }
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
-                Button("M2：一键测 GPU 耗时") { Task { await model.runM2GPUProfile() } }
+                Button("M2：一键 GPU 完整对照") { Task { await model.runM2LiveGPUProfile() } }
                     .buttonStyle(.borderedProminent)
+                    .disabled(!model.ready || model.isRunningAction || model.liveGPUProfileRunning)
+                Button("M2：一键测 GPU 耗时") { Task { await model.runM2GPUProfile() } }
                     .disabled(!model.ready || model.isRunningAction)
                 Button("Step 6：一键完整验证（不生成视频）") { Task { await model.runM2Step6() } }
                     .buttonStyle(.borderedProminent)
@@ -207,15 +209,22 @@ private struct M0Batch2View: View {
             }
             .padding()
         }
-        .scrollDisabled(model.shortDisplayDiagnosticRunning || model.step6Running)
-        .disabled(model.step6Running)
+        .scrollDisabled(model.shortDisplayDiagnosticRunning || model.step6Running || model.liveGPUProfileRunning)
+        .disabled(model.step6Running || model.liveGPUProfileRunning)
         .overlay(alignment: .topTrailing) {
             if model.step6Running {
                 Button("停止 Step6") { model.step6CancelRequested = true; model.wakeLoopCancelled = true }
                     .buttonStyle(.borderedProminent).padding()
             }
+            if model.liveGPUProfileRunning {
+                Button("停止 GPU 对照") { model.liveGPUProfileCancelRequested = true }
+                    .buttonStyle(.borderedProminent).padding()
+            }
         }
         .onChange(of: model.step6Running) { _, running in
+            if running { proxy.scrollTo("monitorTop", anchor: .top) }
+        }
+        .onChange(of: model.liveGPUProfileRunning) { _, running in
             if running { proxy.scrollTo("monitorTop", anchor: .top) }
         }
         .onChange(of: model.shortDisplayDiagnosticRunning) { _, running in
