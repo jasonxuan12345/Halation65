@@ -67,7 +67,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var activeInFlight = 0
     private var drainWaiters: [CheckedContinuation<Void, Never>] = []
     private var screenshot: ((Result<URL, Error>) -> Void)?
-    private var profileFrameRequest: (id: UUID, reply: CheckedContinuation<MappedCameraFrame?, Never>)?
+    private var profileFrameRequest: (id: UUID, reply: CheckedContinuation<Bool, Never>)?
+    private var profileFrame: MappedCameraFrame?
     private var activeWindow: ActiveWindow?
     private var nextWindowId: UInt64 = 1
     private var frameSequenceId: UInt32 = 0
@@ -644,7 +645,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
         if let request = profileFrameRequest {
             profileFrameRequest = nil
-            request.reply.resume(returning: mapped)
+            profileFrame = mapped
+            request.reply.resume(returning: true)
         }
         guard let lease = ring.acquire() else {
             frameFlow.endFrame()
@@ -1069,25 +1071,42 @@ final class M0ProbeRenderer: @unchecked Sendable {
         command.commit()
     }
 
-    func nextProfileFrame() async -> MappedCameraFrame? {
+    func captureProfileFrame() async -> Bool {
         await withCheckedContinuation { reply in
             queue.async {
-                guard self.profileFrameRequest == nil else { reply.resume(returning: nil); return }
+                guard self.profileFrameRequest == nil else { reply.resume(returning: false); return }
+                self.profileFrame = nil
                 let id = UUID()
                 self.profileFrameRequest = (id, reply)
                 self.queue.asyncAfter(deadline: .now() + 3) {
                     guard self.profileFrameRequest?.id == id else { return }
                     self.profileFrameRequest = nil
-                    reply.resume(returning: nil)
+                    reply.resume(returning: false)
                 }
             }
         }
     }
 
-    func profileGPU(frame: MappedCameraFrame) async throws -> [M2ProfileMeasurement] {
+    func discardProfileFrame() async {
+        await withCheckedContinuation { (reply: CheckedContinuation<Void, Never>) in
+            queue.async {
+                self.profileFrame = nil
+                reply.resume()
+            }
+        }
+    }
+
+    func profileGPU() async throws -> [M2ProfileMeasurement] {
         try await withCheckedThrowingContinuation { reply in
             queue.async {
-                do { reply.resume(returning: try self.measureGPU(frame)) }
+                do {
+                    guard let frame = self.profileFrame else {
+                        throw NSError(domain: "M2.GPUProfile", code: 1,
+                                      userInfo: [NSLocalizedDescriptionKey: "没有可用于测试的相机帧"])
+                    }
+                    self.profileFrame = nil
+                    reply.resume(returning: try self.measureGPU(frame))
+                }
                 catch { reply.resume(throwing: error) }
             }
         }
@@ -1158,7 +1177,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 if round >= 4 { samples[index].append(ms) }
             }
         }
-        return stages.indices.map { M2ProfileMeasurement(stage: stages[$0], milliseconds: samples[$0]) }
+        return withExtendedLifetime((frame, output)) {
+            stages.indices.map { M2ProfileMeasurement(stage: stages[$0], milliseconds: samples[$0]) }
+        }
     }
 
     private func encodePass2(
