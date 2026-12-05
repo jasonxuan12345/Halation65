@@ -48,7 +48,27 @@ final class M0Batch1Model: ObservableObject {
 
     @Published var batch3Busy = false
     @Published var recordingActive = false
-    @Published var sleepStage = "awake"
+    @Published var streamPowerState: StreamPowerState = .activeIdle
+    var sleepStage: String {
+        get {
+            switch streamPowerState {
+            case .lightSleep30Hz: "light"
+            case .deepSleepStopped: "deep"
+            default: "awake"
+            }
+        }
+        set {
+            switch newValue {
+            case "light": streamPowerState = .lightSleep30Hz
+            case "deep": streamPowerState = .deepSleepStopped
+            default: streamPowerState = recordingActive ? .recordingDualOut : .activeIdle
+            }
+        }
+    }
+    @Published var wakeMaskOpacity = 0.0
+    let motion = StreamMotionMonitor()
+    var lastActivityUptime = ProcessInfo.processInfo.systemUptime
+    var sleepRestoreMode: PipelineWorkMode?
     @Published var autoSleep = false
     @Published var probeCodec = "HEVC"
     @Published var recordAudio = true

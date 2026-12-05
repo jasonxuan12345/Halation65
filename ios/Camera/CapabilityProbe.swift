@@ -94,12 +94,14 @@ enum CapabilityProbe {
             let savedColor = device.activeColorSpace
             let savedMin = device.activeVideoMinFrameDuration
             let savedMax = device.activeVideoMaxFrameDuration
+            let savedAutomaticHDR = device.automaticallyAdjustsVideoHDREnabled
             try device.lockForConfiguration()
             defer {
                 device.activeFormat = savedFormat
                 device.activeColorSpace = savedColor
                 device.activeVideoMinFrameDuration = savedMin
                 device.activeVideoMaxFrameDuration = savedMax
+                device.automaticallyAdjustsVideoHDREnabled = savedAutomaticHDR
                 device.unlockForConfiguration()
             }
             for (index, format) in device.formats.enumerated() {
@@ -114,6 +116,7 @@ enum CapabilityProbe {
                         var pixels: [OSType] = []
                         if supported {
                             device.activeFormat = format
+                            device.automaticallyAdjustsVideoHDREnabled = false
                             device.activeColorSpace = tier.colorSpace
                             device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: Int32(fps))
                             device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: Int32(fps))

@@ -21,6 +21,7 @@ struct M0SleepEvidence: Codable {
     let trigger: String
     let idleSeconds: Double
     let captureStopped: Bool
+    var captureAudit: [String: String] = [:]
 }
 
 struct M0WakeEvidence: Codable {
@@ -31,6 +32,8 @@ struct M0WakeEvidence: Codable {
     let firstPresentedFrameSeen: Bool
     let gpuErrorDelta: Int
     let error: String?
+    var validPresentedFrames = 0
+    var captureAudit: [String: String] = [:]
 }
 
 struct M0PolicyEvidence: Codable {
@@ -86,8 +89,27 @@ struct M0Batch3Report: Encodable {
     let proResCapability: [EncoderCapability]
     let currentRender: RenderTelemetry
     let scope = "DR-011 baseline feasibility only. Actual wake, heat, MOV and playback results require device review; performance and fine calibration are follow-ups."
-    let sleepPolicy = "8s light: keep camera running, suspend GPU. 45s deep: stop capture and drain GPU. 100-cycle test alternates accelerated light/deep transitions; it does not replace real idle-threshold checks."
+    let sleepPolicy = "M2 Step 2: at 60fps, 8s idle AND gyro norm<0.05 drops odd capture callbacks; sensor timing unchanged. 45s idle or face-down parks capture. Deep wake restores clamped controls before restart, waits for two GPU-completed AND presented frames, fades mask 120ms, then restores auto controls. 50 accelerated deep cycles do not replace real threshold or visual checks."
     let limits = "SDR layer; thermal overrides are simulations. No power measurements, final HLG calibration, long-duration A/V sync or production interruption recovery certification. Inspect exported MOV colr/tkhd using verify_batch3_movie.py and external players."
+}
+
+struct M2Step2Report: Encodable {
+    let schemaVersion = 1
+    let step = 2
+    let timestamp = Date()
+    let gitCommit: String
+    let deviceModel: String
+    let iOSVersion: String
+    let powerState: StreamPowerState
+    let motionAvailable: Bool
+    let captureAudit: [String: String]
+    let sleepEvidence: [M0SleepEvidence]
+    let wakeEvidence: [M0WakeEvidence]
+    let successfulDeepWakes: Int
+    let failedDeepWakes: Int
+    let fiftyDeepCyclesPassed: Bool
+    let render: RenderTelemetry
+    let visualAcceptance = "Requires human verification of 8s 60->30Hz brightness/focus stability and 50 deep wakes without black/overexposed flashes. Automated gate records do not certify image appearance."
 }
 
 enum M0MovieInspector {
@@ -133,7 +155,34 @@ enum M0MovieInspector {
 }
 
 extension M0Batch1Model {
-    func touchBatch3() { lastActivity = Date() }
+    func touchBatch3() {
+        lastActivity = Date()
+        lastActivityUptime = ProcessInfo.processInfo.systemUptime
+        if sleepStage != "awake", !batch3Busy, !busy, !recordingActive {
+            if sleepStage == "light" { activateLightPreview() }
+            else { Task { await wakeBatch3() } }
+        }
+    }
+
+    private func activateLightPreview() {
+        sleepStage = "awake"; ready = true
+        // No wake wait or UI busy state: a shutter tap can proceed immediately.
+        Task { await camera.setPowerState(.activeIdle) }
+    }
+
+    func configureAutomaticSleep() {
+        touchBatch3()
+        if autoSleep {
+            motion.onMovement = { [weak self] in
+                guard let self else { return }
+                // Motion wakes light sleep; stopped capture requires a touch.
+                self.lastActivity = Date()
+                self.lastActivityUptime = ProcessInfo.processInfo.systemUptime
+                if self.sleepStage == "light", !self.batch3Busy { self.activateLightPreview() }
+            }
+            motion.start()
+        } else { motion.stop() }
+    }
 
     func batch3Tick() async {
         guard !batch3InBackground else { return }
@@ -158,9 +207,13 @@ extension M0Batch1Model {
             await stopBatch3Recording(reason: "thermal_critical_\(simulatedThermal == "system" ? "actual" : "simulated")")
         }
         guard autoSleep, !busy, !sweeping, !benchmarking, !batch3Busy, !recordingActive else { return }
-        let idle = Date().timeIntervalSince(lastActivity)
-        if idle >= 45, sleepStage != "deep" { await sleepBatch3(deep: true, trigger: "automatic") }
-        else if idle >= 8, sleepStage == "awake" { await sleepBatch3(deep: false, trigger: "automatic") }
+        let now = ProcessInfo.processInfo.systemUptime
+        let desired = StreamPowerPolicy.desiredState(current: streamPowerState, fps: selection?.fps ?? fps,
+            idleSeconds: now - lastActivityUptime, stationarySeconds: motion.stationarySeconds(at: now),
+            faceDown: motion.faceDown(at: now))
+        if desired == .deepSleepStopped, streamPowerState != desired { await sleepBatch3(deep: true, trigger: "automatic") }
+        else if desired == .lightSleep30Hz, streamPowerState != desired { await sleepBatch3(deep: false, trigger: "automatic") }
+        else if desired == .activeIdle, streamPowerState == .lightSleep30Hz { await wakeBatch3() }
     }
 
     func sleepBatch3(deep: Bool, trigger: String = "manual") async {
@@ -172,55 +225,87 @@ extension M0Batch1Model {
 
     private func enterProbeSleep(deep: Bool, trigger: String = "manual") async {
         guard let renderer else { return }
-        ready = false
-        await renderer.setSleeping(true)
-        if deep { await camera.stop() }
-        await renderer.drain()
-        sleepStage = deep ? "deep" : "light"
-        sleepEvidence.append(M0SleepEvidence(timestamp: Date(), kind: sleepStage, trigger: trigger,
-            idleSeconds: Date().timeIntervalSince(lastActivity), captureStopped: deep))
-        batch3Status = deep ? "深睡眠：相机已停止，GPU 已排空" : "轻睡眠：保留采集，GPU 已暂停"
+        if deep {
+            ready = false; wakeMaskOpacity = 1
+            if sleepRestoreMode == nil { sleepRestoreMode = workMode }
+            workMode = .idle1080p; syncOpticalControls()
+            await renderer.setSleeping(true)
+            await camera.suspendForDeepSleep()
+            await renderer.drain()
+            sleepStage = "deep"
+        } else {
+            guard selection?.fps == 60 else { batch3Status = "30Hz 轻睡眠仅用于 60fps 采集档"; return }
+            await camera.setPowerState(.lightSleep30Hz)
+            sleepStage = "light" // Preview keeps rendering; no sensor/format change.
+        }
+        var evidence = M0SleepEvidence(timestamp: Date(), kind: sleepStage, trigger: trigger,
+            idleSeconds: max(0, ProcessInfo.processInfo.systemUptime - lastActivityUptime), captureStopped: deep)
+        evidence.captureAudit = await camera.powerAudit()
+        sleepEvidence.append(evidence)
+        batch3Status = deep ? "深睡眠：控制参数已缓存，相机停止，轻触唤醒" : "轻睡眠：60fps 采集不变，丢弃奇数帧，约 30fps 实时预览"
     }
 
     func wakeBatch3() async {
-        guard !batch3Busy, !recordingActive else { return }
+        guard !batch3Busy, !busy, !sweeping, !benchmarking, !recordingActive, sleepStage != "awake" else { return }
         batch3Busy = true
         await performProbeWake()
         batch3Busy = false
     }
 
     private func performProbeWake() async {
-        guard let renderer, let selection, !batch3InBackground else { return }
+        guard let renderer, selection != nil, !batch3InBackground else { return }
         let kind = sleepStage
         let baseline = await renderer.snapshot()
-        let displayBefore = await renderer.displaySnapshot()
-        let start = Date()
+        let beforeAudit = await camera.powerAudit()
+        let start = ProcessInfo.processInfo.systemUptime
+        if kind == "light" {
+            await camera.setPowerState(.activeIdle)
+            sleepStage = "awake"; ready = true
+            lastActivity = Date(); lastActivityUptime = ProcessInfo.processInfo.systemUptime
+            batch3Status = "轻睡眠已立即唤醒，采集参数保持不变"
+            return
+        }
         var failure: String?
+        let epoch = await renderer.beginWake()
         do {
-            await renderer.setSleeping(false)
-            if kind == "deep" { _ = try await camera.start(selection: selection) }
+            try await camera.resumeFromDeepSleep()
         } catch { failure = error.localizedDescription }
-        var frame = false
-        var presented = false
-        while failure == nil && Date().timeIntervalSince(start) < 5 && !batch3InBackground {
-            frame = await renderer.snapshot().rendered > baseline.rendered
-            presented = await renderer.displaySnapshot().presentedFrames > displayBefore.presentedFrames
-            if frame && presented { break }
-            try? await Task.sleep(for: .milliseconds(40))
+        var gate = await renderer.wakeSnapshot()
+        while failure == nil && ProcessInfo.processInfo.systemUptime - start < 5 && !batch3InBackground && !Task.isCancelled {
+            gate = await renderer.wakeSnapshot()
+            if gate.epoch == epoch && gate.ready { break }
+            try? await Task.sleep(for: .milliseconds(10))
         }
-        if batch3InBackground {
-            await camera.stop(); await renderer.setSleeping(true)
-            failure = "Background interrupted wake"
+        if failure == nil && (gate.epoch != epoch || !gate.ready) { failure = "未在 5 秒内完成第二帧有效呈现" }
+        if failure == nil && !batch3InBackground && !Task.isCancelled {
+            wakeMaskOpacity = 0 // SwiftUI applies the 120ms fade.
+            do {
+                try await Task.sleep(for: .milliseconds(120))
+                if batch3InBackground { failure = "Background interrupted wake" }
+                else { try await camera.finishWake() }
+            } catch { failure = error.localizedDescription }
         }
+        if batch3InBackground || Task.isCancelled { failure = "Background/cancellation interrupted wake" }
         let end = await renderer.snapshot()
-        wakeEvidence.append(M0WakeEvidence(timestamp: Date(), kind: kind,
-            wakeMS: Date().timeIntervalSince(start)*1000, firstGPUFrameSeen: frame,
-            firstPresentedFrameSeen: presented, gpuErrorDelta: end.gpuErrors-baseline.gpuErrors, error: failure))
-        ready = frame && presented && failure == nil
+        ready = gate.ready && gate.epoch == epoch && failure == nil && end.gpuErrors == baseline.gpuErrors
+        var evidence = M0WakeEvidence(timestamp: Date(), kind: kind,
+            wakeMS: (ProcessInfo.processInfo.systemUptime-start)*1000, firstGPUFrameSeen: end.rendered > baseline.rendered,
+            firstPresentedFrameSeen: gate.validPresentedFrames > 0,
+            gpuErrorDelta: end.gpuErrors-baseline.gpuErrors, error: failure)
+        evidence.validPresentedFrames = gate.validPresentedFrames
+        evidence.captureAudit = await camera.powerAudit()
+        evidence.captureAudit["configurationUnchangedAcrossWake"] = String(
+            beforeAudit["configurationCount"] == evidence.captureAudit["configurationCount"])
+        wakeEvidence.append(evidence)
         sleepStage = ready ? "awake" : "deep"
-        if !ready { await camera.stop(); await renderer.setSleeping(true); await renderer.drain() }
-        lastActivity = Date()
-        batch3Status = ready ? "唤醒成功（GPU 完成且显示首帧），已记录 \(wakeEvidence.count) 次" : "唤醒失败，保留证据后可重试"
+        if !ready {
+            wakeMaskOpacity = 1
+            await camera.stop(); await renderer.setSleeping(true); await renderer.drain()
+        } else if let restore = sleepRestoreMode {
+            workMode = restore; sleepRestoreMode = nil; syncOpticalControls()
+        }
+        lastActivity = Date(); lastActivityUptime = ProcessInfo.processInfo.systemUptime
+        batch3Status = ready ? "唤醒成功：第二帧有效呈现 → 120ms 揭幕 → 恢复自动控制（累计 \(wakeEvidence.count) 次）" : "唤醒失败，遮罩保留，可重试：\(failure ?? "GPU 错误")"
     }
 
     func runWakeCycles() async {
@@ -228,14 +313,17 @@ extension M0Batch1Model {
         autoSleep = false
         batch3Busy = true
         wakeLoopCancelled = false
-        for index in 0..<100 {
+        let previousIdleTimer = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { UIApplication.shared.isIdleTimerDisabled = previousIdleTimer }
+        for index in 0..<50 {
             if wakeLoopCancelled || batch3InBackground { break }
-            await enterProbeSleep(deep: index % 2 == 1, trigger: "accelerated_cycle")
+            await enterProbeSleep(deep: true, trigger: "accelerated_deep_cycle")
             try? await Task.sleep(for: .milliseconds(150))
             if wakeLoopCancelled || batch3InBackground { break }
             await performProbeWake()
             if !ready { break }
-            batch3Status = "100 次快速唤醒：\(index + 1)/100"
+            batch3Status = "50 次深睡眠唤醒：\(index + 1)/50"
         }
         batch3Busy = false
         await exportBatch3()
@@ -267,6 +355,7 @@ extension M0Batch1Model {
     }
 
     func startBatch3Recording() async {
+        if sleepStage == "light" { await wakeBatch3() }
         guard controlsMatchCapture, !isRunningAction, let renderer, let selection else { return }
         let effective = simulatedThermal == "system" ? thermalStateString(ProcessInfo.processInfo.thermalState) : simulatedThermal
         guard effective != "critical" else { batch3Status = "critical 状态下不能开始录制"; return }
@@ -296,6 +385,8 @@ extension M0Batch1Model {
             probe.markRecordRequest()
             _ = try await camera.start(selection: selection, audioEnabled: recordAudio)
             recordingActive = true
+            streamPowerState = .recordingDualOut
+            await camera.setPowerState(.recordingDualOut)
             if batch3InBackground {
                 batch3Busy = false
                 await stopBatch3Recording(reason: "background_during_start")
@@ -346,7 +437,7 @@ extension M0Batch1Model {
         do {
             _ = try await camera.start(selection: selection)
             if batch3InBackground { await camera.stop(); ready = false }
-            else { ready = true }
+            else { ready = true; streamPowerState = .activeIdle }
         } catch {
             ready = false
             sleepStage = "deep"
@@ -366,10 +457,12 @@ extension M0Batch1Model {
         batch3InBackground = true
         wakeLoopCancelled = true
         autoSleep = false
+        motion.stop()
+        wakeMaskOpacity = 1
         let task = UIApplication.shared.beginBackgroundTask(withName: "M0 Finish MOV")
         if recordingActive { await stopBatch3Recording(reason: "background") }
         // Startup/wake operations check the flag before exposing a live session.
-        await camera.stop(); await renderer?.setSleeping(true); await renderer?.drain()
+        await camera.suspendForDeepSleep(); await renderer?.setSleeping(true); await renderer?.drain()
         ready = false; sleepStage = "deep"
         if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
     }
@@ -383,7 +476,19 @@ extension M0Batch1Model {
             thermalPolicies: policyEvidence, display: await renderer.displaySnapshot(),
             recordings: recordingEvidence, displayRuns: displayRuns, proResCapability: capability?.proResHardware ?? [],
             currentRender: await renderer.snapshot())
-        do { _ = try M0ReportStore.write(report, name: "m0_batch3_report.json") }
+        do {
+            _ = try M0ReportStore.write(report, name: "m0_batch3_report.json")
+            let deep = wakeEvidence.filter { $0.kind == "deep" }
+            let success = deep.filter { $0.error == nil && $0.gpuErrorDelta == 0 && $0.validPresentedFrames >= 2 &&
+                $0.captureAudit["automaticControlsRestored"] == "true" &&
+                $0.captureAudit["configurationUnchangedAcrossWake"] == "true" }.count
+            let step2 = M2Step2Report(gitCommit: gitCommit, deviceModel: hardwareModel(),
+                iOSVersion: UIDevice.current.systemVersion, powerState: streamPowerState, motionAvailable: motion.available,
+                captureAudit: await camera.powerAudit(), sleepEvidence: sleepEvidence, wakeEvidence: wakeEvidence,
+                successfulDeepWakes: success, failedDeepWakes: deep.count - success,
+                fiftyDeepCyclesPassed: success >= 50 && success == deep.count, render: await renderer.snapshot())
+            _ = try M0ReportStore.write(step2, name: "m2_step2_report.json")
+        }
         catch { batch3Status = "报告导出失败：\(error.localizedDescription)" }
     }
 }

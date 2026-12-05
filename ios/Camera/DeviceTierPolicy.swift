@@ -25,9 +25,11 @@ struct CaptureSelection: Codable, Equatable {
 enum DeviceTierPolicy {
     static func select(lens: LensCapability, fps: Int, requested: CaptureTier? = nil,
                        forceTierBMock: Bool = false) -> CaptureSelection? {
+        guard !lens.isVirtual, [24, 30, 60].contains(fps) else { return nil }
         let tiers: [CaptureTier] = forceTierBMock ? [.b] : requested.map { [$0] } ?? [.s, .a, .b]
         for tier in tiers {
             if let row = lens.formats.first(where: {
+                $0.width == 3840 && $0.height == 2160 && $0.standardStabilization &&
                 $0.fps == fps && $0.colorSpace == tier.rawValue && $0.error == nil &&
                 $0.outputPixelFormats.contains(tier.pixelFormat)
             }) {

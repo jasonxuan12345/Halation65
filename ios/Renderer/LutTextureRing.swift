@@ -27,8 +27,6 @@ final class LutTextureRing {
     // storage/exclusivity. Metadata is accessed only while its slot is owned.
     private let slots: [Slot]
     private var sequence: UInt32 = 0
-    // Applies to in-flight command buffers, independently of LUT slot ownership.
-    let inFlight = DispatchSemaphore(value: 3)
 
     init(device: MTLDevice) throws {
         let descriptor = MTLTextureDescriptor()

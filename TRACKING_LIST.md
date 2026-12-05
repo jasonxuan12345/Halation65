@@ -254,6 +254,17 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] Windows Debug / Release 三槽与 ABI 各 2/2 PASS；10,000 次完整 LUT 大小载荷发布，延迟读取校验零撕裂。
 - [x] 测试 App 增加独立的 500Hz / 120Hz、10,000 次专项入口与原始 JSON 导出；分别报告完整性、样本数、抖动和实测频率。
 - [x] Apple Silicon CI：`85bd38a` 的 [Actions #27](https://github.com/jasonxuan12345/Halation65/actions/runs/47469806522) 双绿，iOS arm64 Release 零告警编译/IPA 打包及 ARM64 回归通过。
-- [ ] 真机 Uniform/双平面 GPU 预检、完整纹理压测与 `<0.02 ms` 抖动验收，等待新版本原始报告。
+- [x] 真机 `85bd38a`：ABI、x420/420v GPU 预检、10,000 次发布与校验通过；错误/撕裂/跳过均 0，交换抖动 `0.0129167 ms < 0.02 ms`。
+- [ ] 严格频率门禁未通过：实测 `499.8935287 / 119.9991890 Hz`，原始报告 `passed=false` 保留；频率边界项处理后再作整体放行。
 
 实现差异、复跑命令、真机操作及判定口径见 [M2 Step 1 开发与验证记录](doc/M2-Step1开发与验证记录.md)。
+
+## 七、M2 Step 2（2026-12-05）
+
+- [x] 复用物理单摄与 S/A/B 路由，补齐 UHD/standard 防抖校验、自动 HDR 关闭及相同配置复用。
+- [x] 60fps 下 8s 静止隔帧轻睡眠、45s/朝下深睡眠、唤醒前控制钳位与第二帧呈现/120ms 揭幕已接入。
+- [x] 新增 MetalRenderer 三帧非阻塞准入、纯 Swift 状态机回归、50 次深睡眠循环与 Step 2 JSON 报告。
+- [ ] Actions iOS arm64 Release 零告警编译/IPA 打包与 ARM64 回归双绿。
+- [ ] 真机 forceTierBMock、8s/45s 无闪切换及 50 次深睡眠唤醒观感与报告验收。
+
+操作与实现边界见 [M2 Step 2 开发与验证记录](doc/M2-Step2开发与验证记录.md)。Step 1 频率边界待办继续保留。

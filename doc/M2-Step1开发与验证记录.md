@@ -2,7 +2,7 @@
 
 日期：2026-12-05。范围：M2 指导书 Step 1 的共享 Uniform、三槽 LUT 和 CoreVideo/Metal 零拷贝底座。
 
-状态：**实现、Windows 本地正确性验证及 Apple Silicon CI 编译完成；真机 GPU 与性能验收待执行。** 编译通过不等同于真机放行。
+状态：**实现、本地与 CI 验证完成；本次真机 ABI、双平面预检、完整性、样本数及抖动通过，严格频率门禁未通过，整体暂未放行。**
 
 ## 实现
 
@@ -36,7 +36,7 @@ ctest --test-dir tests/ios_m0_ring/build -C Debug --verbose --no-tests=error
 
 ## 真机专项验证
 
-沿用 `ios/project.yml` 和现有 iOS 构建流程；新增 Swift/Metal 文件由现有 sources 自动收录。2026-12-05 在 GitHub Actions 的 Xcode 27.1 / Apple Silicon runner 上完成 iOS arm64 Release 编译、零告警门禁和未签名 IPA 打包，M1 ARM64 回归及三槽/ABI 测试通过。被测代码提交为 `85bd38a756edc1c666b9c2480545f18ea780b5cc`，分支 `codex/ios-m2-step1`；[Actions #27 双绿](https://github.com/jasonxuan12345/Halation65/actions/runs/47469806522)，[IPA 下载](https://github.com/jasonxuan12345/Halation65/actions/runs/47469806522/artifacts/15911465516)。初轮新增 Metal 验证 Shader 的头文件搜索路径错误已改为相对路径，并由此轮完整重编译确认修复。尚未安装或执行本次真机测试。
+沿用 `ios/project.yml` 和现有 iOS 构建流程；新增 Swift/Metal 文件由现有 sources 自动收录。2026-12-05 在 GitHub Actions 的 Xcode 27.1 / Apple Silicon runner 上完成 iOS arm64 Release 编译、零告警门禁和未签名 IPA 打包，M1 ARM64 回归及三槽/ABI 测试通过。被测代码提交为 `85bd38a756edc1c666b9c2480545f18ea780b5cc`，分支 `codex/ios-m2-step1`；[Actions #27 双绿](https://github.com/jasonxuan12345/Halation65/actions/runs/47469806522)，[IPA 下载](https://github.com/jasonxuan12345/Halation65/actions/runs/47469806522/artifacts/15911465516)。初轮新增 Metal 验证 Shader 的头文件搜索路径错误已改为相对路径，并由此轮完整重编译确认修复。用户已回传该版本的真机报告，结果见下节。
 
 1. 构建并安装新版本，在测试 App 中点击 **“M2 Step 1：10,000 次三槽 / 零拷贝专项验证”**。测试暂停相机与常规预览，使用独立环、队列和缓冲，保持前台，至少约 84 秒；Bake 低于目标频率时会更久。
 2. 预检：Swift 逐字段赋不同值，经 Metal 逐字段读回，比对 112B/16B 及功能常量；x420/420v 4K 输出池各做同一 IOSurface 的双映射、cache flush 后 GPU 写入/读取一致性检查，另检查拒绝 BGRA。
@@ -47,4 +47,14 @@ ctest --test-dir tests/ios_m0_ring/build -C Debug --verbose --no-tests=error
 
 `passed` 要求：ABI/双平面预检成功、无 Bake/GPU/撕裂错误、10,000 次发布和 GPU 校验均完成、抖动达标、实测频率分别达到 500Hz/120Hz。频率使用未舍入值，不设置隐含容差；目标频率不代替实测。跳过更新是正常的非阻塞保护，但会使本次完整样本数验收不通过。CPU 测试的生产者握手仅用于保证每个代际均被检查，不是生产交换路径。
 
-M0 既有 Bake 测量高于 2ms 的风险仍保留；本步不修改已冻结 M1 色彩核心来掩盖 500Hz 未达标。尚缺：新版本真机原始报告及性能放行结论。
+## 2026-12-05 真机回传核对
+
+原始证据：[m2_step1_report.json](../tests/m2/m2_step1_report.json)，SHA-256 `05b602d586165e9e70d88d0a01ffc3e9ad8f734234674e2be5e7992c3579b844`。保留原始字节及 `passed=false`，未修改判定阈值。设备为报告记录的 `iPhone18,2 / Apple A19 Pro GPU`，系统 `27.3 (24C5037i)`，提交与 CI 产物一致，为 `85bd38a`。
+
+- ABI、x420/420v GPU 双映射读写及不支持格式拒绝检查通过。
+- 10,000 次生产尝试全部发布，10,000 次读取全部完成 GPU 校验；Bake/GPU/撕裂错误、生产跳过、在途跳过均为 0。完整性和完整样本数通过。
+- acquire+bind 均值 `0.0006032 ms`，P99 `0.00125 ms`，抖动 `0.0129167 ms < 0.02 ms`，通过。
+- Bake 均值 `1.43126 ms`、P99 `1.73946 ms`、最大 `2.92579 ms`；包含上传和 CPU checksum 后均值 `1.48061 ms`、P99 `1.79558 ms`、最大 `3.08412 ms`。不据此宣称每次 Bake 均小于 2ms，既有 1.2ms 优化目标也未达到。
+- 唯一失败项是严格频率比较：生产者 `499.8935287 Hz`，比 500Hz 低 `0.0212943%`；读者 `119.9991890 Hz`，比 120Hz 低 `0.0006758%`。计数/时间反推首末回调跨度分别为 `20.0022593s` / `83.3255631s`，相对理想跨度多约 `4.2593ms` / `0.5631ms`，是整个窗口的累计偏差，不是每次交换抖动。
+
+已重算四项门禁和总结果，均与报告字段一致。频率偏差很小，但当前报告不包含逐 tick 调度或超期分布，无法单独区分定时调度影响与计算超期影响。结论为 **正确性、样本数与交换抖动通过；频率边界项待处理，整体保持未通过**。不通过舍入、改写原报告或追溯放宽阈值进行放行。

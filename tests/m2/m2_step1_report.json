@@ -1,0 +1,60 @@
+{
+  "abiPassed" : true,
+  "acquireBindJitterMS" : 0.012916666719320347,
+  "acquireBindMS" : {
+    "max" : 0.012916666719320347,
+    "mean" : 0.0006032000002051064,
+    "p50" : 0.0006666666649834951,
+    "p95" : 0.0009999999974752427,
+    "p99" : 0.001249999968422344,
+    "samples" : 10000
+  },
+  "cadencePassed" : false,
+  "completed" : 10000,
+  "deviceModel" : "iPhone18,2",
+  "deviceName" : "Apple A19 Pro GPU",
+  "fullSampleCountPassed" : true,
+  "gitCommit" : "85bd38a756edc1c666b9c2480545f18ea780b5cc",
+  "gpuErrors" : 0,
+  "iOSVersion" : "Version 27.3 (Build 24C5037i)",
+  "inFlightSkips" : 0,
+  "integrityPassed" : true,
+  "jitterPassed" : true,
+  "passed" : false,
+  "producer" : {
+    "achievedHz" : 499.8935286943757,
+    "attempts" : 10000,
+    "bakeMS" : {
+      "max" : 2.92579166671203,
+      "mean" : 1.4312574916668022,
+      "p50" : 1.4303333333600676,
+      "p95" : 1.6885833333617484,
+      "p99" : 1.7394583334180425,
+      "samples" : 10000
+    },
+    "bakeUploadChecksumMS" : {
+      "max" : 3.0841249999866704,
+      "mean" : 1.4806134916665175,
+      "p50" : 1.4791249999461797,
+      "p95" : 1.743874999988293,
+      "p99" : 1.795583333318973,
+      "samples" : 10000
+    },
+    "errors" : 0,
+    "published" : 10000,
+    "skipped" : 0
+  },
+  "readerHz" : 119.99918902438273,
+  "readerTicks" : 10000,
+  "requestedProducerHz" : 500,
+  "requestedReaderHz" : 120,
+  "schemaVersion" : 1,
+  "scope" : "10,000 producer attempts and 10,000 reader ticks; full 33^3 RGBA16F GPU checksums. Jitter = max-min CPU acquire+setTexture time, excluding Bake\/upload\/checksum and GPU time. Requested and achieved cadence are separate; skipped updates and failed samples are never counted as successes.",
+  "surfaceChecks" : {
+    "420v" : true,
+    "unsupportedFormatRejected" : true,
+    "x420" : true
+  },
+  "tearingErrors" : 0,
+  "timestamp" : "2026-12-05T02:59:41Z"
+}

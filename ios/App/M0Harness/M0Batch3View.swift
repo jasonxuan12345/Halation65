@@ -5,22 +5,24 @@ struct M0Batch3Controls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Batch 3 · 基本可行性验证").font(.headline)
+            Text("Step 2 · 8s / 45s 流控与锁参唤醒").font(.headline)
             Text(model.batch3Status).font(.footnote).textSelection(.enabled)
             Text("状态 \(model.sleepStage) · 唤醒记录 \(model.wakeEvidence.count) · MOV 记录 \(model.recordingEvidence.count)")
                 .font(.caption.monospaced())
             Toggle("8 秒轻睡眠 / 45 秒深睡眠（空闲计时）", isOn: $model.autoSleep)
                 .disabled(model.isRunningAction)
-                .onChange(of: model.autoSleep) { _, _ in model.touchBatch3() }
+                .onChange(of: model.autoSleep) { _, _ in model.configureAutomaticSleep() }
+            Text("轻睡眠需 60fps 且陀螺仪静止 8 秒；45 秒无活动或机身朝下进入深睡眠。运动传感器：\(model.motion.available ? "可用" : "不可用，禁用自动轻睡眠")")
+                .font(.caption)
             HStack {
                 Button("轻睡眠") { Task { await model.sleepBatch3(deep: false) } }
-                    .disabled(model.isRunningAction || !model.ready)
+                    .disabled(model.isRunningAction || !model.ready || model.selection?.fps != 60)
                 Button("深睡眠") { Task { await model.sleepBatch3(deep: true) } }
                     .disabled(model.isRunningAction || !model.ready)
                 Button("唤醒") { Task { await model.wakeBatch3() } }
                     .disabled(model.sleepStage == "awake" || model.batch3Busy)
             }.buttonStyle(.bordered)
-            Button("100 次快速唤醒（轻/深交替）") { Task { await model.runWakeCycles() } }
+            Button("50 次深睡眠 / 第二帧揭幕验证") { Task { await model.runWakeCycles() } }
                 .disabled(model.isRunningAction || !model.controlsMatchCapture)
             Picker("热状态策略", selection: $model.simulatedThermal) {
                 Text("系统实测").tag("system")
@@ -44,11 +46,14 @@ struct M0Batch3Controls: View {
             } else {
                 Button("开始真实录制（当前档位）") { Task { await model.startBatch3Recording() } }
                     .buttonStyle(.borderedProminent)
-                    .disabled(model.isRunningAction || !model.controlsMatchCapture)
+                    .disabled(model.busy || model.sweeping || model.benchmarking || model.batch3Busy ||
+                        model.sleepStage == "deep" || !model.controlsMatchCapture)
             }
             Text("S/A 输出 10-bit SDR；B 输出 8-bit sRGB。文件写入 M0Reports。请录 5–10 秒并说话，停止后检查报告和 MOV。").font(.caption)
             Button("导出 Batch 3 报告 (m0_batch3_report.json)") { Task { await model.exportBatch3() } }
                 .disabled(model.batch3Busy || model.recordingActive || model.renderer == nil)
+            Text("同步导出 m2_step2_report.json，包含相机定配、隔帧统计及每次唤醒的第二帧与控制恢复证据。")
+                .font(.caption)
             Text("文件 App → 我的 iPhone → Halation65 M0 → M0Reports").font(.caption)
         }
         .padding(.vertical, 8)

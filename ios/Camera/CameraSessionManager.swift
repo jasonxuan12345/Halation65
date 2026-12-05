@@ -18,6 +18,25 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private let frames = DispatchQueue(label: "com.halation65.camera.frames", qos: .userInteractive)
     private let output = AVCaptureVideoDataOutput()
     private let audioOutput = AVCaptureAudioDataOutput()
+    private var device: AVCaptureDevice?
+    private var selection: CaptureSelection?
+    private var microphoneInput: AVCaptureDeviceInput?
+    private var configuredAudio = false
+    private var configurationCount = 0
+    private var wakeCount = 0
+    private var configuration: [String: String] = [:]
+    private var wakeAudit: [String: String] = [:]
+    private var admission = CaptureFrameAdmission() // frames queue only
+    private struct SavedControls {
+        let iso: Float
+        let duration: CMTime
+        let lensPosition: Float
+        let gains: AVCaptureDevice.WhiteBalanceGains
+        let exposureMode: AVCaptureDevice.ExposureMode
+        let whiteBalanceMode: AVCaptureDevice.WhiteBalanceMode
+        let focusMode: AVCaptureDevice.FocusMode
+    }
+    private var savedControls: SavedControls?
     // Assigned once before capture; delegate ownership stays in the harness.
     var onFrame: ((CMSampleBuffer) -> Void)?
     var onDrop: ((CMSampleBuffer) -> Void)?
@@ -48,17 +67,149 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         await withCheckedContinuation { continuation in
             queue.async {
                 if self.session.isRunning { self.session.stopRunning() }
-                self.frames.sync {}
+                self.frames.sync { self.admission.state = .deepSleepStopped }
                 continuation.resume()
             }
         }
     }
 
+    func setPowerState(_ state: StreamPowerState) async {
+        await withCheckedContinuation { c in
+            frames.async { self.admission.state = state; c.resume() }
+        }
+    }
+
+    func suspendForDeepSleep() async {
+        await withCheckedContinuation { c in
+            queue.async {
+                if let d = self.device, self.savedControls == nil {
+                    self.savedControls = SavedControls(iso: d.iso, duration: d.exposureDuration,
+                        lensPosition: d.lensPosition, gains: d.deviceWhiteBalanceGains,
+                        exposureMode: d.exposureMode, whiteBalanceMode: d.whiteBalanceMode, focusMode: d.focusMode)
+                }
+                if self.session.isRunning { self.session.stopRunning() }
+                self.frames.sync { self.admission.state = .deepSleepStopped }
+                c.resume()
+            }
+        }
+    }
+
+    // Restore controls BEFORE starting the same configured session. No format,
+    // frame-duration, input, or output reassignment is allowed in this path.
+    func resumeFromDeepSleep() async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            queue.async {
+                do {
+                    guard let d = self.device, let saved = self.savedControls else { throw SetupError.unavailableSelection }
+                    try d.lockForConfiguration()
+                    defer { d.unlockForConfiguration() }
+                    guard d.isExposureModeSupported(.custom), d.isWhiteBalanceModeSupported(.locked) else {
+                        throw SetupError.unavailableSelection
+                    }
+                    let iso = CameraControlLimits.clamp(saved.iso, lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)
+                    var duration = saved.duration
+                    if !duration.isNumeric { duration = d.activeFormat.minExposureDuration }
+                    if CMTimeCompare(duration, d.activeFormat.minExposureDuration) < 0 { duration = d.activeFormat.minExposureDuration }
+                    let maximum = CMTimeCompare(d.activeFormat.maxExposureDuration, d.activeVideoMinFrameDuration) < 0
+                        ? d.activeFormat.maxExposureDuration : d.activeVideoMinFrameDuration
+                    if CMTimeCompare(duration, maximum) > 0 { duration = maximum }
+                    let limit = d.maxWhiteBalanceGain
+                    let gains = AVCaptureDevice.WhiteBalanceGains(
+                        redGain: CameraControlLimits.clamp(saved.gains.redGain, lower: 1, upper: limit),
+                        greenGain: CameraControlLimits.clamp(saved.gains.greenGain, lower: 1, upper: limit),
+                        blueGain: CameraControlLimits.clamp(saved.gains.blueGain, lower: 1, upper: limit))
+                    d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
+                    if d.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
+                        d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+                    } else { d.whiteBalanceMode = .locked }
+                    if d.isFocusModeSupported(.locked) {
+                        if d.isLockingFocusWithCustomLensPositionSupported {
+                            d.setFocusModeLocked(lensPosition: CameraControlLimits.clamp(saved.lensPosition, lower: 0, upper: 1), completionHandler: nil)
+                        } else { d.focusMode = .locked }
+                    }
+                    self.wakeAudit = ["controlsAppliedBeforeStart": "true", "iso": String(iso),
+                        "exposureSeconds": String(CMTimeGetSeconds(duration)), "maxWhiteBalanceGain": String(limit),
+                        "restoredGains": "\(gains.redGain),\(gains.greenGain),\(gains.blueGain)",
+                        "customWhiteBalanceSupported": String(d.isLockingWhiteBalanceWithCustomDeviceGainsSupported),
+                        "customFocusSupported": String(d.isLockingFocusWithCustomLensPositionSupported),
+                        "automaticControlsRestored": "false"]
+                    // Do not hold the configuration lock while starting capture.
+                } catch { c.resume(throwing: error); return }
+                self.frames.sync { self.admission.state = .activeIdle }
+                if !self.session.isRunning { self.session.startRunning() }
+                self.wakeCount += 1
+                c.resume()
+            }
+        }
+    }
+
+    // Called only after the second valid presented frame AND the 120ms fade.
+    func finishWake() async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            queue.async {
+                do {
+                    guard let d = self.device, let saved = self.savedControls else { c.resume(); return }
+                    try d.lockForConfiguration()
+                    defer { d.unlockForConfiguration() }
+                    if saved.exposureMode != .custom && saved.exposureMode != .locked,
+                       d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
+                    if saved.whiteBalanceMode != .locked, d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                        d.whiteBalanceMode = .continuousAutoWhiteBalance
+                    }
+                    if saved.focusMode != .locked, d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+                    self.wakeAudit["automaticControlsRestored"] = "true"
+                    self.savedControls = nil
+                    c.resume()
+                } catch { c.resume(throwing: error) }
+            }
+        }
+    }
+
+    func powerAudit() async -> [String: String] {
+        await withCheckedContinuation { c in
+            queue.async {
+                var result = self.configuration.merging(self.wakeAudit) { _, new in new }
+                result["configurationCount"] = String(self.configurationCount)
+                result["deepWakeCount"] = String(self.wakeCount)
+                result["sessionRunning"] = String(self.session.isRunning)
+                if let d = self.device {
+                    result["activeColorSpace"] = String(describing: d.activeColorSpace)
+                    result["automaticallyAdjustsVideoHDR"] = String(d.automaticallyAdjustsVideoHDREnabled)
+                    result["frameDurationSeconds"] = String(CMTimeGetSeconds(d.activeVideoMinFrameDuration))
+                }
+                let frameAudit = self.frames.sync { () -> [String: String] in
+                    let a = self.admission.audit
+                    return ["powerState": self.admission.state.rawValue, "captureReceived": String(a.received),
+                        "captureForwarded": String(a.forwarded), "lightDropped": String(a.lightDropped),
+                        "stoppedDropped": String(a.stoppedDropped)]
+                }
+                c.resume(returning: result.merging(frameAudit) { _, new in new })
+            }
+        }
+    }
+
     private func configure(_ selection: CaptureSelection, audioEnabled: Bool) throws -> [String: String] {
+        if self.selection == selection, self.device != nil {
+            if configuredAudio != audioEnabled {
+                session.beginConfiguration()
+                defer { session.commitConfiguration() }
+                try configureAudio(enabled: audioEnabled)
+                configuredAudio = audioEnabled
+            }
+            configuration["audioEnabled"] = String(audioEnabled)
+            frames.sync { admission.state = .activeIdle }
+            return configuration
+        }
         guard let device = CapabilityProbe.physicalDevices.first(where: { $0.uniqueID == selection.deviceID }),
+              !device.isVirtualDevice, [24, 30, 60].contains(selection.fps),
+              (!selection.forceTierBMock || selection.tier == .b),
               device.formats.indices.contains(selection.formatIndex) else { throw SetupError.unavailableSelection }
         let format = device.formats[selection.formatIndex]
-        guard format.supportedColorSpaces.contains(selection.tier.colorSpace) else {
+        let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+        guard size.width == 3840, size.height == 2160,
+              format.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= Double(selection.fps) && $0.maxFrameRate >= Double(selection.fps) }),
+              format.isVideoStabilizationModeSupported(.standard),
+              format.supportedColorSpaces.contains(selection.tier.colorSpace) else {
             throw SetupError.unavailableSelection
         }
         let input = try AVCaptureDeviceInput(device: device)
@@ -66,23 +217,17 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         defer { session.commitConfiguration() }
         session.inputs.forEach { session.removeInput($0) }
         session.outputs.forEach { session.removeOutput($0) }
+        microphoneInput = nil
         session.automaticallyConfiguresCaptureDeviceForWideColor = false
         guard session.canAddInput(input) else { throw SetupError.connectionRejected }
         session.addInput(input)
         guard session.canAddOutput(output) else { throw SetupError.connectionRejected }
         session.addOutput(output)
         session.sessionPreset = .inputPriority
-        if audioEnabled {
-            guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
-                  let microphone = AVCaptureDevice.default(for: .audio) else { throw SetupError.connectionRejected }
-            let audioInput = try AVCaptureDeviceInput(device: microphone)
-            guard session.canAddInput(audioInput), session.canAddOutput(audioOutput) else { throw SetupError.connectionRejected }
-            session.addInput(audioInput)
-            session.addOutput(audioOutput)
-            audioOutput.setSampleBufferDelegate(self, queue: frames)
-        }
+        try configureAudio(enabled: audioEnabled)
         try device.lockForConfiguration()
         device.activeFormat = format
+        device.automaticallyAdjustsVideoHDREnabled = false
         device.activeColorSpace = selection.tier.colorSpace
         device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
         device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
@@ -94,21 +239,40 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                                 kCVPixelBufferMetalCompatibilityKey as String: true]
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: frames)
-        if let connection = output.connection(with: .video), connection.isVideoStabilizationSupported,
-           format.isVideoStabilizationModeSupported(.standard) {
-            connection.preferredVideoStabilizationMode = .standard
+        guard let connection = output.connection(with: .video), connection.isVideoStabilizationSupported else {
+            throw SetupError.connectionRejected
         }
-        return ["deviceID": device.uniqueID, "formatIndex": String(selection.formatIndex),
+        connection.preferredVideoStabilizationMode = .standard
+        self.device = device; self.selection = selection; configuredAudio = audioEnabled
+        savedControls = nil; wakeAudit = [:]; configurationCount += 1
+        frames.sync { admission.fps = selection.fps; admission.state = .activeIdle }
+        configuration = ["deviceID": device.uniqueID, "formatIndex": String(selection.formatIndex),
+                "captureDimensions": "3840x2160",
                 "tier": selection.tier.rawValue, "fps": String(selection.fps),
                 "pixelFormat": fourCC(selection.tier.pixelFormat),
+                "isVirtualDevice": String(device.isVirtualDevice), "forceTierBMock": String(selection.forceTierBMock),
                 "activeColorSpace": String(describing: device.activeColorSpace),
                 "audioEnabled": String(audioEnabled),
                 "clock": "audio/video from same AVCaptureSession; original capture PTS"]
+        return configuration
+    }
+
+    private func configureAudio(enabled: Bool) throws {
+        if let microphoneInput { session.removeInput(microphoneInput); self.microphoneInput = nil }
+        if session.outputs.contains(where: { $0 === audioOutput }) { session.removeOutput(audioOutput) }
+        guard enabled else { return }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+              let microphone = AVCaptureDevice.default(for: .audio) else { throw SetupError.connectionRejected }
+        let input = try AVCaptureDeviceInput(device: microphone)
+        guard session.canAddInput(input), session.canAddOutput(audioOutput) else { throw SetupError.connectionRejected }
+        session.addInput(input); session.addOutput(audioOutput); microphoneInput = input
+        audioOutput.setSampleBufferDelegate(self, queue: frames)
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
-        if output === audioOutput { onAudio?(sampleBuffer) } else { onFrame?(sampleBuffer) }
+        if output === audioOutput { onAudio?(sampleBuffer) }
+        else if admission.admit() { onFrame?(sampleBuffer) }
     }
     func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) { onDrop?(sampleBuffer) }

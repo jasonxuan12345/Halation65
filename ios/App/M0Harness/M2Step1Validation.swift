@@ -311,6 +311,7 @@ extension M0Batch1Model {
                     await renderer.setSleeping(false)
                     ready = true
                     sleepStage = "awake"
+                    wakeMaskOpacity = 0
                 }
             } catch { ready = false; status += "；相机恢复失败：\(error.localizedDescription)" }
         }

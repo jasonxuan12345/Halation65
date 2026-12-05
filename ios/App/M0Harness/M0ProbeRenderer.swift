@@ -9,6 +9,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     let device: MTLDevice
     let ring: LutTextureRing
     let quadValidation: M0QuadValidation
+    private let frameFlow = MetalRenderer()
 
     private let commandQueue: MTLCommandQueue
     private let mapper: MetalPipelineBridge
@@ -321,7 +322,23 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
     func setSleeping(_ value: Bool) async {
         await withCheckedContinuation { continuation in
-            queue.async { self.sleeping = value; continuation.resume() }
+            queue.async {
+                self.sleeping = value
+                if value { self.frameFlow.wakeGate.cancel() }
+                continuation.resume()
+            }
+        }
+    }
+
+    func beginWake() async -> UInt64 {
+        await withCheckedContinuation { c in
+            queue.async { self.sleeping = false; c.resume(returning: self.frameFlow.wakeGate.begin()) }
+        }
+    }
+
+    func wakeSnapshot() async -> WakePresentationGate.Snapshot {
+        await withCheckedContinuation { c in
+            queue.async { c.resume(returning: self.frameFlow.wakeGate.snapshot) }
         }
     }
 
@@ -351,7 +368,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     func receive(_ sample: CMSampleBuffer) {
         let pts = CMSampleBufferGetPresentationTimeStamp(sample)
         queue.async { self.recording?.observeCapturePTS(pts) }
-        guard ring.inFlight.wait(timeout: .now()) == .success else {
+        guard frameFlow.tryBeginFrame() else {
             queue.async {
                 self.telemetry.received += 1
                 self.telemetry.inFlightDrops += 1
@@ -513,18 +530,18 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private func render(_ sample: CMSampleBuffer) {
         let windowRef = activeWindow
         telemetry.received += 1
-        if sleeping { ring.inFlight.signal(); return }
+        if sleeping { frameFlow.endFrame(); return }
 
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sample) else {
             telemetry.formatErrors += 1
             windowRef?.formatErrors += 1
-            ring.inFlight.signal()
+            frameFlow.endFrame()
             return
         }
         guard CVPixelBufferGetPixelFormatType(pixelBuffer) == tier.pixelFormat else {
             telemetry.formatErrors += 1
             windowRef?.formatErrors += 1
-            ring.inFlight.signal()
+            frameFlow.endFrame()
             return
         }
         let mapped: MappedCameraFrame
@@ -534,18 +551,18 @@ final class M0ProbeRenderer: @unchecked Sendable {
             telemetry.mappingErrors += 1
             windowRef?.mappingErrors += 1
             if telemetry.errors.count < 20 { telemetry.errors.append(error.localizedDescription) }
-            ring.inFlight.signal()
+            frameFlow.endFrame()
             return
         }
         guard let lease = ring.acquire() else {
-            ring.inFlight.signal()
+            frameFlow.endFrame()
             return
         }
         guard lease.tier == tier else {
             telemetry.formatErrors += 1
             windowRef?.formatErrors += 1
             ring.release(lease)
-            ring.inFlight.signal()
+            frameFlow.endFrame()
             return
         }
 
@@ -564,7 +581,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 if currentWorkMode == .idle1080p {
                     telemetry.noDrawableDrops += 1
                     windowRef?.noDrawableDrops += 1
-                    ring.release(lease); ring.inFlight.signal(); return
+                    ring.release(lease); frameFlow.endFrame(); return
                 }
             }
         } else { drawable = nil }
@@ -580,16 +597,17 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 windowRef?.mappingErrors += 1
                 if telemetry.errors.count < 20 { telemetry.errors.append(error.localizedDescription) }
                 ring.release(lease)
-                ring.inFlight.signal()
+                frameFlow.endFrame()
                 return
             }
         }
 
         guard let command = commandQueue.makeCommandBuffer() else {
             ring.release(lease)
-            ring.inFlight.signal()
+            frameFlow.endFrame()
             return
         }
+        let wakeToken = frameFlow.wakeGate.token()
 
         if !routeAuditCaptured {
             routeAuditCaptured = true
@@ -779,6 +797,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             drawable.addPresentedHandler { presented in
                 self.queue.async {
                     let time = presented.presentedTime
+                    self.frameFlow.wakeGate.presented(wakeToken, visible: time > 0)
                     if time > 0 {
                         if let previous = self.lastPresentedTime, time > previous {
                             if self.displayAudit.intervalMS.count >= 3600 { self.displayAudit.intervalMS.removeFirst() }
@@ -889,6 +908,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         }
                     }
 
+                    self.frameFlow.wakeGate.completed(wakeToken, success: completed.status == .completed)
                     if completed.status == .completed {
                         if let currentRecording, let mockOut {
                             currentRecording.submitFrame(mockOut, presentationTime: capturePTS, duration: captureDuration)
@@ -960,7 +980,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     self.ring.release(lease)
                     self.freeBuffers.append(bufferIndex)
                     self.activeInFlight -= 1
-                    self.ring.inFlight.signal()
+                    self.frameFlow.endFrame()
 
                     if self.telemetry.rendered % 60 == 0 {
                         self.mapper.flushCache()
@@ -1021,7 +1041,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         freeBuffers.append(bufferIndex)
         activeInFlight -= 1
         ring.release(lease)
-        ring.inFlight.signal()
+        frameFlow.endFrame()
         telemetry.gpuErrors += 1
         activeWindow?.gpuErrors += 1
         pendingScreenshot?(.failure(NSError(domain: "Halation65.Render", code: 3)))
