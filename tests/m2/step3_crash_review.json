@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "step": 3,
+  "date": "2026-12-05",
+  "status": "ROOT_CAUSE_CONFIRMED_NATIVE_REPRO_AND_FIX_CI_PASS_PHONE_RETEST_PENDING",
+  "source": "User-pasted iOS crash report in this chat; selected technical fields only, not the full original report.",
+  "incident": "AE07F156-7D47-4C3A-9A3E-42204937E4A3",
+  "captureTime": "2026-12-05 15:25:06.2394 +0800",
+  "deviceModel": "iPhone18,2",
+  "iOSVersion": "27.3 (24C5037i)",
+  "affectedCommitFromSessionContext": "97b3715956266ec5876f3875b3d1915b21064c5f",
+  "fixCommit": "a3084891d29058946575de1b7ad5382e5ab9b7c1",
+  "exception": {
+    "type": "EXC_BREAKPOINT",
+    "signal": "SIGTRAP"
+  },
+  "termination": {
+    "namespace": "SIGNAL",
+    "code": 5,
+    "indicator": "Trace/BPT trap: 5"
+  },
+  "assertion": "BUG IN CLIENT OF LIBDISPATCH: Semaphore object deallocated while in use (current value < original value)",
+  "stackSymbols": [
+    "_dispatch_semaphore_dispose.cold.1",
+    "_dispatch_semaphore_dispose",
+    "_dispatch_dispose",
+    "specialized M2Step3Validation.stream(input:tier:pattern:candidate:)",
+    "M2Step3Validation.run()"
+  ],
+  "confirmedCause": "The stream semaphore starts at 3. The old final drain acquired all 3 returned permits, leaving value 0 before destruction; Darwin libdispatch rejects disposal below the initial value even though frame callbacks have completed.",
+  "fix": "Use one shared drain helper which waits for all capacity permits then restores them before semaphore destruction. Retain existing GPU workloads, shader source anchors and timing thresholds.",
+  "regressionPlan": [
+    "Run the old three-wait disposal in a separate native macOS child and require SIGTRAP/SIGILL.",
+    "Exercise actual fixed drain with 0,1,2,3 pending completions; verify exactly 3 restored permits, no extra permits, and safe scope exit.",
+    "Rebuild iOS Release arm64 and complete existing ARM64 regressions.",
+    "Retest the full Step 3 package on the original phone."
+  ],
+  "additionalDiagnostics": "m2_step3_progress.json records current phase outside timed GPU windows, including startup, cases, controls, streams and profiles.",
+  "limits": [
+    "The posted crash report establishes the disposal failure; it does not establish that all preceding correctness cases passed.",
+    "CI can exercise the semaphore lifecycle on macOS but cannot certify full A19 Pro Metal rendering or phone crash recovery.",
+    "No device vendor identifier, signing team identifier or private app-container path retained in this summary."
+  ],
+  "ci": {
+    "run": 35,
+    "url": "https://github.com/jasonxuan12345/Halation65/actions/runs/47494508092",
+    "conclusion": "success",
+    "oldNativeTrapReproduced": true,
+    "step3Checks": 1586,
+    "shaderAnchors": 5,
+    "step2Checks": 37,
+    "ringAndABI": 2,
+    "m1Arm64": 9,
+    "movMetadata": 4,
+    "iOSReleaseZeroWarnings": true,
+    "ipaArtifact": 15921394562,
+    "artifactArchiveSHA256": "4b8d091de071fe6c6f7dd1e599ca9b1c53f8982f3442c7c0d36bc36b8bbda02e"
+  }
+}

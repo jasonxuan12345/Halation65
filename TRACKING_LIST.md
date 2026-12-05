@@ -307,3 +307,13 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [ ] 本轮 A19 Pro 全桶/散列、稳态流和候选性能待真机回传；最终生产实采与 System Trace 证据仍待后续。
 
 下载与一次点击取数见 [M2 Step3 专家方案验证包](doc/M2-Step3专家方案验证包.md)。
+
+
+### Step3 稳态流闪退修复（2026-12-05）
+
+- [x] 用户崩溃日志确认 stream 收尾信号量被取到0后释放，触发 libdispatch SIGTRAP；修复 drain 等待后恢复3个许可，不改GPU算法与阈值。
+- [x] `a308489` 的 Actions #35 双绿；旧错误在 macOS 子进程成功复现，修复回归及 Step3 1586/1586、源码锚点5/5、Step2 37/37、三槽/ABI 2/2、M1 ARM64 9/9、MOV 4/4通过；iOS arm64 Release零告警打包。
+- [x] 增加独立 progress JSON，保留启动与测试阶段，避免异常退出无诊断线索。
+- [ ] 修复版 A19 Pro 完整流程及数值/性能待重新回传；不将CI通过等同真机GPU验收。
+
+当前IPA及取数见 [专家方案验证包](doc/M2-Step3专家方案验证包.md)，崩溃技术摘录见 `tests/m2/step3_crash_review.json`。
