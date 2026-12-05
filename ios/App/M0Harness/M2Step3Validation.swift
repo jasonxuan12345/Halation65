@@ -29,7 +29,7 @@ final class M2Step3Validation: @unchecked Sendable {
         let gpuMS: TimingDistribution
         let passed: Bool
     }
-    struct Result: Codable {
+    struct Result: Encodable {
         let deviceName: String
         let plainThreadgroupBytes: [Int]
         let histogramThreadgroupBytes: [Int]
