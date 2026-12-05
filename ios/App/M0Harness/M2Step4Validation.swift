@@ -10,6 +10,8 @@ final class M2Step4Validation: @unchecked Sendable {
         let flatFieldMaxError: Float
         let finite: Bool
         let idleRecordingMaxError: Float
+        let neutralMaxError: Float
+        let masterRangeAndPackingPassed: Bool
         let noPreviewUntouched: Bool
         let masterPlanesUnchanged: Bool
         let passed: Bool
@@ -149,9 +151,33 @@ final class M2Step4Validation: @unchecked Sendable {
                 return Array(UnsafeBufferPointer(start:actual,count:256))
             }
             let idle = try run(.idle1080p), rec = try run(.recDualOut)
-            var modeError: Float = 0
+            var modeError: Float = 0, neutralError: Float = 0
+            let neutral: Float = ten ? 0.5 : Float(110.0 / 219.0)
+            var packingPassed = true
+            // Independent absolute neutral-field oracle, including all four image corners.
+            func raw(_ t: MTLTexture, x: Int, y: Int, channels: Int) -> [UInt16] {
+                if ten {
+                    var v = [UInt16](repeating:0,count:channels)
+                    v.withUnsafeMutableBytes { t.getBytes($0.baseAddress!,bytesPerRow:channels*2,from:MTLRegionMake2D(x,y,1,1),mipmapLevel:0) }
+                    return v
+                }
+                var v = [UInt8](repeating:0,count:channels)
+                v.withUnsafeMutableBytes { t.getBytes($0.baseAddress!,bytesPerRow:channels,from:MTLRegionMake2D(x,y,1,1),mipmapLevel:0) }
+                return v.map(UInt16.init)
+            }
             for i in 0..<256 {
                 finite = finite && rec[i].x.isFinite && rec[i].y.isFinite && rec[i].z.isFinite
+                neutralError = max(neutralError, max(abs(rec[i].x-neutral),max(abs(rec[i].y-neutral),abs(rec[i].z-neutral))))
+                let x = i < 4 ? (i & 1) * 3839 : (i * 240 + 15) % 3840
+                let y = i < 4 ? (i >> 1) * 2159 : (i * 135 + 17) % 2160
+                let yCode = raw(outY,x:x,y:y,channels:1)[0]
+                let uvCodes = raw(outUV,x:x>>1,y:y>>1,channels:2)
+                if ten {
+                    packingPassed = packingPassed && (yCode & 63) == 0 && uvCodes.allSatisfy { ($0 & 63) == 0 } &&
+                        abs(Int(yCode >> 6)-502) <= 2 && uvCodes.allSatisfy { abs(Int($0 >> 6)-512) <= 1 }
+                } else {
+                    packingPassed = packingPassed && abs(Int(yCode)-126) <= 2 && uvCodes.allSatisfy { abs(Int($0)-128) <= 1 }
+                }
                 modeError = max(modeError,max(abs(idle[i].x-rec[i].x),max(abs(idle[i].y-rec[i].y),abs(idle[i].z-rec[i].z))))
             }
             let before = try digest(resources.texPreview1080p,bytes:4)
@@ -161,8 +187,8 @@ final class M2Step4Validation: @unchecked Sendable {
             let yAfter = try digest(outY,bytes:ten ? 2 : 1), uvAfter = try digest(outUV,bytes:ten ? 4 : 2)
             let masterSame = yBefore == yAfter && uvBefore == uvAfter
             cases.append(Case(tier:tier.rawValue,lutMaxError:lutError,flatFieldMaxError:flatError,finite:finite,
-                idleRecordingMaxError:modeError,noPreviewUntouched:untouched,masterPlanesUnchanged:masterSame,
-                passed:finite && lutError < 0.003 && flatError < 0.001 && modeError < 0.004 && untouched && masterSame))
+                idleRecordingMaxError:modeError,neutralMaxError:neutralError,masterRangeAndPackingPassed:packingPassed,noPreviewUntouched:untouched,masterPlanesUnchanged:masterSame,
+                passed:finite && lutError < 0.003 && flatError < 0.001 && modeError < 0.004 && neutralError < 0.004 && packingPassed && untouched && masterSame))
         }
         return Result(cases:cases,passed:cases.count == 3 && cases.allSatisfy(\.passed))
     }
