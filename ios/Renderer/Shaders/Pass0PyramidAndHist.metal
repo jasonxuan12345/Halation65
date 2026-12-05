@@ -298,3 +298,205 @@ kernel void m0QuadShuffleSelfTest(
         atomic_fetch_add_explicit(&outWrites[index], 1u, memory_order_relaxed);
     }
 }
+
+// Verbatim 873bdf6 kernel; only the entry-point name is changed.
+kernel void pass0APyramidAndHistOrig873(
+    texture2d<float, access::sample> texCamY [[texture(0)]],
+    texture2d<half, access::write> texPyr0A [[texture(1)]],
+    constant FrameUniforms& uniforms [[buffer(0)]],
+    device atomic_uint* globalHist [[buffer(1)]],
+    uint2 gid [[thread_position_in_grid]],
+    uint localIdx [[thread_index_in_threadgroup]]) {
+    if (!kEnableHistogram) return; // Function constant; uniform for all threads.
+    threadgroup atomic_uint localHist[256];
+    atomic_store_explicit(&localHist[localIdx], 0u, memory_order_relaxed);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (gid.x < 640u && gid.y < 360u) {
+        texPyr0A.write(half4(pyramidStatistics(texCamY, uniforms, gid), 0.0h), gid);
+        // Cover each source pixel exactly once. Center-only decimation can miss
+        // >1% highlights aligned between the 6x6 sampling cells and break P99.
+        const uint2 origin = gid * 6u;
+        for (uint y = 0; y < 6u; ++y) {
+            for (uint x = 0; x < 6u; ++x) {
+                uint bin = histogramBin(texCamY.read(origin + uint2(x, y)).r);
+                atomic_fetch_add_explicit(&localHist[bin], 1u, memory_order_relaxed);
+            }
+        }
+    }
+    // Padded bottom-row threads participate in both barriers; never return on
+    // image bounds before the reduction completes.
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint count = atomic_load_explicit(&localHist[localIdx], memory_order_relaxed);
+    if (count > 0u) atomic_fetch_add_explicit(&globalHist[localIdx], count, memory_order_relaxed);
+}
+
+
+static inline uint histogramBinFast(float raw) {
+    if (kBaseplateMode == 1u) {
+        uint code = uint(fma(raw, 255.0f, 0.5f));
+        uint c = clamp(code, 16u, 235u) - 16u;
+        return (c * 1220945u + 521895u) >> 20;
+    }
+    uint code = uint(fma(raw, 65535.0f, 0.5f)) >> 6;
+    uint c = clamp(code, 64u, 940u) - 64u;
+    return (c * 305237u + 524288u) >> 20;
+}
+
+// 必须由整个 SIMD-group 全部 lane 一致进入（绝不置于 divergent if 内）；
+// 权重可为 0/1/2/4 任意组合，不硬编码 SIMD 宽度 32。
+static inline void accumulateSlotUniform(
+    threadgroup atomic_uint* bankHist,
+    uint bin,
+    uint weight)
+{
+    if (!simd_any(weight > 0u)) {
+        return;
+    }
+    // 无效 lane (weight == 0) 填入 [0, 255] 两端哨兵，不干扰有效 lane 极值
+    uint minBin = simd_min(weight > 0u ? bin : 255u);
+    uint maxBin = simd_max(weight > 0u ? bin : 0u);
+    if (minBin == maxBin) {
+        uint totalWeight = simd_sum(weight);
+        if (simd_is_first()) {
+            atomic_fetch_add_explicit(&bankHist[minBin], totalWeight, memory_order_relaxed);
+        }
+    } else if (weight > 0u) {
+        atomic_fetch_add_explicit(&bankHist[bin], weight, memory_order_relaxed);
+    }
+}
+
+// 16x16 线程组协作覆盖 96x96 = 48x48 个 2x2 Quad（每线程 3x3 = 9 次 gather）。
+// 前置条件：源图宽高为偶数（3840x2160 与 48 行尾组均满足，Host 侧断言）。
+// bankOffset 必须在同一 SIMD-group 内一致：1-bank 传 0u，4-bank 传 (simdGroupId & 3u) * 256u。
+static inline void reduceTileCoopGather(
+    texture2d<float, access::sample> texCamY,
+    threadgroup atomic_uint* bankHist,
+    uint2 tid,
+    uint2 groupID)
+{
+    // coord::pixel 要求 clamp_to_edge/clamp_to_zero；gather 固定取双线性四邻域原始纹素。
+    // 坐标 (px + 1.0, py + 1.0) 精确落在四纹素中心交点：
+    //   g.w = (px,     py    ) 左上 | g.z = (px + 1, py    ) 右上
+    //   g.x = (px,     py + 1) 左下 | g.y = (px + 1, py + 1) 右下
+    constexpr sampler sGather(coord::pixel, address::clamp_to_edge, filter::nearest);
+
+    for (uint qy = 0u; qy < 3u; ++qy) {
+        const uint py = groupID.y * 96u + (qy * 16u + tid.y) * 2u;
+        for (uint qx = 0u; qx < 3u; ++qx) {
+            const uint px = groupID.x * 96u + (qx * 16u + tid.x) * 2u;
+
+            uint b0 = 0u, b1 = 0u, b2 = 0u, b3 = 0u;
+            uint w0 = 0u, w1 = 0u, w2 = 0u, w3 = 0u;
+
+            if (px < 3840u && py < 2160u) {
+                const float4 g = texCamY.gather(sGather, float2(float(px) + 1.0f, float(py) + 1.0f));
+                // 按垂直列配对：(w, x) 左列、(z, y) 右列，贴合水平渐变上下同值特征
+                b0 = histogramBinFast(g.w);
+                b1 = histogramBinFast(g.x);
+                b2 = histogramBinFast(g.z);
+                b3 = histogramBinFast(g.y);
+
+                const bool eqLeft  = (b0 == b1);
+                const bool eqRight = (b2 == b3);
+                w0 = eqLeft  ? 2u : 1u;
+                w1 = eqLeft  ? 0u : 1u;
+                w2 = eqRight ? 2u : 1u;
+                w3 = eqRight ? 0u : 1u;
+
+                if (b0 == b2) {
+                    w0 += w2;
+                    w2 = 0u;
+                }
+            }
+
+            // 全部 256 线程一致执行（含尾组 py >= 2160 的空权 lane），0 发散且保屏障
+            accumulateSlotUniform(bankHist, b0, w0);
+            accumulateSlotUniform(bankHist, b1, w1);
+            accumulateSlotUniform(bankHist, b2, w2);
+            accumulateSlotUniform(bankHist, b3, w3);
+        }
+    }
+}
+
+// 策略 3：coop_gather_1bank (1024B)
+kernel void pass0APyramidAndHistCoopGather1Bank(
+    texture2d<float, access::sample> texCamY [[texture(0)]],
+    texture2d<half, access::write>   texPyr0A [[texture(1)]],
+    constant FrameUniforms&          uniforms [[buffer(0)]],
+    device atomic_uint*              globalHist [[buffer(1)]],
+    uint2 gid      [[thread_position_in_grid]],
+    uint2 tid      [[thread_position_in_threadgroup]],
+    uint  localIdx [[thread_index_in_threadgroup]],
+    uint2 groupID  [[threadgroup_position_in_grid]])
+{
+    if (!kEnableHistogram) return;
+    threadgroup atomic_uint localHist[256];
+    atomic_store_explicit(&localHist[localIdx], 0u, memory_order_relaxed);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    if (gid.x < 640u && gid.y < 360u) {
+        texPyr0A.write(half4(pyramidStatistics(texCamY, uniforms, gid), 0.0h), gid);
+    }
+    reduceTileCoopGather(texCamY, localHist, tid, groupID);
+
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint count = atomic_load_explicit(&localHist[localIdx], memory_order_relaxed);
+    if (count > 0u) {
+        atomic_fetch_add_explicit(&globalHist[localIdx], count, memory_order_relaxed);
+    }
+}
+
+// 策略 4：coop_gather_4bank (4096B，按 simdGroupId & 3u 保证同 SIMD-group 同 bank)
+kernel void pass0APyramidAndHistCoopGather4Bank(
+    texture2d<float, access::sample> texCamY [[texture(0)]],
+    texture2d<half, access::write>   texPyr0A [[texture(1)]],
+    constant FrameUniforms&          uniforms [[buffer(0)]],
+    device atomic_uint*              globalHist [[buffer(1)]],
+    uint2 gid         [[thread_position_in_grid]],
+    uint2 tid         [[thread_position_in_threadgroup]],
+    uint  localIdx    [[thread_index_in_threadgroup]],
+    uint2 groupID     [[threadgroup_position_in_grid]],
+    uint  simdGroupId [[simdgroup_index_in_threadgroup]])
+{
+    if (!kEnableHistogram) return;
+    threadgroup atomic_uint localHist[1024];
+    for (uint bank = 0u; bank < 4u; ++bank) {
+        atomic_store_explicit(&localHist[bank * 256u + localIdx], 0u, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    if (gid.x < 640u && gid.y < 360u) {
+        texPyr0A.write(half4(pyramidStatistics(texCamY, uniforms, gid), 0.0h), gid);
+    }
+    reduceTileCoopGather(texCamY, &localHist[(simdGroupId & 3u) * 256u], tid, groupID);
+
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint count = 0u;
+    for (uint bank = 0u; bank < 4u; ++bank) {
+        count += atomic_load_explicit(&localHist[bank * 256u + localIdx], memory_order_relaxed);
+    }
+    if (count > 0u) {
+        atomic_fetch_add_explicit(&globalHist[localIdx], count, memory_order_relaxed);
+    }
+}
+
+// 策略 5 架构对照专用：独立 HistOnly 核（与 1bank 共用同一 reduceTileCoopGather 控制单一变量）
+kernel void pass0HistOnlyCoopGather1Bank(
+    texture2d<float, access::sample> texCamY [[texture(0)]],
+    device atomic_uint*              globalHist [[buffer(0)]],
+    uint2 tid      [[thread_position_in_threadgroup]],
+    uint  localIdx [[thread_index_in_threadgroup]],
+    uint2 groupID  [[threadgroup_position_in_grid]])
+{
+    threadgroup atomic_uint localHist[256];
+    atomic_store_explicit(&localHist[localIdx], 0u, memory_order_relaxed);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    reduceTileCoopGather(texCamY, localHist, tid, groupID);
+
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint count = atomic_load_explicit(&localHist[localIdx], memory_order_relaxed);
+    if (count > 0u) {
+        atomic_fetch_add_explicit(&globalHist[localIdx], count, memory_order_relaxed);
+    }
+}

@@ -60,6 +60,7 @@ jobs:
           cmake --build "$RUNNER_TEMP/native-color" --config Release --parallel
       - name: Verify M2 histogram quantiles against CPU reference
         run: |
+          python3 tests/ios_m2_step3/verify_shader_anchors.py
           swiftc -swift-version 5 -warnings-as-errors -O \
             ios/Renderer/HistogramStatistics.swift ios/Renderer/PyramidDiagnostics.swift \
             tests/ios_m2_step3/main.swift \

@@ -35,8 +35,8 @@ for (index, p) in [0.5, 0.95, 0.99, 0.999].enumerated() {
     let expected = Float(samples[Int(ceil(Double(samples.count)*p))-1])/255
     check(actual.values[index] == expected, "independent empirical quantile \(p)")
 }
-check(PyramidHistogramStrategy.allCases.map(\.rawValue) == [0,1,2,3,4], "host strategy IDs are stable")
-check(Set(PyramidHistogramStrategy.allCases.map(\.label)).count == 5, "unique exported strategies")
+check(PyramidHistogramStrategy.diagnosticCases.map(\.rawValue) == [1,3,4,5,6], "expert diagnostic strategy IDs")
+check(Set(PyramidHistogramStrategy.diagnosticCases.map(\.label)).count == 5 && !PyramidHistogramStrategy.diagnosticCases.contains(.baseline), "five diagnostic candidates exclude unchanged production route")
 let goodTimes = [Double](repeating: 0.3, count: 120)
 check(PyramidDiagnosticMath.passes(goodTimes), "120 positive sub-limit samples")
 check(!PyramidDiagnosticMath.passes(Array(goodTimes.dropLast())), "missing samples cannot pass")
@@ -51,4 +51,35 @@ check(PyramidDiagnosticMath.millisecondsPerTick(cpuStart: 5, cpuEnd: 5, gpuStart
 check(PyramidDiagnosticMath.millisecondsPerTick(cpuStart: 5, cpuEnd: 4, gpuStart: 1, gpuEnd: 2) == nil, "reversed CPU span")
 check(PyramidDiagnosticMath.millisecondsPerTick(cpuStart: 1, cpuEnd: 2, gpuStart: 5, gpuEnd: 5) == nil, "zero GPU span")
 check(PyramidDiagnosticMath.millisecondsPerTick(cpuStart: 1, cpuEnd: 2, gpuStart: 5, gpuEnd: 4) == nil, "reversed GPU span")
+check(PyramidDiagnosticMath.passes([Double](repeating: 0.3, count: 360), expectedSamples: 360), "stream plain expects 360 samples")
+check(!PyramidDiagnosticMath.passes([Double](repeating: 0.3, count: 359), expectedSamples: 360), "missing stream sample fails")
+check(!PyramidDiagnosticMath.passes([], expectedSamples: 0), "empty stream cannot pass")
+for ten in [false, true] {
+    let maximum = ten ? 1023 : 255, black = ten ? 64 : 16, white = ten ? 940 : 235
+    for code in 0...maximum {
+        let normalized = min(1.0, max(0.0, Double(code - black) / Double(white - black)))
+        let expected = Int(floor(normalized * 255 + 0.5))
+        let c = min(white, max(black, code)) - black
+        let fast = ten ? (c * 305237 + 524288) >> 20 : (c * 1220945 + 521895) >> 20
+        check(fast == expected, "fixed-point matches independent Double bin for \(maximum)/\(code)")
+    }
+}
+let leases = PyramidStreamCollector()
+let s0 = leases.acquire(frame: 0)!, s1 = leases.acquire(frame: 1)!, s2 = leases.acquire(frame: 2)!
+check(Set([s0,s1,s2]).count == 3, "three distinct input/histogram leases")
+leases.finish(frame: 1, slot: s1, histogram: false, start: 1, end: 1.0003, error: nil)
+let s3 = leases.acquire(frame: 3)!
+check(s3 == s1 && s3 != s0, "out-of-order callback returns actual slot, not frame modulo")
+for (frame, slot) in [(0,s0),(2,s2),(3,s3)] {
+    leases.finish(frame: frame, slot: slot, histogram: frame == 3, start: 1, end: 1.0003, error: nil)
+}
+let snapshot = leases.snapshot()
+check(snapshot.samples.map(\.frame) == [0,1,2,3] && snapshot.active == 0 && snapshot.leaseErrors == 0 && snapshot.highWater == 3, "drained ordered results with capacity three")
+leases.finish(frame: 3, slot: s3, histogram: true, start: 1, end: 1.0003, error: nil)
+check(leases.snapshot().leaseErrors == 1 && leases.snapshot().samples.count == 4, "duplicate completion cannot duplicate a free slot")
+let failed = PyramidStreamCollector(), failureSlot = failed.acquire(frame: 0)!
+failed.finish(frame: 0, slot: failureSlot, histogram: true, start: .nan, end: .infinity, error: "GPU error")
+let failureSample = failed.snapshot().samples[0]
+check(failureSample.gpuMS == nil && failureSample.error == "GPU error" && failed.snapshot().active == 0, "GPU failure retained and slot returned")
+check((try? JSONEncoder().encode(failureSample)) != nil, "invalid timestamps cannot poison JSON encoding")
 print("M2 Step 3: \(checks) histogram/reference/diagnostic gate and clock checks PASS")
