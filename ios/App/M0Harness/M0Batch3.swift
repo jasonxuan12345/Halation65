@@ -158,7 +158,7 @@ extension M0Batch1Model {
     func touchBatch3() {
         lastActivity = Date()
         lastActivityUptime = ProcessInfo.processInfo.systemUptime
-        if sleepStage != "awake", !batch3Busy, !busy, !recordingActive {
+        if sleepStage != "awake", !batch3Busy, !busy, !recordingActive, !batch3InBackground {
             if sleepStage == "light" { activateLightPreview() }
             else { Task { await wakeBatch3() } }
         }
@@ -210,7 +210,7 @@ extension M0Batch1Model {
         let now = ProcessInfo.processInfo.systemUptime
         let desired = StreamPowerPolicy.desiredState(current: streamPowerState, fps: selection?.fps ?? fps,
             idleSeconds: now - lastActivityUptime, stationarySeconds: motion.stationarySeconds(at: now),
-            faceDown: motion.faceDown(at: now))
+            faceDown: motion.faceDown(at: now), touchActive: touchActive)
         if desired == .deepSleepStopped, streamPowerState != desired { await sleepBatch3(deep: true, trigger: "automatic") }
         else if desired == .lightSleep30Hz, streamPowerState != desired { await sleepBatch3(deep: false, trigger: "automatic") }
         else if desired == .activeIdle, streamPowerState == .lightSleep30Hz { await wakeBatch3() }

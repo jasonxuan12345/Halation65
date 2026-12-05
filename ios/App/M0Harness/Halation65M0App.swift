@@ -9,6 +9,7 @@ struct Halation65M0App: App {
 private struct M0Batch2View: View {
     @StateObject private var model = M0Batch1Model()
     @Environment(\.scenePhase) private var scenePhase
+    @GestureState private var touchActive = false
 
     var body: some View {
         ScrollView {
@@ -187,7 +188,13 @@ private struct M0Batch2View: View {
             }
             .padding()
         }
-        .simultaneousGesture(TapGesture().onEnded { model.touchBatch3() })
+        .simultaneousGesture(DragGesture(minimumDistance: 0)
+            .updating($touchActive) { _, active, _ in active = true }
+            .onChanged { _ in model.touchBatch3() })
+        .onChange(of: touchActive) { _, active in
+            model.touchActive = active
+            model.touchBatch3()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { Task { await model.batch3Background() } }
             else if phase == .active { model.batch3InBackground = false; model.touchBatch3() }

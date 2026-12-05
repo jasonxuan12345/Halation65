@@ -6,7 +6,7 @@
 
 - 继续复用 M0 的能力探测和渲染编码。选择器拒绝虚拟设备、非 UHD/24/30/60 路线和不支持 standard 防抖的格式；S/A/B 依次匹配 Apple Log/HLG/sRGB，forceTierBMock 只选择 420v+sRGB。
 - 首次或显式换镜头/格式时，按 activeFormat → 关闭自动 HDR → activeColorSpace → 固定帧时长配置。重复启动相同路线不重设视频格式/时长；录制音频变化仅更新音频输入输出。睡眠、唤醒不调用此重配路径。
-- 新增四态 `StreamPowerState`。60fps 档同时满足无活动 8s 与陀螺仪角速度范数低于 0.05 rad/s 持续 8s 后，采集回调丢奇数帧，保持 sensor 60fps 和约 30fps 的实时 GPU 预览。没有新鲜运动数据时不假定静止。触摸/移动恢复全帧转发，不故意等待 GPU 或重启 session。
+- 新增四态 `StreamPowerState`。60fps 档同时满足无活动 8s 与陀螺仪角速度范数低于 0.05 rad/s 持续 8s 后，采集回调丢奇数帧，保持 sensor 60fps 和约 30fps 的实时 GPU 预览。没有新鲜运动数据时不假定静止。点击、滑动及长按均计作触摸活动，按住屏幕时不因空闲时长睡眠；移动恢复全帧转发，不故意等待 GPU 或重启 session。
 - 45s 无活动或机身朝下进入深睡眠，先遮罩，再缓存 ISO/曝光/对焦/白平衡、停止采集并排空 GPU。录制中不自动睡眠。计时使用 systemUptime，避免系统时间调整影响门槛。
 - 深睡眠恢复在同一物理设备/格式上先钳位并设置控制，再 startRunning。白平衡逐通道限制在 `[1, maxWhiteBalanceGain]`，非有限值回退到合法下界；ISO/曝光时长/对焦位置也限制在硬件范围内。自定义 WB/对焦不支持时使用受支持的 locked 模式，报告记录支持状态。
 - `MetalRenderer.swift` 为实际编码路径提供 Semaphore(3) 非阻塞准入，替换 LUT 环里的帧信号量。每个成功准入均在异常退回或 GPU 完成后归还。

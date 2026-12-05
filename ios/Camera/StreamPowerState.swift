@@ -6,9 +6,11 @@ enum StreamPowerState: String, Codable {
 
 enum StreamPowerPolicy {
     static func desiredState(current: StreamPowerState, fps: Int, idleSeconds: Double,
-                             stationarySeconds: Double?, faceDown: Bool) -> StreamPowerState {
+                             stationarySeconds: Double?, faceDown: Bool, touchActive: Bool = false) -> StreamPowerState {
         if current == .recordingDualOut || current == .deepSleepStopped { return current }
-        if faceDown || idleSeconds >= 45 { return .deepSleepStopped }
+        if faceDown { return .deepSleepStopped }
+        if touchActive { return .activeIdle }
+        if idleSeconds >= 45 { return .deepSleepStopped }
         if fps == 60, idleSeconds >= 8, let stationarySeconds, stationarySeconds >= 8 {
             return .lightSleep30Hz
         }

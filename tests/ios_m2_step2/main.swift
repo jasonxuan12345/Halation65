@@ -21,6 +21,9 @@ check(desired(0, nil, faceDown: true) == .deepSleepStopped, "face-down must park
 check(desired(100, 100, state: .recordingDualOut, faceDown: true) == .recordingDualOut, "recording must never auto-sleep")
 check(desired(0, 0, state: .deepSleepStopped) == .deepSleepStopped, "deep sleep needs explicit wake")
 check(desired(0, 0, state: .lightSleep30Hz) == .activeIdle, "touch/motion wakes light sleep")
+check(StreamPowerPolicy.desiredState(current: .activeIdle, fps: 60, idleSeconds: 100,
+    stationarySeconds: 100, faceDown: false, touchActive: true) == .activeIdle,
+    "drag/long press must prevent idle sleep even without pointer movement")
 
 var admission = CaptureFrameAdmission()
 admission.fps = 60; admission.state = .lightSleep30Hz

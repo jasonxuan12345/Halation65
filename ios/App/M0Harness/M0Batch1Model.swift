@@ -68,6 +68,7 @@ final class M0Batch1Model: ObservableObject {
     @Published var wakeMaskOpacity = 0.0
     let motion = StreamMotionMonitor()
     var lastActivityUptime = ProcessInfo.processInfo.systemUptime
+    var touchActive = false
     var sleepRestoreMode: PipelineWorkMode?
     @Published var autoSleep = false
     @Published var probeCodec = "HEVC"
