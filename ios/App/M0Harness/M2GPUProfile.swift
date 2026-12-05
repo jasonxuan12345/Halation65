@@ -62,7 +62,7 @@ extension M0Batch1Model {
         do {
             try save("RUNNING")
             status = "GPU 耗时测试正在取帧"
-            guard let frame = await renderer.nextProfileFrame(), !batch3InBackground else {
+            guard await renderer.captureProfileFrame(), !batch3InBackground else {
                 throw profileFailure("未取得相机帧，请保持 App 在前台")
             }
             paused = true
@@ -72,12 +72,13 @@ extension M0Batch1Model {
             await camera.stop()
             await renderer.drain()
             guard !batch3InBackground else { throw profileFailure("测试已中断") }
-            let results = try await renderer.profileGPU(frame: frame)
+            let results = try await renderer.profileGPU()
             guard !batch3InBackground, sleepStage == "awake" else { throw profileFailure("测试已中断") }
             try save("COMPLETED", measurements: results)
             let full = results.last?.commandMS.p95 ?? 0
             status = "GPU 耗时测试完成。完整链路 P95 \(String(format: "%.2f", full)) ms，已保存 \(name)"
         } catch {
+            await renderer.discardProfileFrame()
             status = "GPU 耗时测试失败，\(error.localizedDescription)"
             do { try save("FAILED", error: error.localizedDescription) }
             catch { status += "。报告保存失败，\(error.localizedDescription)" }
