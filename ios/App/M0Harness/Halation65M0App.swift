@@ -40,6 +40,9 @@ private struct M0Batch2View: View {
                 }
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
+                Button("M2：一键测 GPU 耗时") { Task { await model.runM2GPUProfile() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!model.ready || model.isRunningAction)
                 Button("Step 6：一键完整验证（不生成视频）") { Task { await model.runM2Step6() } }
                     .buttonStyle(.borderedProminent)
                     .disabled(!model.ready || model.isRunningAction || model.step6Running)
