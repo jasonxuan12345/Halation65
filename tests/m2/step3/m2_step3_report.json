@@ -1,0 +1,966 @@
+{
+  "deviceModel" : "iPhone18,2",
+  "gitCommit" : "873bdf6e98185dfb944889046e423ca23a5763f9",
+  "iOSVersion" : "Version 27.3 (Build 24C5037i)",
+  "liveAuditPassed" : true,
+  "liveRuns" : [
+    {
+      "calibration" : {
+        "chromaOffsetScale" : 1,
+        "desharpStrength" : 0.25,
+        "grainSigma" : 0.012,
+        "halationDampRate" : 8,
+        "halationStrength" : 0.35,
+        "invLtmStrength" : 0.2,
+        "previewGrainCompGain" : 1.35,
+        "seriousThermal1Tap" : false,
+        "vignetteStrength" : 0.15
+      },
+      "diagnosticsEnabled" : true,
+      "label" : "M2Step3_LiveBrightAudit",
+      "selection" : {
+        "deviceID" : "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock" : false,
+        "formatIndex" : 62,
+        "fps" : 60,
+        "tier" : "S AppleLog"
+      },
+      "seriousThermal1Tap" : false,
+      "thermalState" : "nominal",
+      "window" : {
+        "baselineSnapshot" : {
+          "attachmentValues" : {
+            "CVImageBufferColorPrimaries" : "ITU_R_2020",
+            "CVImageBufferYCbCrMatrix" : "ITU_R_2020",
+            "LogTransferFunction" : "com.apple.rec2020.apple-log",
+            "MetadataDictionary" : "{\n    AGC = 256;\n    BayerBinningFactor = 1;\n    ExposureTime = \"0.004244\";\n    Fnumber = \"1.779999971389771\";\n    LuxLevel = 1658;\n    NormalizedSNR = \"28.70295366822941\";\n    PortType = PortTypeBack;\n    QuadraBinningFactor = 2;\n    SNR = \"28.70295366822941\";\n    ScalingFactor = \"0.5\";\n    SensorID = 2307;\n    TemporalNoiseReductionBand0Strength = 255;\n    ispDGain = 341;\n    ispDGainRangeExpansionFactor = \"1.015625\";\n    sensorDGain = 256;\n}"
+          },
+          "captureDrops" : 22,
+          "checksumFrames" : 5446,
+          "counterSamplingSupported" : true,
+          "dropReasons" : {
+            "OutOfBuffers" : 22
+          },
+          "errors" : [
+
+          ],
+          "formatErrors" : 0,
+          "gpuErrors" : 0,
+          "histogramErrors" : 0,
+          "inFlightDrops" : 43,
+          "inFlightHighWaterMark" : 3,
+          "lastAudit" : {
+            "attachments" : "{\n    CVImageBufferColorPrimaries = \"ITU_R_2020\";\n    CVImageBufferYCbCrMatrix = \"ITU_R_2020\";\n    LogTransferFunction = \"com.apple.rec2020.apple-log\";\n    MetadataDictionary =     {\n        AGC = 256;\n        BayerBinningFactor = 1;\n        ExposureTime = \"0.004244\";\n        Fnumber = \"1.779999971389771\";\n        LuxLevel = 1658;\n        NormalizedSNR = \"28.70295366822941\";\n        PortType = PortTypeBack;\n        QuadraBinningFactor = 2;\n        SNR = \"28.70295366822941\";\n        ScalingFactor = \"0.5\";\n        SensorID = 2307;\n        TemporalNoiseReductionBand0Strength = 255;\n        ispDGain = 341;\n        ispDGainRangeExpansionFactor = \"1.015625\";\n        sensorDGain = 256;\n    };\n}",
+            "hasIOSurface" : "1",
+            "ioSurfaceAllocSize" : "24891904",
+            "ioSurfaceID" : "692",
+            "mapping" : "CVMetalTextureCache; no CPU lock\/copy",
+            "pixelFormat" : "2016686640",
+            "planes" : "(\n        {\n        bytesPerRow = 7680;\n        height = 2160;\n        width = 3840;\n    },\n        {\n        bytesPerRow = 7680;\n        height = 1080;\n        width = 1920;\n    }\n)"
+          },
+          "lastGeneration" : 3,
+          "lastHistogram" : {
+            "frameSequenceId" : 5444,
+            "readbackMicroseconds" : 9.04166699911002,
+            "slotIndex" : 2,
+            "totalPixels" : 8294400,
+            "yP50" : 0.50980395,
+            "yP95" : 0.60784316,
+            "yP99" : 0.84705883,
+            "yP999" : 0.84705883
+          },
+          "lastPass0MS" : 1.5914999805269308,
+          "lastPass1MS" : 2.3628329710891545,
+          "lastPass2MS" : 4.361916946629022,
+          "lastTotalGpuMS" : 4.636124999706226,
+          "mappingErrors" : 0,
+          "mockEncodeAudit" : {
+            "auditedFrames" : 0,
+            "lsbAlignmentViolations" : 0,
+            "nonZeroLumaFrames" : 0,
+            "rangeViolations" : 0,
+            "samplesChecked" : 0
+          },
+          "noDrawableDrops" : 0,
+          "pyramidAudit" : {
+            "auditedFrames" : 5446,
+            "infCount" : 0,
+            "maxHalation" : 2.5625,
+            "nanCount" : 0,
+            "negCount" : 0
+          },
+          "received" : 5493,
+          "rendered" : 5446,
+          "tearingErrors" : 0
+        },
+        "captureDrops" : 0,
+        "captureWindowSeconds" : 10.023380166667266,
+        "checksumFrames" : 602,
+        "completed" : 602,
+        "drainTailSeconds" : 3.541666956152767e-06,
+        "endSnapshot" : {
+          "attachmentValues" : {
+            "CVImageBufferColorPrimaries" : "ITU_R_2020",
+            "CVImageBufferYCbCrMatrix" : "ITU_R_2020",
+            "LogTransferFunction" : "com.apple.rec2020.apple-log",
+            "MetadataDictionary" : "{\n    AGC = 256;\n    BayerBinningFactor = 1;\n    ExposureTime = \"0.004244\";\n    Fnumber = \"1.779999971389771\";\n    LuxLevel = 1658;\n    NormalizedSNR = \"28.70295366822941\";\n    PortType = PortTypeBack;\n    QuadraBinningFactor = 2;\n    SNR = \"28.70295366822941\";\n    ScalingFactor = \"0.5\";\n    SensorID = 2307;\n    TemporalNoiseReductionBand0Strength = 255;\n    ispDGain = 341;\n    ispDGainRangeExpansionFactor = \"1.015625\";\n    sensorDGain = 256;\n}"
+          },
+          "captureDrops" : 22,
+          "checksumFrames" : 6048,
+          "counterSamplingSupported" : true,
+          "dropReasons" : {
+            "OutOfBuffers" : 22
+          },
+          "errors" : [
+
+          ],
+          "formatErrors" : 0,
+          "gpuErrors" : 0,
+          "histogramErrors" : 0,
+          "inFlightDrops" : 43,
+          "inFlightHighWaterMark" : 3,
+          "lastAudit" : {
+            "attachments" : "{\n    CVImageBufferColorPrimaries = \"ITU_R_2020\";\n    CVImageBufferYCbCrMatrix = \"ITU_R_2020\";\n    LogTransferFunction = \"com.apple.rec2020.apple-log\";\n    MetadataDictionary =     {\n        AGC = 256;\n        BayerBinningFactor = 1;\n        ExposureTime = \"0.004244\";\n        Fnumber = \"1.779999971389771\";\n        LuxLevel = 1658;\n        NormalizedSNR = \"28.70295366822941\";\n        PortType = PortTypeBack;\n        QuadraBinningFactor = 2;\n        SNR = \"28.70295366822941\";\n        ScalingFactor = \"0.5\";\n        SensorID = 2307;\n        TemporalNoiseReductionBand0Strength = 255;\n        ispDGain = 341;\n        ispDGainRangeExpansionFactor = \"1.015625\";\n        sensorDGain = 256;\n    };\n}",
+            "hasIOSurface" : "1",
+            "ioSurfaceAllocSize" : "24891904",
+            "ioSurfaceID" : "692",
+            "mapping" : "CVMetalTextureCache; no CPU lock\/copy",
+            "pixelFormat" : "2016686640",
+            "planes" : "(\n        {\n        bytesPerRow = 7680;\n        height = 2160;\n        width = 3840;\n    },\n        {\n        bytesPerRow = 7680;\n        height = 1080;\n        width = 1920;\n    }\n)"
+          },
+          "lastGeneration" : 3,
+          "lastHistogram" : {
+            "frameSequenceId" : 6044,
+            "readbackMicroseconds" : 16.416666767327115,
+            "slotIndex" : 2,
+            "totalPixels" : 8294400,
+            "yP50" : 0.5019608,
+            "yP95" : 0.61960787,
+            "yP99" : 0.84313726,
+            "yP999" : 0.84313726
+          },
+          "lastPass0MS" : 1.2416669958812554,
+          "lastPass1MS" : 2.3272909922801226,
+          "lastPass2MS" : 3.9834999867862972,
+          "lastTotalGpuMS" : 4.223375000037777,
+          "mappingErrors" : 0,
+          "mockEncodeAudit" : {
+            "auditedFrames" : 0,
+            "lsbAlignmentViolations" : 0,
+            "nonZeroLumaFrames" : 0,
+            "rangeViolations" : 0,
+            "samplesChecked" : 0
+          },
+          "noDrawableDrops" : 0,
+          "pyramidAudit" : {
+            "auditedFrames" : 6048,
+            "infCount" : 0,
+            "maxHalation" : 2.5625,
+            "nanCount" : 0,
+            "negCount" : 0
+          },
+          "received" : 6095,
+          "rendered" : 6048,
+          "tearingErrors" : 0
+        },
+        "endTimestamp" : "2026-12-05T05:36:10Z",
+        "formatErrors" : 0,
+        "gpuErrors" : 0,
+        "gpuTimings" : {
+          "counterSamplingSupported" : true,
+          "pass0MS" : {
+            "max" : 2.0839579868008915,
+            "mean" : 1.5773835659372726,
+            "p50" : 1.6015419827694861,
+            "p95" : 1.9127919753917786,
+            "p99" : 2.048916980649208,
+            "samples" : 602
+          },
+          "pass1MS" : {
+            "max" : 2.8020829990637433,
+            "mean" : 2.4183947739048515,
+            "p50" : 2.3955409813745057,
+            "p95" : 2.6139999794214375,
+            "p99" : 2.701249979069397,
+            "samples" : 602
+          },
+          "pass2MS" : {
+            "max" : 5.275541978450225,
+            "mean" : 4.42265498518796,
+            "p50" : 4.434291977577013,
+            "p95" : 4.92312494336784,
+            "p99" : 5.062874929265662,
+            "samples" : 602
+          },
+          "totalGpuMS" : {
+            "max" : 5.66283333409956,
+            "mean" : 4.70569919712472,
+            "p50" : 4.719499999737309,
+            "p95" : 5.243874999905529,
+            "p99" : 5.409374999544525,
+            "samples" : 602
+          }
+        },
+        "inFlightDrops" : 0,
+        "lastHistogram" : {
+          "frameSequenceId" : 6044,
+          "readbackMicroseconds" : 16.416666767327115,
+          "slotIndex" : 2,
+          "totalPixels" : 8294400,
+          "yP50" : 0.5019608,
+          "yP95" : 0.61960787,
+          "yP99" : 0.84313726,
+          "yP999" : 0.84313726
+        },
+        "mappingErrors" : 0,
+        "mockEncodeAudit" : {
+          "auditedFrames" : 0,
+          "lsbAlignmentViolations" : 0,
+          "nonZeroLumaFrames" : 0,
+          "rangeViolations" : 0,
+          "samplesChecked" : 0
+        },
+        "noDrawableDrops" : 0,
+        "pyramidAudit" : {
+          "auditedFrames" : 602,
+          "infCount" : 0,
+          "maxHalation" : 2.125,
+          "nanCount" : 0,
+          "negCount" : 0
+        },
+        "startTimestamp" : "2026-12-05T05:36:00Z",
+        "submitted" : 602,
+        "tearingErrors" : 0,
+        "windowId" : 1
+      },
+      "workMode" : 0
+    },
+    {
+      "calibration" : {
+        "chromaOffsetScale" : 1,
+        "desharpStrength" : 0.65,
+        "grainSigma" : 0.012,
+        "halationDampRate" : 8,
+        "halationStrength" : 0.3,
+        "invLtmStrength" : 0.55,
+        "previewGrainCompGain" : 1.35,
+        "seriousThermal1Tap" : false,
+        "vignetteStrength" : 0.15
+      },
+      "diagnosticsEnabled" : true,
+      "label" : "M2Step3_LiveBrightAudit",
+      "selection" : {
+        "deviceID" : "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock" : true,
+        "formatIndex" : 59,
+        "fps" : 60,
+        "tier" : "B Mock 8-bit"
+      },
+      "seriousThermal1Tap" : false,
+      "thermalState" : "nominal",
+      "window" : {
+        "baselineSnapshot" : {
+          "attachmentValues" : {
+            "CVImageBufferColorPrimaries" : "ITU_R_709_2",
+            "CVImageBufferTransferFunction" : "ITU_R_709_2",
+            "CVImageBufferYCbCrMatrix" : "ITU_R_709_2",
+            "MetadataDictionary" : "{\n    AGC = 256;\n    BayerBinningFactor = 1;\n    ExposureTime = \"0.004698\";\n    Fnumber = \"1.779999971389771\";\n    LuxLevel = 4525;\n    NormalizedSNR = \"34.38116722194889\";\n    PortType = PortTypeBack;\n    QuadraBinningFactor = 2;\n    SNR = \"34.38116722194889\";\n    ScalingFactor = \"0.5\";\n    SensorID = 2307;\n    TemporalNoiseReductionBand0Strength = 255;\n    ispDGain = 334;\n    ispDGainRangeExpansionFactor = \"1.015625\";\n    sensorDGain = 256;\n}"
+          },
+          "captureDrops" : 35,
+          "checksumFrames" : 8043,
+          "counterSamplingSupported" : true,
+          "dropReasons" : {
+            "OutOfBuffers" : 35
+          },
+          "errors" : [
+
+          ],
+          "formatErrors" : 0,
+          "gpuErrors" : 0,
+          "histogramErrors" : 0,
+          "inFlightDrops" : 89,
+          "inFlightHighWaterMark" : 3,
+          "lastAudit" : {
+            "attachments" : "{\n    CVImageBufferColorPrimaries = \"ITU_R_709_2\";\n    CVImageBufferTransferFunction = \"ITU_R_709_2\";\n    CVImageBufferYCbCrMatrix = \"ITU_R_709_2\";\n    MetadataDictionary =     {\n        AGC = 256;\n        BayerBinningFactor = 1;\n        ExposureTime = \"0.004698\";\n        Fnumber = \"1.779999971389771\";\n        LuxLevel = 4525;\n        NormalizedSNR = \"34.38116722194889\";\n        PortType = PortTypeBack;\n        QuadraBinningFactor = 2;\n        SNR = \"34.38116722194889\";\n        ScalingFactor = \"0.5\";\n        SensorID = 2307;\n        TemporalNoiseReductionBand0Strength = 255;\n        ispDGain = 334;\n        ispDGainRangeExpansionFactor = \"1.015625\";\n        sensorDGain = 256;\n    };\n}",
+            "hasIOSurface" : "1",
+            "ioSurfaceAllocSize" : "12450304",
+            "ioSurfaceID" : "694",
+            "mapping" : "CVMetalTextureCache; no CPU lock\/copy",
+            "pixelFormat" : "875704438",
+            "planes" : "(\n        {\n        bytesPerRow = 3840;\n        height = 2160;\n        width = 3840;\n    },\n        {\n        bytesPerRow = 3840;\n        height = 1080;\n        width = 1920;\n    }\n)"
+          },
+          "lastGeneration" : 5,
+          "lastHistogram" : {
+            "frameSequenceId" : 8040,
+            "readbackMicroseconds" : 2.8750000637955964,
+            "slotIndex" : 0,
+            "totalPixels" : 8294400,
+            "yP50" : 0.6745098,
+            "yP95" : 0.8862745,
+            "yP99" : 1,
+            "yP999" : 1
+          },
+          "lastPass0MS" : 0.7782919925273619,
+          "lastPass1MS" : 2.3399999775328886,
+          "lastPass2MS" : 3.5415839659960846,
+          "lastTotalGpuMS" : 3.8036249998185667,
+          "mappingErrors" : 0,
+          "mockEncodeAudit" : {
+            "auditedFrames" : 0,
+            "lsbAlignmentViolations" : 0,
+            "nonZeroLumaFrames" : 0,
+            "rangeViolations" : 0,
+            "samplesChecked" : 0
+          },
+          "noDrawableDrops" : 0,
+          "pyramidAudit" : {
+            "auditedFrames" : 8043,
+            "infCount" : 0,
+            "maxHalation" : 2.5625,
+            "nanCount" : 0,
+            "negCount" : 0
+          },
+          "received" : 8136,
+          "rendered" : 8043,
+          "tearingErrors" : 0
+        },
+        "captureDrops" : 0,
+        "captureWindowSeconds" : 10.02073504166674,
+        "checksumFrames" : 588,
+        "completed" : 588,
+        "drainTailSeconds" : 1.4166671462589875e-06,
+        "endSnapshot" : {
+          "attachmentValues" : {
+            "CVImageBufferColorPrimaries" : "ITU_R_709_2",
+            "CVImageBufferTransferFunction" : "ITU_R_709_2",
+            "CVImageBufferYCbCrMatrix" : "ITU_R_709_2",
+            "MetadataDictionary" : "{\n    AGC = 256;\n    BayerBinningFactor = 1;\n    ExposureTime = \"0.004698\";\n    Fnumber = \"1.779999971389771\";\n    LuxLevel = 4525;\n    NormalizedSNR = \"34.38116722194889\";\n    PortType = PortTypeBack;\n    QuadraBinningFactor = 2;\n    SNR = \"34.38116722194889\";\n    ScalingFactor = \"0.5\";\n    SensorID = 2307;\n    TemporalNoiseReductionBand0Strength = 255;\n    ispDGain = 334;\n    ispDGainRangeExpansionFactor = \"1.015625\";\n    sensorDGain = 256;\n}"
+          },
+          "captureDrops" : 35,
+          "checksumFrames" : 8631,
+          "counterSamplingSupported" : true,
+          "dropReasons" : {
+            "OutOfBuffers" : 35
+          },
+          "errors" : [
+
+          ],
+          "formatErrors" : 0,
+          "gpuErrors" : 0,
+          "histogramErrors" : 0,
+          "inFlightDrops" : 102,
+          "inFlightHighWaterMark" : 3,
+          "lastAudit" : {
+            "attachments" : "{\n    CVImageBufferColorPrimaries = \"ITU_R_709_2\";\n    CVImageBufferTransferFunction = \"ITU_R_709_2\";\n    CVImageBufferYCbCrMatrix = \"ITU_R_709_2\";\n    MetadataDictionary =     {\n        AGC = 256;\n        BayerBinningFactor = 1;\n        ExposureTime = \"0.004698\";\n        Fnumber = \"1.779999971389771\";\n        LuxLevel = 4525;\n        NormalizedSNR = \"34.38116722194889\";\n        PortType = PortTypeBack;\n        QuadraBinningFactor = 2;\n        SNR = \"34.38116722194889\";\n        ScalingFactor = \"0.5\";\n        SensorID = 2307;\n        TemporalNoiseReductionBand0Strength = 255;\n        ispDGain = 334;\n        ispDGainRangeExpansionFactor = \"1.015625\";\n        sensorDGain = 256;\n    };\n}",
+            "hasIOSurface" : "1",
+            "ioSurfaceAllocSize" : "12450304",
+            "ioSurfaceID" : "694",
+            "mapping" : "CVMetalTextureCache; no CPU lock\/copy",
+            "pixelFormat" : "875704438",
+            "planes" : "(\n        {\n        bytesPerRow = 3840;\n        height = 2160;\n        width = 3840;\n    },\n        {\n        bytesPerRow = 3840;\n        height = 1080;\n        width = 1920;\n    }\n)"
+          },
+          "lastGeneration" : 5,
+          "lastHistogram" : {
+            "frameSequenceId" : 8628,
+            "readbackMicroseconds" : 9.999999747378752,
+            "slotIndex" : 0,
+            "totalPixels" : 8294400,
+            "yP50" : 0.27450982,
+            "yP95" : 0.85882354,
+            "yP99" : 0.88235295,
+            "yP999" : 0.9882353
+          },
+          "lastPass0MS" : 0.9611669953029269,
+          "lastPass1MS" : 2.2701669889060483,
+          "lastPass2MS" : 3.648666982169534,
+          "lastTotalGpuMS" : 3.8079583337093936,
+          "mappingErrors" : 0,
+          "mockEncodeAudit" : {
+            "auditedFrames" : 0,
+            "lsbAlignmentViolations" : 0,
+            "nonZeroLumaFrames" : 0,
+            "rangeViolations" : 0,
+            "samplesChecked" : 0
+          },
+          "noDrawableDrops" : 0,
+          "pyramidAudit" : {
+            "auditedFrames" : 8631,
+            "infCount" : 0,
+            "maxHalation" : 2.5625,
+            "nanCount" : 0,
+            "negCount" : 0
+          },
+          "received" : 8737,
+          "rendered" : 8631,
+          "tearingErrors" : 0
+        },
+        "endTimestamp" : "2026-12-05T05:36:55Z",
+        "formatErrors" : 0,
+        "gpuErrors" : 0,
+        "gpuTimings" : {
+          "counterSamplingSupported" : true,
+          "pass0MS" : {
+            "max" : 1.8215000004649784,
+            "mean" : 0.9820332965991546,
+            "p50" : 0.9636249978737818,
+            "p95" : 1.3155409931384698,
+            "p99" : 1.478499995787609,
+            "samples" : 588
+          },
+          "pass1MS" : {
+            "max" : 3.47691697671928,
+            "mean" : 2.3204511822695153,
+            "p50" : 2.2889169843060855,
+            "p95" : 2.3549169804551298,
+            "p99" : 3.41833398324109,
+            "samples" : 588
+          },
+          "pass2MS" : {
+            "max" : 4.88783396727207,
+            "mean" : 3.7188639772433882,
+            "p50" : 3.676791983958882,
+            "p95" : 4.0739159847334845,
+            "p99" : 4.569916976467056,
+            "samples" : 588
+          },
+          "totalGpuMS" : {
+            "max" : 4.887875000349595,
+            "mean" : 3.9285428713216732,
+            "p50" : 3.8952499999140855,
+            "p95" : 4.276249999747961,
+            "p99" : 4.713416667073034,
+            "samples" : 588
+          }
+        },
+        "inFlightDrops" : 13,
+        "lastHistogram" : {
+          "frameSequenceId" : 8628,
+          "readbackMicroseconds" : 9.999999747378752,
+          "slotIndex" : 0,
+          "totalPixels" : 8294400,
+          "yP50" : 0.27450982,
+          "yP95" : 0.85882354,
+          "yP99" : 0.88235295,
+          "yP999" : 0.9882353
+        },
+        "mappingErrors" : 0,
+        "mockEncodeAudit" : {
+          "auditedFrames" : 0,
+          "lsbAlignmentViolations" : 0,
+          "nonZeroLumaFrames" : 0,
+          "rangeViolations" : 0,
+          "samplesChecked" : 0
+        },
+        "noDrawableDrops" : 0,
+        "pyramidAudit" : {
+          "auditedFrames" : 588,
+          "infCount" : 0,
+          "maxHalation" : 0.4140625,
+          "nanCount" : 0,
+          "negCount" : 0
+        },
+        "startTimestamp" : "2026-12-05T05:36:45Z",
+        "submitted" : 588,
+        "tearingErrors" : 0,
+        "windowId" : 2
+      },
+      "workMode" : 0
+    }
+  ],
+  "liveTimingScope" : "Legacy live per-pass counter attribution is informational. The <0.45ms acceptance gate uses the isolated Pass0 command-buffer timings in synthetic.benchmarks.",
+  "passed" : false,
+  "schemaVersion" : 1,
+  "step" : 3,
+  "synthetic" : {
+    "benchmarks" : [
+      {
+        "gpuMS" : {
+          "max" : 0.9543749993099482,
+          "mean" : 0.380059722238002,
+          "p50" : 0.32804166676214663,
+          "p95" : 0.5999166669425904,
+          "p99" : 0.6872083331472822,
+          "samples" : 120
+        },
+        "histogramEnabled" : false,
+        "passed" : false,
+        "tier" : "S AppleLog"
+      },
+      {
+        "gpuMS" : {
+          "max" : 0.7612500003233436,
+          "mean" : 0.6722499999796128,
+          "p50" : 0.6695833335470525,
+          "p95" : 0.7402083328997833,
+          "p99" : 0.7528750002165907,
+          "samples" : 120
+        },
+        "histogramEnabled" : true,
+        "passed" : false,
+        "tier" : "S AppleLog"
+      },
+      {
+        "gpuMS" : {
+          "max" : 0.6088333338993834,
+          "mean" : 0.35995694444560894,
+          "p50" : 0.35508333348843735,
+          "p95" : 0.36358333272801246,
+          "p99" : 0.5602500004897593,
+          "samples" : 120
+        },
+        "histogramEnabled" : false,
+        "passed" : false,
+        "tier" : "A HLG"
+      },
+      {
+        "gpuMS" : {
+          "max" : 0.7216666663225624,
+          "mean" : 0.6973868055486795,
+          "p50" : 0.6981249998716521,
+          "p95" : 0.7120416667021345,
+          "p99" : 0.720500000170432,
+          "samples" : 120
+        },
+        "histogramEnabled" : true,
+        "passed" : false,
+        "tier" : "A HLG"
+      },
+      {
+        "gpuMS" : {
+          "max" : 0.5537500001082662,
+          "mean" : 0.2583208332907816,
+          "p50" : 0.24883333298930665,
+          "p95" : 0.26020833320217207,
+          "p99" : 0.5409583336586365,
+          "samples" : 120
+        },
+        "histogramEnabled" : false,
+        "passed" : false,
+        "tier" : "B Mock 8-bit"
+      },
+      {
+        "gpuMS" : {
+          "max" : 0.9573750003255554,
+          "mean" : 0.6070687499989921,
+          "p50" : 0.5941250001342269,
+          "p95" : 0.6376666669893893,
+          "p99" : 0.9443750004720641,
+          "samples" : 120
+        },
+        "histogramEnabled" : true,
+        "passed" : false,
+        "tier" : "B Mock 8-bit"
+      }
+    ],
+    "cases" : [
+      {
+        "audit" : {
+          "flatReferenceChecked" : true,
+          "flatReferencePassed" : true,
+          "maxHalation" : 0,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 0,
+        "histogram" : {
+          "frameSequenceId" : 0,
+          "readbackMicroseconds" : 17.625000509724487,
+          "slotIndex" : 0,
+          "totalPixels" : 8294400,
+          "yP50" : 0,
+          "yP95" : 0,
+          "yP99" : 0,
+          "yP999" : 0
+        },
+        "p99Error" : 0,
+        "passed" : true,
+        "pattern" : "superblack",
+        "tier" : "S AppleLog"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : true,
+          "flatReferencePassed" : true,
+          "maxHalation" : 4.625,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 1,
+        "histogram" : {
+          "frameSequenceId" : 1,
+          "readbackMicroseconds" : 19.625000277301297,
+          "slotIndex" : 1,
+          "totalPixels" : 8294400,
+          "yP50" : 1,
+          "yP95" : 1,
+          "yP99" : 1,
+          "yP999" : 1
+        },
+        "p99Error" : 0,
+        "passed" : true,
+        "pattern" : "superwhite",
+        "tier" : "S AppleLog"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : true,
+          "flatReferencePassed" : true,
+          "maxHalation" : 0,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 0.4885845,
+        "histogram" : {
+          "frameSequenceId" : 268,
+          "readbackMicroseconds" : 2.249999852210749,
+          "slotIndex" : 2,
+          "totalPixels" : 8294400,
+          "yP50" : 0.49019608,
+          "yP95" : 0.49019608,
+          "yP99" : 0.49019608,
+          "yP999" : 0.49019608
+        },
+        "p99Error" : 0.0016115904,
+        "passed" : true,
+        "pattern" : "middleGray18",
+        "tier" : "S AppleLog"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : false,
+          "flatReferencePassed" : true,
+          "maxHalation" : 4.625,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 0.989726,
+        "histogram" : {
+          "frameSequenceId" : 269,
+          "readbackMicroseconds" : 5.750000127591193,
+          "slotIndex" : 0,
+          "totalPixels" : 8294400,
+          "yP50" : 0.5019608,
+          "yP95" : 0.9490196,
+          "yP99" : 0.9882353,
+          "yP999" : 1
+        },
+        "p99Error" : 0.0014907122,
+        "passed" : true,
+        "pattern" : "legalRamp",
+        "tier" : "S AppleLog"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : false,
+          "flatReferencePassed" : true,
+          "maxHalation" : 0,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 1,
+        "histogram" : {
+          "frameSequenceId" : 270,
+          "readbackMicroseconds" : 16.50000012887176,
+          "slotIndex" : 1,
+          "totalPixels" : 8294400,
+          "yP50" : 0,
+          "yP95" : 0,
+          "yP99" : 1,
+          "yP999" : 1
+        },
+        "p99Error" : 0,
+        "passed" : true,
+        "pattern" : "interstitialHighlights",
+        "tier" : "S AppleLog"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : true,
+          "flatReferencePassed" : true,
+          "maxHalation" : 0,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 0,
+        "histogram" : {
+          "frameSequenceId" : 271,
+          "readbackMicroseconds" : 15.666666513425298,
+          "slotIndex" : 0,
+          "totalPixels" : 8294400,
+          "yP50" : 0,
+          "yP95" : 0,
+          "yP99" : 0,
+          "yP999" : 0
+        },
+        "p99Error" : 0,
+        "passed" : true,
+        "pattern" : "superblack",
+        "tier" : "A HLG"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : true,
+          "flatReferencePassed" : true,
+          "maxHalation" : 2.125,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 1,
+        "histogram" : {
+          "frameSequenceId" : 272,
+          "readbackMicroseconds" : 1.5833338693482801,
+          "slotIndex" : 1,
+          "totalPixels" : 8294400,
+          "yP50" : 1,
+          "yP95" : 1,
+          "yP99" : 1,
+          "yP999" : 1
+        },
+        "p99Error" : 0,
+        "passed" : true,
+        "pattern" : "superwhite",
+        "tier" : "A HLG"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : true,
+          "flatReferencePassed" : true,
+          "maxHalation" : 0,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 0.37785387,
+        "histogram" : {
+          "frameSequenceId" : 539,
+          "readbackMicroseconds" : 1.5416662790812552,
+          "slotIndex" : 2,
+          "totalPixels" : 8294400,
+          "yP50" : 0.3764706,
+          "yP95" : 0.3764706,
+          "yP99" : 0.3764706,
+          "yP999" : 0.3764706
+        },
+        "p99Error" : 0.0013832748,
+        "passed" : true,
+        "pattern" : "middleGray18",
+        "tier" : "A HLG"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : false,
+          "flatReferencePassed" : true,
+          "maxHalation" : 2.125,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 0.989726,
+        "histogram" : {
+          "frameSequenceId" : 540,
+          "readbackMicroseconds" : 4.999999873689376,
+          "slotIndex" : 0,
+          "totalPixels" : 8294400,
+          "yP50" : 0.5019608,
+          "yP95" : 0.9490196,
+          "yP99" : 0.9882353,
+          "yP999" : 1
+        },
+        "p99Error" : 0.0014907122,
+        "passed" : true,
+        "pattern" : "legalRamp",
+        "tier" : "A HLG"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : false,
+          "flatReferencePassed" : true,
+          "maxHalation" : 0,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 1,
+        "histogram" : {
+          "frameSequenceId" : 541,
+          "readbackMicroseconds" : 1.2500004231696948,
+          "slotIndex" : 1,
+          "totalPixels" : 8294400,
+          "yP50" : 0,
+          "yP95" : 0,
+          "yP99" : 1,
+          "yP999" : 1
+        },
+        "p99Error" : 0,
+        "passed" : true,
+        "pattern" : "interstitialHighlights",
+        "tier" : "A HLG"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : true,
+          "flatReferencePassed" : true,
+          "maxHalation" : 0,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 0,
+        "histogram" : {
+          "frameSequenceId" : 542,
+          "readbackMicroseconds" : 4.708333108283114,
+          "slotIndex" : 0,
+          "totalPixels" : 8294400,
+          "yP50" : 0,
+          "yP95" : 0,
+          "yP99" : 0,
+          "yP999" : 0
+        },
+        "p99Error" : 0,
+        "passed" : true,
+        "pattern" : "superblack",
+        "tier" : "B Mock 8-bit"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : true,
+          "flatReferencePassed" : true,
+          "maxHalation" : 0.4140625,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 1,
+        "histogram" : {
+          "frameSequenceId" : 543,
+          "readbackMicroseconds" : 14.708333765156567,
+          "slotIndex" : 1,
+          "totalPixels" : 8294400,
+          "yP50" : 1,
+          "yP95" : 1,
+          "yP99" : 1,
+          "yP999" : 1
+        },
+        "p99Error" : 0,
+        "passed" : true,
+        "pattern" : "superwhite",
+        "tier" : "B Mock 8-bit"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : true,
+          "flatReferencePassed" : true,
+          "maxHalation" : 0,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 0.41095892,
+        "histogram" : {
+          "frameSequenceId" : 810,
+          "readbackMicroseconds" : 16.2083333634655,
+          "slotIndex" : 2,
+          "totalPixels" : 8294400,
+          "yP50" : 0.4117647,
+          "yP95" : 0.4117647,
+          "yP99" : 0.4117647,
+          "yP999" : 0.4117647
+        },
+        "p99Error" : 0.0008057952,
+        "passed" : true,
+        "pattern" : "middleGray18",
+        "tier" : "B Mock 8-bit"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : false,
+          "flatReferencePassed" : true,
+          "maxHalation" : 0.4140625,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 0.99086756,
+        "histogram" : {
+          "frameSequenceId" : 811,
+          "readbackMicroseconds" : 4.041667125420645,
+          "slotIndex" : 0,
+          "totalPixels" : 8294400,
+          "yP50" : 0.49803922,
+          "yP95" : 0.9490196,
+          "yP99" : 0.99215686,
+          "yP999" : 1
+        },
+        "p99Error" : 0.0012893081,
+        "passed" : true,
+        "pattern" : "legalRamp",
+        "tier" : "B Mock 8-bit"
+      },
+      {
+        "audit" : {
+          "flatReferenceChecked" : false,
+          "flatReferencePassed" : true,
+          "maxHalation" : 0,
+          "nonFinite" : 0,
+          "rangeViolations" : 0,
+          "scalarSamples" : 878400
+        },
+        "binsMatchFullResolutionCPU" : true,
+        "fullResolutionReferenceP99" : 1,
+        "histogram" : {
+          "frameSequenceId" : 812,
+          "readbackMicroseconds" : 5.791666808363516,
+          "slotIndex" : 1,
+          "totalPixels" : 8294400,
+          "yP50" : 0,
+          "yP95" : 0,
+          "yP99" : 1,
+          "yP999" : 1
+        },
+        "p99Error" : 0,
+        "passed" : true,
+        "pattern" : "interstitialHighlights",
+        "tier" : "B Mock 8-bit"
+      }
+    ],
+    "correctnessPassed" : true,
+    "deviceName" : "Apple A19 Pro GPU",
+    "histogramThreadgroupBytes" : [
+      1024,
+      1024,
+      1024
+    ],
+    "nonHistogramBufferUntouched" : true,
+    "performancePassed" : false,
+    "plainFreshFramesPassed" : true,
+    "plainThreadgroupBytes" : [
+      0,
+      0,
+      0
+    ],
+    "referenceMethod" : "All 8,294,400 source pixels, independent CPU raw-code CDF and 256-bin histogram. Includes superblack\/white, 18% gray, legal ramp and >1% highlights between the old decimated sampling centers. P99 error must be <0.005.",
+    "timingMethod" : "MTLCommandBuffer.gpuEndTime-gpuStartTime; isolated histogram-clear + Pass0A\/B\/C command buffer; readback\/CPU reference excluded. 12 warmups, then 120 samples per tier and histogram specialization. Uniform-white UHD input. Strict maximum <0.45ms, no outlier trimming. Not a Metal System Trace or live-camera-load certification."
+  },
+  "timestamp" : "2026-12-05T05:36:55Z"
+}

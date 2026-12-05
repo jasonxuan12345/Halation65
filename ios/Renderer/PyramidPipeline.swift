@@ -6,11 +6,14 @@ final class PyramidPipeline {
     private let b: MTLComputePipelineState
     private let c: MTLComputePipelineState
     let resources: MicroPyramidResources
+    let strategy: PyramidHistogramStrategy
     var plainThreadgroupBytes: [Int] { stride(from: 0, to: 6, by: 2).map { a[$0].staticThreadgroupMemoryLength } }
     var histogramThreadgroupBytes: [Int] { stride(from: 1, to: 6, by: 2).map { a[$0].staticThreadgroupMemoryLength } }
 
-    init(device: MTLDevice, library: MTLLibrary, resources: MicroPyramidResources) throws {
+    init(device: MTLDevice, library: MTLLibrary, resources: MicroPyramidResources,
+         strategy: PyramidHistogramStrategy = .baseline) throws {
         self.resources = resources
+        self.strategy = strategy
         var pipelines: [MTLComputePipelineState] = []
         for mode in UInt32(0)...2 {
             for histogram in [false, true] {
@@ -18,7 +21,11 @@ final class PyramidPipeline {
                 var modeValue = mode, flag = histogram
                 values.setConstantValue(&modeValue, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
                 values.setConstantValue(&flag, type: .bool, index: Int(kFC_EnableHistogram.rawValue))
-                let name = histogram ? "pass0APyramidAndHist" : "pass0APyramid"
+                if histogram {
+                    var strategyValue = strategy.rawValue
+                    values.setConstantValue(&strategyValue, type: .uint, index: Int(kFC_HistogramStrategy.rawValue))
+                }
+                let name = histogram ? (strategy == .bankedRunLength ? "pass0APyramidAndHistBanked" : "pass0APyramidAndHist") : "pass0APyramid"
                 let function = try library.makeFunction(name: name, constantValues: values)
                 let pso = try device.makeComputePipelineState(function: function)
                 guard pso.maxTotalThreadsPerThreadgroup >= 256,
@@ -35,11 +42,19 @@ final class PyramidPipeline {
 
     func encode(command: MTLCommandBuffer, luma: MTLTexture, uniforms: inout FrameUniforms,
                 mode: Int, histogram: Bool, slot: Int,
-                counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0) throws {
+                counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0,
+                diagnosticCounters: MTLCounterSampleBuffer? = nil) throws {
         precondition((0..<3).contains(mode) && (0..<3).contains(slot))
         precondition(luma.width == 3840 && luma.height == 2160)
         if histogram {
-            guard let clear = command.makeBlitCommandEncoder() else { throw Self.failure("直方图清零编码失败") }
+            let descriptor = MTLBlitPassDescriptor()
+            if let diagnosticCounters {
+                let attachment = descriptor.sampleBufferAttachments[0]!
+                attachment.sampleBuffer = diagnosticCounters
+                attachment.startOfEncoderSampleIndex = 0
+                attachment.endOfEncoderSampleIndex = 1
+            }
+            guard let clear = command.makeBlitCommandEncoder(descriptor: descriptor) else { throw Self.failure("直方图清零编码失败") }
             clear.fill(buffer: resources.histRingBuffers[slot], range: 0..<1024, value: 0)
             clear.endEncoding()
         }
@@ -51,6 +66,12 @@ final class PyramidPipeline {
                 attachment.sampleBuffer = counters
                 attachment.startOfEncoderSampleIndex = stage == 0 ? counterBase : MTLCounterDontSample
                 attachment.endOfEncoderSampleIndex = stage == 2 ? counterBase + 1 : MTLCounterDontSample
+            }
+            if let diagnosticCounters {
+                let attachment = descriptor.sampleBufferAttachments[0]!
+                attachment.sampleBuffer = diagnosticCounters
+                attachment.startOfEncoderSampleIndex = 2 + stage * 2
+                attachment.endOfEncoderSampleIndex = 3 + stage * 2
             }
             guard let encoder = command.makeComputeCommandEncoder(descriptor: descriptor) else { throw Self.failure("Pass0 编码失败") }
             encoder.label = ["Pass0A", "Pass0B", "Pass0C"][stage]

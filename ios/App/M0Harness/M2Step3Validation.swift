@@ -1,6 +1,7 @@
 import Metal
 import QuartzCore
 import UIKit
+import CryptoKit
 
 // Test waits/readbacks run on a worker with capture paused. Production Pass 0
 // uses the exact same encoder asynchronously, without these diagnostic copies.
@@ -12,21 +13,32 @@ final class M2Step3Validation: @unchecked Sendable {
         var maxHalation: Float = 0
         var flatReferenceChecked = false
         var flatReferencePassed = true
+        var outputSHA256: [String] = []
     }
     struct CaseResult: Codable {
         let tier: String
+        let strategy: String
         let pattern: String
         let histogram: HistogramSnapshot
         let binsMatchFullResolutionCPU: Bool
         let fullResolutionReferenceP99: Float
         let p99Error: Float
         let audit: Audit
+        let gpuBins: [UInt32]
+        let cpuBins: [UInt32]
+        let pyramidMatchesBaseline: Bool
         let passed: Bool
     }
     struct Benchmark: Codable {
         let tier: String
+        let strategy: String
+        let pattern: String
         let histogramEnabled: Bool
         let gpuMS: TimingDistribution
+        let rawGpuMS: [Double]
+        let thermalBefore: String
+        let thermalAfter: String
+        let executionOrder: Int
         let passed: Bool
     }
     struct Result: Encodable {
@@ -39,8 +51,46 @@ final class M2Step3Validation: @unchecked Sendable {
         let benchmarks: [Benchmark]
         let correctnessPassed: Bool
         let performancePassed: Bool
-        let timingMethod = "MTLCommandBuffer.gpuEndTime-gpuStartTime; isolated histogram-clear + Pass0A/B/C command buffer; readback/CPU reference excluded. 12 warmups, then 120 samples per tier and histogram specialization. Uniform-white UHD input. Strict maximum <0.45ms, no outlier trimming. Not a Metal System Trace or live-camera-load certification."
+        let diagnostics: Diagnostics
+        let timingMethod = "MTLCommandBuffer.gpuEndTime-gpuStartTime; isolated histogram-clear + Pass0A/B/C; readback/CPU reference excluded. 12 warmups + 120 uninstrumented samples, rotating interleaved controls/candidates. Top-level benchmarks retain baseline uniform-white six-group acceptance only. Strict maximum <0.45ms, no trimming. Not a System Trace or live-load certification."
         let referenceMethod = "All 8,294,400 source pixels, independent CPU raw-code CDF and 256-bin histogram. Includes superblack/white, 18% gray, legal ramp and >1% highlights between the old decimated sampling centers. P99 error must be <0.005."
+    }
+    struct PipelineInfo: Codable {
+        let strategy: String
+        let plainThreadgroupBytes: [Int]
+        let histogramThreadgroupBytes: [Int]
+    }
+    struct StageProfile: Codable {
+        let tier: String
+        let strategy: String
+        let pattern: String
+        let histogramEnabled: Bool
+        var status = "UNAVAILABLE"
+        var error: String?
+        var thermalBefore = ""
+        var thermalAfter = ""
+        var cpuStart: UInt64 = 0
+        var cpuEnd: UInt64 = 0
+        var gpuStart: UInt64 = 0
+        var gpuEnd: UInt64 = 0
+        var millisecondsPerGpuTick: Double?
+        var rawTicks: [[UInt64]] = []
+        var profiledCommandBufferMS: [Double] = []
+        var stageMS: [String: [Double]] = [:]
+        var rejectedSamples = 0
+    }
+    struct Diagnostics: Encodable {
+        let pipelines: [PipelineInfo]
+        let cases: [CaseResult]
+        let benchmarks: [Benchmark]
+        let stageProfiles: [StageProfile]
+        let correctnessPassed: Bool
+        let collectionComplete: Bool
+        let thermalBefore: String
+        let thermalAfter: String
+        let lowPowerMode: Bool
+        let sampleSchedule = "For each tier/input: jobs=[baseline plain, baseline hist, runLength hist, bankedRunLength4 hist, cooperative hist, cooperativeRunLength hist]. Each warmup/sample round r executes job (r+offset)%6 for offset 0..<6; rawGpuMS[r] preserves that round. Stage profiles follow uninstrumented measurements."
+        let scope = "Five strategies, S/A/B, six correctness patterns; white/ramp/noise performance. Live remains baseline. Each benchmark has 12 warmups + 120 uninstrumented samples; candidates are interleaved with rotating order. Separate 24-sample stage profiles use paired device CPU/GPU clock calibration, never the old live calibration, and never decide the <0.45ms gate. Counter sampling overhead remains in profiles. No automatic candidate promotion or System Trace certification."
     }
     private struct Input {
         let texture: MTLTexture
@@ -52,6 +102,8 @@ final class M2Step3Validation: @unchecked Sendable {
     private let commands: MTLCommandQueue
     private let resources: MicroPyramidResources
     private let pipeline: PyramidPipeline
+    private let pipelines: [PyramidPipeline]
+    private let stageCounters: MTLCounterSampleBuffer?
     private let readbacks: [MTLBuffer]
     private var sequence: UInt32 = 0
 
@@ -60,7 +112,17 @@ final class M2Step3Validation: @unchecked Sendable {
         self.device = device; self.commands = commands
         let resources = try MicroPyramidResources(device: device)
         self.resources = resources
-        pipeline = try PyramidPipeline(device: device, library: library, resources: resources)
+        let pipelines = try PyramidHistogramStrategy.allCases.map {
+            try PyramidPipeline(device: device, library: library, resources: resources, strategy: $0)
+        }
+        self.pipelines = pipelines
+        pipeline = pipelines[0]
+        if device.supportsCounterSampling(.atStageBoundary),
+           let set = device.counterSets?.first(where: { $0.name == MTLCommonCounterSet.timestamp.rawValue }) {
+            let descriptor = MTLCounterSampleBufferDescriptor()
+            descriptor.counterSet = set; descriptor.storageMode = .shared; descriptor.sampleCount = 8
+            stageCounters = try? device.makeCounterSampleBuffer(descriptor: descriptor)
+        } else { stageCounters = nil }
         readbacks = try [2560 * 360, 1280 * 180, 512 * 90].map { length in
             guard let buffer = device.makeBuffer(length: length, options: .storageModeShared) else { throw Self.failure("金字塔读回缓冲分配失败") }
             return buffer
@@ -68,65 +130,181 @@ final class M2Step3Validation: @unchecked Sendable {
     }
 
     func run() throws -> Result {
-        var cases: [CaseResult] = [], benchmarks: [Benchmark] = []
-        var untouched = true
-        var freshPlain = true
+        let thermalStart = Self.thermal()
+        let lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        var allCases: [CaseResult] = [], benchmarks: [Benchmark] = [], profiles: [StageProfile] = []
+        var untouched = true, freshPlain = true
+        let patterns = ["superblack", "superwhite", "middleGray18", "legalRamp", "interstitialHighlights", "noise"]
         for tier in [CaptureTier.s, .a, .b] {
-            for (index, name) in ["superblack", "superwhite", "middleGray18", "legalRamp", "interstitialHighlights"].enumerated() {
+            for (index, name) in patterns.enumerated() {
+                // Build one independent full-UHD reference, reused by every candidate.
                 let input = try makeInput(tier: tier, pattern: name)
                 let slot = index % 3
-                _ = try execute(input: input.texture, tier: tier, histogram: true, slot: slot)
-                let histogram = resources.readHistogram(slot: slot, frameSequenceId: sequence - 1)
-                let pointer = resources.histRingBuffers[slot].contents().bindMemory(to: UInt32.self, capacity: 256)
-                let binsMatch = input.bins.withUnsafeBufferPointer { expected in
-                    (0..<256).allSatisfy { pointer[$0] == expected[$0] }
+                var baselineHashes: [String] = []
+                for candidate in pipelines {
+                    _ = try execute(input: input.texture, tier: tier, histogram: true, slot: slot, candidate: candidate)
+                    let histogram = resources.readHistogram(slot: slot, frameSequenceId: sequence - 1)
+                    let pointer = resources.histRingBuffers[slot].contents().bindMemory(to: UInt32.self, capacity: 256)
+                    let actualBins = Array(UnsafeBufferPointer(start: pointer, count: 256))
+                    let binsMatch = actualBins == input.bins
+                    let error = abs(histogram.yP99 - input.p99)
+                    let audit = try readAndAudit(flat: input.flat)
+                    if candidate.strategy == .baseline { baselineHashes = audit.outputSHA256 }
+                    let matches = audit.outputSHA256 == baselineHashes
+                    allCases.append(CaseResult(tier: tier.rawValue, strategy: candidate.strategy.label,
+                        pattern: name, histogram: histogram, binsMatchFullResolutionCPU: binsMatch,
+                        fullResolutionReferenceP99: input.p99, p99Error: error, audit: audit,
+                        gpuBins: actualBins, cpuBins: input.bins, pyramidMatchesBaseline: matches,
+                        passed: binsMatch && histogram.totalPixels == 8_294_400 && error < 0.005 &&
+                            audit.nonFinite == 0 && audit.rangeViolations == 0 && audit.flatReferencePassed && matches))
                 }
-                let error = abs(histogram.yP99 - input.p99)
-                let audit = try readAndAudit(flat: input.flat)
-                cases.append(CaseResult(tier: tier.rawValue, pattern: name, histogram: histogram,
-                    binsMatchFullResolutionCPU: binsMatch, fullResolutionReferenceP99: input.p99,
-                    p99Error: error, audit: audit,
-                    passed: binsMatch && histogram.totalPixels == 8_294_400 && error < 0.005 &&
-                        audit.nonFinite == 0 && audit.rangeViolations == 0 && audit.flatReferencePassed))
                 if name == "superwhite" {
-                    for histogramEnabled in [false, true] {
-                        for _ in 0..<12 { _ = try execute(input: input.texture, tier: tier, histogram: histogramEnabled, slot: slot) }
-                        var times: [Double] = []
-                        for _ in 0..<120 { times.append(try execute(input: input.texture, tier: tier, histogram: histogramEnabled, slot: slot)) }
-                        let distribution = TimingDistribution(times)
-                        benchmarks.append(Benchmark(tier: tier.rawValue, histogramEnabled: histogramEnabled,
-                            gpuMS: distribution, passed: times.allSatisfy { $0 > 0 && $0 < 0.45 }))
-                    }
-                    memset(resources.histRingBuffers[slot].contents(), 0xA5, 1024)
+                    let pointer = resources.histRingBuffers[slot].contents().bindMemory(to: UInt32.self, capacity: 256)
+                    memset(pointer, 0xA5, 1024)
                     _ = try execute(input: input.texture, tier: tier, histogram: false, slot: slot)
                     untouched = untouched && (0..<256).allSatisfy { pointer[$0] == 0xA5A5A5A5 }
-                    // White -> black on the plain PSO catches a no-op/stale
-                    // pyramid even when histogram frames remain correct.
                     let black = try makeInput(tier: tier, pattern: "superblack")
                     _ = try execute(input: black.texture, tier: tier, histogram: false, slot: slot)
                     let fresh = try readAndAudit(flat: black.flat)
                     freshPlain = freshPlain && fresh.flatReferencePassed && fresh.nonFinite == 0 && fresh.rangeViolations == 0
                 }
+                if ["superwhite", "legalRamp", "noise"].contains(name) {
+                    // One shared plain control + five histogram candidates. Rotate
+                    // execution order each sample to reduce fixed-order clock bias.
+                    let jobs = [(pipeline, false)] + pipelines.map { ($0, true) }
+                    var samples = Array(repeating: [Double](), count: jobs.count)
+                    for round in 0..<12 {
+                        for offset in jobs.indices {
+                            let j = (round + offset) % jobs.count
+                            _ = try execute(input: input.texture, tier: tier, histogram: jobs[j].1, slot: slot, candidate: jobs[j].0)
+                        }
+                    }
+                    let thermalBefore = Self.thermal()
+                    let firstOrder = benchmarks.count
+                    for round in 0..<120 {
+                        for offset in jobs.indices {
+                            let j = (round + offset) % jobs.count
+                            samples[j].append(try execute(input: input.texture, tier: tier, histogram: jobs[j].1,
+                                slot: slot, candidate: jobs[j].0))
+                        }
+                    }
+                    let thermalAfter = Self.thermal()
+                    for j in jobs.indices {
+                        benchmarks.append(Benchmark(tier: tier.rawValue, strategy: jobs[j].0.strategy.label,
+                            pattern: name, histogramEnabled: jobs[j].1, gpuMS: TimingDistribution(samples[j]),
+                            rawGpuMS: samples[j], thermalBefore: thermalBefore, thermalAfter: thermalAfter,
+                            executionOrder: firstOrder + j, passed: PyramidDiagnosticMath.passes(samples[j])))
+                    }
+                    // Instrumentation is deliberately after all uninstrumented
+                    // controls for this input. Keep raw ticks and calibrated gaps.
+                    for job in jobs {
+                        profiles.append(profile(input: input.texture, tier: tier, pattern: name,
+                            histogram: job.1, slot: slot, candidate: job.0))
+                    }
+                }
             }
         }
+        let cases = allCases.filter { $0.strategy == "baseline" && $0.pattern != "noise" }
+        let baselineBenchmarks = benchmarks.filter { $0.strategy == "baseline" && $0.pattern == "superwhite" }
+        let correct = untouched && freshPlain && cases.count == 15 && cases.allSatisfy(\.passed) && pipeline.plainThreadgroupBytes.allSatisfy { $0 == 0 }
+        let diagnosticCorrect = allCases.count == 90 && allCases.allSatisfy(\.passed) && untouched && freshPlain &&
+            pipelines.allSatisfy { $0.plainThreadgroupBytes.allSatisfy { $0 == 0 } }
+        let diagnostics = Diagnostics(pipelines: pipelines.map {
+            PipelineInfo(strategy: $0.strategy.label, plainThreadgroupBytes: $0.plainThreadgroupBytes,
+                         histogramThreadgroupBytes: $0.histogramThreadgroupBytes)
+        }, cases: allCases, benchmarks: benchmarks, stageProfiles: profiles,
+            correctnessPassed: diagnosticCorrect,
+            collectionComplete: allCases.count == 90 && benchmarks.count == 54 && profiles.count == 54 &&
+                profiles.allSatisfy { $0.status == "OK" },
+            thermalBefore: thermalStart, thermalAfter: Self.thermal(), lowPowerMode: lowPowerMode)
         return Result(deviceName: device.name, plainThreadgroupBytes: pipeline.plainThreadgroupBytes,
-            histogramThreadgroupBytes: pipeline.histogramThreadgroupBytes,
-            nonHistogramBufferUntouched: untouched, plainFreshFramesPassed: freshPlain, cases: cases, benchmarks: benchmarks,
-            correctnessPassed: untouched && freshPlain && cases.count == 15 && cases.allSatisfy(\.passed) && pipeline.plainThreadgroupBytes.allSatisfy { $0 == 0 },
-            performancePassed: benchmarks.count == 6 && benchmarks.allSatisfy(\.passed))
+            histogramThreadgroupBytes: pipeline.histogramThreadgroupBytes, nonHistogramBufferUntouched: untouched,
+            plainFreshFramesPassed: freshPlain, cases: cases, benchmarks: baselineBenchmarks,
+            correctnessPassed: correct, performancePassed: baselineBenchmarks.count == 6 && baselineBenchmarks.allSatisfy(\.passed),
+            diagnostics: diagnostics)
     }
 
-    private func execute(input: MTLTexture, tier: CaptureTier, histogram: Bool, slot: Int) throws -> Double {
+    private static func thermal() -> String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return "nominal"
+        case .fair: return "fair"
+        case .serious: return "serious"
+        case .critical: return "critical"
+        @unknown default: return "unknown"
+        }
+    }
+
+    private func execute(input: MTLTexture, tier: CaptureTier, histogram: Bool, slot: Int,
+                         candidate: PyramidPipeline? = nil, counters: MTLCounterSampleBuffer? = nil) throws -> Double {
         guard let command = commands.makeCommandBuffer() else { throw Self.failure("Pass0 命令创建失败") }
         var uniforms = FrameUniforms()
         uniforms.invSource4KSize = SIMD2<Float>(1.0 / 3840, 1.0 / 2160)
         uniforms.histRingSlotIndex = UInt32(slot); uniforms.frameSequenceId = sequence
         sequence &+= 1
-        try pipeline.encode(command: command, luma: input, uniforms: &uniforms,
-            mode: tier.idtMode, histogram: histogram, slot: slot)
+        try (candidate ?? pipeline).encode(command: command, luma: input, uniforms: &uniforms,
+            mode: tier.idtMode, histogram: histogram, slot: slot, diagnosticCounters: counters)
         command.commit(); command.waitUntilCompleted()
         guard command.status == .completed else { throw Self.failure(command.error?.localizedDescription ?? "Pass0 GPU 错误") }
-        return (command.gpuEndTime - command.gpuStartTime) * 1000
+        let elapsed = (command.gpuEndTime - command.gpuStartTime) * 1000
+        guard elapsed.isFinite && elapsed > 0 else { throw Self.failure("Pass0 GPU 时间戳无效") }
+        return elapsed
+    }
+
+    private func profile(input: MTLTexture, tier: CaptureTier, pattern: String, histogram: Bool,
+                         slot: Int, candidate: PyramidPipeline) -> StageProfile {
+        var result = StageProfile(tier: tier.rawValue, strategy: candidate.strategy.label,
+                                  pattern: pattern, histogramEnabled: histogram)
+        guard let counters = stageCounters else {
+            result.error = "Stage-boundary timestamp counter unavailable; no fabricated stage times."
+            return result
+        }
+        result.thermalBefore = Self.thermal()
+        let start = device.sampleTimestamps()
+        result.cpuStart = start.cpu; result.gpuStart = start.gpu
+        do {
+            for _ in 0..<24 {
+                result.profiledCommandBufferMS.append(try execute(input: input, tier: tier, histogram: histogram,
+                    slot: slot, candidate: candidate, counters: counters))
+                let range = histogram ? 0..<8 : 2..<8
+                let data = try counters.resolveCounterRange(range)
+                let ticks = data.withUnsafeBytes { $0.bindMemory(to: MTLCounterResultTimestamp.self).map { $0.timestamp } }
+                guard ticks.count == range.count else { throw Self.failure("阶段时间戳读回长度异常") }
+                result.rawTicks.append(histogram ? ticks : [0, 0] + ticks)
+            }
+            let end = device.sampleTimestamps()
+            result.cpuEnd = end.cpu; result.gpuEnd = end.gpu
+            guard let scale = PyramidDiagnosticMath.millisecondsPerTick(cpuStart: start.cpu, cpuEnd: end.cpu,
+                gpuStart: start.gpu, gpuEnd: end.gpu) else { throw Self.failure("阶段时间戳校准无效") }
+            result.millisecondsPerGpuTick = scale
+            let names = ["clear", "A", "B", "C"]
+            for (index, ticks) in result.rawTicks.enumerated() {
+                let active = Array(ticks[(histogram ? 0 : 2)..<8])
+                guard active.allSatisfy({ $0 > 0 && $0 != MTLCounterErrorValue }),
+                      zip(active, active.dropFirst()).allSatisfy({ $0 <= $1 }) else {
+                    result.rejectedSamples += 1; continue
+                }
+                var sum = 0.0
+                for stage in (histogram ? 0 : 1)..<4 {
+                    let ms = Double(ticks[stage * 2 + 1] - ticks[stage * 2]) * scale
+                    sum += ms
+                    result.stageMS[names[stage], default: []].append(ms)
+                    if stage < 3 {
+                        let gap = Double(ticks[(stage + 1) * 2] - ticks[stage * 2 + 1]) * scale
+                        result.stageMS[names[stage] + "To" + names[stage + 1], default: []].append(gap)
+                    }
+                }
+                let span = Double(active.last! - active.first!) * scale
+                result.stageMS["counterSpan", default: []].append(span)
+                result.stageMS["commandMinusStages", default: []].append(result.profiledCommandBufferMS[index] - sum)
+                // Retain suspect data, but don't label impossible calibration OK.
+                if span > result.profiledCommandBufferMS[index] * 1.25 + 0.02 { result.rejectedSamples += 1 }
+            }
+            result.status = result.rejectedSamples == 0 ? "OK" : "INVALID_SAMPLES_RETAINED"
+        } catch {
+            result.status = "ERROR"; result.error = error.localizedDescription
+        }
+        result.thermalAfter = Self.thermal()
+        return result
     }
 
     private func makeInput(tier: CaptureTier, pattern: String) throws -> Input {
@@ -149,6 +327,12 @@ final class M2Step3Validation: @unchecked Sendable {
                 case "superwhite": code = maximum
                 case "middleGray18": code = middle
                 case "legalRamp": code = black + Int((Double(x) / Double(width - 1) * Double(range)).rounded())
+                case "noise":
+                    var hash = UInt32(y * width + x) &+ 0x9E3779B9
+                    hash = (hash ^ (hash >> 16)) &* 0x7FEB352D
+                    hash = (hash ^ (hash >> 15)) &* 0x846CA68B
+                    hash ^= hash >> 16
+                    code = Int(hash % UInt32(maximum + 1))
                 default: code = (x % 6 == 0 && y % 6 == 0) ? maximum : 0
                 }
                 codeCounts[code] += 1
@@ -209,8 +393,10 @@ final class M2Step3Validation: @unchecked Sendable {
             return Float(bitPattern: ((e + 112) << 23) | (m << (23 - mantissa)))
         }
         for i in 0..<3 {
+            var digest = SHA256()
             for y in 0..<textures[i].height {
                 let row = readbacks[i].contents().advanced(by: y * strides[i])
+                digest.update(data: Data(bytes: row, count: textures[i].width * (i == 2 ? 2 : 4)))
                 for x in 0..<textures[i].width {
                     let values: [Float]
                     if i == 2 { values = [Float(Float16(bitPattern: row.assumingMemoryBound(to: UInt16.self)[x]))] }
@@ -231,6 +417,7 @@ final class M2Step3Validation: @unchecked Sendable {
                     }
                 }
             }
+            audit.outputSHA256.append(digest.finalize().map { String(format: "%02x", $0) }.joined())
         }
         return audit
     }
@@ -241,7 +428,7 @@ final class M2Step3Validation: @unchecked Sendable {
 }
 
 struct M2Step3Report: Encodable {
-    let schemaVersion = 1
+    let schemaVersion = 2
     let step = 3
     let timestamp = Date()
     let gitCommit: String
@@ -274,14 +461,14 @@ extension M0Batch1Model {
         let previousIdle = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = true
         defer { UIApplication.shared.isIdleTimerDisabled = previousIdle; busy = false }
-        status = "Step 3：全 4K 直方图参考、金字塔全像素读回与独立 GPU 基准…"
+        status = "Step 3 全套定位：五种实现 / 90 项精度 / 54 组耗时 / 分阶段采样…"
         await renderer.setSleeping(true); await camera.stop(); await renderer.drain()
         do {
             step3Synthetic = try await Task.detached(priority: .userInitiated) {
                 try M2Step3Validation(device: renderer.device).run()
             }.value
             try exportM2Step3()
-            status = "Step 3 合成正确性 \(step3Synthetic?.correctnessPassed == true)，GPU <0.45ms \(step3Synthetic?.performancePassed == true)；请继续运行亮场诊断。"
+            status = "Step 3 全套定位已导出；对照正确性 \(step3Synthetic?.diagnostics.correctnessPassed == true)，采集完整 \(step3Synthetic?.diagnostics.collectionComplete == true)。日常渲染仍用 baseline；性能失败数据已保留。"
         } catch {
             status = "Step 3 失败：\(error.localizedDescription)"
             _ = try? M0ReportStore.write(["status":"FAILED", "error":error.localizedDescription, "gitCommit":gitCommit], name:"m2_step3_report.json")

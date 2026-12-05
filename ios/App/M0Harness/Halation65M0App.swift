@@ -40,8 +40,10 @@ private struct M0Batch2View: View {
                 Text(model.status).font(.footnote).textSelection(.enabled)
 
                 M0Batch3Controls(model: model)
-                Button("Step 3：全 4K 合成精度 / GPU 基准") { Task { await model.validateM2Step3() } }
+                Button("Step 3：一键全套性能定位") { Task { await model.validateM2Step3() } }
                     .disabled(!model.controlsMatchCapture || model.isRunningAction)
+                Text("自动运行原实现与四个候选：三档精度、白场/斜坡/噪声耗时及分阶段诊断，统一导出 m2_step3_report.json。")
+                    .font(.caption)
                 Button("Step 3：10 秒亮场金字塔诊断") { Task { await model.runM2Step3Live() } }
                     .disabled(!model.controlsMatchCapture || model.isRunningAction)
                 if let capability = model.capability, !model.recordingActive, !model.batch3Busy, model.sleepStage == "awake" {

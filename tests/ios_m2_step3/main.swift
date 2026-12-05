@@ -35,4 +35,20 @@ for (index, p) in [0.5, 0.95, 0.99, 0.999].enumerated() {
     let expected = Float(samples[Int(ceil(Double(samples.count)*p))-1])/255
     check(actual.values[index] == expected, "independent empirical quantile \(p)")
 }
-print("M2 Step 3: \(checks) histogram nearest-rank/overflow/reference checks PASS")
+check(PyramidHistogramStrategy.allCases.map(\.rawValue) == [0,1,2,3,4], "host strategy IDs are stable")
+check(Set(PyramidHistogramStrategy.allCases.map(\.label)).count == 5, "unique exported strategies")
+let goodTimes = [Double](repeating: 0.3, count: 120)
+check(PyramidDiagnosticMath.passes(goodTimes), "120 positive sub-limit samples")
+check(!PyramidDiagnosticMath.passes(Array(goodTimes.dropLast())), "missing samples cannot pass")
+for bad in [0.0, -0.1, 0.45, 0.451, Double.nan, Double.infinity] {
+    var times = goodTimes; times[119] = bad
+    check(!PyramidDiagnosticMath.passes(times), "no trimming of invalid/slow sample \(bad)")
+}
+let clockScale = PyramidDiagnosticMath.millisecondsPerTick(cpuStart: 5_000, cpuEnd: 2_005_000,
+    gpuStart: 100, gpuEnd: 1100)
+check(clockScale != nil && abs(clockScale! - 0.002) < 1e-12, "paired clocks use CPU nanoseconds")
+check(PyramidDiagnosticMath.millisecondsPerTick(cpuStart: 5, cpuEnd: 5, gpuStart: 1, gpuEnd: 2) == nil, "zero CPU span")
+check(PyramidDiagnosticMath.millisecondsPerTick(cpuStart: 5, cpuEnd: 4, gpuStart: 1, gpuEnd: 2) == nil, "reversed CPU span")
+check(PyramidDiagnosticMath.millisecondsPerTick(cpuStart: 1, cpuEnd: 2, gpuStart: 5, gpuEnd: 5) == nil, "zero GPU span")
+check(PyramidDiagnosticMath.millisecondsPerTick(cpuStart: 1, cpuEnd: 2, gpuStart: 5, gpuEnd: 4) == nil, "reversed GPU span")
+print("M2 Step 3: \(checks) histogram/reference/diagnostic gate and clock checks PASS")

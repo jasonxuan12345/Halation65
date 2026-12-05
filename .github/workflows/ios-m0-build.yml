@@ -61,7 +61,8 @@ jobs:
       - name: Verify M2 histogram quantiles against CPU reference
         run: |
           swiftc -swift-version 5 -warnings-as-errors -O \
-            ios/Renderer/HistogramStatistics.swift tests/ios_m2_step3/main.swift \
+            ios/Renderer/HistogramStatistics.swift ios/Renderer/PyramidDiagnostics.swift \
+            tests/ios_m2_step3/main.swift \
             -o "$RUNNER_TEMP/m2-step3-tests"
           "$RUNNER_TEMP/m2-step3-tests"
       - name: Verify LUT ownership with delayed GPU readers
