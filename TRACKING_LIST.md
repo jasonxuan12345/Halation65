@@ -340,3 +340,10 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] 本地源码/YAML/diff检查及历史Pass0锚点/证据复核通过；16,843,009个CPU数值样本与1,048,576组抖动范围检查通过，不能替代Metal编译或真机。
 - [x] 用户授权后已发布新分支 `codex/ios-m2-step5`；代码 `a462f67` 的 [Actions #43](https://github.com/jasonxuan12345/Halation65/actions/runs/47513408584) 双绿：iOS arm64 Release Swift/C++/Metal零告警与IPA；Step5 144,013、Step4 2,000,028、Step3 1,585/锚点6、Step2 37、三槽/ABI 2、M1 9、MOV 4通过。
 - [ ] 真机数值、Pass2<0.25ms、1.5秒无黑闪与59.94输入下10分钟实际显示节奏待验证。安装包、操作和限制见 [Step5开发与验证记录](doc/M2-Step5开发与验证记录.md)。
+
+### Step6 集成套件与门禁（2026-12-05，待手机执行）
+
+- [x] 补齐全量配方/双LUT加载与双轴WB桥接、三频段值接口、wrapper存活计数与footprint代理；M1核心未改。
+- [x] 一键三轨4K60/forceTierBMock、Mock编码池完成后审计、120Hz配方与光学压力、50轮IDLE↔REC、50次深睡眠与补足10,000个GPU完成帧；不生成MOV，增量保存报告/进度。
+- [x] `32c39c2` 的 [Actions #49](https://github.com/jasonxuan12345/Halation65/actions/runs/47522640211) 双绿：iOS Release与设备XCTest构建零告警、IPA；Step6 20项门禁策略和39项原生桥接执行通过，原Step2–5、三槽/ABI、M1、MOV回归通过。
+- [ ] 一键手机套件和物理GPU XCTest尚未运行；五项Exit Gate依然未关闭，旧性能/显示问题、Trace/SLC、Allocations/Leaks、观感/真实睡眠阈值、功耗与Resolve对照不自动豁免。下载与操作见 [Step6开发与验证记录](doc/M2-Step6开发与验证记录.md)。
