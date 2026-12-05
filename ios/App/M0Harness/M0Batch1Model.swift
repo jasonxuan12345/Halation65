@@ -32,6 +32,8 @@ final class M0Batch1Model: ObservableObject {
     var step5LiveRuns: [M2Step5LiveRun] = []
     @Published var shortDisplayDiagnosticRunning = false
     @Published var step6Running = false
+    @Published var liveGPUProfileRunning = false
+    var liveGPUProfileCancelRequested = false
     var step6CancelRequested = false
     var step6Report: M2Step6Report?
     @Published var renderer: M0ProbeRenderer?
