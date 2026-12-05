@@ -159,14 +159,18 @@ final class M2Step3Validation: @unchecked Sendable {
     private let stageCounters: MTLCounterSampleBuffer?
     private let readbacks: [MTLBuffer]
     private var sequence: UInt32 = 0
+    private let progress: @Sendable (String) throws -> Void
 
-    init(device: MTLDevice) throws {
+    init(device: MTLDevice, progress: @escaping @Sendable (String) throws -> Void = { _ in }) throws {
+        self.progress = progress
+        try progress("initializing.resources")
         guard let commands = device.makeCommandQueue(), let library = device.makeDefaultLibrary() else { throw Self.failure("Metal 初始化失败") }
         self.device = device; self.commands = commands
         let resources = try MicroPyramidResources(device: device)
         self.resources = resources
-        let pipelines = try PyramidHistogramStrategy.diagnosticCases.map {
-            try PyramidPipeline(device: device, library: library, resources: resources, strategy: $0)
+        let pipelines = try PyramidHistogramStrategy.diagnosticCases.map { strategy in
+            try progress("initializing.pso.\(strategy.label)")
+            return try PyramidPipeline(device: device, library: library, resources: resources, strategy: strategy)
         }
         self.pipelines = pipelines
         pipeline = pipelines[0]
@@ -193,10 +197,12 @@ final class M2Step3Validation: @unchecked Sendable {
         for tier in [CaptureTier.s, .a, .b] {
             for (index, name) in patterns.enumerated() {
                 // Build one independent full-UHD reference, reused by every candidate.
+                try progress("input.\(tier.rawValue).\(name)")
                 let input = try makeInput(tier: tier, pattern: name)
                 let slot = index % 3
                 var baselineHashes: [String] = []
                 for candidate in pipelines {
+                    try progress("correctness.\(tier.rawValue).\(name).\(candidate.strategy.label)")
                     _ = try execute(input: input.texture, tier: tier, histogram: true, slot: slot, candidate: candidate)
                     let histogram = resources.readHistogram(slot: slot, frameSequenceId: sequence - 1)
                     let pointer = resources.histRingBuffers[slot].contents().bindMemory(to: UInt32.self, capacity: 256)
@@ -226,6 +232,7 @@ final class M2Step3Validation: @unchecked Sendable {
                 if ["superwhite", "legalRamp", "noise"].contains(name) {
                     // One shared plain control + five histogram candidates. Rotate
                     // execution order each sample to reduce fixed-order clock bias.
+                    try progress("interleaved.\(tier.rawValue).\(name)")
                     let jobs = [(pipeline, false)] + pipelines.map { ($0, true) }
                     var samples = Array(repeating: [Double](), count: jobs.count)
                     for round in 0..<12 {
@@ -251,21 +258,25 @@ final class M2Step3Validation: @unchecked Sendable {
                             executionOrder: firstOrder + j))
                     }
                     if name == "superwhite" {
+                        try progress("anchorControls.\(tier.rawValue)")
                         anchors += try measureControls(input: input.texture, tier: tier, pattern: name, slot: slot,
                             jobs: [(pipeline, true, false, false), (legacyBaseline, true, false, false)],
                             roles: ["origAnchor", "legacy9cAnchor"])
                     }
                     let split = pipelines.first { $0.strategy == .splitConcurrentHist }!
+                    try progress("concurrencyControls.\(tier.rawValue).\(name)")
                     controls += try measureControls(input: input.texture, tier: tier, pattern: name, slot: slot,
                         jobs: [(pipeline, false, false, false), (split, true, true, false),
                                (split, true, false, true), (split, true, false, false)],
                         roles: ["plainControl", "histOnlyStandalone", "serialSplitControl", "concurrentSplitControl"])
                     for candidate in pipelines {
+                        try progress("stream.\(tier.rawValue).\(name).\(candidate.strategy.label)")
                         streams.append(try stream(input: input, tier: tier, pattern: name, candidate: candidate))
                     }
                     // Instrumentation is deliberately after all uninstrumented
                     // controls for this input. Keep raw ticks and calibrated gaps.
                     for job in jobs {
+                        try progress("profile.\(tier.rawValue).\(name).\(job.0.strategy.label).hist=\(job.1)")
                         profiles.append(profile(input: input.texture, tier: tier, pattern: name,
                             histogram: job.1, slot: slot, candidate: job.0))
                     }
@@ -473,7 +484,7 @@ final class M2Step3Validation: @unchecked Sendable {
             }
         }
         // Each permit is signalled only after its callback records and releases.
-        for _ in 0..<3 { inFlight.wait() }
+        PyramidDiagnosticMath.drain(inFlight, capacity: 3)
         let after = Self.thermal(), snapshot = collector.snapshot()
         let measured = snapshot.samples.filter { $0.frame >= 16 }
         let plainTimes = measured.filter { !$0.histogram }.compactMap(\.gpuMS)
@@ -659,15 +670,26 @@ extension M0Batch1Model {
         UIApplication.shared.isIdleTimerDisabled = true
         defer { UIApplication.shared.isIdleTimerDisabled = previousIdle; busy = false }
         status = "Step 3 专家方案：五策略 / 90 项精度 / 54 组耗时 / 45 组稳态流…"
+        let runCommit = gitCommit
+        let recordProgress: @Sendable (String) throws -> Void = { phase in
+            _ = try M0ReportStore.write(["status": "RUNNING", "phase": phase, "gitCommit": runCommit,
+                "timestamp": ISO8601DateFormatter().string(from: Date())], name: "m2_step3_progress.json")
+        }
+        do { try recordProgress("stopping.camera") }
+        catch { status = "Step 3 无法写入进度：\(error.localizedDescription)"; ready = true; return }
         await renderer.setSleeping(true); await camera.stop(); await renderer.drain()
         do {
             step3Synthetic = try await Task.detached(priority: .userInitiated) {
-                try M2Step3Validation(device: renderer.device).run()
+                try M2Step3Validation(device: renderer.device, progress: recordProgress).run()
             }.value
             try exportM2Step3()
+            _ = try M0ReportStore.write(["status": "COMPLETED", "phase": "report.exported", "gitCommit": runCommit],
+                name: "m2_step3_progress.json")
             status = "Step 3 全套定位已导出；对照正确性 \(step3Synthetic?.diagnostics.correctnessPassed == true)，采集完整 \(step3Synthetic?.diagnostics.collectionComplete == true)。日常渲染仍用 legacy baseline；完整数据已保留。"
         } catch {
             status = "Step 3 失败：\(error.localizedDescription)"
+            _ = try? M0ReportStore.write(["status": "FAILED", "error": error.localizedDescription, "gitCommit": runCommit],
+                name: "m2_step3_progress.json")
             _ = try? M0ReportStore.write(["status":"FAILED", "error":error.localizedDescription, "gitCommit":gitCommit], name:"m2_step3_report.json")
         }
         if !batch3InBackground {

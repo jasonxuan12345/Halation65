@@ -1,5 +1,15 @@
 import Foundation
 
+// Run only in a child process: demonstrate the former Darwin libdispatch trap.
+if CommandLine.arguments.contains("--reproduce-unbalanced-semaphore") {
+    autoreleasepool {
+        let semaphore = DispatchSemaphore(value: 3)
+        for _ in 0..<3 { semaphore.wait() }
+        withExtendedLifetime(semaphore) {}
+    }
+    exit(0) // A regression in the reproducer is detected by the Python runner.
+}
+
 var checks = 0
 func check(_ condition: @autoclosure () -> Bool, _ label: String) {
     checks += 1
@@ -82,4 +92,20 @@ failed.finish(frame: 0, slot: failureSlot, histogram: true, start: .nan, end: .i
 let failureSample = failed.snapshot().samples[0]
 check(failureSample.gpuMS == nil && failureSample.error == "GPU error" && failed.snapshot().active == 0, "GPU failure retained and slot returned")
 check((try? JSONEncoder().encode(failureSample)) != nil, "invalid timestamps cannot poison JSON encoding")
+// Exercise the actual production drain helper, including pending completions.
+func verifyBalancedDrain(_ acquired: Int) {
+    let semaphore = DispatchSemaphore(value: 3)
+    for _ in 0..<acquired { semaphore.wait() }
+    DispatchQueue.global().async {
+        for _ in 0..<acquired { semaphore.signal() }
+    }
+    PyramidDiagnosticMath.drain(semaphore, capacity: 3)
+    for _ in 0..<3 {
+        check(semaphore.wait(timeout: .now()) == .success, "drain restores all initial permits")
+    }
+    check(semaphore.wait(timeout: .now()) == .timedOut, "drain does not over-signal")
+    for _ in 0..<3 { semaphore.signal() }
+    // Scope exit must release a balanced semaphore without trapping.
+}
+for pending in 0...3 { verifyBalancedDrain(pending) }
 print("M2 Step 3: \(checks) histogram/reference/diagnostic gate and clock checks PASS")

@@ -24,6 +24,15 @@ enum PyramidHistogramStrategy: UInt32, CaseIterable, Codable {
 }
 
 enum PyramidDiagnosticMath {
+    // Wait for every submitted frame to return its permit, then restore the
+    // semaphore's initial value before releasing it. libdispatch traps when a
+    // semaphore is destroyed with current value below its original value.
+    static func drain(_ semaphore: DispatchSemaphore, capacity: Int) {
+        precondition(capacity > 0)
+        for _ in 0..<capacity { semaphore.wait() }
+        for _ in 0..<capacity { semaphore.signal() }
+    }
+
     static func passes(_ times: [Double], expectedSamples: Int = 120) -> Bool {
         expectedSamples > 0 && times.count == expectedSamples && times.allSatisfy { $0.isFinite && $0 > 0 && $0 < 0.45 }
     }
