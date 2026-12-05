@@ -112,7 +112,14 @@ enum M2Step5Validation {
                         if format == .rgba16Float {
                             var bytes = [Float16](repeating: 0, count: 256)
                             bytes.withUnsafeMutableBytes { output.getBytes($0.baseAddress!, bytesPerRow: 64, from: MTLRegionMake2D(0,0,8,8), mipmapLevel: 0) }
-                            actual = (0..<64).map { SIMD3(Float(bytes[$0*4]),Float(bytes[$0*4+1]),Float(bytes[$0*4+2])) }
+                            actual.reserveCapacity(64)
+                            for pixel in 0..<64 {
+                                let offset = pixel * 4
+                                let red = Float(bytes[offset])
+                                let green = Float(bytes[offset + 1])
+                                let blue = Float(bytes[offset + 2])
+                                actual.append(SIMD3<Float>(red, green, blue))
+                            }
                         } else {
                             var bytes = [UInt32](repeating: 0, count: 64)
                             bytes.withUnsafeMutableBytes { output.getBytes($0.baseAddress!, bytesPerRow: 32, from: MTLRegionMake2D(0,0,8,8), mipmapLevel: 0) }
