@@ -79,9 +79,27 @@ static inline half3 sampleTetrahedral33(texture3d<half, access::read> lut, half3
     return v0 + a * (v1 - v0) + b * (v2 - v1) + c * (v3 - v2);
 }
 
+static inline half applyInverseLTM(half yFull, half3 pyrB, constant FrameUniforms& uniforms) {
+    half muBase = pyrB.r;
+    half sigmaMad = pyrB.g * 0.25h;
+    half linApprox = clamp(approxSignalToLinear3(half3(yFull)).r, 0.0h, 16.0h);
+    half yPerc = sqrt(linApprox * 0.0625h);
+    half gateFloor = smoothstep(half(uniforms.noiseFloorY), half(uniforms.noiseFloorY) + 0.08h, muBase);
+    half edgeRatio = abs(yPerc - muBase) / max(sigmaMad + 0.025h, 0.025h);
+    half er2 = edgeRatio * edgeRatio;
+    half flatTop = 1.0h / (1.0h + er2 * er2);
+    // Both detail and base are in sqrt(scene-linear / 16), never mix signal Y.
+    half detail = yPerc - muBase;
+    half corrected = max(0.0h, yPerc - detail * half(clamp(uniforms.invLtmStrength, 0.0f, 1.0f) * 0.25f) * gateFloor * flatTop);
+    // Apply only the modulation delta: a flat field keeps its original code,
+    // including clipped highlights where the perceptual mapping saturates.
+    half originalSignal = approxLinearToSignal3(half3(yPerc * yPerc * 16.0h)).r;
+    half correctedSignal = approxLinearToSignal3(half3(corrected * corrected * 16.0h)).r;
+    return saturate(yFull + (correctedSignal - originalSignal));
+}
+
 static inline void writeRecordingPixel(
-    half3 rgbMaster, half3 rgbPreview, uint2 gid, uint2 local, bool writesPreview, bool encodeBT1886,
-    threadgroup half2* uvTile, threadgroup half3* previewTile,
+    half3 rgbMaster, half3 rgbPreview, uint2 gid, bool writesPreview, bool encodeBT1886,
     texture2d<float, access::write> texOutY, texture2d<float, access::write> texOutUV,
     texture2d<half, access::write> texPreview1080)
 {
@@ -94,16 +112,17 @@ static inline void writeRecordingPixel(
         rgbMaster = half3(pow(linear, float3(1.0f / 2.4f)));
     }
     half yNorm = rgbMaster.r * 0.2126h + rgbMaster.g * 0.7152h + rgbMaster.b * 0.0722h;
-    uint tileIndex = m0QuadTileIndex(local);
-    uvTile[tileIndex] = half2(
+    half2 uvAvg = half2(
         rgbMaster.r * -0.114572h + rgbMaster.g * -0.385428h + rgbMaster.b * 0.5h,
         rgbMaster.r *  0.5h      + rgbMaster.g * -0.454153h + rgbMaster.b * -0.045847h);
+    uvAvg += quad_shuffle_xor(uvAvg, 1);
+    uvAvg += quad_shuffle_xor(uvAvg, 2);
+    uvAvg *= 0.25h;
     if (writesPreview) {
-        previewTile[tileIndex] = rgbPreview;
+        rgbPreview += quad_shuffle_xor(rgbPreview, 1);
+        rgbPreview += quad_shuffle_xor(rgbPreview, 2);
+        rgbPreview *= 0.25h;
     }
-
-    // All recording threads publish before any 2x2 block reads its neighbours.
-    threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (gid.x < 3840u && gid.y < 2160u) {
         if (kBaseplateMode != 1u) {
@@ -116,7 +135,6 @@ static inline void writeRecordingPixel(
 
         if (((gid.x | gid.y) & 1u) == 0u) {
             uint2 halfGid = gid >> 1;
-            half2 uvAvg = m0AverageQuad(uvTile, tileIndex);
             if (kBaseplateMode != 1u) {
                 uint2 uv10 = uint2(clamp(round(float2(uvAvg) * 896.0f + 512.0f), 64.0f, 960.0f));
                 texOutUV.write(float4(float2(uv10 << 6) / 65535.0f, 0.0f, 1.0f), halfGid);
@@ -125,7 +143,7 @@ static inline void writeRecordingPixel(
                 texOutUV.write(float4(float2(uv8) / 255.0f, 0.0f, 1.0f), halfGid);
             }
             if (writesPreview) {
-                texPreview1080.write(half4(m0AverageQuad(previewTile, tileIndex), 1.0h), halfGid);
+                texPreview1080.write(half4(rgbPreview, 1.0h), halfGid);
             }
         }
     }
@@ -142,11 +160,16 @@ kernel void pass1MainOptical(
     texture2d<float, access::write>  texOutY        [[texture(7)]],
     texture2d<float, access::write>  texOutUV       [[texture(8)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]],
-    uint2                            gid            [[thread_position_in_grid]],
-    uint2                            local          [[thread_position_in_threadgroup]])
+    uint2                            grid           [[thread_position_in_grid]],
+    uint2                            group          [[threadgroup_position_in_grid]],
+    uint                             quad           [[quadgroup_index_in_threadgroup]],
+    uint                             lane           [[thread_index_in_quadgroup]])
 {
-    threadgroup half2 uvTile[kM0QuadTilePixels];
-    threadgroup half3 previewTile[kM0QuadTilePixels];
+    // Give each actual hardware quad its own logical 2x2 pixels. Never assume
+    // thread_position_in_grid neighbours share a quad (the M0 test disproved it).
+    uint2 gid = kPipelineWorkMode == 0u ? grid : group * 16u +
+        uint2((quad % 8u) * 2u + (lane & 1u), (quad / 8u) * 2u + (lane >> 1u));
+    if (kPipelineWorkMode == 0u && (gid.x >= 1920u || gid.y >= 1080u)) return;
     constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
     constexpr sampler noiseRepeat(coord::normalized, address::repeat, filter::nearest);
 
@@ -186,18 +209,7 @@ kernel void pass1MainOptical(
     // 2. Mid-Frequency Perceptual 2nd-Order Butterworth Flat-Top Inverse LTM
     half3 pyrB = texPyr0B.sample(linearClamp, uvNorm).rgb;
     half halC  = texPyr0C.sample(linearClamp, uvNorm).r;
-    if (uniforms.invLtmStrength > 0.0f) {
-        half muBase = pyrB.r;
-        half sigmaMad = pyrB.g * 0.25h;
-        half linApprox = clamp(approxSignalToLinear3(half3(yFull)).r, 0.0h, 16.0h);
-        half yPerc = sqrt(linApprox * 0.0625h);
-        half gateFloor = smoothstep(half(uniforms.noiseFloorY), half(uniforms.noiseFloorY) + 0.08h, muBase);
-        half edgeRatio = abs(yPerc - muBase) / max(sigmaMad + 0.025h, 0.025h);
-        half er2 = edgeRatio * edgeRatio;
-        half flatTop = 1.0h / (1.0h + er2 * er2);
-        half detail = yFull - muBase;
-        yFull = saturate(yFull - detail * half(clamp(uniforms.invLtmStrength, 0.0f, 1.0f) * 0.25f) * gateFloor * flatTop);
-    }
+    if (uniforms.invLtmStrength > 0.0f) yFull = applyInverseLTM(yFull, pyrB, uniforms);
 
     // 3. YCbCr -> Camera RGB
     half2 chroma = decodeChromaCentered(texCamUV.sample(linearClamp, uvC).rg);
@@ -239,7 +251,8 @@ kernel void pass1MainOptical(
     half3 rgbClean = sampleTetrahedral33(texLut, rgbCam);
 
     // 6. Gate-Anchored Blue-Noise Grain (or +/-0.5 LSB TPDF dither when grainSigma <= 0)
-    float2 noiseUV = uvNorm * float2(3840.0f / 64.0f, 2160.0f / 64.0f) + uniforms.grainPhaseOffset;
+    float2 uvGate = (uvNorm - uniforms.cropGateMinUV) / max(uniforms.cropGateMaxUV - uniforms.cropGateMinUV, float2(1e-6f));
+    float2 noiseUV = uvGate * float2(3840.0f / 64.0f, 2160.0f / 64.0f) + uniforms.grainPhaseOffset;
     half n1 = texBlueNoise.sample(noiseRepeat, noiseUV).r - 0.5h;
     half grainDelta;
     if (uniforms.grainSigma > 0.0f) {
@@ -261,8 +274,7 @@ kernel void pass1MainOptical(
     }
 
     half3 rgbPreview = saturate(rgbClean + grainDelta * half(uniforms.previewGrainCompGain));
-    writeRecordingPixel(rgbMaster, rgbPreview, gid, local, kPipelineWorkMode == 1u, kRecordingBT1886,
-                        uvTile, previewTile, texOutY, texOutUV, texPreview1080);
+    writeRecordingPixel(rgbMaster, rgbPreview, gid, kPipelineWorkMode == 1u, kRecordingBT1886, texOutY, texOutUV, texPreview1080);
 }
 
 // Feed fixed colours directly into the same reduction, packing and writes as REC DualOut.
@@ -270,18 +282,17 @@ kernel void m0WriteQuadTestPattern(
     texture2d<float, access::write> texOutY        [[texture(0)]],
     texture2d<float, access::write> texOutUV       [[texture(1)]],
     texture2d<half, access::write>  texPreview1080 [[texture(2)]],
-    uint2                          gid            [[thread_position_in_grid]],
-    uint2                          local          [[thread_position_in_threadgroup]])
+    uint2                          group          [[threadgroup_position_in_grid]],
+    uint                           quad           [[quadgroup_index_in_threadgroup]],
+    uint                           lane           [[thread_index_in_quadgroup]])
 {
-    threadgroup half2 uvTile[kM0QuadTilePixels];
-    threadgroup half3 previewTile[kM0QuadTilePixels];
+    uint2 gid = group * 16u + uint2((quad % 8u) * 2u + (lane & 1u), (quad / 8u) * 2u + (lane >> 1u));
     half3 rgb = half3(half((gid.x >= 15 ? 8u : 2u) + (gid.x & 1u)),
                      half((gid.y >= 17 ? 9u : 3u) + (gid.y & 1u)),
                      half(3u + ((gid.x / 2u + gid.y / 2u) & 3u) +
                           (gid.x & 1u) + (gid.y & 1u))) / 16.0h;
     half grain = (gid.x & 1u) == 0u ? -0.015625h : 0.015625h;
-    writeRecordingPixel(rgb + grain, rgb + grain * 1.5h, gid, local, true, false,
-                        uvTile, previewTile, texOutY, texOutUV, texPreview1080);
+    writeRecordingPixel(rgb + grain, rgb + grain * 1.5h, gid, true, false, texOutY, texOutUV, texPreview1080);
 }
 
 kernel void m0ReadQuadTestPattern(
@@ -338,4 +349,23 @@ kernel void m0VerifyMockEncode(
             atomic_fetch_add_explicit(&outAudit[3], 1u, memory_order_relaxed);
         }
     }
+}
+
+// Diagnostic only: exercise the exact production LUT and inverse-LTM helpers.
+kernel void m2Step4OpticalContract(
+    texture3d<half, access::read> lut [[texture(0)]],
+    device const float4* inputs [[buffer(0)]], device float4* outputs [[buffer(1)]],
+    constant FrameUniforms& uniforms [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+    if (i >= 256u) return;
+    half3 rgb = half3(inputs[i].rgb);
+    half y = half(inputs[i].a);
+    half p = sqrt(clamp(approxSignalToLinear3(half3(y)).r, 0.0h, 16.0h) * 0.0625h);
+    outputs[i] = float4(float3(sampleTetrahedral33(lut, rgb)), float(applyInverseLTM(y, half3(p, 0.0h, 0.0h), uniforms)));
+}
+
+kernel void m2Step4ReadPreview(texture2d<half, access::read> preview [[texture(0)]],
+    device float4* samples [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+    if (i >= 256u) return;
+    uint2 p = uint2((i & 15u) * 127u, (i >> 4u) * 71u);
+    samples[i] = float4(preview.read(min(p, uint2(1919u, 1079u))));
 }

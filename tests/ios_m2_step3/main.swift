@@ -45,8 +45,7 @@ for (index, p) in [0.5, 0.95, 0.99, 0.999].enumerated() {
     let expected = Float(samples[Int(ceil(Double(samples.count)*p))-1])/255
     check(actual.values[index] == expected, "independent empirical quantile \(p)")
 }
-check(PyramidHistogramStrategy.diagnosticCases.map(\.rawValue) == [1,3,4,5,6], "expert diagnostic strategy IDs")
-check(Set(PyramidHistogramStrategy.diagnosticCases.map(\.label)).count == 5 && !PyramidHistogramStrategy.diagnosticCases.contains(.baseline), "five diagnostic candidates exclude unchanged production route")
+check(PyramidHistogramStrategy.coopGather1Bank.rawValue == 4 && PyramidHistogramStrategy.coopGather1Bank.label == "coop_gather_1bank", "single production histogram route")
 let goodTimes = [Double](repeating: 0.3, count: 120)
 check(PyramidDiagnosticMath.passes(goodTimes), "120 positive sub-limit samples")
 check(!PyramidDiagnosticMath.passes(Array(goodTimes.dropLast())), "missing samples cannot pass")

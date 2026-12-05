@@ -52,16 +52,8 @@ struct OpticalControlParams: Codable, Equatable {
 }
 
 final class OpticalModulator {
-    // Q0.32 fixed-point R2 low-discrepancy sequence constants (alpha1, alpha2)
-    private var rx: UInt32 = 0
-    private var ry: UInt32 = 0
-
-    func nextGrainPhase() -> SIMD2<Float> {
-        rx &+= 3242174889
-        ry &+= 2447445414
-        let scale: Float = 1.0 / 4294967296.0
-        return SIMD2<Float>(Float(rx) * scale, Float(ry) * scale)
-    }
+    private var phase = GrainPhaseSequence()
+    func nextGrainPhase() -> SIMD2<Float> { phase.next() }
 
     func makeUniforms(
         tier: CaptureTier,
@@ -70,7 +62,8 @@ final class OpticalModulator {
         rotationQuadrants: UInt32,
         histSlot: UInt32,
         frameSeq: UInt32,
-        debugViewMode: UInt32
+        debugViewMode: UInt32,
+        focalLengthNormScale: Float = 1
     ) -> FrameUniforms {
         let invChroma = SIMD2<Float>(1.0 / 1920.0, 1.0 / 1080.0)
         let chromaOffset = topLeftChroma
@@ -83,7 +76,7 @@ final class OpticalModulator {
             chromaPhaseOffset: chromaOffset,
             grainPhaseOffset: nextGrainPhase(),
             desharpStrength: params.desharpStrength,
-            focalLengthNormScale: 1.0,
+            focalLengthNormScale: focalLengthNormScale,
             invLtmStrength: params.invLtmStrength,
             noiseFloorY: tier == .b ? 0.08 : 0.06,
             halationStrength: params.halationStrength,

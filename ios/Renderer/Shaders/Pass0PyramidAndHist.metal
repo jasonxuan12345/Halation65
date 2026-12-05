@@ -3,7 +3,6 @@
 
 constant uint kBaseplateMode   [[function_constant(kFC_BaseplateMode)]];
 constant bool kEnableHistogram [[function_constant(kFC_EnableHistogram)]];
-constant uint kHistogramStrategy [[function_constant(kFC_HistogramStrategy)]];
 
 static inline half decodeLumaFull(float lumaRaw) {
     if (kBaseplateMode == 1u) {
@@ -81,17 +80,6 @@ static inline half3 pyramidStatistics(texture2d<float, access::sample> texCamY,
 
 // Integer code normalization avoids FP16 overflow at 65535 and ambiguous bin
 // rounding. x420 stores the ten-bit code in the upper ten bits of UNorm16.
-static inline uint histogramBin(float raw) {
-    if (kBaseplateMode == 1u) {
-        int code = int(round(raw * 255.0f));
-        return min(255u, uint((max(code - 16, 0) * 255 + 109) / 219));
-    }
-    int code = int(round(raw * 65535.0f)) >> 6;
-    return min(255u, uint((max(code - 64, 0) * 255 + 438) / 876));
-}
-
-// A separate non-histogram entry point guarantees zero threadgroup allocation
-// and no atomic instructions; it shares all optical math with the fused kernel.
 kernel void pass0APyramid(
     texture2d<float, access::sample> texCamY [[texture(0)]],
     texture2d<half, access::write> texPyr0A [[texture(1)]],
@@ -99,81 +87,6 @@ kernel void pass0APyramid(
     uint2 gid [[thread_position_in_grid]]) {
     if (kEnableHistogram || gid.x >= 640u || gid.y >= 360u) return;
     texPyr0A.write(half4(pyramidStatistics(texCamY, uniforms, gid), 0.0h), gid);
-}
-
-static inline void pyramidAndHistogram(
-    texture2d<float, access::sample> texCamY,
-    texture2d<half, access::write> texPyr0A,
-    constant FrameUniforms& uniforms,
-    device atomic_uint* globalHist,
-    threadgroup atomic_uint* localHist,
-    uint2 gid, uint localIdx, uint2 groupID) {
-    if (!kEnableHistogram) return; // Function constant; uniform for all threads.
-    const uint banks = kHistogramStrategy == 2u ? 4u : 1u;
-    for (uint bank = 0; bank < banks; ++bank)
-        atomic_store_explicit(&localHist[bank * 256u + localIdx], 0u, memory_order_relaxed);
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (gid.x < 640u && gid.y < 360u) {
-        texPyr0A.write(half4(pyramidStatistics(texCamY, uniforms, gid), 0.0h), gid);
-    }
-    // Every candidate reads every source pixel. Cooperative readers traverse a
-    // 96x96 source tile contiguously; padded threads still own valid tail pixels.
-    const bool cooperative = kHistogramStrategy >= 3u;
-    const bool mergeRuns = kHistogramStrategy == 1u || kHistogramStrategy == 2u || kHistogramStrategy == 4u;
-    const uint bankOffset = kHistogramStrategy == 2u ? (localIdx / 64u) * 256u : 0u;
-    uint previous = 0u, runCount = 0u;
-    for (uint i = 0; i < 36u; ++i) {
-        const uint offset = localIdx + i * 256u;
-        const uint2 source = cooperative
-            ? groupID * 96u + uint2(offset % 96u, offset / 96u)
-            : gid * 6u + uint2(i % 6u, i / 6u);
-        if (source.x < 3840u && source.y < 2160u) {
-            uint bin = histogramBin(texCamY.read(source).r);
-            if (!mergeRuns) {
-                atomic_fetch_add_explicit(&localHist[bankOffset + bin], 1u, memory_order_relaxed);
-            } else if (runCount == 0u || bin == previous) {
-                previous = bin;
-                ++runCount;
-            } else {
-                atomic_fetch_add_explicit(&localHist[bankOffset + previous], runCount, memory_order_relaxed);
-                previous = bin;
-                runCount = 1u;
-            }
-        }
-    }
-    if (mergeRuns && runCount > 0u)
-        atomic_fetch_add_explicit(&localHist[bankOffset + previous], runCount, memory_order_relaxed);
-    // Padded bottom-row threads participate in both barriers; never return on
-    // image bounds before the reduction completes.
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    uint count = 0u;
-    for (uint bank = 0; bank < banks; ++bank)
-        count += atomic_load_explicit(&localHist[bank * 256u + localIdx], memory_order_relaxed);
-    if (count > 0u) atomic_fetch_add_explicit(&globalHist[localIdx], count, memory_order_relaxed);
-}
-
-kernel void pass0APyramidAndHist(
-    texture2d<float, access::sample> texCamY [[texture(0)]],
-    texture2d<half, access::write> texPyr0A [[texture(1)]],
-    constant FrameUniforms& uniforms [[buffer(0)]],
-    device atomic_uint* globalHist [[buffer(1)]],
-    uint2 gid [[thread_position_in_grid]],
-    uint localIdx [[thread_index_in_threadgroup]],
-    uint2 groupID [[threadgroup_position_in_grid]]) {
-    threadgroup atomic_uint localHist[256];
-    pyramidAndHistogram(texCamY, texPyr0A, uniforms, globalHist, localHist, gid, localIdx, groupID);
-}
-
-kernel void pass0APyramidAndHistBanked(
-    texture2d<float, access::sample> texCamY [[texture(0)]],
-    texture2d<half, access::write> texPyr0A [[texture(1)]],
-    constant FrameUniforms& uniforms [[buffer(0)]],
-    device atomic_uint* globalHist [[buffer(1)]],
-    uint2 gid [[thread_position_in_grid]],
-    uint localIdx [[thread_index_in_threadgroup]],
-    uint2 groupID [[threadgroup_position_in_grid]]) {
-    threadgroup atomic_uint localHist[1024];
-    pyramidAndHistogram(texCamY, texPyr0A, uniforms, globalHist, localHist, gid, localIdx, groupID);
 }
 
 kernel void pass0BDownsample(
@@ -300,37 +213,6 @@ kernel void m0QuadShuffleSelfTest(
 }
 
 // Verbatim 873bdf6 kernel; only the entry-point name is changed.
-kernel void pass0APyramidAndHistOrig873(
-    texture2d<float, access::sample> texCamY [[texture(0)]],
-    texture2d<half, access::write> texPyr0A [[texture(1)]],
-    constant FrameUniforms& uniforms [[buffer(0)]],
-    device atomic_uint* globalHist [[buffer(1)]],
-    uint2 gid [[thread_position_in_grid]],
-    uint localIdx [[thread_index_in_threadgroup]]) {
-    if (!kEnableHistogram) return; // Function constant; uniform for all threads.
-    threadgroup atomic_uint localHist[256];
-    atomic_store_explicit(&localHist[localIdx], 0u, memory_order_relaxed);
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (gid.x < 640u && gid.y < 360u) {
-        texPyr0A.write(half4(pyramidStatistics(texCamY, uniforms, gid), 0.0h), gid);
-        // Cover each source pixel exactly once. Center-only decimation can miss
-        // >1% highlights aligned between the 6x6 sampling cells and break P99.
-        const uint2 origin = gid * 6u;
-        for (uint y = 0; y < 6u; ++y) {
-            for (uint x = 0; x < 6u; ++x) {
-                uint bin = histogramBin(texCamY.read(origin + uint2(x, y)).r);
-                atomic_fetch_add_explicit(&localHist[bin], 1u, memory_order_relaxed);
-            }
-        }
-    }
-    // Padded bottom-row threads participate in both barriers; never return on
-    // image bounds before the reduction completes.
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    uint count = atomic_load_explicit(&localHist[localIdx], memory_order_relaxed);
-    if (count > 0u) atomic_fetch_add_explicit(&globalHist[localIdx], count, memory_order_relaxed);
-}
-
-
 static inline uint histogramBinFast(float raw) {
     if (kBaseplateMode == 1u) {
         uint code = uint(fma(raw, 255.0f, 0.5f));
@@ -437,61 +319,6 @@ kernel void pass0APyramidAndHistCoopGather1Bank(
     if (gid.x < 640u && gid.y < 360u) {
         texPyr0A.write(half4(pyramidStatistics(texCamY, uniforms, gid), 0.0h), gid);
     }
-    reduceTileCoopGather(texCamY, localHist, tid, groupID);
-
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    uint count = atomic_load_explicit(&localHist[localIdx], memory_order_relaxed);
-    if (count > 0u) {
-        atomic_fetch_add_explicit(&globalHist[localIdx], count, memory_order_relaxed);
-    }
-}
-
-// 策略 4：coop_gather_4bank (4096B，按 simdGroupId & 3u 保证同 SIMD-group 同 bank)
-kernel void pass0APyramidAndHistCoopGather4Bank(
-    texture2d<float, access::sample> texCamY [[texture(0)]],
-    texture2d<half, access::write>   texPyr0A [[texture(1)]],
-    constant FrameUniforms&          uniforms [[buffer(0)]],
-    device atomic_uint*              globalHist [[buffer(1)]],
-    uint2 gid         [[thread_position_in_grid]],
-    uint2 tid         [[thread_position_in_threadgroup]],
-    uint  localIdx    [[thread_index_in_threadgroup]],
-    uint2 groupID     [[threadgroup_position_in_grid]],
-    uint  simdGroupId [[simdgroup_index_in_threadgroup]])
-{
-    if (!kEnableHistogram) return;
-    threadgroup atomic_uint localHist[1024];
-    for (uint bank = 0u; bank < 4u; ++bank) {
-        atomic_store_explicit(&localHist[bank * 256u + localIdx], 0u, memory_order_relaxed);
-    }
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-
-    if (gid.x < 640u && gid.y < 360u) {
-        texPyr0A.write(half4(pyramidStatistics(texCamY, uniforms, gid), 0.0h), gid);
-    }
-    reduceTileCoopGather(texCamY, &localHist[(simdGroupId & 3u) * 256u], tid, groupID);
-
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    uint count = 0u;
-    for (uint bank = 0u; bank < 4u; ++bank) {
-        count += atomic_load_explicit(&localHist[bank * 256u + localIdx], memory_order_relaxed);
-    }
-    if (count > 0u) {
-        atomic_fetch_add_explicit(&globalHist[localIdx], count, memory_order_relaxed);
-    }
-}
-
-// 策略 5 架构对照专用：独立 HistOnly 核（与 1bank 共用同一 reduceTileCoopGather 控制单一变量）
-kernel void pass0HistOnlyCoopGather1Bank(
-    texture2d<float, access::sample> texCamY [[texture(0)]],
-    device atomic_uint*              globalHist [[buffer(0)]],
-    uint2 tid      [[thread_position_in_threadgroup]],
-    uint  localIdx [[thread_index_in_threadgroup]],
-    uint2 groupID  [[threadgroup_position_in_grid]])
-{
-    threadgroup atomic_uint localHist[256];
-    atomic_store_explicit(&localHist[localIdx], 0u, memory_order_relaxed);
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-
     reduceTileCoopGather(texCamY, localHist, tid, groupID);
 
     threadgroup_barrier(mem_flags::mem_threadgroup);

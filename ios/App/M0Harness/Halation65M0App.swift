@@ -14,7 +14,7 @@ private struct M0Batch2View: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("M2 · Step 3 金字塔与直方图验证").font(.title2.bold())
+                Text("M2 · Step 4 空间三频段与双输出").font(.title2.bold())
                 Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
                     .font(.caption)
                 Text("Git \(model.gitCommit)").font(.caption2.monospaced()).textSelection(.enabled)
@@ -40,12 +40,14 @@ private struct M0Batch2View: View {
                 Text(model.status).font(.footnote).textSelection(.enabled)
 
                 M0Batch3Controls(model: model)
-                Button("Step 3：一键全套性能定位") { Task { await model.validateM2Step3() } }
+                Button("Step 4：数值回归（包含 Pass 0）") { Task { await model.validateM2Step4() } }
                     .disabled(!model.controlsMatchCapture || model.isRunningAction)
-                Text("自动运行原实现与四个候选：三档精度、白场/斜坡/噪声耗时及分阶段诊断，统一导出 m2_step3_report.json。")
+                Text("一次运行三档 Pass0 18项、四面体/平场、三模式及 NoPreview 写保护；无性能微基准。")
                     .font(.caption)
-                Button("Step 3：10 秒亮场金字塔诊断") { Task { await model.runM2Step3Live() } }
+                Button("Step 4：本档 4K60 真实录制审计") { Task { await model.runM2Step4Live() } }
                     .disabled(!model.controlsMatchCapture || model.isRunningAction)
+                Text("自动运行10秒 IDLE、真实 HEVC 录制性能/数值各10秒。S/A/B 分别应用后各运行一次。报告不会代替 Metal System Trace 或 SLC 实测。")
+                    .font(.caption)
                 if let capability = model.capability, !model.recordingActive, !model.batch3Busy, model.sleepStage == "awake" {
                     Group {
                         Picker("物理镜头", selection: $model.lensID) {

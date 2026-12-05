@@ -23,6 +23,8 @@ final class M0Batch1Model: ObservableObject {
     @Published var lastBenchmark: GpuBenchmarkRun?
     var step3Synthetic: M2Step3Validation.Result?
     var step3LiveRuns: [GpuBenchmarkRun] = []
+    var step4Synthetic: M2Step4Validation.Result?
+    var step4LiveRuns: [GpuBenchmarkRun] = []
     @Published var renderer: M0ProbeRenderer?
     @Published var thermalState = thermalStateString(ProcessInfo.processInfo.thermalState)
 

@@ -243,6 +243,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             throw SetupError.connectionRejected
         }
         connection.preferredVideoStabilizationMode = .standard
+        if connection.isCameraIntrinsicMatrixDeliverySupported {
+            connection.isCameraIntrinsicMatrixDeliveryEnabled = true
+        }
         self.device = device; self.selection = selection; configuredAudio = audioEnabled
         savedControls = nil; wakeAudit = [:]; configurationCount += 1
         frames.sync { admission.fps = selection.fps; admission.state = .activeIdle }

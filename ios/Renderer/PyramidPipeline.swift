@@ -15,7 +15,7 @@ final class PyramidPipeline {
     var histogramMaxTotalThreads: [Int] { stride(from: 1, to: 6, by: 2).map { a[$0].maxTotalThreadsPerThreadgroup } }
 
     init(device: MTLDevice, library: MTLLibrary, resources: MicroPyramidResources,
-         strategy: PyramidHistogramStrategy = .baseline) throws {
+         strategy: PyramidHistogramStrategy = .coopGather1Bank) throws {
         self.resources = resources
         self.strategy = strategy
         var pipelines: [MTLComputePipelineState] = []
@@ -25,21 +25,7 @@ final class PyramidPipeline {
                 var modeValue = mode, flag = histogram
                 values.setConstantValue(&modeValue, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
                 values.setConstantValue(&flag, type: .bool, index: Int(kFC_EnableHistogram.rawValue))
-                if histogram {
-                    var strategyValue: UInt32 = strategy == .cooperative ? 3 : 0
-                    values.setConstantValue(&strategyValue, type: .uint, index: Int(kFC_HistogramStrategy.rawValue))
-                }
-                let name: String
-                if !histogram { name = "pass0APyramid" }
-                else {
-                    switch strategy {
-                    case .baseline, .cooperative: name = "pass0APyramidAndHist"
-                    case .orig873: name = "pass0APyramidAndHistOrig873"
-                    case .coopGather1Bank: name = "pass0APyramidAndHistCoopGather1Bank"
-                    case .coopGather4Bank: name = "pass0APyramidAndHistCoopGather4Bank"
-                    case .splitConcurrentHist: name = "pass0HistOnlyCoopGather1Bank"
-                    }
-                }
+                let name = histogram ? "pass0APyramidAndHistCoopGather1Bank" : "pass0APyramid"
                 let function = try library.makeFunction(name: name, constantValues: values)
                 let pso = try device.makeComputePipelineState(function: function)
                 guard pso.maxTotalThreadsPerThreadgroup >= 256,
@@ -57,11 +43,9 @@ final class PyramidPipeline {
     func encode(command: MTLCommandBuffer, luma: MTLTexture, uniforms: inout FrameUniforms,
                 mode: Int, histogram: Bool, slot: Int,
                 counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0,
-                diagnosticCounters: MTLCounterSampleBuffer? = nil,
-                histOnlyStandalone: Bool = false, serialSplit: Bool = false) throws {
+                diagnosticCounters: MTLCounterSampleBuffer? = nil) throws {
         precondition((0..<3).contains(mode) && (0..<3).contains(slot))
         precondition(luma.width == 3840 && luma.height == 2160)
-        precondition(!histOnlyStandalone || (strategy == .splitConcurrentHist && histogram))
         if histogram {
             let descriptor = MTLBlitPassDescriptor()
             if let diagnosticCounters {
@@ -75,10 +59,8 @@ final class PyramidPipeline {
             clear.endEncoding()
         }
         let pso = [a[mode * 2 + (histogram ? 1 : 0)], b, c]
-        for stage in 0..<(histOnlyStandalone ? 1 : 3) {
+        for stage in 0..<3 {
             let descriptor = MTLComputePassDescriptor()
-            let split = stage == 0 && histogram && strategy == .splitConcurrentHist
-            if split && !histOnlyStandalone && !serialSplit { descriptor.dispatchType = .concurrent }
             if let counters, stage != 1 {
                 let attachment = descriptor.sampleBufferAttachments[0]!
                 attachment.sampleBuffer = counters
@@ -92,23 +74,11 @@ final class PyramidPipeline {
                 attachment.endOfEncoderSampleIndex = 3 + stage * 2
             }
             guard let encoder = command.makeComputeCommandEncoder(descriptor: descriptor) else { throw Self.failure("Pass0 编码失败") }
-            encoder.label = split ? (histOnlyStandalone ? "Pass0HistOnly" : "Pass0A_plain_and_HistOnly") : ["Pass0A", "Pass0B", "Pass0C"][stage]
-            if split && !histOnlyStandalone {
-                encoder.setComputePipelineState(a[mode * 2])
-                encoder.setTexture(luma, index: 0)
-                encoder.setTexture(resources.texPyr0A, index: 1)
-                encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
-                encoder.dispatchThreadgroups(MTLSize(width: 40, height: 23, depth: 1),
-                    threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
-            }
+            encoder.label = ["Pass0A.coop_gather_1bank", "Pass0B", "Pass0C"][stage]
             encoder.setComputePipelineState(pso[stage])
             encoder.setTexture([luma, resources.texPyr0A, resources.texPyr0B][stage], index: 0)
-            if split {
-                encoder.setBuffer(resources.histRingBuffers[slot], offset: 0, index: 0)
-            } else {
-                encoder.setTexture([resources.texPyr0A, resources.texPyr0B, resources.texPyr0C][stage], index: 1)
-            }
-            if stage == 0 && !split {
+            encoder.setTexture([resources.texPyr0A, resources.texPyr0B, resources.texPyr0C][stage], index: 1)
+            if stage == 0 {
                 encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
                 if histogram { encoder.setBuffer(resources.histRingBuffers[slot], offset: 0, index: 1) }
             }

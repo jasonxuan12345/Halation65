@@ -21,7 +21,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private let checksumPipeline: MTLComputePipelineState
     private let auditPyramidPipeline: MTLComputePipelineState
     private let pass0: PyramidPipeline
-    private var pass1Pipelines: [Int: MTLComputePipelineState] = [:]
+    private let pass1: OpticalPipeline
+    private var focalScale = FocalBreathingScale()
     private var verifyMockEncodePipelines: [Int: MTLComputePipelineState] = [:]
     private var pass2Pipelines: [Int: MTLRenderPipelineState] = [:]
     private var pass2ScreenshotPipelines: [Int: MTLRenderPipelineState] = [:]
@@ -58,7 +59,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var routeAuditCaptured = false
 
     private let counterBuffer: MTLCounterSampleBuffer?
-    private let calibrationStartWall: Double
+    private let calibrationStartCpu: UInt64
     private let calibrationStartGpu: UInt64
     private var gpuSecondsPerTick: Double?
 
@@ -155,34 +156,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
             let vFn = try library.makeFunction(name: "m0VerifyMockEncode", constantValues: vValues)
             verifyMockEncodePipelines[tier.idtMode] = try device.makeComputePipelineState(function: vFn)
 
-            for mode in PipelineWorkMode.allCases {
-                for topLeft in [false, true] {
-                    for serious1Tap in [false, true] {
-                        let values = MTLFunctionConstantValues()
-                        var baseMode = UInt32(tier.idtMode)
-                        var work = UInt32(mode.rawValue)
-                        var tl = topLeft
-                        var s1 = serious1Tap
-                        values.setConstantValue(&baseMode, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
-                        values.setConstantValue(&work, type: .uint, index: Int(kFC_PipelineWorkMode.rawValue))
-                        values.setConstantValue(&tl, type: .bool, index: Int(kFC_ChromaSampleTopLeft.rawValue))
-                        values.setConstantValue(&s1, type: .bool, index: Int(kFC_SeriousThermal1Tap.rawValue))
-                        var recordingTransfer = false
-                        values.setConstantValue(&recordingTransfer, type: .bool, index: Int(kFC_RecordingBT1886.rawValue))
-                        let fn = try library.makeFunction(name: "pass1MainOptical", constantValues: values)
-                        pass1Pipelines[Self.pass1Key(tier, mode, topLeft, serious1Tap)] =
-                            try device.makeComputePipelineState(function: fn)
-                        if tier != .b && mode != .idle1080p {
-                            recordingTransfer = true
-                            values.setConstantValue(&recordingTransfer, type: .bool, index: Int(kFC_RecordingBT1886.rawValue))
-                            let recordingFn = try library.makeFunction(name: "pass1MainOptical", constantValues: values)
-                            pass1Pipelines[Self.pass1Key(tier, mode, topLeft, serious1Tap) + 64] =
-                                try device.makeComputePipelineState(function: recordingFn)
-                        }
-                    }
-                }
-            }
         }
+        self.pass1 = try OpticalPipeline(device: device, library: library)
 
         // Build static Pass 2 PSOs (.bgr10a2Unorm for live display, .bgra8Unorm for PNG capture)
         for tier in CaptureTier.allCases {
@@ -225,8 +200,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
         self.counterBuffer = resolvedCounterBuffer
         self.telemetry.counterSamplingSupported = (resolvedCounterBuffer != nil)
-        self.calibrationStartWall = CACurrentMediaTime()
-        self.calibrationStartGpu = mapper.sampleGpuTimestamp()
+        var cpu: UInt64 = 0, gpu: UInt64 = 0
+        device.sampleTimestamps(&cpu, gpuTimestamp: &gpu)
+        self.calibrationStartCpu = cpu
+        self.calibrationStartGpu = gpu
 
         self.quadValidation = try M0QuadValidation.run(
             device: device, queue: commands, library: library, shuffleFunction: quadTestFn,
@@ -234,13 +211,12 @@ final class M0ProbeRenderer: @unchecked Sendable {
             pool10Bit: mockPool10Bit, pool8Bit: mockPool8Bit)
     }
 
-    private static func pass1Key(
-        _ tier: CaptureTier,
-        _ mode: PipelineWorkMode,
-        _ topLeft: Bool,
-        _ serious1Tap: Bool
-    ) -> Int {
-        ((tier.idtMode * 3 + mode.rawValue) * 2 + (topLeft ? 1 : 0)) * 2 + (serious1Tap ? 1 : 0)
+    private static func focalPixels(_ sample: CMSampleBuffer) -> Float? {
+        guard let bytes = CMGetAttachment(sample, key: kCMSampleBufferAttachmentKey_CameraIntrinsicMatrix,
+            attachmentModeOut: nil) as? Data, bytes.count >= MemoryLayout<simd_float3x3>.size else { return nil }
+        var matrix = matrix_identity_float3x3
+        _ = withUnsafeMutableBytes(of: &matrix) { bytes.copyBytes(to: $0) }
+        return matrix.columns.0.x
     }
 
     func attach(_ layer: CAMetalLayer) {
@@ -264,6 +240,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     ) async {
         await withCheckedContinuation { continuation in
             queue.async {
+                self.focalScale.reset()
                 self.tier = tier
                 self.workMode = workMode
                 self.debugViewMode = debugViewMode
@@ -496,14 +473,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     private func updateGpuClockCalibrationIfNeeded() {
-        let nowWall = CACurrentMediaTime()
-        let dtWall = nowWall - calibrationStartWall
-        if dtWall >= 0.05 {
-            let nowGpu = mapper.sampleGpuTimestamp()
-            if nowGpu > calibrationStartGpu {
-                gpuSecondsPerTick = dtWall / Double(nowGpu - calibrationStartGpu)
-            }
-        }
+        var cpu: UInt64 = 0, gpu: UInt64 = 0
+        device.sampleTimestamps(&cpu, gpuTimestamp: &gpu)
+        if let ms = PyramidDiagnosticMath.millisecondsPerTick(cpuStart: calibrationStartCpu, cpuEnd: cpu,
+            gpuStart: calibrationStartGpu, gpuEnd: gpu) { gpuSecondsPerTick = ms / 1000 }
     }
 
     private func render(_ sample: CMSampleBuffer) {
@@ -616,7 +589,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
             rotationQuadrants: 1,
             histSlot: UInt32(histSlot),
             frameSeq: seq,
-            debugViewMode: currentDebugView.rawValue)
+            debugViewMode: currentDebugView.rawValue,
+            focalLengthNormScale: focalScale.update(focalPixels: Self.focalPixels(sample)))
 
         let ramp = Float(min(1, max(0, (now - headroomChangeTime) / 1.5)))
         displayHeadroom = headroomRampStart + (headroomTarget - headroomRampStart) * ramp
@@ -646,37 +620,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
 
         // --- Pass 1: Spatial 3-band optical pipeline + LUT + IDLE / REC DualOut / NoPreviewWrite ---
-        let p1Desc = MTLComputePassDescriptor()
-        if hasCounters {
-            p1Desc.sampleBufferAttachments[0].sampleBuffer = counterBuffer
-            p1Desc.sampleBufferAttachments[0].startOfEncoderSampleIndex = counterBase + 2
-            p1Desc.sampleBufferAttachments[0].endOfEncoderSampleIndex = counterBase + 3
-        }
-        let p1Key = Self.pass1Key(tier, currentWorkMode, topLeft, opticalParams.seriousThermal1Tap) + ((currentRecording != nil && tier != .b) ? 64 : 0)
-        guard let p1PSO = pass1Pipelines[p1Key],
-              let p1Enc = command.makeComputeCommandEncoder(descriptor: p1Desc) else {
+        do {
+            try pass1.encode(command: command, tier: tier, mode: currentWorkMode, topLeft: topLeft,
+                serious: opticalParams.seriousThermal1Tap, recordingTransfer: currentRecording != nil && tier != .b,
+                uniforms: &uniforms, textures: [mapped.luma, mapped.chroma, lease.texture,
+                    pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, pyramid.texPreview1080p,
+                    mockOut?.luma, mockOut?.chroma], counters: counterBuffer, counterBase: counterBase + 2)
+        } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
             return
         }
-        p1Enc.setComputePipelineState(p1PSO)
-        p1Enc.setTexture(mapped.luma, index: 0)
-        p1Enc.setTexture(mapped.chroma, index: 1)
-        p1Enc.setTexture(lease.texture, index: 2)
-        p1Enc.setTexture(pyramid.texPyr0B, index: 3)
-        p1Enc.setTexture(pyramid.texPyr0C, index: 4)
-        p1Enc.setTexture(pyramid.texBlueNoise, index: 5)
-        p1Enc.setTexture(pyramid.texPreview1080p, index: 6)
-        p1Enc.setTexture(mockOut?.luma, index: 7)
-        p1Enc.setTexture(mockOut?.chroma, index: 8)
-        p1Enc.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
-        if currentWorkMode == .idle1080p {
-            p1Enc.dispatchThreadgroups(MTLSize(width: 120, height: 68, depth: 1),
-                                       threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
-        } else {
-            p1Enc.dispatchThreadgroups(MTLSize(width: 240, height: 135, depth: 1),
-                                       threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
-        }
-        p1Enc.endEncoding()
 
         // --- Pass 2: 1-Tap display (skipped in REC_NoPreviewWrite unless capturing PNG) ---
         let useDebugPass2 = (currentDebugView != .normal)
