@@ -20,9 +20,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
     private let checksumPipeline: MTLComputePipelineState
     private let auditPyramidPipeline: MTLComputePipelineState
-    private var pass0APipelines: [Int: MTLComputePipelineState] = [:]
-    private let pass0BPipeline: MTLComputePipelineState
-    private let pass0CPipeline: MTLComputePipelineState
+    private let pass0: PyramidPipeline
     private var pass1Pipelines: [Int: MTLComputePipelineState] = [:]
     private var verifyMockEncodePipelines: [Int: MTLComputePipelineState] = [:]
     private var pass2Pipelines: [Int: MTLRenderPipelineState] = [:]
@@ -57,8 +55,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var activeWindow: ActiveWindow?
     private var nextWindowId: UInt64 = 1
     private var frameSequenceId: UInt32 = 0
-    private var lastSubmittedHistSlot: Int?
-    private var lastSubmittedHistSeq: UInt32 = 0
     private var routeAuditCaptured = false
 
     private let counterBuffer: MTLCounterSampleBuffer?
@@ -108,8 +104,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
               let library = device.makeDefaultLibrary(),
               let pass2Vertex = library.makeFunction(name: "pass2Vertex"),
               let checksumFn = library.makeFunction(name: "m0LutChecksum"),
-              let pass0BFn = library.makeFunction(name: "pass0BDownsample"),
-              let pass0CFn = library.makeFunction(name: "pass0CHalationBlur"),
               let auditPyrFn = library.makeFunction(name: "m0AuditPyramid"),
               let quadTestFn = library.makeFunction(name: "m0QuadShuffleSelfTest") else {
             throw NSError(domain: "Halation65.Metal", code: 1,
@@ -131,8 +125,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         self.mockPool8Bit = mockPool8Bit
 
         self.checksumPipeline = try device.makeComputePipelineState(function: checksumFn)
-        self.pass0BPipeline = try device.makeComputePipelineState(function: pass0BFn)
-        self.pass0CPipeline = try device.makeComputePipelineState(function: pass0CFn)
+        self.pass0 = try PyramidPipeline(device: device, library: library, resources: pyramid)
         self.auditPyramidPipeline = try device.makeComputePipelineState(function: auditPyrFn)
 
         self.checksums = try (0..<3).map { _ in
@@ -152,20 +145,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 throw NSError(domain: "Halation65.Metal", code: 4)
             }
             return buf
-        }
-
-        // Build static Pass 0A PSOs: (baseplateMode 0..2, enableHist false/true)
-        for tier in CaptureTier.allCases {
-            for enableHist in [false, true] {
-                let values = MTLFunctionConstantValues()
-                var baseMode = UInt32(tier.idtMode)
-                var histFlag = enableHist
-                values.setConstantValue(&baseMode, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
-                values.setConstantValue(&histFlag, type: .bool, index: Int(kFC_EnableHistogram.rawValue))
-                let fn = try library.makeFunction(name: "pass0APyramidAndHist", constantValues: values)
-                pass0APipelines[tier.idtMode * 2 + (enableHist ? 1 : 0)] =
-                    try device.makeComputePipelineState(function: fn)
-            }
         }
 
         // Build static Pass 1 PSOs + Mock Encode Verification PSOs
@@ -621,22 +600,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
             telemetry.inFlightHighWaterMark = activeInFlight
         }
 
-        // Read the previously completed histogram ring slot (3-deep ring ensures zero GPU race)
-        if let completedHistSlot = lastSubmittedHistSlot, activeInFlight <= 2 {
-            let snap = pyramid.readHistogram(slot: completedHistSlot, frameSequenceId: lastSubmittedHistSeq)
-            telemetry.lastHistogram = snap
-            windowRef?.lastHistogram = snap
-            lastSubmittedHistSlot = nil
-        }
-
         let seq = frameSequenceId
         frameSequenceId &+= 1
         let enableHist = (seq % 4) == 0
-        let histSlot = Int(seq % 3)
-        if enableHist {
-            lastSubmittedHistSlot = histSlot
-            lastSubmittedHistSeq = seq
-        }
+        // The frame owns its histogram slot through GPU completion + CPU read.
+        let histSlot = bufferIndex
 
         let currentDebugView = debugViewMode
         let currentDiagnostics = diagnosticAuditsEnabled
@@ -667,62 +635,15 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let counterBase = bufferIndex * 8
         let hasCounters = (counterBuffer != nil)
 
-        // Zero histogram slot via GPU Blit before Pass 0A on histogram frames
-        if enableHist, let blit = command.makeBlitCommandEncoder() {
-            blit.fill(buffer: pyramid.histRingBuffers[histSlot],
-                      range: 0..<(MicroPyramidResources.histogramBins * MemoryLayout<UInt32>.stride),
-                      value: 0)
-            blit.endEncoding()
-        }
-
-        // --- Pass 0A + 0B + 0C ---
-        let p0aDesc = MTLComputePassDescriptor()
-        if hasCounters {
-            p0aDesc.sampleBufferAttachments[0].sampleBuffer = counterBuffer
-            p0aDesc.sampleBufferAttachments[0].startOfEncoderSampleIndex = counterBase + 0
-            p0aDesc.sampleBufferAttachments[0].endOfEncoderSampleIndex = MTLCounterDontSample
-        }
-        guard let p0aPSO = pass0APipelines[tier.idtMode * 2 + (enableHist ? 1 : 0)],
-              let p0aEnc = command.makeComputeCommandEncoder(descriptor: p0aDesc) else {
+        // Pass 0 executes on EVERY encoded frame; only histogram work is 1/4.
+        do {
+            try pass0.encode(command: command, luma: mapped.luma, uniforms: &uniforms,
+                mode: tier.idtMode, histogram: enableHist, slot: histSlot,
+                counters: counterBuffer, counterBase: counterBase)
+        } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
             return
         }
-        p0aEnc.setComputePipelineState(p0aPSO)
-        p0aEnc.setTexture(mapped.luma, index: 0)
-        p0aEnc.setTexture(pyramid.texPyr0A, index: 1)
-        p0aEnc.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
-        p0aEnc.setBuffer(pyramid.histRingBuffers[histSlot], offset: 0, index: 1)
-        p0aEnc.dispatchThreadgroups(MTLSize(width: 40, height: 23, depth: 1),
-                                    threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
-        p0aEnc.endEncoding()
-
-        guard let p0bEnc = command.makeComputeCommandEncoder() else {
-            abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
-            return
-        }
-        p0bEnc.setComputePipelineState(pass0BPipeline)
-        p0bEnc.setTexture(pyramid.texPyr0A, index: 0)
-        p0bEnc.setTexture(pyramid.texPyr0B, index: 1)
-        p0bEnc.dispatchThreadgroups(MTLSize(width: 20, height: 12, depth: 1),
-                                    threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
-        p0bEnc.endEncoding()
-
-        let p0cDesc = MTLComputePassDescriptor()
-        if hasCounters {
-            p0cDesc.sampleBufferAttachments[0].sampleBuffer = counterBuffer
-            p0cDesc.sampleBufferAttachments[0].startOfEncoderSampleIndex = MTLCounterDontSample
-            p0cDesc.sampleBufferAttachments[0].endOfEncoderSampleIndex = counterBase + 1
-        }
-        guard let p0cEnc = command.makeComputeCommandEncoder(descriptor: p0cDesc) else {
-            abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
-            return
-        }
-        p0cEnc.setComputePipelineState(pass0CPipeline)
-        p0cEnc.setTexture(pyramid.texPyr0B, index: 0)
-        p0cEnc.setTexture(pyramid.texPyr0C, index: 1)
-        p0cEnc.dispatchThreadgroups(MTLSize(width: 10, height: 6, depth: 1),
-                                    threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
-        p0cEnc.endEncoding()
 
         // --- Pass 1: Spatial 3-band optical pipeline + LUT + IDLE / REC DualOut / NoPreviewWrite ---
         let p1Desc = MTLComputePassDescriptor()
@@ -914,6 +835,14 @@ final class M0ProbeRenderer: @unchecked Sendable {
                             currentRecording.submitFrame(mockOut, presentationTime: capturePTS, duration: captureDuration)
                         }
                         self.telemetry.rendered += 1
+                        if enableHist {
+                            let histogram = self.pyramid.readHistogram(slot: histSlot, frameSequenceId: seq)
+                            self.telemetry.lastHistogram = histogram
+                            windowRef?.lastHistogram = histogram
+                            if histogram.totalPixels != MicroPyramidResources.expectedHistogramPixels {
+                                self.telemetry.histogramErrors += 1
+                            }
+                        }
                         self.telemetry.lastGeneration = lease.generation
                         self.telemetry.lastPass0MS = p0MS
                         self.telemetry.lastPass1MS = p1MS

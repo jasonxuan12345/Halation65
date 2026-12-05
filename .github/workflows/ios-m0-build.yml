@@ -8,6 +8,7 @@ on:
       - tests/native_color_unit/**
       - tests/ios_m0_ring/**
       - tests/ios_m2_step2/**
+      - tests/ios_m2_step3/**
       - tests/m0/verify_batch3_movie.py
       - tests/m0/test_verify_batch3_movie.py
       - .github/workflows/ios-m0-build.yml
@@ -18,6 +19,7 @@ on:
       - tests/native_color_unit/**
       - tests/ios_m0_ring/**
       - tests/ios_m2_step2/**
+      - tests/ios_m2_step3/**
       - tests/m0/verify_batch3_movie.py
       - tests/m0/test_verify_batch3_movie.py
       - .github/workflows/ios-m0-build.yml
@@ -56,6 +58,12 @@ jobs:
             -D M0_WAIVE_VIRTUALIZED_BAKER_TIMING=ON \
             -D CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON
           cmake --build "$RUNNER_TEMP/native-color" --config Release --parallel
+      - name: Verify M2 histogram quantiles against CPU reference
+        run: |
+          swiftc -swift-version 5 -warnings-as-errors -O \
+            ios/Renderer/HistogramStatistics.swift tests/ios_m2_step3/main.swift \
+            -o "$RUNNER_TEMP/m2-step3-tests"
+          "$RUNNER_TEMP/m2-step3-tests"
       - name: Verify LUT ownership with delayed GPU readers
         run: |
           cmake -S tests/ios_m0_ring -B "$RUNNER_TEMP/m0-ring" -DCMAKE_BUILD_TYPE=Release

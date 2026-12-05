@@ -5,7 +5,7 @@ import QuartzCore
 struct HistogramSnapshot: Codable {
     let frameSequenceId: UInt32
     let slotIndex: Int
-    let totalPixels: UInt32
+    let totalPixels: UInt64
     let yP50: Float
     let yP95: Float
     let yP99: Float
@@ -23,7 +23,9 @@ final class MicroPyramidResources {
     static let previewWidth = 1920
     static let previewHeight = 1080
     static let histogramBins = 256
-    static let expectedHistogramPixels = UInt32(pyramid0Width * pyramid0Height)
+    static let sourceWidth = 3840
+    static let sourceHeight = 2160
+    static let expectedHistogramPixels = UInt64(sourceWidth * sourceHeight)
 
     let texPyr0A: MTLTexture
     let texPyr0B: MTLTexture
@@ -86,39 +88,18 @@ final class MicroPyramidResources {
         texBlueNoise = noiseTex
     }
 
+    // Caller owns this frame slot until the corresponding GPU command completes
+    // and this CPU read finishes. Never infer completion from in-flight counts.
     func readHistogram(slot: Int, frameSequenceId: UInt32) -> HistogramSnapshot {
         let start = CACurrentMediaTime()
         let ptr = histRingBuffers[slot].contents().bindMemory(to: UInt32.self, capacity: Self.histogramBins)
-        var total: UInt64 = 0
-        for i in 0..<Self.histogramBins {
-            total += UInt64(ptr[i])
-        }
+        let summary = HistogramStatistics.evaluate(UnsafeBufferPointer(start: ptr, count: Self.histogramBins))
         let elapsedUs = (CACurrentMediaTime() - start) * 1_000_000.0
-        guard total > 0 else {
-            return HistogramSnapshot(
-                frameSequenceId: frameSequenceId, slotIndex: slot, totalPixels: 0,
-                yP50: 0, yP95: 0, yP99: 0, yP999: 0, readbackMicroseconds: elapsedUs)
-        }
-        let t50 = UInt64(Double(total) * 0.50)
-        let t95 = UInt64(Double(total) * 0.95)
-        let t99 = UInt64(Double(total) * 0.99)
-        let t999 = UInt64(Double(total) * 0.999)
-        var acc: UInt64 = 0
-        var p50: Float = 1, p95: Float = 1, p99: Float = 1, p999: Float = 1
-        var got50 = false, got95 = false, got99 = false, got999 = false
-        for i in 0..<Self.histogramBins {
-            acc += UInt64(ptr[i])
-            let norm = Float(i) / 255.0
-            if !got50 && acc >= t50 { p50 = norm; got50 = true }
-            if !got95 && acc >= t95 { p95 = norm; got95 = true }
-            if !got99 && acc >= t99 { p99 = norm; got99 = true }
-            if !got999 && acc >= t999 { p999 = norm; got999 = true; break }
-        }
         return HistogramSnapshot(
             frameSequenceId: frameSequenceId,
             slotIndex: slot,
-            totalPixels: UInt32(truncatingIfNeeded: total),
-            yP50: p50, yP95: p95, yP99: p99, yP999: p999,
+            totalPixels: summary.total,
+            yP50: summary.values[0], yP95: summary.values[1], yP99: summary.values[2], yP999: summary.values[3],
             readbackMicroseconds: elapsedUs)
     }
 

@@ -21,6 +21,8 @@ final class M0Batch1Model: ObservableObject {
     @Published var telemetry = RenderTelemetry()
     @Published var lastStress: StressTelemetry?
     @Published var lastBenchmark: GpuBenchmarkRun?
+    var step3Synthetic: M2Step3Validation.Result?
+    var step3LiveRuns: [GpuBenchmarkRun] = []
     @Published var renderer: M0ProbeRenderer?
     @Published var thermalState = thermalStateString(ProcessInfo.processInfo.thermalState)
 

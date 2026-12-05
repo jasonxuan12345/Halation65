@@ -99,6 +99,7 @@ struct RenderTelemetry: Codable {
     var gpuErrors = 0
     var tearingErrors = 0
     var checksumFrames = 0
+    var histogramErrors = 0
     var lastGeneration: UInt32 = 0
     var inFlightHighWaterMark = 0
     var counterSamplingSupported = false

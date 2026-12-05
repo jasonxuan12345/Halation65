@@ -1,0 +1,73 @@
+import Metal
+
+// One encoding path shared by live capture and the Step 3 reference/benchmark.
+final class PyramidPipeline {
+    private let a: [MTLComputePipelineState]
+    private let b: MTLComputePipelineState
+    private let c: MTLComputePipelineState
+    let resources: MicroPyramidResources
+    var plainThreadgroupBytes: [Int] { stride(from: 0, to: 6, by: 2).map { a[$0].staticThreadgroupMemoryLength } }
+    var histogramThreadgroupBytes: [Int] { stride(from: 1, to: 6, by: 2).map { a[$0].staticThreadgroupMemoryLength } }
+
+    init(device: MTLDevice, library: MTLLibrary, resources: MicroPyramidResources) throws {
+        self.resources = resources
+        var pipelines: [MTLComputePipelineState] = []
+        for mode in UInt32(0)...2 {
+            for histogram in [false, true] {
+                let values = MTLFunctionConstantValues()
+                var modeValue = mode, flag = histogram
+                values.setConstantValue(&modeValue, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
+                values.setConstantValue(&flag, type: .bool, index: Int(kFC_EnableHistogram.rawValue))
+                let name = histogram ? "pass0APyramidAndHist" : "pass0APyramid"
+                let function = try library.makeFunction(name: name, constantValues: values)
+                let pso = try device.makeComputePipelineState(function: function)
+                guard pso.maxTotalThreadsPerThreadgroup >= 256,
+                      histogram || pso.staticThreadgroupMemoryLength == 0 else { throw Self.failure("Pass0A PSO 契约不符") }
+                pipelines.append(pso)
+            }
+        }
+        a = pipelines
+        guard let bf = library.makeFunction(name: "pass0BDownsample"),
+              let cf = library.makeFunction(name: "pass0CHalationBlur") else { throw Self.failure("缺少 Pass0B/C") }
+        b = try device.makeComputePipelineState(function: bf)
+        c = try device.makeComputePipelineState(function: cf)
+    }
+
+    func encode(command: MTLCommandBuffer, luma: MTLTexture, uniforms: inout FrameUniforms,
+                mode: Int, histogram: Bool, slot: Int,
+                counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0) throws {
+        precondition((0..<3).contains(mode) && (0..<3).contains(slot))
+        precondition(luma.width == 3840 && luma.height == 2160)
+        if histogram {
+            guard let clear = command.makeBlitCommandEncoder() else { throw Self.failure("直方图清零编码失败") }
+            clear.fill(buffer: resources.histRingBuffers[slot], range: 0..<1024, value: 0)
+            clear.endEncoding()
+        }
+        let pso = [a[mode * 2 + (histogram ? 1 : 0)], b, c]
+        for stage in 0..<3 {
+            let descriptor = MTLComputePassDescriptor()
+            if let counters, stage != 1 {
+                let attachment = descriptor.sampleBufferAttachments[0]!
+                attachment.sampleBuffer = counters
+                attachment.startOfEncoderSampleIndex = stage == 0 ? counterBase : MTLCounterDontSample
+                attachment.endOfEncoderSampleIndex = stage == 2 ? counterBase + 1 : MTLCounterDontSample
+            }
+            guard let encoder = command.makeComputeCommandEncoder(descriptor: descriptor) else { throw Self.failure("Pass0 编码失败") }
+            encoder.label = ["Pass0A", "Pass0B", "Pass0C"][stage]
+            encoder.setComputePipelineState(pso[stage])
+            encoder.setTexture([luma, resources.texPyr0A, resources.texPyr0B][stage], index: 0)
+            encoder.setTexture([resources.texPyr0A, resources.texPyr0B, resources.texPyr0C][stage], index: 1)
+            if stage == 0 {
+                encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
+                if histogram { encoder.setBuffer(resources.histRingBuffers[slot], offset: 0, index: 1) }
+            }
+            encoder.dispatchThreadgroups(MTLSize(width: [40, 20, 10][stage], height: [23, 12, 6][stage], depth: 1),
+                threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+            encoder.endEncoding()
+        }
+    }
+
+    private static func failure(_ description: String) -> NSError {
+        NSError(domain: "Halation65.Pass0", code: 1, userInfo: [NSLocalizedDescriptionKey: description])
+    }
+}

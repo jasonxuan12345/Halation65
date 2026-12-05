@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 1,
+  "step": 2,
+  "date": "2026-12-05",
+  "status": "PASS_ON_TESTED_DEVICE_S_AND_B_WITH_PERFORMANCE_FOLLOWUPS",
+  "gitCommit": "983c3f823e4c99de2bb46067f712d2562e9fe387",
+  "deviceModel": "iPhone18,2",
+  "iOSVersion": "27.3",
+  "visualConfirmation": {
+    "source": "User reply in this chat after reviewing the supplied S/B reports",
+    "originalReply": "两档均未观察到这些异常",
+    "checks": [
+      "brightness flashing",
+      "black/white first frames after reveal",
+      "obvious focus hunting"
+    ],
+    "passed": true
+  },
+  "scope": "Only this device and the tested S AppleLog / forceTierBMock routes. No A-tier, other-lens/device, power, gyro-trace, steady-state frame-drop, or wake-stage latency certification. Step 1 strict cadence failure remains unchanged.",
+  "routes": {
+    "S": {
+      "automaticChecksPassed": true,
+      "pixelFormat": "x420",
+      "colorSpace": "AVCaptureColorSpace(rawValue: 3)",
+      "forceTierBMock": false,
+      "capture": "3840x2160@60",
+      "standardStabilizationVerified": true,
+      "configurationCountAcrossAllSnapshots": 2,
+      "frameDurationSeconds": 0.016666666666666666,
+      "successfulDeepWakes": 52,
+      "failedDeepWakes": 0,
+      "acceleratedDeepCycles": 50,
+      "naturalDeepSleeps": 2,
+      "automaticLightSleeps": 5,
+      "lightEntryIdleSeconds": [
+        8.056127624999135,
+        8.111686791666216
+      ],
+      "deepEntryIdleSeconds": [
+        45.168944708332674,
+        45.173170458333516
+      ],
+      "validPresentedFramesEachWake": 2,
+      "restoredWhiteBalanceGainRange": [
+        1.0,
+        2.4267578
+      ],
+      "lightAdmissionWindows": [
+        {
+          "captureReceived": 2217,
+          "captureForwarded": 1109,
+          "lightDropped": 1108,
+          "forwardRatio": 0.5002255299954894
+        },
+        {
+          "captureReceived": 2221,
+          "captureForwarded": 1111,
+          "lightDropped": 1110,
+          "forwardRatio": 0.5002251238180999
+        }
+      ],
+      "wakeMS": {
+        "min": 421.182708332708,
+        "p50": 436.7815208333923,
+        "max": 544.6060000003854
+      },
+      "gpuErrors": 0,
+      "mappingErrors": 0,
+      "formatErrors": 0,
+      "tearingErrors": 0,
+      "checksumFrames": 7797,
+      "rendered": 7797,
+      "captureOutOfBuffersDrops": 387,
+      "inFlightDrops": 54,
+      "inFlightHighWaterMark": 3,
+      "slowestWake": "2026-12-05T04:21:12Z"
+    },
+    "B": {
+      "automaticChecksPassed": true,
+      "pixelFormat": "420v",
+      "colorSpace": "AVCaptureColorSpace(rawValue: 0)",
+      "forceTierBMock": true,
+      "capture": "3840x2160@60",
+      "standardStabilizationVerified": true,
+      "configurationCountAcrossAllSnapshots": 2,
+      "frameDurationSeconds": 0.016666666666666666,
+      "successfulDeepWakes": 52,
+      "failedDeepWakes": 0,
+      "acceleratedDeepCycles": 50,
+      "naturalDeepSleeps": 2,
+      "automaticLightSleeps": 3,
+      "lightEntryIdleSeconds": [
+        8.052562249999937,
+        8.086701541667026
+      ],
+      "deepEntryIdleSeconds": [
+        45.149791124999865,
+        45.154263541666296
+      ],
+      "validPresentedFramesEachWake": 2,
+      "restoredWhiteBalanceGainRange": [
+        1.0,
+        2.8688965
+      ],
+      "lightAdmissionWindows": [
+        {
+          "captureReceived": 2220,
+          "captureForwarded": 1110,
+          "lightDropped": 1110,
+          "forwardRatio": 0.5
+        },
+        {
+          "captureReceived": 2218,
+          "captureForwarded": 1109,
+          "lightDropped": 1109,
+          "forwardRatio": 0.5
+        }
+      ],
+      "wakeMS": {
+        "min": 423.9904583337193,
+        "p50": 723.0562083332188,
+        "max": 2742.62812500001
+      },
+      "gpuErrors": 0,
+      "mappingErrors": 0,
+      "formatErrors": 0,
+      "tearingErrors": 0,
+      "checksumFrames": 8347,
+      "rendered": 8347,
+      "captureOutOfBuffersDrops": 353,
+      "inFlightDrops": 74,
+      "inFlightHighWaterMark": 3,
+      "slowestWake": "2026-12-05T04:25:57Z"
+    }
+  },
+  "sources": [
+    {
+      "path": "tests/m2/step2_S/m0_batch2_report.json",
+      "bytes": 247944,
+      "sha256": "9ac4581522d19556214b72c6892417982b96089165ff2a40a1ed1e9de436cd88"
+    },
+    {
+      "path": "tests/m2/step2_S/m0_batch3_report.json",
+      "bytes": 260209,
+      "sha256": "9b15fde62ff0c3742dba65a747d65b73144390e56fc77b0a6725d3f0ef96c0f3"
+    },
+    {
+      "path": "tests/m2/step2_S/m2_step2_report.json",
+      "bytes": 167468,
+      "sha256": "b4f26b5d5ddce29acc10df3ed469976319468789a2abde7a6d38c8eba8ff42d8"
+    },
+    {
+      "path": "tests/m2/step2_B/m0_batch2_report.json",
+      "bytes": 247965,
+      "sha256": "16ba7b66ee96428d7e35a227967b7d1da51a66b6c164dfc60c2fbf48bfe2daae"
+    },
+    {
+      "path": "tests/m2/step2_B/m0_batch3_report.json",
+      "bytes": 257768,
+      "sha256": "966c49d0dc7dd4361becc9a0012282ca80a07e70e10db097e307189d786302a0"
+    },
+    {
+      "path": "tests/m2/step2_B/m2_step2_report.json",
+      "bytes": 165100,
+      "sha256": "de4bac6dc92dc1a9ada51e6befea240b3b4024487dfc89b1dbf9a544aae7a556"
+    }
+  ],
+  "followups": [
+    "B wake latency P50 723.056ms, max 2742.628ms; reports do not separate session startup, GPU presentation, queueing and control-restore time.",
+    "Cumulative capture OutOfBuffers: S 387 / B 353; in-flight drops: S 54 / B 74. No bounded steady-state/restart attribution; do not label zero dropped frames.",
+    "Face-down sleep trigger and long-press/motion detail have no independent raw sensor trace; do not infer additional coverage from these JSON files."
+  ]
+}

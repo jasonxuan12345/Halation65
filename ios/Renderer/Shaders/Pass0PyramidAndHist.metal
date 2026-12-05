@@ -33,75 +33,101 @@ static inline half approxSceneLinear(half yFull) {
     return half(clamp(fast::powr(max(y, 1e-6f), 2.2f) * 1.283f, 0.0f, 16.0f));
 }
 
+// Shared five-tap statistics for both statically selected entry points.
+static inline half3 pyramidStatistics(texture2d<float, access::sample> texCamY,
+                                     constant FrameUniforms& uniforms, uint2 gid) {
+    constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
+    const float2 uv = (float2(gid) + 0.5f) * float2(1.0f / 640.0f, 1.0f / 360.0f);
+    const float2 d = uniforms.invSource4KSize * 2.0f;
+
+    half y0 = decodeLumaFull(texCamY.sample(linearClamp, uv).r);
+    half y1 = decodeLumaFull(texCamY.sample(linearClamp, uv + float2(-d.x, -d.y)).r);
+    half y2 = decodeLumaFull(texCamY.sample(linearClamp, uv + float2( d.x, -d.y)).r);
+    half y3 = decodeLumaFull(texCamY.sample(linearClamp, uv + float2(-d.x,  d.y)).r);
+    half y4 = decodeLumaFull(texCamY.sample(linearClamp, uv + float2( d.x,  d.y)).r);
+
+    half l0 = approxSceneLinear(y0);
+    half l1 = approxSceneLinear(y1);
+    half l2 = approxSceneLinear(y2);
+    half l3 = approxSceneLinear(y3);
+    half l4 = approxSceneLinear(y4);
+
+    // Karis-weighted highlight extraction clamped strictly <= 32.0h to prevent RG11B10Float Inf/NaN
+    half e0 = max(l0 - 0.85h, 0.0h); e0 = e0 / (1.0h + 0.125h * e0);
+    half e1 = max(l1 - 0.85h, 0.0h); e1 = e1 / (1.0h + 0.125h * e1);
+    half e2 = max(l2 - 0.85h, 0.0h); e2 = e2 / (1.0h + 0.125h * e2);
+    half e3 = max(l3 - 0.85h, 0.0h); e3 = e3 / (1.0h + 0.125h * e3);
+    half e4 = max(l4 - 0.85h, 0.0h); e4 = e4 / (1.0h + 0.125h * e4);
+    half hRaw = (e0 + e1 + e2 + e3 + e4) * 0.2h;
+    half hEnergy = isfinite(hRaw) ? clamp(hRaw, 0.0h, 32.0h) : 0.0h;
+
+    // Perceptual domain stats for Desharp & Inverse LTM (eliminates dark-halo artifacts)
+    half p0 = sqrt(clamp(l0, 0.0h, 16.0h) * 0.0625h);
+    half p1 = sqrt(clamp(l1, 0.0h, 16.0h) * 0.0625h);
+    half p2 = sqrt(clamp(l2, 0.0h, 16.0h) * 0.0625h);
+    half p3 = sqrt(clamp(l3, 0.0h, 16.0h) * 0.0625h);
+    half p4 = sqrt(clamp(l4, 0.0h, 16.0h) * 0.0625h);
+
+    half muY = (p0 + p1 + p2 + p3 + p4) * 0.2h;
+    half mad = (abs(p0 - muY) + abs(p1 - muY) + abs(p2 - muY) + abs(p3 - muY) + abs(p4 - muY)) * 0.2h;
+    half mad4 = clamp(mad * 4.0h, 0.0h, 4.0h);
+
+    muY  = isfinite(muY)  ? clamp(muY,  0.0h, 1.0h) : 0.0h;
+    mad4 = isfinite(mad4) ? clamp(mad4, 0.0h, 4.0h) : 0.0h;
+
+    return half3(muY, mad4, hEnergy);
+}
+
+// Integer code normalization avoids FP16 overflow at 65535 and ambiguous bin
+// rounding. x420 stores the ten-bit code in the upper ten bits of UNorm16.
+static inline uint histogramBin(float raw) {
+    if (kBaseplateMode == 1u) {
+        int code = int(round(raw * 255.0f));
+        return min(255u, uint((max(code - 16, 0) * 255 + 109) / 219));
+    }
+    int code = int(round(raw * 65535.0f)) >> 6;
+    return min(255u, uint((max(code - 64, 0) * 255 + 438) / 876));
+}
+
+// A separate non-histogram entry point guarantees zero threadgroup allocation
+// and no atomic instructions; it shares all optical math with the fused kernel.
+kernel void pass0APyramid(
+    texture2d<float, access::sample> texCamY [[texture(0)]],
+    texture2d<half, access::write> texPyr0A [[texture(1)]],
+    constant FrameUniforms& uniforms [[buffer(0)]],
+    uint2 gid [[thread_position_in_grid]]) {
+    if (kEnableHistogram || gid.x >= 640u || gid.y >= 360u) return;
+    texPyr0A.write(half4(pyramidStatistics(texCamY, uniforms, gid), 0.0h), gid);
+}
+
 kernel void pass0APyramidAndHist(
     texture2d<float, access::sample> texCamY [[texture(0)]],
-    texture2d<half, access::write>   texPyr0A [[texture(1)]],
-    constant FrameUniforms&          uniforms [[buffer(0)]],
-    device atomic_uint*              globalHist [[buffer(1)]],
-    uint2                            gid [[thread_position_in_grid]],
-    uint                             localIdx [[thread_index_in_threadgroup]])
-{
+    texture2d<half, access::write> texPyr0A [[texture(1)]],
+    constant FrameUniforms& uniforms [[buffer(0)]],
+    device atomic_uint* globalHist [[buffer(1)]],
+    uint2 gid [[thread_position_in_grid]],
+    uint localIdx [[thread_index_in_threadgroup]]) {
+    if (!kEnableHistogram) return; // Function constant; uniform for all threads.
     threadgroup atomic_uint localHist[256];
-    if (kEnableHistogram) {
-        atomic_store_explicit(&localHist[localIdx], 0u, memory_order_relaxed);
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-    }
-
+    atomic_store_explicit(&localHist[localIdx], 0u, memory_order_relaxed);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
     if (gid.x < 640u && gid.y < 360u) {
-        constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
-        const float2 uv = (float2(gid) + 0.5f) * float2(1.0f / 640.0f, 1.0f / 360.0f);
-        const float2 d = uniforms.invSource4KSize * 2.0f;
-
-        half y0 = decodeLumaFull(texCamY.sample(linearClamp, uv).r);
-        half y1 = decodeLumaFull(texCamY.sample(linearClamp, uv + float2(-d.x, -d.y)).r);
-        half y2 = decodeLumaFull(texCamY.sample(linearClamp, uv + float2( d.x, -d.y)).r);
-        half y3 = decodeLumaFull(texCamY.sample(linearClamp, uv + float2(-d.x,  d.y)).r);
-        half y4 = decodeLumaFull(texCamY.sample(linearClamp, uv + float2( d.x,  d.y)).r);
-
-        half l0 = approxSceneLinear(y0);
-        half l1 = approxSceneLinear(y1);
-        half l2 = approxSceneLinear(y2);
-        half l3 = approxSceneLinear(y3);
-        half l4 = approxSceneLinear(y4);
-
-        // Karis-weighted highlight extraction clamped strictly <= 32.0h to prevent RG11B10Float Inf/NaN
-        half e0 = max(l0 - 0.85h, 0.0h); e0 = e0 / (1.0h + 0.125h * e0);
-        half e1 = max(l1 - 0.85h, 0.0h); e1 = e1 / (1.0h + 0.125h * e1);
-        half e2 = max(l2 - 0.85h, 0.0h); e2 = e2 / (1.0h + 0.125h * e2);
-        half e3 = max(l3 - 0.85h, 0.0h); e3 = e3 / (1.0h + 0.125h * e3);
-        half e4 = max(l4 - 0.85h, 0.0h); e4 = e4 / (1.0h + 0.125h * e4);
-        half hRaw = (e0 + e1 + e2 + e3 + e4) * 0.2h;
-        half hEnergy = isfinite(hRaw) ? clamp(hRaw, 0.0h, 32.0h) : 0.0h;
-
-        // Perceptual domain stats for Desharp & Inverse LTM (eliminates dark-halo artifacts)
-        half p0 = sqrt(clamp(l0, 0.0h, 16.0h) * 0.0625h);
-        half p1 = sqrt(clamp(l1, 0.0h, 16.0h) * 0.0625h);
-        half p2 = sqrt(clamp(l2, 0.0h, 16.0h) * 0.0625h);
-        half p3 = sqrt(clamp(l3, 0.0h, 16.0h) * 0.0625h);
-        half p4 = sqrt(clamp(l4, 0.0h, 16.0h) * 0.0625h);
-
-        half muY = (p0 + p1 + p2 + p3 + p4) * 0.2h;
-        half mad = (abs(p0 - muY) + abs(p1 - muY) + abs(p2 - muY) + abs(p3 - muY) + abs(p4 - muY)) * 0.2h;
-        half mad4 = clamp(mad * 4.0h, 0.0h, 4.0h);
-
-        muY  = isfinite(muY)  ? clamp(muY,  0.0h, 1.0h) : 0.0h;
-        mad4 = isfinite(mad4) ? clamp(mad4, 0.0h, 4.0h) : 0.0h;
-
-        texPyr0A.write(half4(muY, mad4, hEnergy, 0.0h), gid);
-
-        if (kEnableHistogram) {
-            uint bin = uint(clamp(float(y0) * 255.0f + 0.5f, 0.0f, 255.0f));
-            atomic_fetch_add_explicit(&localHist[bin], 1u, memory_order_relaxed);
+        texPyr0A.write(half4(pyramidStatistics(texCamY, uniforms, gid), 0.0h), gid);
+        // Cover each source pixel exactly once. Center-only decimation can miss
+        // >1% highlights aligned between the 6x6 sampling cells and break P99.
+        const uint2 origin = gid * 6u;
+        for (uint y = 0; y < 6u; ++y) {
+            for (uint x = 0; x < 6u; ++x) {
+                uint bin = histogramBin(texCamY.read(origin + uint2(x, y)).r);
+                atomic_fetch_add_explicit(&localHist[bin], 1u, memory_order_relaxed);
+            }
         }
     }
-
-    if (kEnableHistogram) {
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        uint count = atomic_load_explicit(&localHist[localIdx], memory_order_relaxed);
-        if (count > 0u) {
-            atomic_fetch_add_explicit(&globalHist[localIdx], count, memory_order_relaxed);
-        }
-    }
+    // Padded bottom-row threads participate in both barriers; never return on
+    // image bounds before the reduction completes.
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint count = atomic_load_explicit(&localHist[localIdx], memory_order_relaxed);
+    if (count > 0u) atomic_fetch_add_explicit(&globalHist[localIdx], count, memory_order_relaxed);
 }
 
 kernel void pass0BDownsample(

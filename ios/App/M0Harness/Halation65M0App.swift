@@ -14,7 +14,7 @@ private struct M0Batch2View: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("M2 · Step 2 相机与睡眠验证").font(.title2.bold())
+                Text("M2 · Step 3 金字塔与直方图验证").font(.title2.bold())
                 Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
                     .font(.caption)
                 Text("Git \(model.gitCommit)").font(.caption2.monospaced()).textSelection(.enabled)
@@ -40,6 +40,10 @@ private struct M0Batch2View: View {
                 Text(model.status).font(.footnote).textSelection(.enabled)
 
                 M0Batch3Controls(model: model)
+                Button("Step 3：全 4K 合成精度 / GPU 基准") { Task { await model.validateM2Step3() } }
+                    .disabled(!model.controlsMatchCapture || model.isRunningAction)
+                Button("Step 3：10 秒亮场金字塔诊断") { Task { await model.runM2Step3Live() } }
+                    .disabled(!model.controlsMatchCapture || model.isRunningAction)
                 if let capability = model.capability, !model.recordingActive, !model.batch3Busy, model.sleepStage == "awake" {
                     Group {
                         Picker("物理镜头", selection: $model.lensID) {
