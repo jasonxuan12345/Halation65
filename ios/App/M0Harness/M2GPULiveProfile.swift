@@ -178,7 +178,8 @@ extension M0Batch1Model {
         ]
         let candidates: [M2Pass1Variant] = [.tetraTwoSample, .packedLUT, .packedTwoSample, .lut65,
             .sharedDesharp, .decodeAfterMean, .symmetricTwoTap, .step4Disabled, .step4Branched, .step4Curves,
-            .packedPyramid, .conservative, .combined]
+            .packedPyramid, .conservative, .combined,
+            .inverseLTMDisabled, .halfLuma, .halationOnly, .vignetteOnly]
         let newCases = candidates.map { M2LiveGPUCase(name: "expert_\($0)", output: .offscreen,
             sampleCounters: true, recordingTransfer: true, variant: $0) }
         let allIsolated = isolated + newCases

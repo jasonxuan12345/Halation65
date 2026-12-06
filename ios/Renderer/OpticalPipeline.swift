@@ -5,6 +5,7 @@ enum M2Pass1Variant: UInt32, Codable, Sendable {
     case tetraTwoSample = 8, packedLUT = 9, packedTwoSample = 10, lut65 = 11
     case sharedDesharp = 12, decodeAfterMean = 13, symmetricTwoTap = 14
     case step4Disabled = 15, step4Branched = 16, step4Curves = 17, packedPyramid = 18, conservative = 19, combined = 20
+    case inverseLTMDisabled = 21, halfLuma = 22, halationOnly = 23, vignetteOnly = 24
 
     var groupWidth: Int {
         switch self {
@@ -85,6 +86,7 @@ final class OpticalPipeline {
         encoder.label = "Pass1.\(mode.label)"
         encoder.setComputePipelineState(pso)
         for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
+        if selected == .halfLuma { encoder.setTexture(textures[0], index: 13) }
         if selected == .trilinear || selected == .tetraTwoSample || selected == .combined { encoder.setTexture(textures[2], index: 9) }
         if selected == .packedLUT { encoder.setTexture(extra[0], index: 2) }
         if selected == .packedTwoSample { encoder.setTexture(extra[0], index: 9) }

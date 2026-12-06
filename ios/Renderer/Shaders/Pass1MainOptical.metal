@@ -230,6 +230,7 @@ kernel void pass1MainOptical(
     texture2d<half, access::sample> profilePackedPyramid [[texture(10)]],
     texture2d<half, access::sample> profileDecodeCurve [[texture(11)]],
     texture2d<half, access::sample> profileEncodeCurve [[texture(12)]],
+    texture2d<half, access::sample> profileHalfY [[texture(13)]],
     threadgroup half* profileTile [[threadgroup(0)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]],
     uint2                            grid           [[thread_position_in_grid]],
@@ -263,7 +264,7 @@ kernel void pass1MainOptical(
         uvNorm = uvY;
     }
 
-    half yFull = decodeLumaFull((profileVariant() == 6u || profileVariant() == 19u || profileVariant() == 20u) ? texCamY.read(gid).r : texCamY.sample(linearClamp, uvY).r);
+    half yFull = decodeLumaFull((profileVariant() == 6u || profileVariant() == 19u || profileVariant() == 20u) ? texCamY.read(gid).r : (profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY)) : texCamY.sample(linearClamp, uvY)).r);
 
     if (profileVariant() == 12u) {
         threadgroup half* tile = profileTile;
@@ -286,17 +287,17 @@ kernel void pass1MainOptical(
         float2 d2 = float2(-0.4472f, 0.8944f) * uniforms.invSource4KSize * tapScale;
         half yBlur;
         if (profileVariant() == 13u) {
-            float raw = (texCamY.sample(linearClamp, uvY + d1).r + texCamY.sample(linearClamp, uvY - d1).r +
-                         texCamY.sample(linearClamp, uvY + d2).r + texCamY.sample(linearClamp, uvY - d2).r) * 0.25f;
+            float raw = ((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY + d1)) : texCamY.sample(linearClamp, uvY + d1)).r + (profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY - d1)) : texCamY.sample(linearClamp, uvY - d1)).r +
+                         (profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY + d2)) : texCamY.sample(linearClamp, uvY + d2)).r + (profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY - d2)) : texCamY.sample(linearClamp, uvY - d2)).r) * 0.25f;
             yBlur = decodeLumaFull(raw);
         } else if (profileVariant() == 14u) {
-            yBlur = (decodeLumaFull(texCamY.sample(linearClamp, uvY + d1).r) +
-                     decodeLumaFull(texCamY.sample(linearClamp, uvY - d1).r)) * 0.5h;
+            yBlur = (decodeLumaFull((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY + d1)) : texCamY.sample(linearClamp, uvY + d1)).r) +
+                     decodeLumaFull((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY - d1)) : texCamY.sample(linearClamp, uvY - d1)).r)) * 0.5h;
         } else {
-        yBlur = (decodeLumaFull(texCamY.sample(linearClamp, uvY + d1).r) +
-                      decodeLumaFull(texCamY.sample(linearClamp, uvY - d1).r) +
-                      decodeLumaFull(texCamY.sample(linearClamp, uvY + d2).r) +
-                      decodeLumaFull(texCamY.sample(linearClamp, uvY - d2).r)) * 0.25h;
+        yBlur = (decodeLumaFull((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY + d1)) : texCamY.sample(linearClamp, uvY + d1)).r) +
+                      decodeLumaFull((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY - d1)) : texCamY.sample(linearClamp, uvY - d1)).r) +
+                      decodeLumaFull((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY + d2)) : texCamY.sample(linearClamp, uvY + d2)).r) +
+                      decodeLumaFull((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY - d2)) : texCamY.sample(linearClamp, uvY - d2)).r)) * 0.25h;
         }
         half hp = yFull - yBlur;
         yFull = saturate(yFull - hp * half(clamp(uniforms.desharpStrength, 0.0f, 1.0f) * 0.45f));
@@ -308,7 +309,7 @@ kernel void pass1MainOptical(
     half4 packedPyramid = profileVariant() == 18u ? profilePackedPyramid.sample(linearClamp, uvNorm) : half4(0.0h);
     half3 pyrB = profileVariant() == 18u ? packedPyramid.rgb : texPyr0B.sample(linearClamp, uvNorm).rgb;
     half halC = profileVariant() == 18u ? packedPyramid.a : texPyr0C.sample(linearClamp, uvNorm).r;
-    if (uniforms.invLtmStrength > 0.0f) {
+    if (profileVariant() != 21u && uniforms.invLtmStrength > 0.0f) {
         yFull = profileVariant() == 7u && kBaseplateMode == 2u
             ? profileScalarInverseLTM(yFull, pyrB, uniforms) : applyInverseLTM(yFull, pyrB, uniforms);
     }
@@ -344,13 +345,13 @@ kernel void pass1MainOptical(
                 linCam[channel] = half(clamp(l, 0.0f, 64.0f));
             }
         } else linCam = approxSignalToLinear3(rgbCam);
-        if (uniforms.vignetteStrength > 0.0f) {
+        if (profileVariant() != 23u && uniforms.vignetteStrength > 0.0f) {
             float2 d = (uvNorm - 0.5f) * float2(uniforms.vignetteAspect, 1.0f) * 0.55f;
             float cos2 = 1.0f / (1.0f + dot(d, d));
             half vig = half(mix(1.0f, cos2 * cos2, clamp(uniforms.vignetteStrength, 0.0f, 1.0f)));
             linCam *= vig;
         }
-        if (uniforms.halationStrength > 0.0f) {
+        if (profileVariant() != 24u && uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
             half damp = fast::exp2(-half(uniforms.halationDampRate) * yFull * yFull);
             half hAmt = hEnergy * half(uniforms.halationStrength) * damp * 0.35h;
