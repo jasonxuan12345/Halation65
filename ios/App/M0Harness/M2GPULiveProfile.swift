@@ -101,8 +101,10 @@ private struct M2LiveGPUReport: Encodable {
     var windows: [M2LiveGPUWindow] = []
     var hevcAudit: [String: String]?
     var hevcMovie: [String: String]?
+    var hevcExperiments: [[String: [String: String]]] = []
     var replay: [M2ReplayWindow] = []
     var outputChecks: [M2Pass1OutputCheck] = []
+    var failedCases: [String: String] = [:]
     var error: String?
     var restorationError: String?
 }
@@ -176,18 +178,23 @@ extension M0Batch1Model {
         ]
         let candidates: [M2Pass1Variant] = [.tetraTwoSample, .packedLUT, .packedTwoSample, .lut65,
             .sharedDesharp, .decodeAfterMean, .symmetricTwoTap, .step4Disabled, .step4Branched, .step4Curves,
-            .packedPyramid, .conservative]
+            .packedPyramid, .conservative, .combined]
         let newCases = candidates.map { M2LiveGPUCase(name: "expert_\($0)", output: .offscreen,
             sampleCounters: true, recordingTransfer: true, variant: $0) }
         let allIsolated = isolated + newCases
-        let windowCount = mockCases.count * 2 + allIsolated.count * 2 + expert.count + 2
+        let windowCount = mockCases.count * 2 + allIsolated.count * 2 + expert.count + 5
 
         func run(_ config: M2LiveGPUCase, round: Int, seconds: Double) async throws {
             report.phase = config.name
             status = "实时 GPU 对照 \(report.windows.count + 1)/\(windowCount) · \(config.name)"
             try save()
-            let window = try await measureLiveGPUWindow(renderer, config: config, round: round, seconds: seconds)
-            report.windows.append(window)
+            do {
+                let window = try await measureLiveGPUWindow(renderer, config: config, round: round, seconds: seconds)
+                report.windows.append(window)
+            } catch {
+                try liveGPUCheckpoint()
+                report.failedCases[config.name + "_round" + String(round)] = error.localizedDescription
+            }
             try save()
             try liveGPUCheckpoint()
         }
@@ -244,7 +251,12 @@ extension M0Batch1Model {
                 for fixture in 0...4 {
                     var check = config
                     check.fixture = fixture
-                    report.outputChecks.append(try await renderer.checkPass1Output(check))
+                    do {
+                        report.outputChecks.append(try await renderer.checkPass1Output(check))
+                    } catch {
+                        try liveGPUCheckpoint()
+                        report.failedCases[config.name + "_fixture" + String(fixture)] = error.localizedDescription
+                    }
                 }
                 try save()
             }
@@ -266,20 +278,30 @@ extension M0Batch1Model {
 
             for config in expert { try await run(config, round: 1, seconds: 10) }
 
-            report.phase = hevcCase.name
-            status = "GPU 对照 \(windowCount - 1)/\(windowCount) · HEVC"
-            try save()
-            let movie = URL.temporaryDirectory.appendingPathComponent("Halation65-m2-\(UUID().uuidString).mov")
-            do {
-                let result = try await measureLiveHEVC(renderer, config: hevcCase, url: movie)
-                if let window = result.window { report.windows.append(window) }
-                report.hevcAudit = result.audit
-                report.hevcMovie = result.inspection
-            } catch {
-                report.hevcAudit = ["result": "FAILED", "error": error.localizedDescription]
+            let hevcCases = [
+                M2LiveGPUCase(name: "hevc_offscreen_control", output: .offscreen, sampleCounters: true, recordingTransfer: true),
+                hevcCase,
+                M2LiveGPUCase(name: "hevc_conservative", output: .offscreen, sampleCounters: true, recordingTransfer: true, variant: .conservative),
+                M2LiveGPUCase(name: "hevc_combined", output: .offscreen, sampleCounters: true, recordingTransfer: true, variant: .combined)
+            ]
+            for config in hevcCases {
+                report.phase = config.name
+                status = "真实 HEVC 对照 · " + config.name
+                try save()
+                let movie = URL.temporaryDirectory.appendingPathComponent("Halation65-m2-\(UUID().uuidString).mov")
+                do {
+                    let result = try await measureLiveHEVC(renderer, config: config, url: movie)
+                    if let window = result.window { report.windows.append(window) }
+                    report.hevcAudit = result.audit
+                    report.hevcMovie = result.inspection
+                    report.hevcExperiments.append(["config": ["name": config.name], "audit": result.audit, "movie": result.inspection])
+                } catch {
+                    try liveGPUCheckpoint()
+                    report.failedCases[config.name] = error.localizedDescription
+                }
+                try save()
+                try liveGPUCheckpoint()
             }
-            try save()
-            try liveGPUCheckpoint()
 
             report.phase = edrCase.name
             await renderer.setSleeping(true)
@@ -294,7 +316,9 @@ extension M0Batch1Model {
             await renderer.setSleeping(false)
             try await run(edrCase, round: 1, seconds: 10)
             let allWindows = report.windows.count == windowCount && report.windows.allSatisfy { $0.window.completed > 0 }
-            report.status = allWindows && report.hevcMovie?["firstFrameDecoded"] == "true" ? "COMPLETED" : "PARTIAL"
+            report.status = allWindows && report.failedCases.isEmpty && report.hevcExperiments.count == 4 && report.hevcExperiments.allSatisfy {
+                $0["movie"]?["firstFrameDecoded"] == "true" && $0["audit"]?["videoDropsOrFailures"] == "0"
+            } ? "COMPLETED" : "PARTIAL"
         } catch {
             report.status = liveGPUProfileCancelRequested || batch3InBackground ? "INTERRUPTED" : "FAILED"
             report.error = error.localizedDescription
@@ -381,7 +405,9 @@ extension M0Batch1Model {
                 let delay = deadline - CACurrentMediaTime()
                 if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
                 // Missed deadlines slip rather than causing an artificial burst.
-                deadline = max(deadline, CACurrentMediaTime()) + (config.intervalMS ?? (1000.0 / 60.0)) / 1000.0
+                let interval = (config.intervalMS ?? (1000.0 / 60.0)) / 1000.0
+                deadline += interval
+                if deadline < CACurrentMediaTime() { deadline = CACurrentMediaTime() + interval }
             }
             let sample = try await renderer.runReplaySample(config, number: i)
             if i >= 24 { samples.append(sample) }

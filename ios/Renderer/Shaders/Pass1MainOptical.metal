@@ -169,7 +169,7 @@ static inline void writeRecordingPixel(
     // common SDR BT.1886 reference (gamma 2.4), tagged 1-1-1; preview stays sRGB.
     if (encodeBT1886) {
         float3 signal = saturate(float3(rgbMaster));
-        if ((profileVariant() == 5u || profileVariant() == 19u)) {
+        if ((profileVariant() == 5u || profileVariant() == 19u || profileVariant() == 20u)) {
             rgbMaster = half3(select((signal + 0.055f) / 1.055f,
                 pow(signal / 12.92f, float3(1.0f / 2.4f)), signal <= 0.04045f));
         } else {
@@ -230,6 +230,7 @@ kernel void pass1MainOptical(
     texture2d<half, access::sample> profilePackedPyramid [[texture(10)]],
     texture2d<half, access::sample> profileDecodeCurve [[texture(11)]],
     texture2d<half, access::sample> profileEncodeCurve [[texture(12)]],
+    threadgroup half* profileTile [[threadgroup(0)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]],
     uint2                            grid           [[thread_position_in_grid]],
     uint2                            group          [[threadgroup_position_in_grid]],
@@ -262,10 +263,10 @@ kernel void pass1MainOptical(
         uvNorm = uvY;
     }
 
-    half yFull = decodeLumaFull((profileVariant() == 6u || profileVariant() == 19u) ? texCamY.read(gid).r : texCamY.sample(linearClamp, uvY).r);
+    half yFull = decodeLumaFull((profileVariant() == 6u || profileVariant() == 19u || profileVariant() == 20u) ? texCamY.read(gid).r : texCamY.sample(linearClamp, uvY).r);
 
     if (profileVariant() == 12u) {
-        threadgroup half tile[324];
+        threadgroup half* tile = profileTile;
         for (uint i = localIndex; i < 324u; i += 256u) {
             int2 pos = int2(group * 16u) + int2(i % 18u, i / 18u) - 1;
             tile[i] = decodeLumaFull(texCamY.read(uint2(clamp(pos, int2(0), int2(3839, 2159)))).r);
@@ -333,7 +334,7 @@ kernel void pass1MainOptical(
     // 4. Low-Frequency Pre-LUT cos^4(theta) Vignette (locked to 0.5, 0.5) & Dual-Kernel Halation
     if (profileVariant() != 15u && (uniforms.vignetteStrength > 0.0f || uniforms.halationStrength > 0.0f)) {
         half3 linCam;
-        if (profileVariant() == 16u || profileVariant() == 17u) {
+        if (profileVariant() == 16u || profileVariant() == 17u || profileVariant() == 20u) {
             for (uint channel = 0; channel < 3; ++channel) {
                 float c = float(rgbCam[channel]);
                 float l;
@@ -355,7 +356,7 @@ kernel void pass1MainOptical(
             half hAmt = hEnergy * half(uniforms.halationStrength) * damp * 0.35h;
             linCam += half3(hAmt, hAmt * 0.28h, 0.0h);
         }
-        if (profileVariant() == 16u || profileVariant() == 17u) {
+        if (profileVariant() == 16u || profileVariant() == 17u || profileVariant() == 20u) {
             for (uint channel = 0; channel < 3; ++channel) {
                 float l = max(float(linCam[channel]), 0.0f);
                 if (profileVariant() == 17u) {
@@ -367,7 +368,7 @@ kernel void pass1MainOptical(
     }
 
     // 5. Branchless 33^3 Tetrahedral 3D LUT Lookup
-    half3 rgbClean = (profileVariant() == 8u || profileVariant() == 10u) ? sampleTetrahedral33TwoSample(profileLut, rgbCam)
+    half3 rgbClean = (profileVariant() == 8u || profileVariant() == 10u || profileVariant() == 20u) ? sampleTetrahedral33TwoSample(profileLut, rgbCam)
         : profileVariant() == 11u ? profileLut.sample(linearClamp, (float3(rgbCam) * 64.0f + 0.5f) / 65.0f).rgb
         : profileVariant() == 4u ? profileLut.sample(linearClamp, (float3(rgbCam) * 32.0f + 0.5f) / 33.0f).rgb
                                          : sampleTetrahedral33(texLut, rgbCam);

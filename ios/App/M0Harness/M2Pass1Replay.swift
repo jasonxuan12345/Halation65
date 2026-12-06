@@ -20,7 +20,7 @@ struct M2ReplayCase: Encodable, Sendable {
         .init(name: "long_fixed_control", paced: true, rotateSurfaces: false, cameraActive: false, arithmeticOnly: false, intervalMS: 16.666667, measuredFrames: 600),
         .init(name: "long_fixed_probes", paced: true, rotateSurfaces: false, cameraActive: false, arithmeticOnly: false, intervalMS: 16.666667, measuredFrames: 600, inlineProbes: true),
         .init(name: "double_pass1", paced: true, rotateSurfaces: false, cameraActive: false, arithmeticOnly: false, intervalMS: 16.666667, measuredFrames: 600, inlineProbes: true, pass1Copies: 2)
-    ] + [3.0, 6.0, 10.0, 13.0, 16.666667].map { ms in
+    ] + [3.0, 6.0, 10.0, 13.0, 16.666667].map { (ms: Double) -> Self in
         Self(name: "scan_\(ms)ms", paced: true, rotateSurfaces: false, cameraActive: false, arithmeticOnly: false,
              intervalMS: ms, measuredFrames: 180, inlineProbes: true)
     }

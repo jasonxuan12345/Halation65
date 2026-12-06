@@ -4,7 +4,7 @@ enum M2Pass1Variant: UInt32, Codable, Sendable {
     case foundation = 0, wide32 = 2, wide64 = 3, trilinear = 4, reducedTransfer = 5, centerRead = 6, scalarLTM = 7
     case tetraTwoSample = 8, packedLUT = 9, packedTwoSample = 10, lut65 = 11
     case sharedDesharp = 12, decodeAfterMean = 13, symmetricTwoTap = 14
-    case step4Disabled = 15, step4Branched = 16, step4Curves = 17, packedPyramid = 18, conservative = 19
+    case step4Disabled = 15, step4Branched = 16, step4Curves = 17, packedPyramid = 18, conservative = 19, combined = 20
 
     var groupWidth: Int {
         switch self {
@@ -85,7 +85,7 @@ final class OpticalPipeline {
         encoder.label = "Pass1.\(mode.label)"
         encoder.setComputePipelineState(pso)
         for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
-        if selected == .trilinear || selected == .tetraTwoSample { encoder.setTexture(textures[2], index: 9) }
+        if selected == .trilinear || selected == .tetraTwoSample || selected == .combined { encoder.setTexture(textures[2], index: 9) }
         if selected == .packedLUT { encoder.setTexture(extra[0], index: 2) }
         if selected == .packedTwoSample { encoder.setTexture(extra[0], index: 9) }
         if selected == .lut65 { encoder.setTexture(extra[1], index: 9) }
@@ -94,6 +94,7 @@ final class OpticalPipeline {
             encoder.setTexture(extra[3], index: 11)
             encoder.setTexture(extra[4], index: 12)
         }
+        if selected == .sharedDesharp { encoder.setThreadgroupMemoryLength(656, index: 0) }
         encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         let width = selected.groupWidth, height = 256 / width
         encoder.dispatchThreadgroups(MTLSize(width: mode == .idle1080p ? 120 : (3840 + width - 1) / width,
