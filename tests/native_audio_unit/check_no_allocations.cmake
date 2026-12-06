@@ -1,0 +1,16 @@
+if(MSVC_SYMBOLS)
+    execute_process(COMMAND "${TOOL}" /symbols "${LIBRARY}"
+        RESULT_VARIABLE result OUTPUT_VARIABLE symbols ERROR_VARIABLE error)
+    set(pattern "UNDEF[^\r\n]*[|] [^\r\n]*(\\?\\?2|\\?\\?_U|malloc|calloc|realloc|HeapAlloc|VirtualAlloc)")
+else()
+    execute_process(COMMAND "${TOOL}" -u "${LIBRARY}"
+        RESULT_VARIABLE result OUTPUT_VARIABLE symbols ERROR_VARIABLE error)
+    set(pattern "(^|[\r\n])[^\r\n]*[ \t](_?malloc|_?calloc|_?realloc|_?aligned_alloc|_?posix_memalign|_+Zn[aw])[^\r\n]*")
+endif()
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "Cannot inspect audio core: ${error}")
+endif()
+if(symbols MATCHES "${pattern}")
+    message(FATAL_ERROR "Allocator reference in the entire audio core: ${CMAKE_MATCH_0}")
+endif()
+message(STATUS "Audio core has no unresolved allocation symbols")

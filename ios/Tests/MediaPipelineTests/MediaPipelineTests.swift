@@ -1,0 +1,44 @@
+import XCTest
+import CoreVideo
+import UIKit
+@testable import Halation65M0
+
+final class MediaPipelineTests: XCTestCase {
+    func testProfileValidationAndBitRates() {
+        XCTAssertEqual(VideoEncodingProfile.hevc10BitSDR_1_1_1(width: 3840, height: 2160, fps: 30).baseBitRate, 60_000_000)
+        XCTAssertEqual(VideoEncodingProfile.hevc8BitSDR_1_1_1(width: 3840, height: 2160, fps: 60).baseBitRate, 90_000_000)
+        XCTAssertFalse(VideoEncodingProfile.hevc10BitSDR_1_1_1(width: 3839, height: 2160, fps: 60).isValid)
+    }
+    func testSixBufferCeilingAndMetalMapping() throws {
+        for tenBit in [true, false] {
+            let profile: VideoEncodingProfile = tenBit ? .hevc10BitSDR_1_1_1(width: 3840, height: 2160, fps: 60)
+                : .hevc8BitSDR_1_1_1(width: 3840, height: 2160, fps: 60)
+            let result = try M3Step1Validation.testPool(profile: profile)
+            XCTAssertTrue(result.passed)
+            XCTAssertGreaterThan(result.surfaceAllocationBytes, 0)
+        }
+    }
+    func testRealInvalidSessionRecoveryAndRec709() throws {
+        for tenBit in [true, false] {
+            let profile: VideoEncodingProfile = tenBit ? .hevc10BitSDR_1_1_1(width: 3840, height: 2160, fps: 60)
+                : .hevc8BitSDR_1_1_1(width: 3840, height: 2160, fps: 60)
+            XCTAssertTrue(try M3Step1Validation.testEncoder(profile: profile).passed)
+        }
+    }
+    func testBackgroundNotificationRequiresStoppedGate() throws {
+        let center = NotificationCenter()
+        var stopped = false, gateChecks = 0
+        let pool = try BoundedIOSurfaceBufferPool(
+            profile: .hevc8BitSDR_1_1_1(width: 1920, height: 1080, fps: 30),
+            notificationCenter: center, isRecordingFullyStopped: { gateChecks += 1; return stopped })
+        var held: [CVPixelBuffer] = []
+        for _ in 0..<6 { held.append(try XCTUnwrap(pool.acquire())) }
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        XCTAssertEqual(gateChecks, 1)
+        XCTAssertNil(try pool.acquire())
+        stopped = true; held.removeAll()
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        XCTAssertEqual(gateChecks, 2)
+        XCTAssertNotNil(try pool.acquire())
+    }
+}

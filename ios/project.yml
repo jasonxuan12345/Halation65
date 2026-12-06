@@ -16,6 +16,10 @@ targets:
       - Camera
       - Bridge
       - Renderer
+      - Media
+      - path: ../core/audio
+        excludes:
+          - CMakeLists.txt
       - path: ../core/color
         excludes:
           - CMakeLists.txt
@@ -33,6 +37,7 @@ targets:
         MTL_TREAT_WARNINGS_AS_ERRORS: YES
         HEADER_SEARCH_PATHS:
           - "$(SRCROOT)/../core/color"
+          - "$(SRCROOT)/../core/audio"
           - "$(SRCROOT)/Renderer/Shaders"
       configs:
         Debug:
@@ -64,6 +69,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - Tests/MetalPipelineTests
+      - Tests/MediaPipelineTests
     dependencies:
       - target: Halation65M0
       - sdk: AppIntents.framework

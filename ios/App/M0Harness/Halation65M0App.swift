@@ -15,7 +15,7 @@ private struct M0Batch2View: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("M2 · Step 5 监看与无闪省电").font(.title2.bold())
+                Text("M3 · Step 1 音频与编码底座").font(.title2.bold())
                     .id("monitorTop")
                 Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
                     .font(.caption)
@@ -40,6 +40,9 @@ private struct M0Batch2View: View {
                 }
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
+                Button("M3 Step 1：六帧池 / VT 预热与失效重建") { Task { await model.runM3Step1() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!model.ready || model.isRunningAction)
                 Button("M2：一键测 GPU 耗时") { Task { await model.runM2GPUProfile() } }
                     .buttonStyle(.borderedProminent)
                     .disabled(!model.ready || model.isRunningAction)

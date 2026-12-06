@@ -5,6 +5,8 @@ on:
     paths:
       - ios/**
       - core/color/**
+      - core/audio/**
+      - tests/native_audio_unit/**
       - tests/native_color_unit/**
       - tests/ios_m0_ring/**
       - tests/ios_m2_step2/**
@@ -19,6 +21,8 @@ on:
     paths:
       - ios/**
       - core/color/**
+      - core/audio/**
+      - tests/native_audio_unit/**
       - tests/native_color_unit/**
       - tests/ios_m0_ring/**
       - tests/ios_m2_step2/**
@@ -35,6 +39,37 @@ permissions:
   contents: read
 
 jobs:
+  m3-native-audio:
+    name: M3 audio Debug Release ASan
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify native ARM64 DSP and bridge in all configurations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          for mode in Debug Release ASan; do
+            config="$mode"
+            asan=OFF
+            if [ "$mode" = ASan ]; then config=RelWithDebInfo; asan=ON; fi
+            build="$RUNNER_TEMP/m3-audio-$mode"
+            cmake -S core/audio -B "$build" -DCMAKE_BUILD_TYPE="$config" \
+              -DCMAKE_OSX_ARCHITECTURES=arm64 -DH65_AUDIO_ASAN="$asan"
+            cmake --build "$build" --parallel
+            ASAN_OPTIONS=halt_on_error=1 \
+              ctest --test-dir "$build" --verbose --no-tests=error 2>&1 | tee "$RUNNER_TEMP/m3-audio-$mode.log"
+          done
+      - name: Upload M3 audio test logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: m3-audio-test-logs
+          path: ${{ runner.temp }}/m3-audio-*.log
+          if-no-files-found: error
+
   m1-arm64-regression:
     name: M1 ARM64 regression
     runs-on: xcode-27

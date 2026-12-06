@@ -350,3 +350,13 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] `32c39c2` 的 [Actions #49](https://github.com/jasonxuan12345/Halation65/actions/runs/47522640211) 双绿：iOS Release与设备XCTest构建零告警、IPA；Step6 20项门禁策略和39项原生桥接执行通过，原Step2–5、三槽/ABI、M1、MOV回归通过。
 - [x] 真机一键套件COMPLETED、自动功能检查通过：三轨4K60/forceB、合成18/3/432项、10,124个窗口完成帧；6,317帧审计/1,617,152编码采样点0违规，近120Hz三轨通过，50轮切换和50次唤醒成功，排空wrapper0，恢复正常。
 - [ ] 正式门禁未闭环：REC Mock Command均值S/A/B=7.406/7.181/7.061ms，高于5ms；窗口丢帧24/1，末测量累计丢帧367/3，均保留。XCTest物理执行、Trace/SLC、Allocations/Leaks、观感/真实睡眠阈值、功耗与Resolve对照未签字。见 [Step6真机复核记录](doc/M2-Step6真机复核记录.md)。
+
+## 九、M3 Step 1（2026-12-06）
+
+- [x] 两级 C++17 音频限幅、Int16/Float32 双布局、原子电平快照及 C ABI 32×32 KiB 无锁池；M1 核心无修改。
+- [x] 独立有界 IOSurface 池、HEVC Main10/Main 预热与 1-1-1、单次 -12903 重建重试、M4 速度提示/码率回退接口。
+- [x] Windows Debug / Release / ASan 各 3/3；DSP 2,590 项检查、THD 约 0.103%、热分配 0，80,000 次并发租约及延迟销毁通过。
+- [x] App 一键验证两档六帧池、四组 4K30/60 编码和真实无效会话重建；设备 XCTest 纳入现有构建，云端增加 ARM64 Debug / Release / ASan Job。
+- [ ] GitHub Actions 云编译待完成；iPhone 原始报告、真实后台 Flush 显存回落与设备 XCTest 执行待测，Step 1 尚未整体验收。
+
+实现、API 差异与真机操作见 [M3 Step1 开发与验证记录](doc/M3-Step1开发与验证记录.md)。
