@@ -33,6 +33,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/h65-live-package/Payload"
           ditto "$RUNNER_TEMP/h65-live-device/Build/Products/Release-iphoneos/Halation65UI.app" \
             "$RUNNER_TEMP/h65-live-package/Payload/Halation65UI.app"
+          INFO="$RUNNER_TEMP/h65-live-package/Payload/Halation65UI.app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :GitCommitHash' "$INFO")" = "$(git rev-parse HEAD)"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$INFO")" = true
           cd "$RUNNER_TEMP/h65-live-package"
           zip -qry "$RUNNER_TEMP/Halation65-M5Live-unsigned.ipa" Payload
           unzip -tq "$RUNNER_TEMP/Halation65-M5Live-unsigned.ipa"

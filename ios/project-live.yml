@@ -20,7 +20,11 @@ targets:
     - path: App/M5UI
       excludes:
       - '*.md'
-    - App/M5Live
+    - path: App/M5Live
+      excludes:
+      - '*.md'
+      - Info.plist
+      - M4Snapshot.json
     - path: App/M0Harness
       excludes:
       - '*.md'
@@ -36,6 +40,11 @@ targets:
     - path: ../core/audio
       excludes:
       - CMakeLists.txt
+    info:
+      path: App/M5Live/Info.plist
+      properties:
+        GitCommitHash: $(GIT_COMMIT_HASH)
+        UIFileSharingEnabled: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.halation65.ui
