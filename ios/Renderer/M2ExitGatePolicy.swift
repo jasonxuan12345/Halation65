@@ -24,18 +24,40 @@ struct M2SuiteFacts: Codable {
     var captureDrops = 0
     var inFlightDrops = 0
     var stressRoutes = 0
+    // Optional fields preserve decoding of reports created before DR-012.
+    var saturatedGPUmaxMS: Double?
+    var recordingGPUP95MS: Double?
+    var recordingFrames: Int?
+    var recordingCaptureDrops: Int?
+    var recordingRenderDrops: Int?
+    var recordingEncoderDrops: Int?
+    var recordingThermalStable: Bool?
 }
 
 enum M2ExitGatePolicy {
     static func evaluate(_ facts: M2SuiteFacts) -> [M2ExitGate] {
         let leakFailure = facts.liveMappingsAfterDrain != 0
         let mathFailure = facts.errors != 0 || facts.opticalViolations != 0 || facts.encodeViolations != 0
-        let timingFailure = facts.worstCommandP95MS >= 5 || facts.captureDrops != 0 || facts.inFlightDrops != 0
+        let saturatedPass = facts.saturatedGPUmaxMS.map { $0.isFinite && $0 > 0 && $0 < 3.5 }
+        let recordingPass: Bool?
+        if let p95 = facts.recordingGPUP95MS, let frames = facts.recordingFrames,
+           let captureDrops = facts.recordingCaptureDrops, let renderDrops = facts.recordingRenderDrops,
+           let encoderDrops = facts.recordingEncoderDrops, let stable = facts.recordingThermalStable {
+            recordingPass = p95.isFinite && p95 > 0 && p95 < 12.5 && frames > 0 &&
+                captureDrops == 0 && renderDrops == 0 && encoderDrops == 0 && stable
+        } else {
+            recordingPass = nil
+        }
+        let timingFailure = saturatedPass == false || recordingPass == false ||
+            facts.captureDrops != 0 || facts.inFlightDrops != 0 ||
+            (facts.recordingCaptureDrops ?? 0) != 0 || (facts.recordingRenderDrops ?? 0) != 0 ||
+            (facts.recordingEncoderDrops ?? 0) != 0 || facts.recordingThermalStable == false
+        let timingPassed = saturatedPass == true && recordingPass == true
         return [
             M2ExitGate(id: 1, name: "零拷贝/分配/泄漏", status: leakFailure ? .failed : .notMeasured,
                 reason: "Mapped wrapper drain is a proxy; 10000 frames, 50 switches/wakes and Allocations/Leaks zero-allocation evidence remain required."),
-            M2ExitGate(id: 2, name: "GPU性能/SLC", status: timingFailure ? .failed : .notMeasured,
-                reason: "Command intervals/drop counts retained; exclusive Pass0<0.5/Pass1<3.8/Pass2<0.3ms, total<5ms and SLC>90% need System Trace. Step5 Pass2<0.25ms remains separate."),
+            M2ExitGate(id: 2, name: "GPU峰值/真实录像", status: timingFailure ? .failed : (timingPassed ? .passed : .notMeasured),
+                reason: "DR-012: saturated full-pipeline GPU max<3.5ms; actual UHD60 recording GPU P95<12.5ms, zero capture/render/encoder drops and stable thermal state. Mock windows and missing evidence remain notMeasured. Per-pass timings and SLC counters are diagnostic."),
             M2ExitGate(id: 3, name: "光学/数学/观感", status: mathFailure || (facts.complete && !facts.syntheticPassed) ? .failed : .notMeasured,
                 reason: "Synthetic and sampled live audits are recorded; high-contrast scenes, moire/banding and mode-switch appearance need visual signoff."),
             M2ExitGate(id: 4, name: "睡眠/fair/功耗", status: facts.complete && facts.successfulWakes != 50 ? .failed : .notMeasured,

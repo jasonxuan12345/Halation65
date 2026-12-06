@@ -34,7 +34,7 @@ struct M2Step6Report: Encodable {
     var gates: [M2ExitGate] { M2ExitGatePolicy.evaluate(facts) }
     var automatedChecksPassed: Bool { M2ExitGatePolicy.automatedChecksPassed(facts) }
     let exitGatePassed = false
-    let scope = "Production camera->Pass0/1/2->Mock pool, no MOV. Synthetic cubes exercise both opacity paths, 2D WB and optics at requested120Hz; achieved cadence reported. Sampled GPU audits and wrapper counts do not certify malloc/Leaks, full-pixel legality or human image appearance. SystemTrace/SLC, real8s/45s sleep, 59.94fps ten-minute pacing, power and Resolve checks remain external; no M3 release implied."
+    let scope = "Production camera->Pass0/1/2->Mock pool, no MOV. Synthetic cubes exercise both opacity paths, 2D WB and optics at requested120Hz; achieved cadence reported. Sampled GPU audits and wrapper counts do not certify malloc/Leaks, full-pixel legality or human image appearance. DR-012 records owner-approved M2 closure and separate saturated/actual-recording budgets. This no-MOV run does not populate real-recording evidence. SystemTrace/SLC, real8s/45s sleep, long-duration pacing, power and Resolve checks retain their measured/unmeasured status."
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, timestamp, gitCommit, deviceModel, iOSVersion, state, phase, error, restorationError

@@ -139,8 +139,6 @@ struct WindowTelemetry: Codable {
     let lastHistogram: HistogramSnapshot?
     let baselineSnapshot: RenderTelemetry
     let endSnapshot: RenderTelemetry
-    var liveProfileFrames: [M2LiveGPUFrame]? = nil
-    var liveProfileDrops: [M2LiveGPUDrop]? = nil
 }
 
 struct StressTelemetry: Codable {
