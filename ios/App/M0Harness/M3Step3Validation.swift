@@ -42,7 +42,7 @@ extension M0Batch1Model {
         let oldMode = workMode, oldDebug = debugViewMode, oldAudits = diagnosticAuditsEnabled, oldOptics = opticalParams
         let oldSleep = autoSleep, oldIdle = UIApplication.shared.isIdleTimerDisabled
         var report = M3Step3Report(gitCommit: gitCommit, test: test)
-        let reportName = "m3_step3_\(test)_report.json"
+        var reportName = "m3_step3_\(test)_report.json"
         m3Step3Running = true; m3Step3StopRequested = false; busy = true
         autoSleep = false; motion.stop(); UIApplication.shared.isIdleTimerDisabled = true
         do {
@@ -53,6 +53,7 @@ extension M0Batch1Model {
             case .notDetermined: report.permission = "notDetermined"
             @unknown default: report.permission = "unknown"
             }
+            reportName = "m3_step3_\(test)_\(report.permission)_report.json"
             status = "Step3：检查真实 CoreMedia 所有权、ceil 裁剪与50次生命周期…"
             await camera.stop(); await renderer.setSleeping(true); await renderer.drain()
             report.synthetic = try await withCheckedThrowingContinuation { c in

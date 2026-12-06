@@ -71,7 +71,7 @@ jobs:
             if [ "$mode" = ASan ]; then config=RelWithDebInfo; asan=ON; fi
             build="$RUNNER_TEMP/m3-audio-$mode"
             cmake -S core/audio -B "$build" -DCMAKE_BUILD_TYPE="$config" \
-              -DCMAKE_OSX_ARCHITECTURES=arm64 -DH65_AUDIO_ASAN="$asan"
+              -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DH65_AUDIO_ASAN="$asan"
             cmake --build "$build" --parallel
             ASAN_OPTIONS=halt_on_error=1 \
               ctest --test-dir "$build" --verbose --no-tests=error 2>&1 | tee "$RUNNER_TEMP/m3-audio-$mode.log"
@@ -101,11 +101,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          xcrun clang++ -std=c++17 -fobjc-arc -O1 -g -fsanitize=address -fno-omit-frame-pointer \
+          xcrun clang++ -target arm64-apple-macosx14.0 -std=c++17 -fobjc-arc -O1 -g -fsanitize=address -fno-omit-frame-pointer \
             -Wall -Wextra -Werror -I core/audio -c ios/Bridge/AudioCaptureBridge.mm -o "$RUNNER_TEMP/audio-capture.o"
-          xcrun clang++ -std=c++17 -O1 -g -fsanitize=address -fno-omit-frame-pointer \
+          xcrun clang++ -target arm64-apple-macosx14.0 -std=c++17 -O1 -g -fsanitize=address -fno-omit-frame-pointer \
             -Wall -Wextra -Werror -I core/audio -c ios/Bridge/AudioLimiterBridge.mm -o "$RUNNER_TEMP/audio-limiter.o"
-          swiftc -swift-version 5 -warnings-as-errors -O -g -sanitize=address \
+          swiftc -target arm64-apple-macosx14.0 -swift-version 5 -warnings-as-errors -O -g -sanitize=address \
             -import-objc-header tests/ios_m3_step3/AudioTest-Bridging.h \
             ios/Media/AudioBlockPoolBox.swift ios/Media/AudioCaptureTiming.swift ios/Media/AudioPrerollQueue.swift ios/Media/M3Step3AudioValidation.swift \
             tests/ios_m3_step3/main.swift "$RUNNER_TEMP/audio-capture.o" "$RUNNER_TEMP/audio-limiter.o" \

@@ -97,6 +97,25 @@ enum M3Step3AudioValidation {
             check(pool.freeMask == UInt32.max, "all slots returned")
         }
         check(H65AudioLimiterLiveCount() == live, "tap destruction returns owner")
+        for integer in [false, true] { for planar in [false, true] {
+            try autoreleasepool {
+                let pool = try AudioBlockPoolBox()
+                let tap = H65AudioCaptureTap(limiter: pool.limiter, owner: Unmanaged.passRetained(pool).toOpaque(),
+                    factory: audioPoolFactory, releaseOwner: audioPoolReleaseOwner)
+                tap.setPad(true)
+                let input = try makePCM(channels: 2, planar: planar, integer: integer)
+                tap.consumeSample(input)
+                if let sample = tap.copyNextSample() {
+                    var pointer: UnsafeMutablePointer<Int8>?
+                    _ = CMBlockBufferGetDataPointer(CMSampleBufferGetDataBuffer(sample)!, atOffset: 0,
+                        lengthAtOffsetOut: nil, totalLengthOut: nil, dataPointerOut: &pointer)
+                    check(pointer!.withMemoryRebound(to: Float.self, capacity: 960) {
+                        $0[0] == 0.125 && $0[1] == -0.125 && $0[958] == 0.125 && $0[959] == -0.125
+                    }, "native integer=\(integer) planar=\(planar) exact canonical output")
+                } else { check(false, "native layout integer=\(integer) planar=\(planar): \(tap.statistics())") }
+            }
+        } }
+        check(H65AudioLimiterLiveCount() == live, "all native layout owners returned")
         let mono = AudioCaptureTiming.aacSettings(rate: 48000, channels: 1)
         let stereo = AudioCaptureTiming.aacSettings(rate: 44100, channels: 2)
         check(mono[AVEncoderBitRateKey] as? Int == 160_000 && stereo[AVEncoderBitRateKey] as? Int == 320_000, "AAC dynamic bitrate")
@@ -104,24 +123,33 @@ enum M3Step3AudioValidation {
         return report
     }
 
-    static func makePCM() throws -> CMSampleBuffer {
+    static func makePCM(channels: Int = 1, planar: Bool = false, integer: Bool = false) throws -> CMSampleBuffer {
+        let sampleBytes = integer ? 2 : 4
+        let byteCount = 480 * channels * sampleBytes
         var asbd = AudioStreamBasicDescription(mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM,
-            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, mBytesPerPacket: 4,
-            mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
+            mFormatFlags: (integer ? kAudioFormatFlagIsSignedInteger : kAudioFormatFlagIsFloat) | kAudioFormatFlagIsPacked |
+                (planar ? kAudioFormatFlagIsNonInterleaved : 0),
+            mBytesPerPacket: UInt32(sampleBytes * (planar ? 1 : channels)), mFramesPerPacket: 1,
+            mBytesPerFrame: UInt32(sampleBytes * (planar ? 1 : channels)), mChannelsPerFrame: UInt32(channels),
+            mBitsPerChannel: UInt32(sampleBytes * 8), mReserved: 0)
         var format: CMAudioFormatDescription?; var block: CMBlockBuffer?; var result: CMSampleBuffer?
         var status = CMAudioFormatDescriptionCreate(allocator: kCFAllocatorDefault, asbd: &asbd,
             layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
         guard status == noErr, let format else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
         status = CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil,
-            blockLength: 1920, blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0,
-            dataLength: 1920, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+            blockLength: byteCount, blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0,
+            dataLength: byteCount, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
         guard status == noErr, let block else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
         var memory: UnsafeMutablePointer<Int8>?
         _ = CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: nil, dataPointerOut: &memory)
-        memory!.withMemoryRebound(to: Float.self, capacity: 480) { $0.initialize(repeating: 0.125, count: 480) }
+        for frame in 0..<480 { for ch in 0..<channels {
+            let index = planar ? ch*480+frame : frame*channels+ch
+            if integer { UnsafeMutableRawPointer(memory!).assumingMemoryBound(to: Int16.self)[index] = ch == 0 ? 4096 : -4096 }
+            else { UnsafeMutableRawPointer(memory!).assumingMemoryBound(to: Float.self)[index] = ch == 0 ? 0.125 : -0.125 }
+        } }
         var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 48000),
             presentationTimeStamp: CMTime(value: 10, timescale: 1), decodeTimeStamp: .invalid)
-        var size = 4
+        var size = sampleBytes * channels
         status = CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: block, formatDescription: format,
             sampleCount: 480, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
             sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &result)
