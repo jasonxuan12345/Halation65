@@ -15,6 +15,7 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
     private var recordingPCM: ((CMSampleBuffer) -> Void)?
     private var reason: String?
     private var armed = false
+    private var recordingGeneration: UInt64 = 0 // stateLock
     private var baselineInvalid: UInt64 = 0
     private var baselineOverflow: UInt64 = 0
     private var routeEvents = 0
@@ -114,6 +115,7 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
             recordingPCM = onPCM
             let stats = tap.statistics()
             stateLock.lock()
+            recordingGeneration &+= 1
             reason = nil; failure = onFailure; armed = true
             baselineInvalid = stats["invalid"]?.uint64Value ?? 0
             baselineOverflow = stats["overflow"]?.uint64Value ?? 0
@@ -126,7 +128,7 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
     func endRecording() {
         queue.sync {
             drain(); recordingPCM = nil; tap.endRecording()
-            stateLock.lock(); armed = false; failure = nil; stateLock.unlock()
+            stateLock.lock(); recordingGeneration &+= 1; armed = false; failure = nil; stateLock.unlock()
         }
     }
     func setSimulateStall(_ value: Bool) { tap.setSimulateStall(value) }
@@ -137,8 +139,9 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
             if let recordingPCM { recordingPCM(sample) } else { onPCM?(sample) }
         }
     }
-    private func stopForFailure(_ text: String) {
+    private func stopForFailure(_ text: String, expectedGeneration: UInt64? = nil) {
         stateLock.lock()
+        if let expectedGeneration, expectedGeneration != recordingGeneration { stateLock.unlock(); return }
         guard armed, reason == nil else { stateLock.unlock(); return }
         reason = text; let callback = failure
         stateLock.unlock(); callback?(text)
@@ -148,12 +151,13 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
         // cannot starve either the heartbeat or queue-overflow stop request.
         stateLock.lock()
         let active = armed, invalid = baselineInvalid, overflow = baselineOverflow
+        let generation = recordingGeneration
         stateLock.unlock()
         guard active else { return }
         let stats = tap.statistics()
-        if (stats["invalid"]?.uint64Value ?? 0) > invalid { stopForFailure("invalidPCM") }
-        if (stats["overflow"]?.uint64Value ?? 0) > overflow { stopForFailure("audioConsumerOverflow") }
-        if tap.heartbeatExpired(atUptimeNS: DispatchTime.now().uptimeNanoseconds) { stopForFailure("audioHeartbeat1.5s") }
+        if (stats["invalid"]?.uint64Value ?? 0) > invalid { stopForFailure("invalidPCM", expectedGeneration: generation) }
+        if (stats["overflow"]?.uint64Value ?? 0) > overflow { stopForFailure("audioConsumerOverflow", expectedGeneration: generation) }
+        if tap.heartbeatExpired(atUptimeNS: DispatchTime.now().uptimeNanoseconds) { stopForFailure("audioHeartbeat1.5s", expectedGeneration: generation) }
     }
     func audit() -> [String: String] {
         queue.sync {
