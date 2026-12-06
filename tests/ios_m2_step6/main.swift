@@ -32,9 +32,35 @@ for i in 0..<12 {
 }
 facts.liveMappingsAfterDrain = 1
 check(M2ExitGatePolicy.evaluate(facts)[0].status == .failed,"Retained wrapper is a failure, not pending")
-facts.worstCommandP95MS = 5
-check(M2ExitGatePolicy.evaluate(facts)[1].status == .failed,"Strict total boundary")
-facts.worstCommandP95MS = 0; facts.captureDrops = 1
+facts.liveMappingsAfterDrain = 0
+facts.worstCommandP95MS = 11.6
+check(M2ExitGatePolicy.evaluate(facts)[1].status == .notMeasured,"Mock timing cannot certify actual recording")
+facts.saturatedGPUmaxMS = 3.5
+check(M2ExitGatePolicy.evaluate(facts)[1].status == .failed,"Saturated GPU strict boundary")
+facts.saturatedGPUmaxMS = 2.9
+check(M2ExitGatePolicy.evaluate(facts)[1].status == .notMeasured,"Recording evidence required")
+facts.recordingGPUP95MS = 12.5; facts.recordingFrames = 603
+facts.recordingCaptureDrops = 0; facts.recordingRenderDrops = 0
+facts.recordingEncoderDrops = 0; facts.recordingThermalStable = true
+check(M2ExitGatePolicy.evaluate(facts)[1].status == .failed,"Recording P95 strict boundary")
+facts.recordingGPUP95MS = 12.14
+check(M2ExitGatePolicy.evaluate(facts)[1].status == .passed,"Both DR-012 budgets and recording checks pass")
+facts.recordingThermalStable = false
+check(M2ExitGatePolicy.evaluate(facts)[1].status == .failed,"Thermal stability required")
+facts.recordingThermalStable = true; facts.recordingEncoderDrops = 1
+check(M2ExitGatePolicy.evaluate(facts)[1].status == .failed,"Encoder drops cannot pass")
+facts.recordingEncoderDrops = 0; facts.recordingFrames = 0
+check(M2ExitGatePolicy.evaluate(facts)[1].status == .failed,"Nonempty recording required")
+facts.recordingFrames = 603; facts.saturatedGPUmaxMS = .nan
+check(M2ExitGatePolicy.evaluate(facts)[1].status == .failed,"Nonfinite saturation timing rejected")
+facts.saturatedGPUmaxMS = 2.9
+let legacy = try JSONDecoder().decode(M2SuiteFacts.self, from: Data("""
+{"complete":false,"routesCompleted":0,"syntheticPassed":false,"completedFrames":0,"auditedFrames":0,
+"errors":0,"opticalViolations":0,"encodeViolations":0,"switches":0,"successfulWakes":0,
+"liveMappingsAfterDrain":0,"worstCommandP95MS":0,"captureDrops":0,"inFlightDrops":0,"stressRoutes":0}
+""".utf8))
+check(M2ExitGatePolicy.evaluate(legacy)[1].status == .notMeasured,"Legacy reports preserve missing-evidence status")
+facts.captureDrops = 1
 check(M2ExitGatePolicy.evaluate(facts)[1].status == .failed,"Capture drops retained")
 facts.captureDrops = 0; facts.inFlightDrops = 1
 check(M2ExitGatePolicy.evaluate(facts)[1].status == .failed,"Render drops retained")
