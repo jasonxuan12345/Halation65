@@ -13,7 +13,15 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             }
         }
     }
-    let session = AVCaptureSession()
+    let session: AVCaptureSession = {
+        let session = AVCaptureSession()
+        session.automaticallyConfiguresApplicationAudioSession = false
+        return session
+    }()
+    let audioPipeline = try? PureCinemaAudioPipeline()
+    private let audioCaptureQueue = DispatchQueue(label: "com.halation65.camera.audio", qos: .userInteractive)
+    private var forceVideoOnly = false
+    private var audioSetupError = "none"
     private let queue = DispatchQueue(label: "com.halation65.camera.session")
     private let frames = DispatchQueue(label: "com.halation65.camera.frames", qos: .userInteractive)
     private let output = AVCaptureVideoDataOutput()
@@ -42,6 +50,26 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     var onDrop: ((CMSampleBuffer) -> Void)?
     var onAudio: ((CMSampleBuffer) -> Void)?
 
+    override init() {
+        super.init()
+        audioPipeline?.onPCM = { [weak self] in self?.onAudio?($0) }
+    }
+    func setForceVideoOnly(_ enabled: Bool) async {
+        await withCheckedContinuation { c in queue.async { self.forceVideoOnly = enabled; c.resume() } }
+    }
+    func audioAudit() async -> [String: String] {
+        await withCheckedContinuation { c in
+            queue.async {
+                var result = self.audioPipeline?.audit() ?? [:]
+                result["audioMode"] = self.configuredAudio ? "pureCinema" : "videoOnly"
+                result["audioSetupError"] = self.audioSetupError
+                result["automaticallyConfiguresApplicationAudioSession"] = String(self.session.automaticallyConfiguresApplicationAudioSession)
+                result["configurationCount"] = String(self.configurationCount)
+                c.resume(returning: result)
+            }
+        }
+    }
+
     func probe() async -> CapabilityReport {
         await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: CapabilityProbe.run()) }
@@ -68,6 +96,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             queue.async {
                 if self.session.isRunning { self.session.stopRunning() }
                 self.frames.sync { self.admission.state = .deepSleepStopped }
+                self.audioCaptureQueue.sync {}
                 continuation.resume()
             }
         }
@@ -89,6 +118,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 }
                 if self.session.isRunning { self.session.stopRunning() }
                 self.frames.sync { self.admission.state = .deepSleepStopped }
+                self.audioCaptureQueue.sync {}
                 c.resume()
             }
         }
@@ -189,12 +219,21 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
 
     private func configure(_ selection: CaptureSelection, audioEnabled: Bool) throws -> [String: String] {
+        // Mount authorized audio during preview, independently of the legacy
+        // writer's audioEnabled preference. Denied permission never blocks video.
+        var audioEnabled = !forceVideoOnly && audioPipeline != nil &&
+            AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        if audioEnabled, let pipeline = audioPipeline {
+            let front = CapabilityProbe.physicalDevices.first(where: { $0.uniqueID == selection.deviceID })?.position == .front
+            do { try pipeline.prepareSession(front: front); audioSetupError = "none" }
+            catch { audioSetupError = String(describing: error); audioEnabled = false }
+        }
         if self.selection == selection, self.device != nil {
             if configuredAudio != audioEnabled {
                 session.beginConfiguration()
                 defer { session.commitConfiguration() }
                 try configureAudio(enabled: audioEnabled)
-                configuredAudio = audioEnabled
+                configurationCount += 1
             }
             configuration["audioEnabled"] = String(audioEnabled)
             frames.sync { admission.state = .activeIdle }
@@ -246,7 +285,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         if connection.isCameraIntrinsicMatrixDeliverySupported {
             connection.isCameraIntrinsicMatrixDeliveryEnabled = true
         }
-        self.device = device; self.selection = selection; configuredAudio = audioEnabled
+        self.device = device; self.selection = selection
         savedControls = nil; wakeAudit = [:]; configurationCount += 1
         frames.sync { admission.fps = selection.fps; admission.state = .activeIdle }
         configuration = ["deviceID": device.uniqueID, "formatIndex": String(selection.formatIndex),
@@ -263,13 +302,15 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private func configureAudio(enabled: Bool) throws {
         if let microphoneInput { session.removeInput(microphoneInput); self.microphoneInput = nil }
         if session.outputs.contains(where: { $0 === audioOutput }) { session.removeOutput(audioOutput) }
-        guard enabled else { return }
+        configuredAudio = false
+        guard enabled, let pipeline = audioPipeline else { return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
-              let microphone = AVCaptureDevice.default(for: .audio) else { throw SetupError.connectionRejected }
+              let microphone = AVCaptureDevice.default(for: .audio) else { return }
         let input = try AVCaptureDeviceInput(device: microphone)
         guard session.canAddInput(input), session.canAddOutput(audioOutput) else { throw SetupError.connectionRejected }
         session.addInput(input); session.addOutput(audioOutput); microphoneInput = input
-        audioOutput.setSampleBufferDelegate(self, queue: frames)
+        audioOutput.setSampleBufferDelegate(pipeline.tap, queue: audioCaptureQueue)
+        configuredAudio = true
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,

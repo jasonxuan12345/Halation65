@@ -9,6 +9,7 @@ on:
       - tests/native_audio_unit/**
       - tests/ios_m3_step1/**
       - tests/ios_m3_step2/**
+      - tests/ios_m3_step3/**
       - tests/m3/verify_step2_movies.py
       - tests/m3/test_verify_step2_movies.py
       - tests/native_color_unit/**
@@ -29,6 +30,7 @@ on:
       - tests/native_audio_unit/**
       - tests/ios_m3_step1/**
       - tests/ios_m3_step2/**
+      - tests/ios_m3_step3/**
       - tests/m3/verify_step2_movies.py
       - tests/m3/test_verify_step2_movies.py
       - tests/native_color_unit/**
@@ -90,6 +92,20 @@ jobs:
             tests/ios_m3_step2/main.swift -o "$RUNNER_TEMP/m3-step2-policy"
           "$RUNNER_TEMP/m3-step2-policy" | tee "$RUNNER_TEMP/m3-audio-step2-policy.log"
           python3 -m unittest discover -s tests/m3 -p test_verify_step2_movies.py -v
+      - name: Verify Step3 real CoreMedia ownership and capture under ASan
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun clang++ -std=c++17 -fobjc-arc -O1 -g -fsanitize=address -fno-omit-frame-pointer \
+            -Wall -Wextra -Werror -I core/audio -c ios/Bridge/AudioCaptureBridge.mm -o "$RUNNER_TEMP/audio-capture.o"
+          xcrun clang++ -std=c++17 -O1 -g -fsanitize=address -fno-omit-frame-pointer \
+            -Wall -Wextra -Werror -I core/audio -c ios/Bridge/AudioLimiterBridge.mm -o "$RUNNER_TEMP/audio-limiter.o"
+          swiftc -swift-version 5 -warnings-as-errors -O -g -sanitize=address \
+            -import-objc-header tests/ios_m3_step3/AudioTest-Bridging.h \
+            ios/Media/AudioBlockPoolBox.swift ios/Media/AudioCaptureTiming.swift ios/Media/M3Step3AudioValidation.swift \
+            tests/ios_m3_step3/main.swift "$RUNNER_TEMP/audio-capture.o" "$RUNNER_TEMP/audio-limiter.o" \
+            "$RUNNER_TEMP/m3-audio-ASan/libhalation65_audio.a" -lc++ -o "$RUNNER_TEMP/m3-step3-tests"
+          ASAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/m3-step3-tests" 2>&1 | tee "$RUNNER_TEMP/m3-audio-step3.log"
       - name: Upload M3 audio test logs
         if: always()
         uses: actions/upload-artifact@v6

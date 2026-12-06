@@ -148,6 +148,22 @@ int main() {
     check(output[0] == 0 && output[1] == 0 && std::isfinite(dsp.meter().rmsDBFS), "NaN/Inf cannot poison state");
     check(!dsp.configure(0, InputGainPreset::standard), "invalid sample rate rejected");
     check(!dsp.process(nullptr, nullptr, 100, 1, SampleFormat::float32, Layout::interleaved).valid, "null buffers rejected");
+    // The production capture path canonicalizes every supported layout directly
+    // into its owned Float32 block in the SAME limiter traversal.
+    for (const bool integer : {false,true}) for (const bool planar : {false,true}) {
+        const float lf[] = {.125f,.25f}, rf[] = {-.125f,-.25f}, inter[] = {.125f,-.125f,.25f,-.25f};
+        const std::int16_t li[] = {4096,8192}, ri[] = {-4096,-8192}, ints[] = {4096,-4096,8192,-8192};
+        const void* src[] = {integer ? static_cast<const void*>(planar ? li:ints) : static_cast<const void*>(planar ? lf:inter),
+            integer ? static_cast<const void*>(ri):static_cast<const void*>(rf)};
+        float dst[4]{};
+        dsp.configure(48000,InputGainPreset::loudEnvironmentPad);
+        const auto beforeConversion=allocations.load();
+        const auto result=dsp.processToFloat32Interleaved(src,dst,2,2,integer?SampleFormat::int16:SampleFormat::float32,
+            planar?Layout::nonInterleaved:Layout::interleaved);
+        check(result.valid && dst[0]==.125f && dst[1]==-.125f && dst[2]==.25f && dst[3]==-.25f,"canonical PCM/layout values");
+        check(allocations.load()==beforeConversion,"canonical conversion zero allocations");
+        check(li[0]==4096 && lf[0]==.125f && ri[0]==-4096,"canonical source unchanged");
+    }
 
     // Every hot entry point is exercised while a reader concurrently loads the
     // packed meter; no new/new[] may occur after construction/thread startup.

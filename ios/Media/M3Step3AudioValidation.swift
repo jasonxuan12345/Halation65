@@ -1,0 +1,111 @@
+import AVFoundation
+
+// Shared by native macOS CI and the phone harness. Real CoreMedia ownership,
+// factory failures and asynchronous retained buffers, not a mock pool.
+enum M3Step3AudioValidation {
+    struct Report: Codable { var checks = 0; var cycles = 0; var failures: [String] = []; var passed: Bool { failures.isEmpty && checks > 0 } }
+    static func run() throws -> Report {
+        var report = Report()
+        func check(_ value: Bool, _ name: String) {
+            report.checks += 1; if !value { report.failures.append(name) }
+        }
+        let live = H65AudioLimiterLiveCount()
+        for cycle in 0..<50 {
+            try autoreleasepool {
+                var box: AudioBlockPoolBox? = try AudioBlockPoolBox()
+                weak var weakBox = box
+                var blocks: [CMBlockBuffer] = []
+                for _ in 0..<33 {
+                    var block: CMBlockBuffer?; var pointer: UnsafeMutableRawPointer?
+                    check(box!.makeBlock(bytes: 1920, block: &block, data: &pointer) == noErr && pointer != nil, "pool acquire")
+                    if let block { blocks.append(block) }
+                }
+                check(box!.freeMask == 0 && box!.fallbackCount == 1, "32 slots + fallback")
+                box = nil
+                check(weakBox != nil, "CM buffers retain owner")
+                blocks.removeAll()
+                check(weakBox == nil, "FreeBlock releases owner")
+                let failed = try AudioBlockPoolBox(simulateCreationFailure: true)
+                var block: CMBlockBuffer?; var pointer: UnsafeMutableRawPointer?
+                check(failed.makeBlock(bytes: 1920, block: &block, data: &pointer) != noErr &&
+                    failed.freeMask == UInt32.max, "creation failure rollback")
+                let oversized = try AudioBlockPoolBox()
+                check(oversized.makeBlock(bytes: 40_000, block: &block, data: &pointer) == noErr &&
+                    oversized.fallbackCount == 1 && oversized.freeMask == UInt32.max, "oversized system payload")
+            }
+            check(H65AudioLimiterLiveCount() == live, "cycle \(cycle) no retained C owner")
+            report.cycles += 1
+        }
+        try autoreleasepool {
+            let pool = try AudioBlockPoolBox()
+            var tap: H65AudioCaptureTap? = H65AudioCaptureTap(limiter: pool.limiter,
+                owner: Unmanaged.passRetained(pool).toOpaque(), factory: audioPoolFactory, releaseOwner: audioPoolReleaseOwner)
+            let input = try makePCM()
+            var initial = AudioStreamBasicDescription()
+            check(!tap!.copyLatestASBD(&initial), "cold latestASBD nil")
+            tap!.beginRecording(atUptimeNS: 10_000_000_000)
+            check(!tap!.heartbeatExpired(atUptimeNS: 10_500_000_000), "heartbeat reset at start")
+            check(tap!.heartbeatExpired(atUptimeNS: 11_500_000_001), "heartbeat threshold")
+            tap!.endRecording()
+            check(!tap!.heartbeatExpired(atUptimeNS: 99_000_000_000), "videoOnly watchdog disabled")
+            tap!.consumeSample(input)
+            check(tap!.copyLatestASBD(&initial) && initial.mSampleRate == 48000 && initial.mChannelsPerFrame == 1, "actual ASBD")
+            var held = tap!.copyNextSample()
+            check(held != nil, "native capture -> owned PCM")
+            if let sample = held {
+                check(CMTimeCompare(CMSampleBufferGetPresentationTimeStamp(sample), CMTime(value: 10, timescale: 1)) == 0, "original PTS")
+                var memory: UnsafeMutablePointer<Int8>?
+                _ = CMBlockBufferGetDataPointer(CMSampleBufferGetDataBuffer(sample)!, atOffset: 0,
+                    lengthAtOffsetOut: nil, totalLengthOut: nil, dataPointerOut: &memory)
+                check(memory!.withMemoryRebound(to: Float.self, capacity: 480) { $0[0] > 0.24 && $0[0] < 0.25 }, "+6dB canonical output")
+                let start = CMTime(value: 10_001_005, timescale: 1_000_000)
+                let trimmed = try AudioCaptureTiming.trim(sample, firstVideoPTS: start)
+                check(trimmed != nil && CMSampleBufferGetNumSamples(trimmed!) == 431, "fractional ceil 49 samples")
+                if let trimmed {
+                    let offset = CMTimeGetSeconds(CMTimeSubtract(CMSampleBufferGetPresentationTimeStamp(trimmed), start))
+                    check(offset >= 0 && offset < 0.001, "trim offset <1ms")
+                }
+                check(try AudioCaptureTiming.trim(sample, firstVideoPTS: CMTime(value: 1001, timescale: 100)) == nil, "whole early packet discarded")
+                let exact = try AudioCaptureTiming.trim(sample, firstVideoPTS: CMTime(value: 10001, timescale: 1000))
+                check(exact != nil && CMSampleBufferGetNumSamples(exact!) == 432, "exact boundary 48 samples")
+            }
+            for _ in 0..<33 { tap!.consumeSample(input) }
+            check(tap!.statistics()["overflow"]?.intValue == 1, "SPSC bound 32")
+            tap = nil // held PCM must remain valid after capture owner is destroyed
+            check(held != nil && pool.freeMask != UInt32.max, "outstanding PCM survives tap teardown")
+            held = nil
+            check(pool.freeMask == UInt32.max, "all slots returned")
+        }
+        check(H65AudioLimiterLiveCount() == live, "tap destruction returns owner")
+        let mono = AudioCaptureTiming.aacSettings(rate: 48000, channels: 1)
+        let stereo = AudioCaptureTiming.aacSettings(rate: 44100, channels: 2)
+        check(mono[AVEncoderBitRateKey] as? Int == 160_000 && stereo[AVEncoderBitRateKey] as? Int == 320_000, "AAC dynamic bitrate")
+        check((mono[AVChannelLayoutKey] as? Data)?.count == MemoryLayout<AudioChannelLayout>.size, "explicit channel layout")
+        return report
+    }
+
+    static func makePCM() throws -> CMSampleBuffer {
+        var asbd = AudioStreamBasicDescription(mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, mBytesPerPacket: 4,
+            mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
+        var format: CMAudioFormatDescription?; var block: CMBlockBuffer?; var result: CMSampleBuffer?
+        var status = CMAudioFormatDescriptionCreate(allocator: kCFAllocatorDefault, asbd: &asbd,
+            layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
+        guard status == noErr, let format else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        status = CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil,
+            blockLength: 1920, blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0,
+            dataLength: 1920, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+        guard status == noErr, let block else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        var memory: UnsafeMutablePointer<Int8>?
+        _ = CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: nil, dataPointerOut: &memory)
+        memory!.withMemoryRebound(to: Float.self, capacity: 480) { $0.initialize(repeating: 0.125, count: 480) }
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 48000),
+            presentationTimeStamp: CMTime(value: 10, timescale: 1), decodeTimeStamp: .invalid)
+        var size = 4
+        status = CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: block, formatDescription: format,
+            sampleCount: 480, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+            sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &result)
+        guard status == noErr, let result else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        return result
+    }
+}

@@ -4,6 +4,15 @@ import Metal
 // Step 2's GPU/VT handoff with a diagnostic passthrough writer. The production
 // recorder, audio, background budget, fragments and recovery belong to Step 4.
 final class M3VideoRenderHandoff: @unchecked Sendable {
+    struct AudioSnapshot: Codable {
+        var appendedFrames = 0
+        var discardedEarlyPackets = 0
+        var prerollEvictedPackets = 0
+        var prerollPeakBytes = 0
+        var trimmedPackets = 0
+        var trimOffsetSeconds: Double?
+        var firstAudioOffsetSeconds: Double?
+    }
     struct Snapshot: Codable {
         let movie: String
         let bitDepth: Int
@@ -23,6 +32,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         let formatAttachments: [String: String]
         let writerResult: String
         let errors: [String]
+        var audio: AudioSnapshot? = nil
         var passed: Bool {
             encoded > 0 && encoded == appended && vtSubmitted == encoded &&
                 gpuScheduled == vtSubmitted + gpuFailed && identityViolations == 0 &&
@@ -52,18 +62,29 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     private var attachments: [String: String] = [:]
     private var firstIDR = false
     private var simulateGPUFailure = false
+    private let audioEnabled: Bool
+    private var audioSnapshot = AudioSnapshot() // writer queue only
+    private var firstVideoPTS: CMTime?
+    private var audioPreroll: [CMSampleBuffer] = []
+    private var audioPrerollBytes = 0
+    // Reserve bounded admission before dispatch, so writer stalls cannot grow
+    // unbounded retained PCM/closures outside the <100KiB preroll itself.
+    private var audioPending = 0 // lock
+    private var audioClosed = false // writer queue
 
     init(profile: VideoEncodingProfile, chroma: VideoChromaLocation, url: URL,
-         orientation: RecordingOrientation, injectFirstGPUFailure: Bool = false) throws {
+         orientation: RecordingOrientation, injectFirstGPUFailure: Bool = false,
+         audioSettings: [String: Any]? = nil) throws {
         gateOwner = try GateOwner()
         self.url = url; self.orientation = orientation
+        audioEnabled = audioSettings != nil
         outputChromaLeft = chroma == .left
         // All creation/prewarm is done by a worker, never on the main thread.
         pool = try BoundedIOSurfaceBufferPool(profile: profile, chromaLocation: chroma)
         sink = VTPrewarmEncoderSink(chromaLocation: chroma)
         let m = orientation.matrix()
         movie = try M3MovieProbeBridge(url: url, transform: CGAffineTransform(
-            a:m[0],b:m[1],c:m[2],d:m[3],tx:m[4],ty:m[5]))
+            a:m[0],b:m[1],c:m[2],d:m[3],tx:m[4],ty:m[5]), audioSettings: audioSettings)
         simulateGPUFailure = injectFirstGPUFailure
         sink.onEncodedSampleBuffer = { [weak self] sample, idr in self?.received(sample, idr: idr) }
         sink.onEncodingError = { [weak self] error in self?.fail(error) }
@@ -130,9 +151,55 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         }
         writerQueue.async {
             defer { H65RecordingGateReleaseWriter(self.gate) }
-            do { try self.movie.append(sample, isIDR: idr); self.count(5) }
+            do {
+                try self.movie.append(sample, isIDR: idr); self.count(5)
+                if self.firstVideoPTS == nil {
+                    self.firstVideoPTS = CMSampleBufferGetPresentationTimeStamp(sample)
+                    let pending = self.audioPreroll; self.audioPreroll = []; self.audioPrerollBytes = 0
+                    for pcm in pending { try self.appendAlignedAudio(pcm) }
+                }
+            }
             catch { self.fail(error) }
         }
+    }
+    func receiveAudio(_ sample: CMSampleBuffer) {
+        guard audioEnabled else { return }
+        lock.lock()
+        guard audioPending < 32 else {
+            lock.unlock(); fail(NSError(domain: "M3.AudioWriterQueueOverflow", code: 32)); return
+        }
+        audioPending += 1; lock.unlock()
+        writerQueue.async {
+            defer { self.lock.lock(); self.audioPending -= 1; self.lock.unlock() }
+            guard !self.audioClosed else { return }
+            do {
+                if self.firstVideoPTS != nil { try self.appendAlignedAudio(sample) }
+                else {
+                    let bytes = CMSampleBufferGetTotalSampleSize(sample)
+                    // Leave strictly less than 100KiB, including one oversized packet.
+                    guard bytes < 98_304 else { self.audioSnapshot.prerollEvictedPackets += 1; return }
+                    while self.audioPrerollBytes + bytes >= 98_304, !self.audioPreroll.isEmpty {
+                        self.audioPrerollBytes -= CMSampleBufferGetTotalSampleSize(self.audioPreroll.removeFirst())
+                        self.audioSnapshot.prerollEvictedPackets += 1
+                    }
+                    self.audioPreroll.append(sample); self.audioPrerollBytes += bytes
+                    self.audioSnapshot.prerollPeakBytes = max(self.audioSnapshot.prerollPeakBytes, self.audioPrerollBytes)
+                }
+            } catch { self.fail(error) }
+        }
+    }
+    private func appendAlignedAudio(_ sample: CMSampleBuffer) throws {
+        guard let start = firstVideoPTS else { return }
+        guard let trimmed = try AudioCaptureTiming.trim(sample, firstVideoPTS: start) else {
+            audioSnapshot.discardedEarlyPackets += 1; return
+        }
+        let offset = CMTimeGetSeconds(CMTimeSubtract(CMSampleBufferGetPresentationTimeStamp(trimmed), start))
+        if audioSnapshot.firstAudioOffsetSeconds == nil { audioSnapshot.firstAudioOffsetSeconds = offset }
+        if CMSampleBufferGetNumSamples(trimmed) != CMSampleBufferGetNumSamples(sample) {
+            audioSnapshot.trimmedPackets += 1; audioSnapshot.trimOffsetSeconds = offset
+        }
+        try movie.appendAudio(trimmed)
+        audioSnapshot.appendedFrames += CMSampleBufferGetNumSamples(trimmed)
     }
     // Caller first blocks admission and detaches through the capture/render
     // queue barrier. Group notification covers submission to VT, not just GPU.
@@ -143,6 +210,8 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
                 do { try self.sink.flushPendingFrames(until:.invalid) } catch { self.fail(error) }
                 self.sink.invalidate()
                 self.writerQueue.async {
+                    self.audioClosed = true
+                    self.audioPreroll = []; self.audioPrerollBytes = 0
                     self.movie.finish { result in
                         self.lock.lock()
                         let errors = self.errors, attachments = self.attachments, idr = self.firstIDR
@@ -153,7 +222,8 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
                             orientation:self.orientation,transform:self.orientation.matrix(),preEncodeDroppedFrames:n(0),
                             gpuScheduled:n(1),gpuFailed:n(2),vtSubmitted:n(3),encoded:n(4),appended:n(5),
                             identityViolations:n(6),idrPreservedOnGPUFailure:n(7),pendingWriter:H65RecordingGatePending(self.gate),
-                            firstIDRConfirmed:idr,formatAttachments:attachments,writerResult:result["result"] as? String ?? "FAILED",errors:errors))
+                            firstIDRConfirmed:idr,formatAttachments:attachments,writerResult:result["result"] as? String ?? "FAILED",
+                            errors:errors,audio:self.audioEnabled ? self.audioSnapshot : nil))
                         self.pool.flushAfterRecordingStopped()
                     }
                 }

@@ -29,6 +29,8 @@ public:
     ProcessResult process(const void* const* source, void* const* destination,
         std::size_t frames, std::size_t channels, SampleFormat format,
         Layout layout) noexcept;
+    ProcessResult processToFloat32Interleaved(const void* const* source, float* destination,
+        std::size_t frames, std::size_t channels, SampleFormat format, Layout layout) noexcept;
     MeterSnapshot meter() const noexcept;
 
     static constexpr float threshold = 0.7943282347242815f; // -2 dBFS
@@ -38,6 +40,8 @@ public:
     static constexpr std::size_t maxChannels = 8;
 
 private:
+    ProcessResult processImpl(const void* const* source, void* const* destination,
+        std::size_t frames, std::size_t channels, SampleFormat format, Layout layout, bool canonicalFloat) noexcept;
     float attack_ = 0.0f;
     float release_ = 0.0f;
     float inputGain_ = standardGain;

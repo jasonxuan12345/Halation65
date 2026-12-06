@@ -40,13 +40,25 @@ void AudioEnvelopeLimiter::reset() noexcept {
 
 ProcessResult AudioEnvelopeLimiter::process(const void* const* source, void* const* destination,
     std::size_t frames, std::size_t channels, SampleFormat format, Layout layout) noexcept {
+    return processImpl(source,destination,frames,channels,format,layout,false);
+}
+ProcessResult AudioEnvelopeLimiter::processToFloat32Interleaved(const void* const* source, float* destination,
+    std::size_t frames, std::size_t channels, SampleFormat format, Layout layout) noexcept {
+    void* output[] = {destination};
+    return processImpl(source,output,frames,channels,format,layout,true);
+}
+ProcessResult AudioEnvelopeLimiter::processImpl(const void* const* source, void* const* destination,
+    std::size_t frames, std::size_t channels, SampleFormat format, Layout layout, bool canonicalFloat) noexcept {
     if (!source || !destination || channels == 0 || channels > maxChannels ||
         frames > std::numeric_limits<std::size_t>::max() / channels ||
         (format != SampleFormat::float32 && format != SampleFormat::int16) ||
         (layout != Layout::interleaved && layout != Layout::nonInterleaved)) return {};
     const bool planar = layout == Layout::nonInterleaved;
     for (std::size_t p = 0; p < (planar ? channels : 1); ++p) {
-        if (!source[p] || !destination[p]) return {};
+        if (!source[p]) return {};
+    }
+    for (std::size_t p = 0; p < (planar && !canonicalFloat ? channels : 1); ++p) {
+        if (!destination[p]) return {};
     }
     ProcessResult result{true, 0};
     double squares = 0.0;
@@ -78,9 +90,9 @@ ProcessResult AudioEnvelopeLimiter::process(const void* const* source, void* con
                 ++result.softClippedSamples;
             }
             output = std::clamp(output, -ceiling, ceiling);
-            const std::size_t plane = planar ? channel : 0;
-            const std::size_t index = planar ? frame : frame * channels + channel;
-            if (format == SampleFormat::float32) {
+            const std::size_t plane = planar && !canonicalFloat ? channel : 0;
+            const std::size_t index = planar && !canonicalFloat ? frame : frame * channels + channel;
+            if (format == SampleFormat::float32 || canonicalFloat) {
                 static_cast<float*>(destination[plane])[index] = output;
             } else {
                 // Truncate toward zero: rounding at the negative ceiling could

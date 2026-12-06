@@ -1,0 +1,152 @@
+import AVFoundation
+
+// The capture delegate is native and owns the fixed SPSC queue. Swift timers,
+// notifications, dictionaries and writer dispatch all run on this consumer.
+final class PureCinemaAudioPipeline: @unchecked Sendable {
+    let pool: AudioBlockPoolBox
+    let tap: H65AudioCaptureTap
+    private let queue = DispatchQueue(label: "com.halation65.audio.consume", qos: .userInitiated)
+    private var timer: DispatchSourceTimer?
+    private var observers: [NSObjectProtocol] = []
+    private var failure: ((String) -> Void)?
+    private var recordingPCM: ((CMSampleBuffer) -> Void)?
+    private var reason: String?
+    private var armed = false
+    private var poll = 0
+    private var baselineInvalid: UInt64 = 0
+    private var baselineOverflow: UInt64 = 0
+    private var routeEvents = 0
+    private var sourceSelection = "unconfigured"
+    private var preparedFront: Bool? // camera control queue only
+    var onPCM: ((CMSampleBuffer) -> Void)? // assigned once before capture
+
+    init() throws {
+        pool = try AudioBlockPoolBox()
+        tap = H65AudioCaptureTap(limiter: pool.limiter, owner: Unmanaged.passRetained(pool).toOpaque(),
+            factory: audioPoolFactory, releaseOwner: audioPoolReleaseOwner)
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now(), repeating: .milliseconds(10), leeway: .milliseconds(2))
+        t.setEventHandler { [weak self] in self?.tick() }
+        timer = t; t.resume()
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.queue.asyncAfter(deadline: .now() + .milliseconds(50)) {
+                self.routeEvents += 1
+                // Output-only A2DP transitions do not stop a built-in mic recording.
+                if !AVAudioSession.sharedInstance().currentRoute.inputs.contains(where: { $0.portType == .builtInMic }) {
+                    self.stopForFailure("builtInMicrophoneLost")
+                }
+            }
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] n in
+            guard (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue == AVAudioSession.InterruptionType.began.rawValue else { return }
+            self?.queue.async { [weak self] in self?.stopForFailure("interruptionBegan") }
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async { [weak self] in self?.stopForFailure("mediaServicesReset") }
+        })
+    }
+    deinit {
+        timer?.setEventHandler {}; timer?.cancel()
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    // Camera control queue, preview configuration only; never called at shutter.
+    func prepareSession(front: Bool) throws {
+        let session = AVAudioSession.sharedInstance()
+        if preparedFront == front, session.mode == .measurement,
+           session.currentRoute.inputs.contains(where: { $0.portType == .builtInMic }) { return }
+        try session.setCategory(.playAndRecord, mode: .measurement, options: [.allowBluetoothA2DP, .defaultToSpeaker])
+        try session.setPreferredSampleRate(48_000)
+        try session.setPreferredIOBufferDuration(0.010)
+        try session.setActive(true)
+        guard let mic = session.availableInputs?.first(where: { $0.portType == .builtInMic }) else {
+            throw NSError(domain: "M3.AudioRoute", code: 1)
+        }
+        try session.setPreferredInput(mic)
+        let desired: AVAudioSession.Orientation = front ? .front : .back
+        if let source = mic.dataSources?.first(where: { $0.orientation == desired }) {
+            if source.supportedPolarPatterns?.contains(.omnidirectional) == true {
+                try source.setPreferredPolarPattern(.omnidirectional)
+            }
+            try mic.setPreferredDataSource(source)
+            queue.sync { sourceSelection = source.dataSourceName }
+        } else {
+            // Preserve the device's explicit data-source identity in the report;
+            // absence of a back/front selector cannot be reported as verified.
+            queue.sync { sourceSelection = "orientationUnavailable:\(mic.selectedDataSource?.dataSourceName ?? "none")" }
+        }
+        try session.setPreferredInputNumberOfChannels(1)
+        preparedFront = front
+    }
+    func outputSettings() -> [String: Any] {
+        var asbd = AudioStreamBasicDescription()
+        if tap.copyLatestASBD(&asbd) {
+            return AudioCaptureTiming.aacSettings(rate: asbd.mSampleRate, channels: Int(asbd.mChannelsPerFrame))
+        }
+        let session = AVAudioSession.sharedInstance()
+        return AudioCaptureTiming.aacSettings(rate: session.sampleRate > 0 ? session.sampleRate : 48_000,
+            channels: session.inputNumberOfChannels)
+    }
+    func beginRecording(pad: Bool, onPCM: @escaping (CMSampleBuffer) -> Void, onFailure: @escaping (String) -> Void) {
+        queue.sync {
+            drain() // preview samples never leak into a new recording's lifetime
+            reason = nil; failure = onFailure; recordingPCM = onPCM; armed = true; poll = 0
+            let stats = tap.statistics()
+            baselineInvalid = stats["invalid"]?.uint64Value ?? 0
+            baselineOverflow = stats["overflow"]?.uint64Value ?? 0
+            tap.setPad(pad)
+            tap.beginRecording(atUptimeNS: DispatchTime.now().uptimeNanoseconds)
+        }
+    }
+    // Caller first stops capture and crosses audioCaptureQueue's barrier.
+    func endRecording() { queue.sync { drain(); tap.endRecording(); armed = false; failure = nil; recordingPCM = nil } }
+    func setSimulateStall(_ value: Bool) { tap.setSimulateStall(value) }
+    func stopReason() -> String? { queue.sync { reason } }
+    private func drain() {
+        while let sample = tap.copyNextSample() {
+            if armed { recordingPCM?(sample) } else { onPCM?(sample) }
+        }
+    }
+    private func stopForFailure(_ text: String) {
+        guard armed, reason == nil else { return }
+        reason = text; failure?(text)
+    }
+    private func tick() {
+        drain(); poll += 1
+        if armed {
+            let stats = tap.statistics()
+            if (stats["invalid"]?.uint64Value ?? 0) > baselineInvalid { stopForFailure("invalidPCM") }
+            if (stats["overflow"]?.uint64Value ?? 0) > baselineOverflow { stopForFailure("audioConsumerOverflow") }
+        }
+        if poll >= 50 {
+            poll = 0
+            if tap.heartbeatExpired(atUptimeNS: DispatchTime.now().uptimeNanoseconds) { stopForFailure("audioHeartbeat1.5s") }
+        }
+    }
+    func audit() -> [String: String] {
+        queue.sync {
+            var result = tap.statistics().mapValues { $0.stringValue }
+            let session = AVAudioSession.sharedInstance()
+            result["category"] = session.category.rawValue; result["mode"] = session.mode.rawValue
+            result["options"] = String(session.categoryOptions.rawValue)
+            result["inputPorts"] = session.currentRoute.inputs.map { $0.portType.rawValue }.joined(separator: ",")
+            result["outputPorts"] = session.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")
+            result["selectedDataSource"] = sourceSelection
+            result["sessionSampleRate"] = String(session.sampleRate)
+            result["sessionInputChannels"] = String(session.inputNumberOfChannels)
+            result["routeEvents"] = String(routeEvents); result["stopReason"] = reason ?? "none"
+            var asbd = AudioStreamBasicDescription()
+            if tap.copyLatestASBD(&asbd) {
+                result["actualSampleRate"] = String(asbd.mSampleRate)
+                result["actualChannels"] = String(asbd.mChannelsPerFrame)
+                result["actualBits"] = String(asbd.mBitsPerChannel)
+                result["actualFormatFlags"] = String(asbd.mFormatFlags)
+            }
+            let meter = H65AudioLimiterReadMeters(pool.limiter)
+            result["peakDBFS"] = String(meter.peakDBFS); result["rmsDBFS"] = String(meter.rmsDBFS)
+            return result
+        }
+    }
+}

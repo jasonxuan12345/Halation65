@@ -1,5 +1,6 @@
 #import "LutEngineBridge.h"
 #import "AudioLimiterBridge.h"
+#import "AudioCaptureBridge.h"
 #import "RecordingGateBridge.h"
 #import "M3MovieProbeBridge.h"
 #import "MetalPipelineBridge.h"

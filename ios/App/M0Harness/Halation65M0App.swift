@@ -15,7 +15,7 @@ private struct M0Batch2View: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("M3 · Step 2 零拷贝编码接线").font(.title2.bold())
+                Text("M3 · Step 3 Pure Cinema 原声").font(.title2.bold())
                     .id("monitorTop")
                 Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
                     .font(.caption)
@@ -40,6 +40,18 @@ private struct M0Batch2View: View {
                 }
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
+                Group {
+                    Button("Step3：准备麦克风权限与预览") { Task { await model.prepareM3Step3Audio() } }
+                    Button("Step3：标准 +6dB · 30秒原声") { Task { await model.runM3Step3(test: "standard") } }
+                    Button("Step3：PAD 0dB · 30秒原声") { Task { await model.runM3Step3(test: "pad") } }
+                    Button("Step3：模拟停流 · 验证安全封包") { Task { await model.runM3Step3(test: "stall") } }
+                    Button("Step3：模拟无麦 · 静音实录") { Task { await model.runM3Step3(test: "videoOnly") } }
+                    Text("先准备权限，再录标准/PAD；30秒内可戴摘 AirPods。真实拒绝权限需在系统设置关闭麦克风后冷启动，再录标准档。")
+                        .font(.caption)
+                }.disabled(!model.ready || model.isRunningAction || model.m3Step3Running)
+                if model.m3Step3Running {
+                    Button("结束 Step3 录制并保存") { model.m3Step3StopRequested = true }
+                }
                 Button("M3 Step 2：一键 GPU 回读与双档实录") { Task { await model.runM3Step2() } }
                     .buttonStyle(.borderedProminent)
                     .disabled(!model.ready || model.isRunningAction || model.m3Step2Running)

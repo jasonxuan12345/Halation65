@@ -3,13 +3,16 @@
 #include <new>
 
 using namespace halation65::audio;
+static std::atomic<uint64_t> liveAudioLimiters{0};
 struct H65AudioLimiter {
     AudioEnvelopeLimiter dsp;
     std::atomic<uint32_t> references{1};
     std::atomic<uint32_t> freeMask{UINT32_MAX};
+    std::atomic<uint64_t> fallbackCount{0};
     alignas(64) unsigned char blocks[H65AudioBlockCount][H65AudioBlockBytes];
     H65AudioLimiter(double rate, bool pad) noexcept
-        : dsp(rate, pad ? InputGainPreset::loudEnvironmentPad : InputGainPreset::standard) {}
+        : dsp(rate, pad ? InputGainPreset::loudEnvironmentPad : InputGainPreset::standard) { ++liveAudioLimiters; }
+    ~H65AudioLimiter() { --liveAudioLimiters; }
 };
 static_assert(std::atomic<uint32_t>::is_always_lock_free, "Block pool must be lock-free");
 
@@ -42,6 +45,23 @@ H65AudioMeters H65AudioLimiterReadMeters(const H65AudioLimiter* limiter) {
     const auto meter = limiter->dsp.meter();
     return {meter.peakDBFS, meter.rmsDBFS};
 }
+bool H65AudioLimiterProcessFloat(H65AudioLimiter* limiter, const void* const* source, float* destination,
+    size_t frames, size_t channels, bool isInt16, bool planar) {
+    return limiter && limiter->dsp.processToFloat32Interleaved(source,destination,frames,channels,
+        isInt16 ? SampleFormat::int16:SampleFormat::float32,
+        planar ? Layout::nonInterleaved:Layout::interleaved).valid;
+}
+int32_t H65AudioBlockSlotForPointer(const H65AudioLimiter* limiter, const void* pointer) {
+    if (!limiter || !pointer) return -1;
+    const auto begin=reinterpret_cast<uintptr_t>(&limiter->blocks[0][0]);
+    const auto value=reinterpret_cast<uintptr_t>(pointer);
+    if(value < begin || value-begin >= sizeof(limiter->blocks) || (value-begin)%H65AudioBlockBytes != 0) return -1;
+    return static_cast<int32_t>((value-begin)/H65AudioBlockBytes);
+}
+uint32_t H65AudioBlockFreeMask(const H65AudioLimiter* limiter) { return limiter->freeMask.load(std::memory_order_acquire); }
+void H65AudioLimiterCountFallback(H65AudioLimiter* limiter) { limiter->fallbackCount.fetch_add(1,std::memory_order_relaxed); }
+uint64_t H65AudioLimiterFallbackCount(const H65AudioLimiter* limiter) { return limiter->fallbackCount.load(std::memory_order_relaxed); }
+uint64_t H65AudioLimiterLiveCount() { return liveAudioLimiters.load(std::memory_order_relaxed); }
 int32_t H65AudioBlockAcquire(H65AudioLimiter* limiter) {
     if (!limiter) return -1;
     uint32_t available = limiter->freeMask.load(std::memory_order_relaxed);

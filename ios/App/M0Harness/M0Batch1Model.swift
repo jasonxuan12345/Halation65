@@ -34,6 +34,9 @@ final class M0Batch1Model: ObservableObject {
     @Published var step6Running = false
     var m3BackgroundPoolProbe: M3BackgroundPoolProbe?
     var m3Step2Session: M3VideoRenderHandoff?
+    var m3Step3Session: M3VideoRenderHandoff?
+    @Published var m3Step3Running = false
+    var m3Step3StopRequested = false
     @Published var m3Step2Running = false
     @Published var m3Step2UseLeft = false
     var m3Step2CancelRequested = false

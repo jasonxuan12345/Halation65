@@ -296,7 +296,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     func receiveAudio(_ sample: CMSampleBuffer) {
-        queue.async { self.recording?.receiveAudio(sample) }
+        queue.async {
+            if let media = self.mediaRecording { media.receiveAudio(sample) }
+            else { self.recording?.receiveAudio(sample) }
+        }
     }
 
     func setSleeping(_ value: Bool) async {
