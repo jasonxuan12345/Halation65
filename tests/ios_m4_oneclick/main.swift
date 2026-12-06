@@ -64,6 +64,11 @@ Task.detached {
         guard data.contains("new_run"), !data.contains("old_run") else { throw M4QuickCSVReview.failure("scoped CSV leaked prior run") }
         try await M4QuickFiles.write(Data("{\"fixture\":true}".utf8), to: payload.appendingPathComponent("report.json"))
         let zip = try await M4QuickFiles.archive(directory: payload, to: directory.appendingPathComponent("results.zip"))
+        let moved = try await M4QuickFiles.archive(directory: payload, to: directory.appendingPathComponent("results-moved.zip"), moveSnapshot: true)
+        let movedBytes = try Data(contentsOf: moved)
+        guard movedBytes.prefix(2) == Data([0x50,0x4b]), FileManager.default.fileExists(atPath: payload.appendingPathComponent("report.json").path) else {
+            throw M4QuickCSVReview.failure("moving upload snapshot must preserve the original results")
+        }
         result.set(.success(zip))
     } catch { result.set(.failure(error)) }
     completed.signal()

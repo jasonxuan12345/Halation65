@@ -963,6 +963,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
         allCaptureGPU.enter()
         command.addCompletedHandler { completed in
             defer { self.allCaptureGPU.leave() }
+            let diagnostics = currentMedia?.diagnostics
+            let token = mockOut.flatMap { diagnostics?.token(surface: $0.ioSurfaceID) }
+            let releaseEarly = currentMedia?.diagnosticConfiguration?.releaseRendererEarly == true
+            let queuedLegacyOutput = releaseEarly ? nil : mockOut
+            let queuedCommand = releaseEarly ? nil : completed
+            let succeeded = completed.status == .completed
+            let completionError = completed.error?.localizedDescription
+            let gpuStart = completed.gpuStartTime, gpuEnd = completed.gpuEndTime
+            let flushInterval = currentMedia?.diagnosticConfiguration?.cacheFlushInterval ?? 60
+            defer { if releaseEarly { diagnostics?.mark(token) { $0.rendererReleaseNS = MediaDiagnosticRecorder.now } } }
             let histogramReadStart = CACurrentMediaTime()
             let histogramCounts = enableHist && completed.status == .completed
                 ? self.frameFlow.copyHistogram(self.pyramid.histRingBuffers[histSlot], pts: capturePTS,
@@ -989,8 +999,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 }
 
                 self.queue.async {
+                    defer { if !releaseEarly { diagnostics?.mark(token) { $0.rendererReleaseNS = MediaDiagnosticRecorder.now } } }
                     self.updateGpuClockCalibrationIfNeeded()
-                    let totalCmdMS = max(0, (completed.gpuEndTime - completed.gpuStartTime) * 1000.0)
+                    let totalCmdMS = max(0, ((queuedCommand?.gpuEndTime ?? gpuEnd) - (queuedCommand?.gpuStartTime ?? gpuStart)) * 1000.0)
                     var p0MS = 0.0
                     var p1MS = 0.0
                     var p2MS = 0.0
@@ -1026,10 +1037,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         }
                     }
 
-                    self.frameFlow.wakeGate.completed(wakeToken, success: completed.status == .completed)
-                    if completed.status == .completed {
-                        if let currentRecording, let mockOut {
-                            currentRecording.submitFrame(mockOut, presentationTime: capturePTS, duration: captureDuration)
+                    self.frameFlow.wakeGate.completed(wakeToken, success: succeeded)
+                    if succeeded {
+                        if let currentRecording, let queuedLegacyOutput {
+                            currentRecording.submitFrame(queuedLegacyOutput, presentationTime: capturePTS, duration: captureDuration)
                         }
                         self.telemetry.rendered += 1
                         if let histogramCounts {
@@ -1102,7 +1113,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         self.telemetry.gpuErrors += 1
                         windowRef?.gpuErrors += 1
                         if self.telemetry.errors.count < 20 {
-                            self.telemetry.errors.append(completed.error?.localizedDescription ?? "GPU command failed")
+                            self.telemetry.errors.append(completionError ?? "GPU command failed")
                         }
                     }
 
@@ -1111,8 +1122,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     self.activeInFlight -= 1
                     self.frameFlow.endFrame()
 
-                    if self.telemetry.rendered % 60 == 0 {
+                    if flushInterval > 0 && self.telemetry.rendered % flushInterval == 0 {
+                        let start = MediaDiagnosticRecorder.now
                         self.mapper.flushCache()
+                        diagnostics?.cacheFlushed(ms: Double(MediaDiagnosticRecorder.now - start) / 1_000_000)
                     }
                     if let w = windowRef {
                         w.pendingSubmitted -= 1
@@ -1122,7 +1135,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         }
                     }
                     if self.freeBuffers.count == 3 && self.activeInFlight == 0 {
-                        self.mapper.flushCache()
+                        if flushInterval > 0 {
+                            let start = MediaDiagnosticRecorder.now
+                            self.mapper.flushCache()
+                            diagnostics?.cacheFlushed(ms: Double(MediaDiagnosticRecorder.now - start) / 1_000_000)
+                        }
                         self.drainWaiters.forEach { $0.resume() }
                         self.drainWaiters.removeAll()
                     }

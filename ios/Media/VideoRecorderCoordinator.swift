@@ -28,12 +28,14 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
         let clip: M3VideoRenderHandoff.Snapshot
         let steps: [String]
         var fileBytes: Int64? = nil
+        var diagnosticExportError: String? = nil
     }
     private final class Run: @unchecked Sendable {
         let id: UUID, url: URL
         let withAudio: Bool
         let exportDirectory: URL?
         var transport: M3VideoRenderHandoff?
+        var diagnosticConfiguration: MediaDiagnosticConfiguration?
         var controlToken: UInt64 = 0
         var storage: LocalStorageWatchdog?
         var budget: RecordingBackgroundBudget?
@@ -92,10 +94,15 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
     func probeEncodingSpeed(_ enabled: Bool) async -> VTPrewarmEncoderSink.SpeedProbe? {
         await activeTransport?.probeEncodingSpeed(enabled)
     }
+    var isDiagnosticRecording: Bool { lock.lock(); defer { lock.unlock() }; return current?.diagnosticConfiguration != nil }
+    func diagnosticCheckpoint() -> MediaDiagnosticCheckpoint? {
+        activeTransport?.diagnostics?.checkpoint(footprint: LutEngineBridge.physicalFootprintBytes(), thermal: ProcessInfo.processInfo.thermalState.rawValue)
+    }
     func simulateLowStorage() { lock.lock(); let storage = current?.storage; lock.unlock(); storage?.simulateInsufficientStorage() }
 
     func start(profile: VideoEncodingProfile, orientation: RecordingOrientation, withAudio: Bool,
-               exportDirectory: URL? = nil, omitVideoForValidation: Bool = false) async throws -> UUID {
+               exportDirectory: URL? = nil, omitVideoForValidation: Bool = false,
+               diagnosticConfiguration: MediaDiagnosticConfiguration? = nil) async throws -> UUID {
         guard ProcessInfo.processInfo.thermalState != .critical else {
             throw NSError(domain: "M4.ThermalCritical", code: 1, userInfo: [NSLocalizedDescriptionKey: "设备温度过高，禁止开始录制"])
         }
@@ -109,6 +116,7 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
             let token = self.camera.beginRecordingControlLock()
             let run = Run(id: id, url: self.recovery.registry.reserve(), withAudio: withAudio, exportDirectory: exportDirectory)
             run.controlToken = token
+            run.diagnosticConfiguration = MediaDiagnosticConfiguration.enabled ? diagnosticConfiguration : nil
             self.current = run; self.lock.unlock()
             self.camera.lockRecordingControls(token: token) { controlError in
               self.lifecycleQueue.async { [self] in
@@ -124,7 +132,9 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
                     }
                     do {
                         let transport = try M3VideoRenderHandoff(profile: profile, chroma: .center, url: run.url,
-                            orientation: orientation, audioSettings: withAudio ? self.camera.audioPipeline?.outputSettings() : nil, fragmented: true)
+                            orientation: orientation, audioSettings: withAudio ? self.camera.audioPipeline?.outputSettings() : nil,
+                            fragmented: run.diagnosticConfiguration?.fragmented ?? true,
+                            diagnosticConfiguration: run.diagnosticConfiguration)
                         transport.onAcceptedIDR = { [weak self] in
                             self?.lifecycleQueue.async { [weak self] in
                                 guard let self else { return }
@@ -226,13 +236,22 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
             run.steps.append("6:FinishWritingOnLifecycle")
             let hasVideo = clip.appended > 0 && clip.writerResult == "COMPLETED"
             let claimed = self.recovery.claimClosed(run.url)
+            let fileBytes = (try? run.url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) }
+            var exportError: String?
+            if claimed, hasVideo, run.diagnosticConfiguration != nil {
+                do {
+                    guard let folder = run.exportDirectory else { throw CocoaError(.fileNoSuchFile) }
+                    try FileManager.default.moveItem(at: run.url, to: folder.appendingPathComponent(run.url.lastPathComponent))
+                } catch { exportError = error.localizedDescription }
+            }
+            let savedExportError = exportError
             self.camera.endRecordingControls(token: run.controlToken) {
               self.lifecycleQueue.async {
                 let elapsed = Double(DispatchTime.now().uptimeNanoseconds - run.stopTime)/1_000_000
                 let result = Result(id: run.id, reason: run.reason, stopToIdleMS: elapsed,
                     gpuDrainedWithin100MS: fast, hasVideo: hasVideo, clip: clip,
                     steps: run.steps + ["7:IdleBeforeAsyncPhotosImport"],
-                    fileBytes: (try? run.url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) })
+                    fileBytes: fileBytes, diagnosticExportError: savedExportError)
                 self.lock.lock()
                 run.transport = nil
                 _ = self.lifecycle.finish(run.id); self.current = nil; self.lastResult = result
@@ -240,7 +259,9 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
                 callbacks.forEach { $0(result) }
                 let budget = run.budget // Photos must not retain a whole GPU/VT run.
                 if claimed {
-                    if hasVideo {
+                    if run.diagnosticConfiguration != nil {
+                        self.recovery.registry.releaseClaim(run.url); budget?.end()
+                    } else if hasVideo {
                         self.recovery.importClosed(run.url, exportDirectory: run.exportDirectory) { budget?.end() }
                     } else {
                         // NO_IDR has no production writer/file. Retain any

@@ -85,6 +85,13 @@ extension M0Batch1Model {
             report.recordings.append(result); m4BuildBResults.append(result)
             report.checks.append(.measured("录像完整封包 \(report.recordings.count)", result.hasVideo && result.clip.passed && result.reason == expected,
                 "\(result.reason), frames=\(result.clip.appended), stopToIdle=\(result.stopToIdleMS)ms"))
+            if let timing = result.clip.timing {
+                report.checks.append(.measured("母片吞吐与零丢帧 \(report.recordings.count)",
+                    MediaThroughputGate.passed(frames: result.clip.appended, span: timing.videoSpanSeconds,
+                        fps: selection?.fps ?? 30, maxGap: timing.maxVideoGapSeconds,
+                        preDrops: result.clip.preEncodeDroppedFrames, lateDrops: result.clip.encoderAdmissionDroppedFrames ?? 0),
+                    "preDrops=\(result.clip.preEncodeDroppedFrames), lateDrops=\(result.clip.encoderAdmissionDroppedFrames ?? 0)"))
+            }
             if expected == "thermalCritical" {
                 report.checks.append(.measured("critical封包<400ms", result.stopToIdleMS < 400, "\(result.stopToIdleMS)ms"))
             }

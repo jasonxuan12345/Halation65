@@ -7,6 +7,7 @@
 static void check(bool value) { if (!value) std::abort(); }
 int main() {
     auto* g=H65RecordingGateCreate(); check(g);
+    check(H65RecordingGateIDRGeneration(g)==1);
     check(H65RecordingGateForceIDR(g) && H65RecordingGateMayEncode(g));
     H65RecordingGateSimulatePending(g,8); check(!H65RecordingGateMayEncode(g));
     // Pressure/GPU-failure paths never acknowledge an IDR.
@@ -20,6 +21,8 @@ int main() {
     for (int i=0;i<5;++i) H65RecordingGateReleaseWriter(g);
     H65RecordingGateReceivedIDR(g); check(!H65RecordingGateForceIDR(g));
     H65RecordingGateRequestIDR(g); check(H65RecordingGateForceIDR(g));
+    check(H65RecordingGateIDRGeneration(g)==2);
+    H65RecordingGateRequestIDR(g); check(H65RecordingGateIDRGeneration(g)==3);
     H65RecordingGateReceivedIDR(g);
     check(H65RecordingGateReserveWriterBytes(g,6ULL*1024ULL*1024ULL));
     check(!H65RecordingGateReserveWriterBytes(g,1));

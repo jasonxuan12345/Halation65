@@ -100,8 +100,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          swiftc -swift-version 5 -warnings-as-errors -O \
-            ios/Media/VideoEncoderSinkProtocol.swift ios/Media/EncoderSubmissionLedger.swift \
+          swiftc -D M4_VALIDATION -swift-version 5 -warnings-as-errors -O \
+            ios/Media/MediaDiagnosticPlan.swift ios/Media/VideoEncoderSinkProtocol.swift ios/Media/EncoderSubmissionLedger.swift \
             ios/Media/VideoCompressionSessionDriver.swift ios/Media/VTPrewarmEncoderSink.swift \
             tests/ios_m3_step1/main.swift -o "$RUNNER_TEMP/m3-recovery-tests"
           "$RUNNER_TEMP/m3-recovery-tests" 2>&1 | tee "$RUNNER_TEMP/m3-audio-recovery.log"
@@ -217,6 +217,13 @@ jobs:
             ios/Camera/TripodCinemaDimController.swift tests/ios_m4_build_b/main.swift \
             -o "$RUNNER_TEMP/m4-build-b-tests"
           "$RUNNER_TEMP/m4-build-b-tests"
+      - name: Verify 4K60 diagnostic plan traces and missing throughput gates
+        run: |
+          python3 tests/ios_m4_diagnostics/verify_contracts.py
+          swiftc -D M4_VALIDATION -swift-version 5 -warnings-as-errors -O \
+            ios/Media/MediaDiagnosticPlan.swift tests/ios_m4_diagnostics/main.swift \
+            -o "$RUNNER_TEMP/m4-media-diagnostic-tests"
+          "$RUNNER_TEMP/m4-media-diagnostic-tests"
       - name: Build native color tests (Release + LTO)
         run: |
           cmake -S tests/native_color_unit -B "$RUNNER_TEMP/native-color" \
@@ -361,7 +368,7 @@ jobs:
       - name: Upload the unsigned IPA
         uses: actions/upload-artifact@v6
         with:
-          name: Halation65-M4-BuildB-unsigned.ipa
+          name: Halation65-M4-4K60-Diagnostics-unsigned.ipa
           path: ${{ runner.temp }}/Halation65M0-unsigned.ipa
           if-no-files-found: error
           compression-level: 0

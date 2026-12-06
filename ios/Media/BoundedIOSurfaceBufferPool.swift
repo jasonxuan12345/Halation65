@@ -8,7 +8,7 @@ final class BoundedIOSurfaceBufferPool {
     let profile: VideoEncodingProfile
     let chromaLocation: VideoChromaLocation
     private let pool: CVPixelBufferPool
-    private let auxiliaryAttributes = [kCVPixelBufferPoolAllocationThresholdKey: maximumBufferCount] as CFDictionary
+    private let auxiliaryAttributes: CFDictionary
     private var backgroundObserver: NSObjectProtocol?
 
     // Supply a gate that becomes true only AFTER capture/GPU/VT draining.
@@ -16,10 +16,13 @@ final class BoundedIOSurfaceBufferPool {
     // still available to the lifecycle owner after its stop barrier.
     init(profile: VideoEncodingProfile, chromaLocation: VideoChromaLocation = .center,
          notificationCenter: NotificationCenter = .default,
-         isRecordingFullyStopped: (() -> Bool)? = nil) throws {
+         isRecordingFullyStopped: (() -> Bool)? = nil,
+         diagnosticCapacity: Int? = nil, sourcePool: CVPixelBufferPool? = nil) throws {
         guard profile.isValid else { throw MediaEncoderError.invalidProfile }
         self.profile = profile
         self.chromaLocation = chromaLocation
+        let capacity = diagnosticCapacity.map { min(10, max(4, $0)) } ?? Self.maximumBufferCount
+        auxiliaryAttributes = [kCVPixelBufferPoolAllocationThresholdKey: capacity] as CFDictionary
         let d = profile.dimensions
         let attributes: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: profile.pixelFormat,
@@ -28,9 +31,10 @@ final class BoundedIOSurfaceBufferPool {
             kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]
         ]
         var result: CVPixelBufferPool?
-        let status = CVPixelBufferPoolCreate(nil,
+        let status = sourcePool == nil ? CVPixelBufferPoolCreate(nil,
             [kCVPixelBufferPoolMinimumBufferCountKey: Self.minimumBufferCount] as CFDictionary,
-            attributes as CFDictionary, &result)
+            attributes as CFDictionary, &result) : kCVReturnSuccess
+        if let sourcePool { result = sourcePool }
         guard status == kCVReturnSuccess, let result else { throw MediaEncoderError.coreVideo(status) }
         pool = result
         observerCenter = notificationCenter
@@ -42,6 +46,7 @@ final class BoundedIOSurfaceBufferPool {
             }
         }
     }
+    var attributeDescription: String { String(describing: CVPixelBufferPoolGetPixelBufferAttributes(pool)) }
     private let observerCenter: NotificationCenter
     deinit {
         if let backgroundObserver { observerCenter.removeObserver(backgroundObserver) }

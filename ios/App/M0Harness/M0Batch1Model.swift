@@ -19,7 +19,8 @@ final class M0Batch1Model: ObservableObject {
     @Published var strength: Float = 0
     @Published var m4Recording = false
     @Published var m4QuickRunning = false
-    @Published var m4QuickStatus = "Build B：保持竖屏，点一次后自动测试24/30/60fps四态热控、暗场、唤醒和20次启停，自动保存全部资料。约3分钟；无需调整设置。"
+    @Published var m4DiagnosticsRunning = false
+    @Published var m4QuickStatus = "4K60 专项诊断：保持竖屏并让场景尽量不变，点一次自动完成24组对照和全部资料打包。约20分钟，遇到升温会自动等待降温；无需设置。"
     @Published var m4QuickProgress = 0.0
     @Published var m4QuickCancel = false
     var m4QuickWasBackgrounded = false

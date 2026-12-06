@@ -210,8 +210,10 @@ final class DeferredDriver: VideoCompressionSessionDriver {
     var pending: [(CMTime, VTCompressionOutputHandler)] = []
     var submissions = 0
     var bitRate = 0
+    var propertyKeys: [String] = []
     func create(profile: VideoEncodingProfile) -> OSStatus { noErr }
     func setProperty(_ key: CFString, _ value: CFTypeRef) -> OSStatus {
+        propertyKeys.append(key as String)
         if key == kVTCompressionPropertyKey_AverageBitRate { bitRate = (value as! NSNumber).intValue }
         return noErr
     }
@@ -278,3 +280,35 @@ do {
     }
 }
 print("M3 recovery PASS \(checks) checks: synchronous, callback-during-flush, flush-only, dropped-output, bounded retry, source ownership, stale callbacks, thermal fallback, 100 delayed-output saturation cycles")
+
+#if M4_VALIDATION
+for capacity in [6,8,10] {
+    let queue = DispatchQueue(label: "diagnostic.capacity.\(capacity)")
+    let driver = DeferredDriver()
+    var config = MediaDiagnosticConfiguration()
+    config.ledgerCapacity = capacity; config.bitRate = 60_000_000
+    config.dataRateLimits = false; config.oneSecondGOP = false; config.initialSpeed = nil
+    let diagnostics = MediaDiagnosticRecorder()
+    let sink = VTPrewarmEncoderSink(queue: queue, sessionFactory: { driver }, diagnosticConfiguration: config, diagnostics: diagnostics)
+    try queue.sync {
+        try sink.prewarm(profile: profile)
+        check(driver.bitRate == 60_000_000, "diagnostic bitrate is applied")
+        check(!driver.propertyKeys.contains(kVTCompressionPropertyKey_DataRateLimits as String), "rate limit omitted")
+        check(!driver.propertyKeys.contains(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration as String), "GOP override omitted")
+        check(!driver.propertyKeys.contains(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality as String), "speed override omitted")
+        for i in 0..<capacity {
+            diagnostics.acquired(surface: UInt32(i+1))
+            let admitted = try sink.encodeIfReady(pixelBuffer: buffer, pts: CMTime(value: Int64(i), timescale: 30),
+                duration: duration, forceKeyFrame: false, diagnosticToken: UInt64(i+1))
+            check(admitted, "configured capacity admitted")
+        }
+        let rejected = try sink.encodeIfReady(pixelBuffer: buffer, pts: CMTime(value: Int64(capacity), timescale: 30), duration: duration, forceKeyFrame: false)
+        check(!rejected && sink.pendingFrameCount == capacity, "configured capacity is a hard bound")
+        try sink.flushPendingFrames(until: .invalid)
+        check(sink.pendingFrameCount == 0, "configured ledger drains")
+        check(diagnostics.snapshot().frames.filter { $0.outputNS != nil }.count == capacity, "all callbacks correlated")
+        sink.invalidate()
+    }
+}
+print("M4 configurable production sink PASS \(checks) accumulated checks")
+#endif

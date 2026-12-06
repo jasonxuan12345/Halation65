@@ -39,6 +39,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         var encoderAdmissionDroppedFrames: UInt64? = nil
         var encoderPendingHighWaterMark: Int? = nil
         var encoderDiagnostics: [String]? = nil
+        var mediaDiagnostic: MediaDiagnosticRecorder.Snapshot? = nil
         var passed: Bool {
             encoded > 0 && encoded == appended + gopDiscarded && vtSubmitted == encoded &&
                 gpuScheduled == vtSubmitted + gpuFailed + (encoderAdmissionDroppedFrames ?? 0) && identityViolations == 0 &&
@@ -46,6 +47,9 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         }
     }
     let pool: BoundedIOSurfaceBufferPool
+    let diagnosticConfiguration: MediaDiagnosticConfiguration?
+    let diagnostics: MediaDiagnosticRecorder?
+    private var lastRequestedIDRGeneration: UInt64 = 0 // encode queue only
     let outputChromaLeft: Bool
     let inFlightRecordGpuGroup = DispatchGroup()
     private let sink: VTPrewarmEncoderSink
@@ -85,22 +89,35 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
 
     init(profile: VideoEncodingProfile, chroma: VideoChromaLocation, url: URL,
          orientation: RecordingOrientation, injectFirstGPUFailure: Bool = false,
-         audioSettings: [String: Any]? = nil, fragmented: Bool = false) throws {
+         audioSettings: [String: Any]? = nil, fragmented: Bool = false,
+         diagnosticConfiguration: MediaDiagnosticConfiguration? = nil) throws {
         gateOwner = try GateOwner()
         self.url = url; self.orientation = orientation
         audioEnabled = audioSettings != nil
         self.fragmented = fragmented
         outputChromaLeft = chroma == .left
+        let config = MediaDiagnosticConfiguration.enabled ? diagnosticConfiguration : nil
+        self.diagnosticConfiguration = config
+        diagnostics = config.flatMap { $0.traceFrames ? MediaDiagnosticRecorder() : nil }
         // All creation/prewarm is done by a worker, never on the main thread.
-        pool = try BoundedIOSurfaceBufferPool(profile: profile, chromaLocation: chroma)
-        sink = VTPrewarmEncoderSink(chromaLocation: chroma)
+        let encoder = VTPrewarmEncoderSink(chromaLocation: chroma, diagnosticConfiguration: config, diagnostics: diagnostics)
+        try encoder.encodeDispatchQueue.sync { try encoder.prewarm(profile: profile) }
+        let vtPool = encoder.encodeDispatchQueue.sync { encoder.diagnosticSourcePool }
+        if config?.useVTSourcePool == true, vtPool == nil { throw MediaEncoderError.invalidFrame }
+        pool = try BoundedIOSurfaceBufferPool(profile: profile, chromaLocation: chroma,
+            diagnosticCapacity: config?.poolCapacity, sourcePool: config?.useVTSourcePool == true ? vtPool : nil)
+        sink = encoder
+        diagnostics?.property("poolAttributes", pool.attributeDescription)
+        diagnostics?.property("poolSource", config?.useVTSourcePool == true ? "VideoToolbox" : "independent")
         let m = orientation.matrix()
         movie = try M3MovieProbeBridge(url: url, transform: CGAffineTransform(
             a:m[0],b:m[1],c:m[2],d:m[3],tx:m[4],ty:m[5]), audioSettings: audioSettings, fragmented: fragmented)
         simulateGPUFailure = injectFirstGPUFailure
         sink.onEncodedSampleBuffer = { [weak self] sample, idr in self?.received(sample, idr: idr) }
+        if diagnostics != nil {
+            sink.onDiagnosticEncodedSampleBuffer = { [weak self] sample, idr, token in self?.received(sample, idr: idr, diagnosticToken: token) }
+        }
         sink.onEncodingError = { [weak self] error in self?.fail(error) }
-        try sink.encodeDispatchQueue.sync { try sink.prewarm(profile: profile) }
     }
     func block() { H65RecordingGateBlock(gate); H65RecordingGateSimulatePending(gate, -1) }
     func simulateWriterPending(_ value: Int32) { H65RecordingGateSimulatePending(gate, value) }
@@ -124,14 +141,27 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         lock.unlock(); onFailure?(String(describing: error))
     }
     func acquire(_ mapper: MetalPipelineBridge) throws -> MappedCameraFrame? {
-        guard H65RecordingGateMayEncode(gate), sink.canAcceptFrame else { count(0); return nil }
-        guard let buffer = try pool.acquire() else { count(0); return nil }
-        return try mapper.mapRecording(buffer, leftChroma: outputChromaLeft)
+        let pending = Int(H65RecordingGatePending(gate))
+        diagnostics?.writerPending(pending)
+        guard H65RecordingGateMayEncode(gate) else { count(0); diagnostics?.dropped("gate", writerPending: pending); return nil }
+        guard sink.canAcceptFrame else { count(0); diagnostics?.dropped("ledgerFull"); return nil }
+        guard let buffer = try pool.acquire() else { count(0); diagnostics?.dropped("poolExhausted"); return nil }
+        if diagnosticConfiguration?.repeatAttachments == false {
+            // Pool already applied the complete output metadata once.
+            let mapped = try mapper.mapPixelBuffer(buffer, writable: true)
+            diagnostics?.acquired(surface: mapped.ioSurfaceID)
+            return mapped
+        }
+        let mapped = try mapper.mapRecording(buffer, leftChroma: outputChromaLeft)
+        diagnostics?.acquired(surface: mapped.ioSurfaceID)
+        return mapped
     }
     // Call only once all command encoders have succeeded, immediately before
     // commit. This avoids leaking group entries through render-abort branches.
     func gpuWillCommit() { count(1); inFlightRecordGpuGroup.enter() }
     func gpuCompleted(_ frame: MappedCameraFrame, pts: CMTime, duration: CMTime, success: Bool) {
+        let token = diagnostics?.token(surface: frame.ioSurfaceID)
+        diagnostics?.gpuCompleted(token)
         lock.lock()
         let injected = simulateGPUFailure
         simulateGPUFailure = false
@@ -144,22 +174,30 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
             return
         }
         sink.encodeDispatchQueue.async {
+            self.diagnostics?.mark(token) { $0.encodeEnterNS = MediaDiagnosticRecorder.now; $0.pts = pts.seconds }
             defer { self.inFlightRecordGpuGroup.leave() }
             do {
-                let mapped = frame.buildAuditDictionary()
-                if (mapped["ioSurfaceID"] as? NSNumber)?.uint32Value != frame.ioSurfaceID || !frame.hasIOSurface {
+                let mismatch: Bool
+                if self.diagnosticConfiguration?.auditEveryFrame ?? true {
+                    let mapped = frame.buildAuditDictionary()
+                    mismatch = (mapped["ioSurfaceID"] as? NSNumber)?.uint32Value != frame.ioSurfaceID || !frame.hasIOSurface
+                } else { mismatch = !frame.hasIOSurface }
+                if mismatch {
                     self.count(6); throw MediaEncoderError.invalidFrame
                 }
+                let request = H65RecordingGateForceIDR(self.gate)
+                let generation = H65RecordingGateIDRGeneration(self.gate)
+                let force = request && (!(self.diagnosticConfiguration?.requestIDROnce ?? false) || self.lastRequestedIDRGeneration != generation)
                 let accepted = try self.sink.encodeIfReady(pixelBuffer: frame.pixelBuffer, pts: pts,
                     duration: duration.isNumeric && CMTimeCompare(duration,.zero)>0 ? duration :
                         CMTime(value:1,timescale:Int32(self.pool.profile.dimensions.fps)),
-                    forceKeyFrame: H65RecordingGateForceIDR(self.gate))
-                if accepted { self.count(3) }
-                else { self.count(0); self.count(9) }
+                    forceKeyFrame: force, diagnosticToken: token)
+                if accepted { self.count(3); if force { self.lastRequestedIDRGeneration = generation } }
+                else { self.count(0); self.count(9); self.diagnostics?.dropped("lateEncoderAdmission") }
             } catch { self.fail(error) }
         }
     }
-    private func received(_ sample: CMSampleBuffer, idr: Bool) {
+    private func received(_ sample: CMSampleBuffer, idr: Bool, diagnosticToken: UInt64? = nil) {
         // Preserve callback admission/dispatch order; never release a GoP/IDR
         // admission decision before its writerQueue block has been enqueued.
         callbackAdmission.lock(); defer { callbackAdmission.unlock() }
@@ -180,6 +218,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         }
         if idr { waitingNextIDR = false }
         lock.unlock()
+        diagnostics?.writerPending(Int(H65RecordingGatePending(gate)))
         if idr {
             H65RecordingGateReceivedIDR(gate)
             lock.lock(); firstIDR = true
@@ -192,13 +231,16 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
             }
             lock.unlock()
         }
+        diagnostics?.mark(diagnosticToken) { $0.writerEnqueueNS = MediaDiagnosticRecorder.now }
         writerQueue.async {
+            self.diagnostics?.mark(diagnosticToken) { $0.writerStartNS = MediaDiagnosticRecorder.now }
             defer {
                 if self.fragmented { H65RecordingGateReleaseWriterBytes(self.gate, bytes) }
                 else { H65RecordingGateReleaseWriter(self.gate) }
             }
             do {
                 try self.movie.append(sample, isIDR: idr); self.count(5)
+                self.diagnostics?.mark(diagnosticToken) { $0.writerEndNS = MediaDiagnosticRecorder.now }
                 self.timing.video(pts: CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample)),
                     duration: CMTimeGetSeconds(CMSampleBufferGetDuration(sample)))
                 if idr { self.onAcceptedIDR?() }
@@ -286,7 +328,8 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
             errors:savedErrors,audio:audio,gopDiscarded:n(8),timing:writerQueue.sync { timing },
             speedProbes:sink.encodeDispatchQueue.sync { speedProbes },
             encoderAdmissionDroppedFrames:n(9),encoderPendingHighWaterMark:sink.pendingFrameHighWaterMark,
-            encoderDiagnostics:sink.encodeDispatchQueue.sync { sink.recoveryDiagnostics })
+            encoderDiagnostics:sink.encodeDispatchQueue.sync { sink.recoveryDiagnostics },
+            mediaDiagnostic:diagnostics?.snapshot())
         pool.flushAfterRecordingStopped()
         return snapshot
     }

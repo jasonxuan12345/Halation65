@@ -43,7 +43,7 @@ extension M0Batch1Model {
         let viewing = ready && !batch3InBackground && sleepStage == "awake" && !m4QuickPresentShare && !thermalAlert
         hardwareControls.setEnabled(viewing)
         camera.setCameraControlsEnabled(viewing && !recording)
-        idleTimer.update(activePreview: ready, recording: recording || recordingActive,
+        idleTimer.update(activePreview: ready || m4DiagnosticsRunning, recording: recording || recordingActive,
             background: batch3InBackground, deepSleep: sleepStage == "deep")
         renderer?.setEffectivePreviewPowerPolicy(p)
         if !hardwareToast.isEmpty, ProcessInfo.processInfo.systemUptime > hardwareToastUntil { hardwareToast = "" }
@@ -56,7 +56,7 @@ extension M0Batch1Model {
                 "recordingAllowed": String(p.recordingAllowed), "idleTimerDisabled": String(IdleTimerCoordinator.validationIdleDisabled)])
             camera.m4Telemetry.event("effectivePowerPolicy", flush: snapshot.thermal == .critical)
         }
-        if recording && (!lastPowerRecording || lastEncodingSerious != p.serious1Tap) {
+        if recording && m3Recorder?.isDiagnosticRecording != true && (!lastPowerRecording || lastEncodingSerious != p.serious1Tap) {
             lastEncodingSerious = p.serious1Tap
             _ = await m3Recorder?.probeEncodingSpeed(p.serious1Tap)
         }
