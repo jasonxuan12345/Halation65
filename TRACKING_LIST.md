@@ -412,3 +412,15 @@ Step3本轮开发、CI及五组真机验证已收尾（COMPLETE_WITH_FOLLOWUPS�
 Step4本轮开发、CI及已回传真机验证已收尾（COMPLETE_WITH_FOLLOWUPS）；闹钟/来电/App异常退出恢复按用户指定验收为PASS。真实磁盘压力与启动阶段PTS间隔保留为后续验证项，不计为实测PASS，不宣称全链路零丢帧。
 
 实现与手机操作见 [M3 Step4 开发与验证记录](doc/M3-Step4开发与验证记录.md)。
+
+## 十三、M3 Step5（2026-12-06，开发与CI完成，待真机验收）
+
+- [x] 当前物理方向10/8-bit各6秒、4K60有声1200秒VFR、25秒M4活跃降载、真实低空间及1.2GB移动入库入口；UUID报告、10秒进度和有界PTS/样本/footprint/热状态摘要。沿用Step4生产协调器，既有用户指定验收不重开。
+- [x] 修复目标编码位深与输入IDT耦合：Pass1 FC10/PSO及诊断按目标纹理选择量化、8-bit末端TPDF；同源输入双档对照和四组交叉位深UHD/Left GPU校验入口。M1核心零改动。
+- [x] 长录按媒体PTS至少1200秒结束，39次250ms编码前背压保留VFR原始时钟；M4记录真实setter/码率与峰值限流状态、回读、同代次和启用/恢复前后输出，-12900必须0.75码率兜底。首帧裁剪、独立光声相位与绝对初相分开核验，缺失证据不放行。
+- [x] `553a894` [Actions #82](https://github.com/jasonxuan12345/Halation65/actions/runs/47638879828) 三Job全绿：音频三配置各3/3、Sink485项、几何32,522项、Python30项、20分钟样本时钟10项及既有M1/M2/Writer/SIGKILL回归通过；iOS/Metal/设备XCTest零告警编译与IPA打包完成。M1原生Job的10条既有告警保留，不能称全部Job零告警。
+- [x] Windows DSP三配置/原子门控/Uniform ABI/源码锚点通过；新工具以历史MOV和合成报告适配验证466帧全解码及缺少四方向证据时不误通过，仅计工具验证。IPA提交/arm64/O3/ThinLTO/Metal库/权限/无签名/ZIP及artifact哈希已核验，详见`tests/m3/step5_ci_review.json`。
+- [ ] 真机四方向双档8片、20分钟光声漂移<2ms/首帧裁剪<1ms/初相<1帧、M4硬件状态及真实空间移动入库待验。2.5GB起始再录1.2GB会先触及2GB停录线，拆为真实红线与3.5–4.0GB起始录1.2GB两次验证，不改生产阈值。
+- [ ] Step2/3/4保留项、Instruments零隐式转换/零泄漏、设备XCTest物理执行及跨播放器观感签字未关闭，M3尚不整体验收。
+
+安装包、手机操作、Windows核验与证据格式见 [M3 Step5 开发与验证记录](doc/M3-Step5开发与验证记录.md)。

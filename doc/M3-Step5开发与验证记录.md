@@ -1,6 +1,8 @@
 # M3 Step5 开发与验证记录
 
-日期：2026-12-06。状态：实现与 Windows 回归完成，iOS/Metal 编译及真机验收待执行。依据 M3 指导书 Step5，补齐元数据、4K60 20分钟 VFR 长录、M4 活跃会话降载及真实空间验证入口。Step4 已有用户指定验收继续有效，不要求重做来电/闹钟/App异常退出恢复，也不将此前接受的结果改写成新的 Step5 实测数据。
+日期：2026-12-06。状态：开发及CI完成，待真机验收（IMPLEMENTED_CI_PASSED_DEVICE_PENDING）。依据 M3 指导书 Step5，补齐元数据、4K60 20分钟 VFR 长录、M4 活跃会话降载及真实空间验证入口。Step4 已有用户指定验收继续有效，不要求重做来电/闹钟/App异常退出恢复，也不将此前接受的结果改写成新的 Step5 实测数据。
+
+分支`codex/ios-m3-step5`，受测代码`553a89454560588d825e93aaef217dd1259a5231`的 [Actions #82](https://github.com/jasonxuan12345/Halation65/actions/runs/47638879828) 三Job全绿。安装包：[Halation65M0-unsigned.ipa](../.tmp/m3-step5-delivery/validated/Halation65M0-unsigned.ipa)，1,328,368字节，SHA256 `c3fdc85be976f6e96073ada79c829fa4e83b8cd3bf80125ffc9e10a4b60049d3`；[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47638879828/artifacts/15983655546)。已核对包内受测提交、iOS17、arm64、O3/ThinLTO、Metal库、相册权限说明、无签名和ZIP完整性。机器可读清单及日志哈希：`tests/m3/step5_ci_review.json`。
 
 ## 实现
 
@@ -9,7 +11,7 @@
 - 修复 Pass1 输出位深与输入 IDT 的耦合：Function Constant 10 根据目标 r8/rg8 或 r16/rg16 编码纹理选择量化及末级8-bit TPDF，不随相机输入档位推断。预编译 PSO 包含目标位深，旧诊断内核未设置常量时保留匹配输入/输出的默认行为。双档入口与 XCTest 增加四组交叉位深的 UHD 全平面/Left Apron 校验。M1 `core/color/` 无修改。
 - 长录按原始视频 PTS 覆盖至少1200秒才正常结束，而不是按循环 tick 数计算时长；每30秒模拟编码前 pending=8、保持250ms，共39段，保留原始PTS形成 VFR。停止立即清除诊断背压；不注入编码后P帧丢弃。超过目标20秒仍不足媒体时长则失败。
 - Writer 队列只累积固定大小的首尾PTS、帧/样本计数、最大间隔、PCM连续性及异常计数，不保留逐帧数组。每10秒持久化一次进度、进程 footprint、即时空间及热状态，长录最多124条。内存摘要不能替代 Instruments 的零泄漏结论。
-- M4 测试在实际录制会话第5秒启用速度提示、第15秒恢复，记录 setter OSStatus、AverageBitRate/DataRateLimits 状态、实时码率回读及会话代次。返回 -12900 时必须回读基准码率0.75倍，恢复后回到基准；其他错误失败。同一代次和后续完整编码用于确认不是另建空会话测试。支持提示时仅证明属性调用接受，实际吞吐收益留给M4。
+- M4 测试在实际录制会话第5秒启用速度提示、第15秒恢复，记录 setter OSStatus、AverageBitRate/DataRateLimits 状态、实时码率回读、会话代次和编码输出计数。返回 -12900 时必须回读基准码率0.75倍，恢复后回到基准；其他错误失败。同一代次、两次探测间及恢复后均有实际输出，用于确认不是另建空会话测试。支持提示时仅证明属性调用接受，实际吞吐收益留给M4。
 - 收尾报告记录最终文件字节数；Photos成功事件增加 IPC 用时。Photos 仍异步运行，不阻塞 idle；报告快照尚无成功回调时记为待核验，不能用“文件已封包”代替移动入库成功。
 
 Metal 可选常量沿用 Apple 的 `is_function_constant_defined` 机制，参考 [Metal Shading Language Specification §5.8](https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf)。
@@ -18,9 +20,10 @@ Metal 可选常量沿用 Apple 的 `is_function_constant_defined` 机制，参�
 
 - Windows DSP Debug、Release、ASan 各3/3通过，限幅2,602项、热分配0、THD约0.103%，80,000并发租约及无分配符号检查通过。首次ASan启动因运行时DLL不在PATH而失败；补齐Visual Studio工具链PATH后全部通过。
 - Step2–5 Python核验器共30项通过，其中Step5新增15项，覆盖不足20分钟、缺少独立相位源、漂移边界/测量不确定度、首音频偏移、丢包、非有限时间戳、M4码率回读失败、缺片及空四方向证据。使用稀疏MOV验证跳过大mdat；解析器只读取最多32MiB的moov，包清单输出到临时文件逐行核验，避免长片整段读入内存。
-- 在已有Step4真机短片上执行新的流式 ffprobe/atom 读取：10个视频包及18个AAC包解析成功，原有709/tkhd可读。此项只是工具兼容检查，不是Step5真机实录。
-- 新增纯Swift的20分钟VFR/57,600,000音频样本时钟回归，并将其及Python测试加入现有 macOS ARM64 CI；设备XCTest补充跨界裁剪/owner生命周期、PCM断流及交叉位深GPU测试。当前Windows没有Apple SDK，新增Swift/Metal/XCTest尚不能在本机编译或执行。
-- YAML、既有Pass0六个源码锚点、diff空白检查通过。后续CI和真机结果必须另填，不预先记为PASS。
+- 在已有Step4真机短片上执行新的流式 ffprobe/atom 读取：10个视频包及18个AAC包解析成功，原有709/tkhd可读。另用明确标注为工具fixture的合成报告适配既有Step2双档MOV，完整跑通CLI、元数据/PTS/计数及466帧全量解码；正确报告仍缺6个方向/位深组合。此项只是工具兼容检查，不是Step5真机实录。
+- Apple ARM64最终CI执行：音频Debug/Release/ASan各3/3、485项生产Sink故障/码率回读回归、32,522项几何策略、30项Python检查、10项纯Swift的20分钟VFR/57,600,000音频样本时钟反例均通过；既有CoreMedia/AAC、真实Writer/270尾帧、SIGKILL恢复20秒分片、M1/M2回归继续通过。
+- iOS arm64 Release应用/Swift/C++/Metal及设备XCTest构建零告警通过；XCTest新增跨界裁剪/owner生命周期、PCM断流及交叉位深GPU测试，目前仅编译，尚未物理执行。M1原生回归Job保留冻结源码/既有测试的10条编译告警，未改M1，不宣称全部Job零告警。
+- YAML、既有Pass0六个源码锚点、Uniform ABI/三槽2/2、原子门控1/1及diff空白检查通过。物理GPU交叉位深、M4硬件返回与光声同步结果仍待真机。
 
 ## 手机操作
 
@@ -41,7 +44,7 @@ python tests/m3/verify_step5_movies.py tests/m3/step5 `
 
 默认只核验元数据、全部包PTS/计数及日志，只有显式`--decode`才执行完整音视频解码；输出分别保留`automaticChecksPassed`和`fullDecodePassed`。四方向覆盖仅接受全部解码通过的双档对照报告。大文件解码可能耗时，核验器限时2小时。MOV的colr、HEVC Main/Main10、1-1-1、色度VUI、原生UHD、60/59.94名义节奏、tkhd及封包尾帧均逐项检查。
 
-三项同步指标必须分开：PCM首尾PTS/样本计数一致不等于光声相对漂移<2ms；首包偏移必须在[0,1ms)内，跨界裁剪未发生则单独保留未触发事实；独立源在00:05与19:55的光声相位差及测量不确定度用于证明漂移，绝对初相须小于一个60fps帧。
+三项同步指标必须分开：PCM首尾PTS/样本计数一致不等于光声相对漂移<2ms；长录首包偏移必须在[0,1ms)内，跨界裁剪未发生则单独保留未触发事实，不能通过完整三指标门禁；独立源在00:05与19:55的光声相位差及测量不确定度用于证明漂移，绝对初相须小于一个60fps帧。短时元数据/M4/空间场景不因未满足长录的首包偏移阈值而失去其本身的检查结果。
 
 可选`--phase-evidence path.json`接受人工/独立测量的证据对象：`movieSHA256`、`source`、`reviewedBy`、两条`phaseObservations`（各含`timeSeconds`、`audioMinusVideoSeconds`、`uncertaintySeconds`），以及`initialOffsetSeconds`、`initialOffsetUncertaintySeconds`。两次观测窗口分别在5±1和1195±1秒；相位变化绝对值加两次不确定度必须<0.002秒，初相绝对值加不确定度必须<1/60秒。缺失证据保持NOT_MEASURED，不生成伪观测值。
 
