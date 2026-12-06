@@ -11,6 +11,7 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     private(set) var sessionGeneration = 0
     private(set) var lastSpeedStatus: OSStatus = noErr
     private(set) var lastBitRateStatus: OSStatus = noErr
+    private(set) var hardwareVerified: Bool?
     private var session: VTCompressionSession?
     private var needsRebuild = false
     private var forceNextKeyFrame = true
@@ -49,6 +50,13 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     private func buildSession(profile: VideoEncodingProfile) throws {
         let d = profile.dimensions
         var created: VTCompressionSession?
+        var specification: CFDictionary?
+        // This specification and its verification property were exposed on
+        // iOS only in 17.4. Older iOS uses the platform's HEVC hardware default,
+        // as the existing M0 probe does; keep the 17.0 deployment baseline.
+        if #available(iOS 17.4, *) {
+            specification = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true] as CFDictionary
+        }
         let attributes: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: profile.pixelFormat,
             kCVPixelBufferWidthKey: d.width, kCVPixelBufferHeightKey: d.height,
@@ -57,7 +65,7 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
         ]
         try checked(VTCompressionSessionCreate(allocator: nil, width: Int32(d.width), height: Int32(d.height),
             codecType: kCMVideoCodecType_HEVC,
-            encoderSpecification: [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true] as CFDictionary,
+            encoderSpecification: specification,
             imageBufferAttributes: attributes as CFDictionary, compressedDataAllocator: nil,
             outputCallback: nil, refcon: nil, compressionSessionOut: &created), "create")
         guard let created else { throw MediaEncoderError.notPrewarmed }
@@ -83,6 +91,17 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
                 ? min(targetBitRateScale, 0.75) : targetBitRateScale
             try applyBitRate(created, profile: profile, scale: scale)
             try checked(VTCompressionSessionPrepareToEncodeFrames(created), "prepare")
+            hardwareVerified = nil
+            if #available(iOS 17.4, *) {
+                var hardware: CFTypeRef?
+                try checked(VTSessionCopyProperty(created,
+                    key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
+                    allocator: nil, valueOut: &hardware), "hardware query")
+                hardwareVerified = (hardware as? Bool) == true
+                guard hardwareVerified == true else {
+                    throw MediaEncoderError.videoToolbox(operation: "hardware encoder required", status: kVTVideoEncoderNotAvailableNowErr)
+                }
+            }
         } catch {
             VTCompressionSessionInvalidate(created)
             throw error

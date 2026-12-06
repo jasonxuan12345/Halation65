@@ -31,10 +31,12 @@ enum M3Step1Validation {
         let decodeOrderValid: Bool
         let speedStatus: Int32
         let bitRateStatus: Int32
+        let hardwareVerified: Bool?
         let errors: [String]
         var passed: Bool {
             encodedSamples == 2 && firstWasIDR && recoveryWasIDR &&
-                generationAfter == generationBefore + 1 && rec709Attachments && decodeOrderValid && errors.isEmpty
+                generationAfter == generationBefore + 1 && rec709Attachments && decodeOrderValid &&
+                hardwareVerified != false && errors.isEmpty
         }
     }
     struct Report: Encodable {
@@ -176,7 +178,8 @@ enum M3Step1Validation {
                 encodedSamples: output.samples, firstWasIDR: output.idrs.first ?? false,
                 recoveryWasIDR: output.idrs.last ?? false, generationBefore: before,
                 generationAfter: sink.sessionGeneration, rec709Attachments: output.colors,
-                decodeOrderValid: output.timing, speedStatus: speedStatus, bitRateStatus: bitRateStatus, errors: output.errors)
+                decodeOrderValid: output.timing, speedStatus: speedStatus, bitRateStatus: bitRateStatus,
+                hardwareVerified: sink.hardwareVerified, errors: output.errors)
         }
     }
 

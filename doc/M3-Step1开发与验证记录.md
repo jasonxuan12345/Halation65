@@ -12,6 +12,8 @@
 
 所有 VT 控制入口要求在 `encodeDispatchQueue`。回调线程只投递，禁止同步回编码队列；主线程、GPU 完成线程和 writerQueue 不等待 VT。Step 1 保留原 M2 测试录制路径，生产渲染接线属于 Step 2。
 
+iOS 17.0 部署兼容：硬件编码强制 specification 与硬件状态查询常量从 iOS 17.4 才开放，因此按可用性判断设置。17.4+ 强制并查询硬编，拒绝软件结果；17.0–17.3 沿用 M0 的系统默认 HEVC 路由，`hardwareVerified` 为 nil，不能当作已执行硬件查询。首次云构建发现此 SDK 可用性错误后修正，部署基线保持 17.0。
+
 ## 本地验证
 
 Windows / MSVC 19.51，Debug、Release、ASan（RelWithDebInfo）各 3/3 PASS：
