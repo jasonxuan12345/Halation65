@@ -125,7 +125,7 @@ extension M0Batch1Model {
             report.automatedChecksPassed = report.clips.count == expected && report.clips.enumerated().allSatisfy { index, r in
                 let empty = test == "rapid" && index == 30
                 return r.gpuDrainedWithin100MS && r.stopToIdleMS < 400 && r.steps.count == 7 &&
-                    (empty ? (!r.hasVideo && r.clip.writerResult == "NO_IDR" && r.clip.pendingWriter == 0 && r.clip.errors.isEmpty) : r.hasVideo && r.clip.passed)
+                    (empty ? (!r.hasVideo && r.clip.writerResult == "NO_IDR" && r.clip.pendingWriter == 0 && r.clip.errors.isEmpty) : r.hasVideo && r.clip.passed && r.clip.gopDiscarded == 0)
             }
             if test == "stall" { report.automatedChecksPassed = report.automatedChecksPassed && report.clips.first?.reason == "audioHeartbeat1.5s" }
             if test == "storage" { report.automatedChecksPassed = report.automatedChecksPassed && report.clips.first?.reason == "insufficientStorage" }
@@ -135,8 +135,16 @@ extension M0Batch1Model {
         await camera.stop(); await renderer.setSleeping(true); await renderer.drain()
         lensID = oldLens; tier = oldTier; fps = oldFPS; forceTierBMock = oldMock; displaySurfaceMode = oldSurface
         workMode = oldMode; debugViewMode = oldDebug; diagnosticAuditsEnabled = oldAudits
+        opticalParams = oldOptics; syncOpticalControls()
         busy = false
-        if !batch3InBackground { sleepStage = "awake"; await applyControls(); opticalParams = oldOptics; syncOpticalControls() }
+        if !batch3InBackground && UIApplication.shared.applicationState == .active {
+            sleepStage = "awake"; await applyControls(); opticalParams = oldOptics; syncOpticalControls()
+        } else {
+            // willResignActive may finish before didEnterBackground arrives.
+            // Do not restart preview Metal in that inactive interval.
+            await camera.suspendForDeepSleep()
+            ready = false; sleepStage = "deep"; wakeMaskOpacity = 1
+        }
         autoSleep = oldSleep; UIApplication.shared.isIdleTimerDisabled = oldIdle
         m3Step4Running = false; m3Step4CrashReady = false
         UIDevice.current.endGeneratingDeviceOrientationNotifications()

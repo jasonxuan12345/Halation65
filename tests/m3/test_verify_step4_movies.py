@@ -26,7 +26,9 @@ class Step4VerifierTests(unittest.TestCase):
 
     def test_gop_discard_is_explicit(self):
         value = self.base(); value['clip'].update(appended=8, gopDiscarded=1)
-        self.assertEqual(check_result(value), [])
+        errors = check_result(value)
+        self.assertTrue(any('GOP truncation' in e for e in errors))
+        self.assertFalse(any('unaccounted' in e for e in errors))
 
     def test_partial_atom_and_64bit_size(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -53,6 +53,8 @@ def check_result(value, empty=False):
         errors.append('Encoded tail packets unaccounted')
     if clip.get('vtSubmitted') != clip.get('encoded'):
         errors.append('VT tail output missing')
+    if clip.get('gopDiscarded', 0) > 0:
+        errors.append('Explicit GOP truncation occurred; zero-tail-loss acceptance not met')
     return errors
 
 
