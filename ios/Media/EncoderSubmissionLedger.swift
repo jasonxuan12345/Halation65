@@ -19,6 +19,7 @@ final class EncoderSubmissionLedger<Frame> {
     private var entries: [UInt64: Entry] = [:]
     private var nextID: UInt64 = 0
     private var invalidGeneration = 0
+    private var peak = 0
     let capacity: Int
     init(capacity: Int = 6) { self.capacity = capacity }
 
@@ -28,6 +29,7 @@ final class EncoderSubmissionLedger<Frame> {
         nextID += 1
         let ticket = Ticket(id: nextID, generation: generation, attempt: attempt)
         entries[ticket.id] = Entry(ticket: ticket, frame: frame)
+        peak = max(peak, entries.count)
         return ticket
     }
     @discardableResult func finish(_ ticket: Ticket) -> Bool {
@@ -74,5 +76,8 @@ final class EncoderSubmissionLedger<Frame> {
     }
     var count: Int {
         lock.lock(); defer { lock.unlock() }; return entries.count
+    }
+    var highWaterMark: Int {
+        lock.lock(); defer { lock.unlock() }; return peak
     }
 }

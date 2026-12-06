@@ -7,7 +7,9 @@ import unittest
 from unittest.mock import patch
 
 from verify_step5_movies import (PacketAudit, inspect, movie_tracks, orientation_coverage,
-                                 validate_phase_evidence, validate_speed, validate_timing)
+                                 validate_phase_evidence, validate_speed, validate_timing,
+                                 video_span_tolerance, aac_sample_allowance)
+from verify_step3_movies import validate_audio
 
 
 class Step5VerifierTests(unittest.TestCase):
@@ -142,6 +144,27 @@ class Step5VerifierTests(unittest.TestCase):
     def test_orientation_coverage_does_not_accept_empty_evidence(self):
         result = orientation_coverage([])
         self.assertFalse(result['passed']); self.assertEqual(len(result['missing']), 8)
+
+    def test_real_mov_timebase_does_not_assume_microsecond_precision(self):
+        tolerance = video_span_tolerance(dict(time_base='1/600'))
+        self.assertLess(abs(4.8 - 4.799836459), tolerance)
+        self.assertGreater(abs(4.8 - 4.79), tolerance)
+        self.assertLess(video_span_tolerance(dict(time_base='1/60000')), .00004)
+        with self.assertRaises(ValueError):
+            video_span_tolerance(dict(time_base='-1/600'))
+
+    def test_aac_lc_explicit_mime_fallback_does_not_accept_he(self):
+        stream = dict(codec_name='aac', mime_codec_string='mp4a.40.2', channels=1, channel_layout='mono', sample_rate='48000')
+        self.assertEqual(validate_audio([stream], True, 48000), [])
+        self.assertTrue(validate_audio([dict(stream, profile='HE-AAC')], True, 48000))
+        self.assertTrue(validate_audio([dict(stream, mime_codec_string='mp4a.40.5')], True, 48000))
+        stream.pop('mime_codec_string')
+        self.assertTrue(validate_audio([stream], True, 48000))
+
+    def test_declared_aac_priming_and_final_frame_allowance(self):
+        allowance = aac_sample_allowance(dict(initial_padding=2112), 229, 48000)
+        self.assertLess(abs(4.885257 * 48000 - 231840), allowance)
+        self.assertGreater(abs(4.885257 * 48000 - 230000), allowance)
 
 
 if __name__ == '__main__':

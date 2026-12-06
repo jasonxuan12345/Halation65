@@ -203,4 +203,78 @@ do {
         check(!sink.probePrioritizeEncodingSpeed(true).passed, "invalidated session cannot pass live probe")
     }
 }
-print("M3 recovery PASS \(checks) checks: synchronous, callback-during-flush, flush-only, dropped-output, bounded retry, source ownership, stale callbacks, thermal fallback")
+// Reuse the real fixture IOSurface with a driver that withholds all six
+// callbacks, reproducing ledger exhaustion independently of pool allocation.
+// Production must also handle delayed callbacks after render admission.
+final class DeferredDriver: VideoCompressionSessionDriver {
+    var pending: [(CMTime, VTCompressionOutputHandler)] = []
+    var submissions = 0
+    var bitRate = 0
+    func create(profile: VideoEncodingProfile) -> OSStatus { noErr }
+    func setProperty(_ key: CFString, _ value: CFTypeRef) -> OSStatus {
+        if key == kVTCompressionPropertyKey_AverageBitRate { bitRate = (value as! NSNumber).intValue }
+        return noErr
+    }
+    func copyProperty(_ key: CFString) -> (OSStatus, CFTypeRef?) {
+        key == kVTCompressionPropertyKey_AverageBitRate ? (noErr, NSNumber(value: bitRate)) : (noErr, kCFBooleanTrue)
+    }
+    func prepare() -> OSStatus { noErr }
+    func encode(_ buffer: CVPixelBuffer, pts: CMTime, duration: CMTime,
+                keyFrame: Bool, output: @escaping VTCompressionOutputHandler) -> OSStatus {
+        submissions += 1; pending.append((pts, output)); return noErr
+    }
+    func emitOne() {
+        let (pts, output) = pending.removeFirst()
+        output(noErr, [], sample(pts: pts))
+    }
+    func complete(until pts: CMTime) -> OSStatus {
+        while !pending.isEmpty { emitOne() }; return noErr
+    }
+    func invalidate() { pending.removeAll() }
+}
+do {
+    let queue = DispatchQueue(label: "test.live.backpressure")
+    let driver = DeferredDriver()
+    let sink = VTPrewarmEncoderSink(queue: queue, sessionFactory: { driver })
+    var delivered: [CMTime] = [], errors: [Error] = []
+    try queue.sync {
+        sink.onEncodedSampleBuffer = { delivered.append(CMSampleBufferGetPresentationTimeStamp($0)) }
+        sink.onEncodingError = { errors.append($0) }
+        try sink.prewarm(profile: profile)
+        for round in 0..<100 {
+            let offset = Int64(round * 10)
+            for n in 0..<6 {
+                let admitted = try sink.encodeIfReady(pixelBuffer: buffer, pts: CMTime(value: offset + Int64(n), timescale: 30),
+                    duration: duration, forceKeyFrame: false)
+                check(admitted, "six delayed submissions admitted")
+            }
+            check(sink.pendingFrameCount == 6 && !sink.canAcceptFrame, "full ledger visible before GPU")
+            let calls = driver.submissions
+            for n in 6..<9 {
+                let admitted = try sink.encodeIfReady(pixelBuffer: buffer, pts: CMTime(value: offset + Int64(n), timescale: 30),
+                    duration: duration, forceKeyFrame: true)
+                check(!admitted, "capacity is a pre-VT drop, not recording failure")
+            }
+            check(driver.submissions == calls && errors.isEmpty, "no VT submit/error for raw admission drops")
+            do {
+                _ = try sink.encodeIfReady(pixelBuffer: buffer, pts: .invalid, duration: duration, forceKeyFrame: false)
+                check(false, "backpressure must not hide bad timing")
+            } catch { check(true, "bad timing still throws while full") }
+            driver.emitOne()
+            check(sink.canAcceptFrame, "one callback immediately restores admission")
+            let resumed = try sink.encodeIfReady(pixelBuffer: buffer, pts: CMTime(value: offset + 9, timescale: 30),
+                duration: duration, forceKeyFrame: false)
+            check(resumed, "encoding resumes on original PTS")
+            try sink.flushPendingFrames(until: .invalid)
+            check(sink.pendingFrameCount == 0, "drain releases all admitted sources")
+        }
+        check(driver.submissions == 700 && delivered.count == 700 && sink.admissionDroppedFrames == 300,
+            "100 sustained capacity/recovery cycles retain every submitted output")
+        check(sink.pendingFrameHighWaterMark == 6, "hard ticket bound unchanged")
+        check(CMTimeCompare(delivered[6], CMTime(value: 9, timescale: 30)) == 0, "raw drops leave real VFR gap")
+        check(zip(delivered, delivered.dropFirst()).allSatisfy { CMTimeCompare($0.0, $0.1) < 0 }, "output PTS strictly increasing")
+        check(errors.isEmpty, "no mediaError on saturation")
+        sink.invalidate()
+    }
+}
+print("M3 recovery PASS \(checks) checks: synchronous, callback-during-flush, flush-only, dropped-output, bounded retry, source ownership, stale callbacks, thermal fallback, 100 delayed-output saturation cycles")

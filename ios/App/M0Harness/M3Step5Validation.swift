@@ -178,7 +178,13 @@ extension M0Batch1Model {
                 let result = await recorder.stop(reason: m3Step5StopRequested || Task.isCancelled ? "user" : "duration")
                 guard let result, result.id == id else { throw NSError(domain: "M3.Step5.MissingResult", code: 8) }
                 report.clips.append(result); try save("finalized \(bits)bit")
-                if result.reason != (test == "storage" ? "insufficientStorage" : "duration") { throw CancellationError() }
+                if result.reason != (test == "storage" ? "insufficientStorage" : "duration") {
+                    let interrupted = ["user", "background", "didEnterBackground", "interruptionBegan"].contains(result.reason) ||
+                        result.reason.contains("ResignActive") || result.reason.contains("WasInterrupted")
+                    if interrupted { throw CancellationError() }
+                    throw NSError(domain: "M3.Step5.RecordingFailed", code: 11,
+                        userInfo: [NSLocalizedDescriptionKey: "\(result.reason): \(result.clip.errors.joined(separator: ", "))"])
+                }
             }
             report.after = await camera.audioAudit()
             report.automatedChecksPassed = report.sdrLayer709 && report.clips.count == (test == "orientation" ? 2 : 1) && report.clips.allSatisfy { r in

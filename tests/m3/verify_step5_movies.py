@@ -28,6 +28,23 @@ def finite(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def video_span_tolerance(stream):
+    # AVAssetWriter can choose 1/600. Compare independently rounded endpoints
+    # using the actual track timebase, not a fictitious 2us MOV precision.
+    tick = float(Fraction(stream['time_base']))
+    if tick <= 0 or not math.isfinite(tick):
+        raise ValueError('Invalid video timebase')
+    return 2 * tick + 2e-6
+
+
+def aac_sample_allowance(stream, packets, rate):
+    # AAC's declared priming and at most one padded final 1024-sample frame
+    # contribute packet duration without being captured PCM. Preserve these
+    # components explicitly instead of assuming every encoder primes 1024.
+    priming = max(0, int(stream.get('initial_padding', 0)))
+    return max(2048, priming + 1024) + packets * rate * 1e-6
+
+
 def movie_tracks(path):
     """Seek over multi-GB mdat. Only a bounded moov is passed to the atom parser."""
     end = path.stat().st_size
@@ -288,7 +305,7 @@ def inspect(report_path, probe, decoder=None, decode=False, phase_evidence=None)
                     ce.append('MOV packets differ from appended frames')
                 t = clip.get('timing') or {}
                 if finite(t.get('firstVideoPTS')) and finite(t.get('lastVideoPTS')) and p['firstPTS'] is not None and p['lastPTS'] is not None:
-                    if abs((p['lastPTS'] - p['firstPTS']) - (t['lastVideoPTS'] - t['firstVideoPTS'])) > 2e-6:
+                    if abs((p['lastPTS'] - p['firstPTS']) - (t['lastVideoPTS'] - t['firstVideoPTS'])) > video_span_tolerance(video[0]):
                         ce.append('MOV/source video span differs')
                 if test == 'long' and (p['maxGapSeconds'] < .2 or p['endPTS'] is None or p['endPTS'] - p['firstPTS'] < 1200):
                     ce.append('MOV does not establish 1200s VFR run')
@@ -297,7 +314,10 @@ def inspect(report_path, probe, decoder=None, decode=False, phase_evidence=None)
             for stream in audio:
                 p = packets[stream['index']]; ce += p['errors']
                 expected_frames = (clip.get('timing') or {}).get('audioFrames', 0)
-                if not p['count'] or abs(p['durationSumSeconds'] * rate - expected_frames) > 2 * 1024 + p['count'] * rate * 1e-6:
+                allowance = aac_sample_allowance(stream, p['count'], rate)
+                p['declaredPrimingSamples'] = int(stream.get('initial_padding', 0))
+                p['sampleCountAllowance'] = allowance
+                if not p['count'] or abs(p['durationSumSeconds'] * rate - expected_frames) > allowance:
                     ce.append('AAC duration/sample-count mismatch beyond codec priming allowance')
             with path.open('rb') as handle:
                 item['sha256'] = hashlib.file_digest(handle, 'sha256').hexdigest()

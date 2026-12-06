@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-06",
+  "testedCommit": "553a89454560588d825e93aaef217dd1259a5231",
+  "originalReport": "tests/m3/step5/1/m3_step5_m4_061C8F31-815D-4282-8B21-9E7EC60FD705_report.json",
+  "originalReportSHA256": "814c212e65c3b54d56b1c73007b431ff5268a5d6a5afb23010ae11d42ae0c377",
+  "reportedState": "INTERRUPTED",
+  "classifiedState": "FAILED_MEDIA_ADMISSION",
+  "stopReason": "mediaError",
+  "error": [
+    "tooManyPendingFrames"
+  ],
+  "m4LiveSetterExercised": false,
+  "speedProbeCount": 0,
+  "movie": {
+    "file": "recording_91B12178-01EA-4C5C-99EF-D15C7196336B.mov",
+    "bytes": 53258879,
+    "sha256": "3e37843f25c0b9b24061915e41c9015ad21dbfc816972527da6c75a97d4c7471",
+    "videoFrames": 218,
+    "videoDurationSeconds": 4.8165031256648945,
+    "metadata": "HEVC Main10 UHD 60 nominal, NCLC 1-1-1 Center, portrait tkhd",
+    "fullAudioVideoDecode": "PASS"
+  },
+  "shutdown": {
+    "stopToIdleMS": 193.788583,
+    "gpuDrainedWithin100MS": true,
+    "steps": 7,
+    "gopDiscarded": 0
+  },
+  "accounting": "Legacy vtSubmitted=219 increments before ledger.register; rejected raw input never reaches VT. 218 outputs and 218 appends are retained; do not infer an actual missing encoded tail packet from that legacy counter.",
+  "observations": {
+    "preEncodeDroppedFrames": 64,
+    "firstAudioOffsetSeconds": 0.043249828,
+    "trimmedPackets": 0
+  },
+  "remediation": [
+    "pre-GPU capacity check and final encode-queue pre-VT admission returning false on saturation",
+    "count VT submissions only after accepted input, record late raw drops and bounded encoder telemetry",
+    "mediaError classified FAILED rather than CancellationError/INTERRUPTED",
+    "verify MOV timing with actual track timebase and AAC with explicit LC MIME/declared priming"
+  ],
+  "deviceRetest": "PENDING_FIX_PACKAGE",
+  "passed": false
+}

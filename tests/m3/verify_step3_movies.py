@@ -20,7 +20,8 @@ def validate_audio(streams, enabled, rate):
     if len(streams) != 1:
         return ["Exactly one AAC track required"]
     stream = streams[0]
-    if stream.get("codec_name") != "aac" or stream.get("profile") != "LC":
+    lc = stream.get("profile") == "LC" or (stream.get("profile") is None and stream.get("mime_codec_string") == "mp4a.40.2")
+    if stream.get("codec_name") != "aac" or not lc:
         errors.append("AAC-LC required")
     if stream.get("channels") != 1 or stream.get("channel_layout") != "mono":
         errors.append("Physical mono input required")

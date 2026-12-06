@@ -40,6 +40,11 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     private let submissions = EncoderSubmissionLedger<Frame>()
     private(set) var recoveryDiagnostics: [String] = []
     var pendingFrameCount: Int { submissions.count }
+    var pendingFrameHighWaterMark: Int { submissions.highWaterMark }
+    // Safe on the render queue: callbacks can only free capacity. Final
+    // admission remains serialized with encode on encodeDispatchQueue.
+    var canAcceptFrame: Bool { submissions.count < submissions.capacity }
+    private(set) var admissionDroppedFrames: UInt64 = 0 // encode queue
     private var needsRebuild = false
     private var forceNextKeyFrame = true
     private var targetBitRateScale = 1.0
@@ -129,6 +134,16 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     }
 
     func encode(pixelBuffer: CVPixelBuffer, pts: CMTime, duration: CMTime, forceKeyFrame: Bool) throws {
+        guard try encodeIfReady(pixelBuffer: pixelBuffer, pts: pts, duration: duration, forceKeyFrame: forceKeyFrame) else {
+            throw MediaEncoderError.tooManyPendingFrames
+        }
+    }
+
+    // A full six-ticket ledger is ordinary PRE-VT backpressure. In particular,
+    // capacity can change between the render/GPU admission and this queue.
+    // Returning false never submits or discards a compressed reference frame.
+    @discardableResult
+    func encodeIfReady(pixelBuffer: CVPixelBuffer, pts: CMTime, duration: CMTime, forceKeyFrame: Bool) throws -> Bool {
         requireQueue()
         guard let profile = currentProfile else { throw MediaEncoderError.notPrewarmed }
         let d = profile.dimensions
@@ -140,11 +155,17 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
         }
         try repairIfNeeded()
         guard session != nil else { throw MediaEncoderError.notPrewarmed }
+        guard canAcceptFrame else {
+            admissionDroppedFrames += 1
+            trace("pre-VT backpressure pending=\(submissions.count) generation=\(sessionGeneration)")
+            return false
+        }
         VideoSDRAttachments.apply(to: pixelBuffer, chroma: chromaLocation)
         try submit(Frame(buffer: pixelBuffer, pts: pts, duration: duration),
             keyFrame: forceKeyFrame || forceNextKeyFrame, attempt: 0)
         forceNextKeyFrame = false
         try repairIfNeeded()
+        return true
     }
 
     private func submit(_ frame: Frame, keyFrame: Bool, attempt: Int) throws {

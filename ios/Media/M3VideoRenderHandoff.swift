@@ -36,9 +36,12 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         var gopDiscarded: UInt64 = 0
         var timing: MediaTimingAudit? = nil
         var speedProbes: [VTPrewarmEncoderSink.SpeedProbe]? = nil
+        var encoderAdmissionDroppedFrames: UInt64? = nil
+        var encoderPendingHighWaterMark: Int? = nil
+        var encoderDiagnostics: [String]? = nil
         var passed: Bool {
             encoded > 0 && encoded == appended + gopDiscarded && vtSubmitted == encoded &&
-                gpuScheduled == vtSubmitted + gpuFailed && identityViolations == 0 &&
+                gpuScheduled == vtSubmitted + gpuFailed + (encoderAdmissionDroppedFrames ?? 0) && identityViolations == 0 &&
                 pendingWriter == 0 && firstIDRConfirmed && writerResult == "COMPLETED" && errors.isEmpty
         }
     }
@@ -121,7 +124,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         lock.unlock(); onFailure?(String(describing: error))
     }
     func acquire(_ mapper: MetalPipelineBridge) throws -> MappedCameraFrame? {
-        guard H65RecordingGateMayEncode(gate) else { count(0); return nil }
+        guard H65RecordingGateMayEncode(gate), sink.canAcceptFrame else { count(0); return nil }
         guard let buffer = try pool.acquire() else { count(0); return nil }
         return try mapper.mapRecording(buffer, leftChroma: outputChromaLeft)
     }
@@ -147,11 +150,12 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
                 if (mapped["ioSurfaceID"] as? NSNumber)?.uint32Value != frame.ioSurfaceID || !frame.hasIOSurface {
                     self.count(6); throw MediaEncoderError.invalidFrame
                 }
-                self.count(3)
-                try self.sink.encode(pixelBuffer: frame.pixelBuffer, pts: pts,
+                let accepted = try self.sink.encodeIfReady(pixelBuffer: frame.pixelBuffer, pts: pts,
                     duration: duration.isNumeric && CMTimeCompare(duration,.zero)>0 ? duration :
                         CMTime(value:1,timescale:Int32(self.pool.profile.dimensions.fps)),
                     forceKeyFrame: H65RecordingGateForceIDR(self.gate))
+                if accepted { self.count(3) }
+                else { self.count(0); self.count(9) }
             } catch { self.fail(error) }
         }
     }
@@ -280,7 +284,9 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
             identityViolations:n(6),idrPreservedOnGPUFailure:n(7),pendingWriter:H65RecordingGatePending(gate),
             firstIDRConfirmed:idr,formatAttachments:savedAttachments,writerResult:result["result"] as? String ?? "FAILED",
             errors:savedErrors,audio:audio,gopDiscarded:n(8),timing:writerQueue.sync { timing },
-            speedProbes:sink.encodeDispatchQueue.sync { speedProbes })
+            speedProbes:sink.encodeDispatchQueue.sync { speedProbes },
+            encoderAdmissionDroppedFrames:n(9),encoderPendingHighWaterMark:sink.pendingFrameHighWaterMark,
+            encoderDiagnostics:sink.encodeDispatchQueue.sync { sink.recoveryDiagnostics })
         pool.flushAfterRecordingStopped()
         return snapshot
     }
