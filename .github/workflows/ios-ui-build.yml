@@ -56,7 +56,10 @@ jobs:
                     for d in devices if 'iPhone' in d['name'] and d.get('isAvailable')]
           if not phones:
               raise SystemExit('No available iPhone simulator runtime; install one on the runner.')
-          phone = phones[-1]
+          preferred = ['iPhone 16 Pro', 'iPhone 17 Pro', 'iPhone 16', 'iPhone 17', 'iPhone 15 Pro']
+          phone = next((d for name in preferred for d in reversed(phones) if d['name'] == name), None)
+          if phone is None:
+              phone = next((d for d in reversed(phones) if 'Duo' not in d['name']), phones[-1])
           with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
               f.write('id=' + phone['udid'] + '\n')
           print(phone['name'], phone['udid'])

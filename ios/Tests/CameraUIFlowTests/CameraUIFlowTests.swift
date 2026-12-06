@@ -17,6 +17,9 @@ final class CameraUIFlowTests: XCTestCase {
     }
 
     private func capture(_ name: String, app: XCUIApplication) {
+        // XCTest's element queries can complete while the 220ms drawer animation
+        // is still compositing. Capture its settled appearance, not a transition.
+        Thread.sleep(forTimeInterval: 0.35)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -65,6 +68,7 @@ final class CameraUIFlowTests: XCTestCase {
     func testLandscapeDrawerAndSettingsNavigation() {
         let app = launch()
         XCUIDevice.shared.orientation = .landscapeLeft
+        assertOrientation(landscape: true, app: app)
         capture("02-landscape-home", app: app)
         app.buttons["camera.deck.调节"].tap()
         XCTAssertTrue(app.staticTexts["BASE / 基础"].waitForExistence(timeout: 3))
@@ -86,8 +90,19 @@ final class CameraUIFlowTests: XCTestCase {
         app.buttons["返回取景"].tap()
         XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
         XCUIDevice.shared.orientation = .portrait
+        assertOrientation(landscape: false, app: app)
         app.buttons["1/48"].tap()
         XCTAssertTrue(app.staticTexts["快门速度"].waitForExistence(timeout: 3))
         capture("05-portrait-exposure", app: app)
+    }
+
+    private func assertOrientation(landscape: Bool, app: XCUIApplication) {
+        let predicate = NSPredicate { _, _ in
+            let frame = app.windows.firstMatch.frame
+            return landscape ? frame.width > frame.height : frame.height > frame.width
+        }
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 8), .completed,
+                       "The app must actually rotate before testing its layout.")
     }
 }
