@@ -104,7 +104,19 @@ extension M0Batch1Model {
                     }
                     try await Task.sleep(for: .milliseconds(100))
                 }
-                let value = await recorder.stop(reason: m3Step4StopRequested ? "user" : "duration")
+                let value: VideoRecorderCoordinator.Result?
+                if test == "rapid" {
+                    let stopped = await withTaskGroup(of: VideoRecorderCoordinator.Result?.self, returning: [VideoRecorderCoordinator.Result].self) { group in
+                        for _ in 0..<8 { group.addTask { await recorder.stop(reason: "rapidRepeatedStop") } }
+                        var results: [VideoRecorderCoordinator.Result] = []
+                        for await result in group { if let result { results.append(result) } }
+                        return results
+                    }
+                    guard stopped.count == 8, stopped.allSatisfy({ $0.id == id }) else {
+                        throw NSError(domain: "M3.Step4.RepeatedStopMismatch", code: 8)
+                    }
+                    value = stopped.first
+                } else { value = await recorder.stop(reason: m3Step4StopRequested ? "user" : "duration") }
                 guard let value, value.id == id else { throw NSError(domain: "M3.Step4.MissingResult", code: 1) }
                 report.clips.append(value); try save("finalized \(round+1)/\(rounds)")
                 if test != "rapid" || batch3InBackground { break }

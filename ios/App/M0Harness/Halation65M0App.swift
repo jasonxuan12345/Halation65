@@ -47,7 +47,7 @@ private struct M0Batch2View: View {
                     Button("Step4：音频停流安全封包") { Task { await model.runM3Step4(test: "stall") } }
                     Button("Step4：模拟低空间看门狗") { Task { await model.runM3Step4(test: "storage") } }
                     Button("Step4：准备崩溃恢复测试") { Task { await model.runM3Step4(test: "recovery") } }
-                    Text("无相册权限时录像保留在本机；测试片以APFS克隆导出，原片成功入相册后才移除。")
+                    Text("测试录像和报告可按原方式导出；未成功保存到相册的原片会留在本机。")
                         .font(.caption)
                 }.disabled(!model.ready || model.isRunningAction || model.m3Step4Running)
                 Button("Step4：允许保存相册（可选）") { Task { await model.prepareM3PhotoLibrary() } }

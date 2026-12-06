@@ -146,13 +146,17 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
         guard lifecycle.stop(reason) != nil, let run = current else { lock.unlock(); return }
         run.reason = reason; run.stopTime = DispatchTime.now().uptimeNanoseconds
         run.transport?.block(); camera.audioPipeline?.tap.blockRecordingCapture()
-        renderer.blockRecordingGPUCommits()
         lock.unlock()
         let begin = {
             run.budget = RecordingBackgroundBudget()
+            self.renderer.blockRecordingGPUCommits()
             self.lifecycleQueue.async { self.finalize(run) }
         }
-        if Thread.isMainThread { begin() } else { DispatchQueue.main.async(execute: begin) }
+        if Thread.isMainThread { begin() }
+        else {
+            renderer.blockRecordingGPUCommits()
+            DispatchQueue.main.async(execute: begin)
+        }
     }
     func stop(reason: String = "user") async -> Result? {
         await withCheckedContinuation { c in
