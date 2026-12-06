@@ -1,0 +1,118 @@
+{
+  "date": "2026-12-06",
+  "testedCommit": "79af8ba352cce9f5edb5928d548dd9c2f1fa54e9",
+  "branch": "codex/ios-m3-step4",
+  "workflow": {
+    "id": 47632401123,
+    "number": 80,
+    "url": "https://github.com/jasonxuan12345/Halation65/actions/runs/47632401123",
+    "jobs": {
+      "nativeAudioAndStep4": "success",
+      "m1m2Regression": "success",
+      "iosPackageAndDeviceXCTestCompile": "success"
+    }
+  },
+  "package": {
+    "path": ".tmp/m3-step4-delivery/validated/Halation65M0-unsigned.ipa",
+    "bytes": 1266906,
+    "sha256": "8d35e9fbd675201be781176e0738b01b976d0076305caee45f05d3304a3947a4",
+    "gitCommit": "79af8ba352cce9f5edb5928d548dd9c2f1fa54e9",
+    "minimumOS": "17.0",
+    "architecture": "arm64",
+    "optimization": "3",
+    "lto": "YES_THIN",
+    "unsigned": true,
+    "zipIntegrity": true,
+    "photoAddUsagePresent": true
+  },
+  "nativeStep4": {
+    "asan": true,
+    "epochAndIdempotenceCycles": 10000,
+    "commitFenceRaceSubmissions": 1000,
+    "realStorageKeyRead": true,
+    "thresholdBytes": 2000000000,
+    "writerRapidCycles": 30,
+    "mediaSecondsPerCycle": 0.3,
+    "sourcePassthroughFrames": 270,
+    "writtenAndReadFrames": 270,
+    "noIDRLazyFile": true,
+    "actualChildTerminationSignal": "SIGKILL",
+    "recoveredUnfinishedMediaSeconds": 20.0,
+    "registryActiveAndClaimedExclusion": true,
+    "zeroByteCleanup": true,
+    "nonzeroBadFileRetained": true,
+    "deniedImportRetainsOriginal": true,
+    "importSuccessOnlyCleanup": true,
+    "apfsCloneWithSingleLink": true,
+    "caveat": "Native macOS shared backend/state tests, not physical UIKit/Metal coordinator execution; Photos importer is fake in CI."
+  },
+  "regressions": {
+    "arm64AudioConfigurations": [
+      "Debug",
+      "Release",
+      "ASan"
+    ],
+    "dspChecksPerRun": 2602,
+    "coreMediaOwnershipAndTimingChecks": 1978,
+    "vtRecoveryChecks": 482,
+    "geometryChecks": 32522,
+    "windowsGate": "1/1",
+    "pythonMovieVerifierChecks": 15
+  },
+  "buildLogs": [
+    {
+      "name": "ios-m0-build.log",
+      "sha256": "6fd3aa191e7e73636a8da6ffd0e2814897221092240bd047046658eea34c1e8d",
+      "warnings": 0
+    },
+    {
+      "name": "ios-m2-test-build.log",
+      "sha256": "de48192433b93268c484d00d86ff37a4c8a7b8dc29593eaab39590c21ed5bf3b",
+      "warnings": 0
+    }
+  ],
+  "nativeLogs": [
+    {
+      "name": "m3-audio-ASan.log",
+      "sha256": "153e72035c23e2ef87309f622a1f0e604e3ae60ea7496ab7956269cafc07053f"
+    },
+    {
+      "name": "m3-audio-Debug.log",
+      "sha256": "a3532cbe7e3fd0d57b6834fb5d23985b7a00be6409a3bbb7de82fdb1c9e1ded3"
+    },
+    {
+      "name": "m3-audio-recovery.log",
+      "sha256": "b06dca351faab68b6b921c6ca18d2e20c218f9d13054bb13e30baffeef715e83"
+    },
+    {
+      "name": "m3-audio-Release.log",
+      "sha256": "6d2a9384ddadd9b16d715ed4b8043e10eb62dbae178f1e5fb1124bbc70446922"
+    },
+    {
+      "name": "m3-audio-step2-gate.log",
+      "sha256": "154d23da59f6aa416ae81250dbb2a0d54b59b610869c5521ef0ef5d1c3a3da03"
+    },
+    {
+      "name": "m3-audio-step2-policy.log",
+      "sha256": "4b270e1c3bba4365a1c6a50247f0e4f9221c51d808e3c63f4e1e5c3a243f84e5"
+    },
+    {
+      "name": "m3-audio-step3.log",
+      "sha256": "12241c1fc3457a2a900dd0762c12eeb086a2b1e386dc901451843b9b4d7c4a2f"
+    },
+    {
+      "name": "m3-audio-step4.log",
+      "sha256": "fe623f9a28b7d21361d5791e8b15db39d2aabb348af327a9090362505870f647"
+    }
+  ],
+  "acceptance": "DEVELOPMENT_AND_CI_COMPLETE_DEVICE_ACCEPTANCE_PENDING",
+  "pending": [
+    "Physical 30x0.3s + repeated stop + NO_IDR results",
+    "Physical stop-to-idle <400ms and GPU drain <=100ms",
+    "Actual Photos shouldMoveFile import including permission-denied retention",
+    "Phone background/alarm/call/audio-stall/storage-watchdog scenarios",
+    "Phone abrupt termination recovery (SIGABRT diagnostic; true SIGKILL already tested in native CI)",
+    "Step2 Instruments zero VTPixelTransferSession and Step3 real crossing trim/Instruments gates",
+    "Step5 4K60 long-run sync and full chaos acceptance"
+  ]
+}
