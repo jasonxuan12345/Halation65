@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-06",
+  "timezone": "Asia/Shanghai",
+  "stage": "M3",
+  "status": "COMPLETE_WITH_USER_ACCEPTANCE_AND_FOLLOWUPS",
+  "iterationClosed": true,
+  "userInstruction": "好，更新相关文档，然后git提交，m3收口",
+  "acceptanceBasis": ["IMPLEMENTATION_AND_CI", "DEVICE_MEASUREMENTS", "USER_DIRECTED_ACCEPTANCE"],
+  "testedCodeCommit": "d6e39d8765bde545fb5975c7a1675d48949884e9",
+  "branch": "codex/ios-m3-step5",
+  "workflowRun": 47642362689,
+  "allWorkflowJobsPassed": true,
+  "step5Acceptance": "tests/m3/step5_user_acceptance.json",
+  "deviceEvidence": ["tests/m3/step5_second_review.json", "tests/m3/step5_third_review.json"],
+  "packageReview": "tests/m3/step5_preview_ready_ci_review.json",
+  "requiresAdditionalRecordingsForThisIteration": false,
+  "allFiveExitGatesIndependentlyMeasured": false,
+  "releaseAcceptanceComplete": false,
+  "followups": [
+    "Instruments zero implicit transfer/copy and 10000-frame leak evidence",
+    "Physical execution of device XCTest and Leaks/UAF inspection",
+    "Actual crossing audio trim, initial offset and long-recording source phase measurements",
+    "Preserve observed raw pre-encode drops and PTS gaps; no zero-drop claim",
+    "User-accepted remaining directions, cross-player, long-recording and storage scenarios lack new independent measurements",
+    "Inherited M2 performance/presentation/Trace/SLC evidence remains unchanged"
+  ],
+  "nextStage": "M4",
+  "note": "Administrative project-stage closure approved by the user with explicit acceptance and followups. Original failures and measured values remain intact; no unperformed test is relabeled as independently measured PASS. The original M3 guide and evidence-based verifiers are unchanged."
+}

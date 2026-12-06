@@ -1,5 +1,7 @@
 # M3 Step3 真机复核记录
 
+> **M3阶段收口（2026-12-06）**：项目已按“实测＋用户指定验收、保留跟踪项”阶段结项，见[M3阶段结项记录](M3阶段结项记录.md)。本页单步实测、未测项及历史状态保留，不改写为全量实测PASS。
+
 日期：2026-12-06；设备 iPhone18,2；代码 `50da78bb81ebebdbb95102c534eb4fbc65e86108`。
 
 回传目录 `tests/m3/step3` 累计5份原始JSON、5段MOV，文件名一一对应，大小与手机inspection一致，没有缺失或多余MOV。五份手机自动检查均通过；Windows ffprobe/FFmpeg 全量音视频解码也全部通过，共3,948个视频帧。派生记录见 `tests/m3/step3_review.json` 和 `tests/m3/step3/step3_movie_review.json`；本轮报告和MOV均保存在本地，未推送GitHub。
