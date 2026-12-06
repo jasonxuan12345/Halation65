@@ -16,6 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setPad:(BOOL)pad;
 - (void)beginRecordingAtUptimeNS:(uint64_t)now;
 - (void)endRecording;
+- (void)blockRecordingCapture;
 - (BOOL)heartbeatExpiredAtUptimeNS:(uint64_t)now;
 - (void)setSimulateStall:(BOOL)stall;
 - (NSDictionary<NSString *, NSNumber *> *)statistics;

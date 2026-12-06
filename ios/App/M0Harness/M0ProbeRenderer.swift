@@ -41,6 +41,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var layer: CAMetalLayer?
     private var recording: M0RecordingProbe?
     private var mediaRecording: M3VideoRenderHandoff?
+    private let recordingCommitFence = RecordingCommitFence()
+    private let allCaptureGPU = DispatchGroup()
     private var sleeping = false
     private var previewInterval = 0.0
     private var lastPreviewRequest = -Double.infinity
@@ -296,16 +298,31 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     func receiveAudio(_ sample: CMSampleBuffer) {
-        queue.async {
-            if let media = self.mediaRecording { media.receiveAudio(sample) }
-            else { self.recording?.receiveAudio(sample) }
+        // Media recording receives PCM directly from its armed consumer. Preview
+        // PCM must not re-enter media after endRecording's producer barrier.
+        queue.async { self.recording?.receiveAudio(sample) }
+    }
+
+    func blockRecordingGPUCommits() { recordingCommitFence.block() }
+    func recordingQueueBarrier() { queue.sync { sleeping = true } }
+    func waitCaptureGPU(until deadline: DispatchTime) -> Bool { allCaptureGPU.wait(timeout: deadline) == .success }
+    func notifyCaptureGPU(queue: DispatchQueue, completion: @escaping () -> Void) { allCaptureGPU.notify(queue: queue, execute: completion) }
+    func installRecordingSynchronously(_ media: M3VideoRenderHandoff?) {
+        queue.sync {
+            precondition(activeInFlight == 0 && recording == nil)
+            mediaRecording = media
         }
+    }
+    func activateRecordingSynchronously() {
+        queue.sync { workMode = .recDualOut; sleeping = false; recordingCommitFence.resume() }
     }
 
     func setSleeping(_ value: Bool) async {
+        if value { recordingCommitFence.block() }
         await withCheckedContinuation { continuation in
             queue.async {
                 self.sleeping = value
+                if !value { self.recordingCommitFence.resume() }
                 if value { self.frameFlow.wakeGate.cancel() }
                 continuation.resume()
             }
@@ -314,7 +331,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
     func beginWake() async -> UInt64 {
         await withCheckedContinuation { c in
-            queue.async { self.sleeping = false; c.resume(returning: self.frameFlow.wakeGate.begin()) }
+            queue.async { self.sleeping = false; self.recordingCommitFence.resume(); c.resume(returning: self.frameFlow.wakeGate.begin()) }
         }
     }
 
@@ -632,6 +649,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     private func render(_ sample: CMSampleBuffer) {
+        guard recordingCommitFence.beginSubmission() else { frameFlow.endFrame(); return }
+        defer { recordingCommitFence.endSubmission() }
         let windowRef = activeWindow
         let seq = frameSequenceId
         frameSequenceId &+= 1
@@ -924,7 +943,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
         let hasMediaOutput = currentMedia != nil && mockOut != nil
         if hasMediaOutput { currentMedia?.gpuWillCommit() }
+        allCaptureGPU.enter()
         command.addCompletedHandler { completed in
+            defer { self.allCaptureGPU.leave() }
             if let currentMedia, let mockOut {
                 currentMedia.gpuCompleted(mockOut, pts:capturePTS, duration:captureDuration,
                     success:completed.status == .completed)

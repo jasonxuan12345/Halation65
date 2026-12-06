@@ -56,6 +56,7 @@ targets:
           - UIInterfaceOrientationPortrait
         NSCameraUsageDescription: 用于预览后置广角相机画面。
         NSMicrophoneUsageDescription: 用于录制测试视频的声音。
+        NSPhotoLibraryAddUsageDescription: 将已完成或恢复的录像保存到系统相册；拒绝后视频仍保留在本机待导出。
         NSMotionUsageDescription: 用于识别机身静止与朝下状态，验证低功耗取景和无闪烁唤醒。
         UIFileSharingEnabled: true
         CADisableMinimumFrameDurationOnPhone: true

@@ -57,6 +57,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     func setForceVideoOnly(_ enabled: Bool) async {
         await withCheckedContinuation { c in queue.async { self.forceVideoOnly = enabled; c.resume() } }
     }
+    // Lifecycle queue, never either delegate queue. Native PCM admitted before
+    // the stop flag is visible must finish publishing to the SPSC before drain.
+    func recordingCaptureBarrier() { frames.sync {}; audioCaptureQueue.sync {} }
     func audioAudit() async -> [String: String] {
         await withCheckedContinuation { c in
             queue.async {

@@ -33,8 +33,9 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         let writerResult: String
         let errors: [String]
         var audio: AudioSnapshot? = nil
+        var gopDiscarded: UInt64 = 0
         var passed: Bool {
-            encoded > 0 && encoded == appended && vtSubmitted == encoded &&
+            encoded > 0 && encoded == appended + gopDiscarded && vtSubmitted == encoded &&
                 gpuScheduled == vtSubmitted + gpuFailed && identityViolations == 0 &&
                 pendingWriter == 0 && firstIDRConfirmed && writerResult == "COMPLETED" && errors.isEmpty
         }
@@ -67,20 +68,25 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     private var firstVideoPTS: CMTime?
     private var audioPreroll = AudioPrerollQueue()
     private var audioClosed = false // writer queue
+    private var waitingNextIDR = false // lock: VT callback may be off encode queue
+    private let fragmented: Bool
+    var onFirstVideo: (() -> Void)? // installed once before rendering
+    var onFailure: ((String) -> Void)?
 
     init(profile: VideoEncodingProfile, chroma: VideoChromaLocation, url: URL,
          orientation: RecordingOrientation, injectFirstGPUFailure: Bool = false,
-         audioSettings: [String: Any]? = nil) throws {
+         audioSettings: [String: Any]? = nil, fragmented: Bool = false) throws {
         gateOwner = try GateOwner()
         self.url = url; self.orientation = orientation
         audioEnabled = audioSettings != nil
+        self.fragmented = fragmented
         outputChromaLeft = chroma == .left
         // All creation/prewarm is done by a worker, never on the main thread.
         pool = try BoundedIOSurfaceBufferPool(profile: profile, chromaLocation: chroma)
         sink = VTPrewarmEncoderSink(chromaLocation: chroma)
         let m = orientation.matrix()
         movie = try M3MovieProbeBridge(url: url, transform: CGAffineTransform(
-            a:m[0],b:m[1],c:m[2],d:m[3],tx:m[4],ty:m[5]), audioSettings: audioSettings)
+            a:m[0],b:m[1],c:m[2],d:m[3],tx:m[4],ty:m[5]), audioSettings: audioSettings, fragmented: fragmented)
         simulateGPUFailure = injectFirstGPUFailure
         sink.onEncodedSampleBuffer = { [weak self] sample, idr in self?.received(sample, idr: idr) }
         sink.onEncodingError = { [weak self] error in self?.fail(error) }
@@ -90,8 +96,9 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     func simulateWriterPending(_ value: Int32) { H65RecordingGateSimulatePending(gate, value) }
     private func count(_ index: UInt32) { H65RecordingGateCount(gate, index) }
     private func fail(_ error: Error) {
-        block(); lock.lock(); defer { lock.unlock() }
+        block(); lock.lock()
         if errors.count < 20 { errors.append(String(describing:error)) }
+        lock.unlock(); onFailure?(String(describing: error))
     }
     func acquire(_ mapper: MetalPipelineBridge) throws -> MappedCameraFrame? {
         guard H65RecordingGateMayEncode(gate) else { count(0); return nil }
@@ -130,6 +137,19 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     }
     private func received(_ sample: CMSampleBuffer, idr: Bool) {
         count(4)
+        lock.lock()
+        if waitingNextIDR && !idr { lock.unlock(); count(8); return }
+        let bytes = UInt64(CMSampleBufferGetTotalSampleSize(sample))
+        let reserved = fragmented ? H65RecordingGateReserveWriterBytes(gate, bytes) : H65RecordingGateReserveWriter(gate)
+        guard reserved else {
+            if fragmented {
+                waitingNextIDR = true; H65RecordingGateRequestIDR(gate)
+                lock.unlock(); count(8); return
+            }
+            lock.unlock(); fail(NSError(domain:"M3.Step2.WriterOverflow",code:30)); return
+        }
+        if idr { waitingNextIDR = false }
+        lock.unlock()
         if idr {
             H65RecordingGateReceivedIDR(gate)
             lock.lock(); firstIDR = true
@@ -142,15 +162,16 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
             }
             lock.unlock()
         }
-        guard H65RecordingGateReserveWriter(gate) else {
-            fail(NSError(domain:"M3.Step2.WriterOverflow",code:30)); return
-        }
         writerQueue.async {
-            defer { H65RecordingGateReleaseWriter(self.gate) }
+            defer {
+                if self.fragmented { H65RecordingGateReleaseWriterBytes(self.gate, bytes) }
+                else { H65RecordingGateReleaseWriter(self.gate) }
+            }
             do {
                 try self.movie.append(sample, isIDR: idr); self.count(5)
                 if self.firstVideoPTS == nil {
                     self.firstVideoPTS = CMSampleBufferGetPresentationTimeStamp(sample)
+                    self.onFirstVideo?()
                     let pending = self.audioPreroll.takeAll()
                     for pcm in pending { try self.appendAlignedAudio(pcm) }
                 }
@@ -188,32 +209,55 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         try movie.appendAudio(trimmed)
         audioSnapshot.appendedFrames += CMSampleBufferGetNumSamples(trimmed)
     }
-    // Caller first blocks admission and detaches through the capture/render
-    // queue barrier. Group notification covers submission to VT, not just GPU.
+    // Lifecycle queue only, AFTER producer/render fences and GPU group drain.
+    func drainEncoder() {
+        sink.encodeDispatchQueue.sync {
+            do { try sink.flushPendingFrames(until: .invalid) } catch { fail(error) }
+            sink.invalidate()
+        }
+    }
+    func sealWriter() -> Bool {
+        writerQueue.sync {
+            audioClosed = true; _ = audioPreroll.takeAll()
+            H65RecordingGateReceivedIDR(gate)
+            movie.seal(); return movie.hasStarted()
+        }
+    }
+    private final class FinishBox: @unchecked Sendable {
+        let lock = NSLock()
+        var result: [String: Any] = ["result": "FINISH_TIMEOUT"]
+    }
+    // finishWriting is invoked here, NEVER while writerQueue waits for itself.
+    func finishSealedOnLifecycle() -> Snapshot {
+        let done = DispatchSemaphore(value: 0), box = FinishBox()
+        movie.finish { result in
+            box.lock.lock(); box.result = result; box.lock.unlock(); done.signal()
+        }
+        if done.wait(timeout: .now() + 5) == .timedOut {
+            movie.cancel(); fail(NSError(domain: "M3.FinishTimeout", code: 5))
+        }
+        box.lock.lock(); let result = box.result; box.lock.unlock()
+        lock.lock(); let savedErrors = errors, savedAttachments = attachments, idr = firstIDR; lock.unlock()
+        let audio = writerQueue.sync { audioEnabled ? audioSnapshot : nil }
+        func n(_ i: UInt32) -> UInt64 { H65RecordingGateReadCount(gate,i) }
+        let snapshot = Snapshot(movie:url.lastPathComponent,
+            bitDepth:pool.profile.is10Bit ? 10:8,chroma:outputChromaLeft ? "left":"center",
+            orientation:orientation,transform:orientation.matrix(),preEncodeDroppedFrames:n(0),
+            gpuScheduled:n(1),gpuFailed:n(2),vtSubmitted:n(3),encoded:n(4),appended:n(5),
+            identityViolations:n(6),idrPreservedOnGPUFailure:n(7),pendingWriter:H65RecordingGatePending(gate),
+            firstIDRConfirmed:idr,formatAttachments:savedAttachments,writerResult:result["result"] as? String ?? "FAILED",
+            errors:savedErrors,audio:audio,gopDiscarded:n(8))
+        pool.flushAfterRecordingStopped()
+        return snapshot
+    }
+    // Legacy Step2/3 harness uses the same split drain without a coordinator.
     func finish() async -> Snapshot {
         block()
         return await withCheckedContinuation { c in
-            inFlightRecordGpuGroup.notify(queue:sink.encodeDispatchQueue) {
-                do { try self.sink.flushPendingFrames(until:.invalid) } catch { self.fail(error) }
-                self.sink.invalidate()
-                self.writerQueue.async {
-                    self.audioClosed = true
-                    _ = self.audioPreroll.takeAll()
-                    self.movie.finish { result in
-                        self.lock.lock()
-                        let errors = self.errors, attachments = self.attachments, idr = self.firstIDR
-                        self.lock.unlock()
-                        func n(_ i: UInt32) -> UInt64 { H65RecordingGateReadCount(self.gate,i) }
-                        c.resume(returning:Snapshot(movie:self.url.lastPathComponent,
-                            bitDepth:self.pool.profile.is10Bit ? 10:8,chroma:self.outputChromaLeft ? "left":"center",
-                            orientation:self.orientation,transform:self.orientation.matrix(),preEncodeDroppedFrames:n(0),
-                            gpuScheduled:n(1),gpuFailed:n(2),vtSubmitted:n(3),encoded:n(4),appended:n(5),
-                            identityViolations:n(6),idrPreservedOnGPUFailure:n(7),pendingWriter:H65RecordingGatePending(self.gate),
-                            firstIDRConfirmed:idr,formatAttachments:attachments,writerResult:result["result"] as? String ?? "FAILED",
-                            errors:errors,audio:self.audioEnabled ? self.audioSnapshot : nil))
-                        self.pool.flushAfterRecordingStopped()
-                    }
-                }
+            DispatchQueue.global(qos: .userInitiated).async {
+                self.inFlightRecordGpuGroup.wait()
+                self.drainEncoder(); _ = self.sealWriter()
+                c.resume(returning: self.finishSealedOnLifecycle())
             }
         }
     }

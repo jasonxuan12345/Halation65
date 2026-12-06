@@ -16,7 +16,7 @@ struct AudioCaptureState {
     std::atomic<uint64_t> heartbeat{0},callbacks{0},processed{0},invalid{0},overflow{0};
     std::atomic<int32_t> lastError{0},stage{0};
     std::atomic<uint64_t> requiredABLBytes{0};
-    std::atomic<bool> armed{false},pad{false},reset{true},stall{false};
+    std::atomic<bool> armed{false},pad{false},reset{true},stall{false},captureBlocked{false};
     // Atomic fields avoid the undefined behaviour of a seqlock over plain data.
     std::atomic<uint64_t> sequence{0};
     std::atomic<double> rate{0};
@@ -32,6 +32,7 @@ struct AudioCaptureState {
     }
 };
 static void consumeAudioSample(AudioCaptureState& s, CMSampleBufferRef sample) {
+    if(s.captureBlocked.load(std::memory_order_acquire)) return;
     if(s.stall.load(std::memory_order_relaxed)) return;
     s.heartbeat.store(uptimeNS(),std::memory_order_release); ++s.callbacks;
     s.stage.store(1);
@@ -157,8 +158,9 @@ static void consumeAudioSample(AudioCaptureState& s, CMSampleBufferRef sample) {
     return NO;
 }
 - (void)setPad:(BOOL)pad { _state->pad.store(pad); }
-- (void)beginRecordingAtUptimeNS:(uint64_t)now { _state->heartbeat.store(now); _state->reset.store(true); _state->armed.store(true); }
-- (void)endRecording { _state->armed.store(false); _state->stall.store(false); }
+- (void)beginRecordingAtUptimeNS:(uint64_t)now { _state->heartbeat.store(now); _state->reset.store(true); _state->armed.store(true); _state->captureBlocked.store(false); }
+- (void)blockRecordingCapture { _state->captureBlocked.store(true,std::memory_order_release); }
+- (void)endRecording { _state->armed.store(false); _state->stall.store(false); _state->captureBlocked.store(false); }
 - (BOOL)heartbeatExpiredAtUptimeNS:(uint64_t)now {
     const auto last=_state->heartbeat.load();
     return _state->armed.load() && now>last && now-last>1500000000ULL;

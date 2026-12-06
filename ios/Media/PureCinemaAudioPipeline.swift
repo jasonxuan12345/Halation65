@@ -125,7 +125,7 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
     // Caller first stops capture and crosses audioCaptureQueue's barrier.
     func endRecording() {
         queue.sync {
-            drain(); tap.endRecording(); recordingPCM = nil
+            drain(); recordingPCM = nil; tap.endRecording()
             stateLock.lock(); armed = false; failure = nil; stateLock.unlock()
         }
     }
