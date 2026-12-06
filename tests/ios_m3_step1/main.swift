@@ -56,7 +56,9 @@ final class FakeDriver: VideoCompressionSessionDriver {
         return noErr
     }
     func copyProperty(_ key: CFString) -> (OSStatus, CFTypeRef?) {
-        invalidated ? (kVTInvalidSessionErr, nil) : (noErr, kCFBooleanTrue)
+        if invalidated { return (kVTInvalidSessionErr, nil) }
+        if key == kVTCompressionPropertyKey_AverageBitRate { return (noErr, NSNumber(value: bitRate)) }
+        return (noErr, kCFBooleanTrue)
     }
     func prepare() -> OSStatus { noErr }
     func encode(_ buffer: CVPixelBuffer, pts: CMTime, duration: CMTime,
@@ -193,7 +195,12 @@ do {
         check(!sink.setPrioritizeEncodingSpeed(true), "unsupported hint returns false")
         check(driver.bitRate == Int(Double(profile.baseBitRate) * 0.75), "thermal 0.75 bitrate fallback")
         check(sink.lastSpeedStatus == kVTPropertyNotSupportedErr && sink.lastBitRateStatus == noErr, "fallback status")
+        let probe = sink.probePrioritizeEncodingSpeed(true)
+        check(probe.passed && probe.observedBitRate == Int(Double(profile.baseBitRate) * 0.75), "live fallback readback")
+        let restore = sink.probePrioritizeEncodingSpeed(false)
+        check(restore.passed && restore.observedBitRate == profile.baseBitRate && restore.generation == probe.generation, "restore same live session")
         sink.invalidate()
+        check(!sink.probePrioritizeEncodingSpeed(true).passed, "invalidated session cannot pass live probe")
     }
 }
 print("M3 recovery PASS \(checks) checks: synchronous, callback-during-flush, flush-only, dropped-output, bounded retry, source ownership, stale callbacks, thermal fallback")

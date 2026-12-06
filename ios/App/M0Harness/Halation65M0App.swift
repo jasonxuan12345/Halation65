@@ -15,7 +15,7 @@ private struct M0Batch2View: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("M3 · Step 4 防丢片录制").font(.title2.bold())
+                Text("M3 · Step 5 长录与交付验证").font(.title2.bold())
                     .id("monitorTop")
                 Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
                     .font(.caption)
@@ -41,6 +41,19 @@ private struct M0Batch2View: View {
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
                 Text(model.audioCaptureMode).font(.caption.bold())
+                Group {
+                    Button("Step5：当前方向双档样片（各6秒）") { Task { await model.runM3Step5(test: "orientation") } }
+                    Button("Step5：4K60 20分钟 VFR 有声长录") { Task { await model.runM3Step5(test: "long") } }
+                    Button("Step5：25秒 M4 活跃编码降载实测") { Task { await model.runM3Step5(test: "m4") } }
+                    Button("Step5：真实低空间录至2GB红线") { Task { await model.runM3Step5(test: "storage") } }
+                    Button("Step5：1.2GB录像移动入相册") { Task { await model.runM3Step5(test: "move") } }
+                    Text("四个持机方向分别运行双档样片；长录需21GB即时空间，并拍摄毫秒光条/整秒蜂鸣源。报告和录像使用独立编号。")
+                        .font(.caption)
+                }.disabled(!model.ready || model.isRunningAction || model.m3Step5Running)
+                if model.m3Step5Running {
+                    Button("停止 Step5 并保存当前录像") { model.m3Step5StopRequested = true; model.m3Recorder?.requestStop(reason: "user") }
+                        .tint(.red)
+                }
                 Group {
                     Button("Step4：30次极速启停 + 首帧前停止") { Task { await model.runM3Step4(test: "rapid") } }
                     Button("Step4：25秒分片实录（可切后台/来电）") { Task { await model.runM3Step4(test: "record") } }

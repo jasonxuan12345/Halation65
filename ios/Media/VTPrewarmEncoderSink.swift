@@ -4,6 +4,22 @@ import Foundation
 import VideoToolbox
 
 final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
+    struct SpeedProbe: Codable {
+        let enabled: Bool
+        let setterAccepted: Bool
+        let speedStatus: OSStatus
+        let bitRateStatus: OSStatus
+        let rateLimitStatus: OSStatus
+        let queryStatus: OSStatus
+        let observedBitRate: Int?
+        let baseBitRate: Int
+        let generation: Int
+        var passed: Bool {
+            queryStatus == noErr && (observedBitRate ?? 0) > 0 && (speedStatus == noErr && setterAccepted ||
+                speedStatus == kVTPropertyNotSupportedErr && bitRateStatus == noErr && rateLimitStatus == noErr &&
+                observedBitRate == Int(Double(baseBitRate) * (enabled ? 0.75 : 1.0)))
+        }
+    }
     let encodeDispatchQueue: DispatchQueue
     var onEncodedSampleBuffer: ((CMSampleBuffer, Bool) -> Void)?
     var onEncodingError: ((Error) -> Void)?
@@ -11,6 +27,7 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     private(set) var sessionGeneration = 0
     private(set) var lastSpeedStatus: OSStatus = noErr
     private(set) var lastBitRateStatus: OSStatus = noErr
+    private(set) var lastRateLimitStatus: OSStatus = noErr
     private(set) var hardwareVerified: Bool?
     private var session: VideoCompressionSessionDriver?
     private let sessionFactory: () -> VideoCompressionSessionDriver
@@ -226,8 +243,9 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
         let bitRate = max(1, Int(Double(profile.baseBitRate) * scale))
         lastBitRateStatus = session.setProperty(kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: bitRate))
         try checked(lastBitRateStatus, "average bit rate")
-        try set(session, kVTCompressionPropertyKey_DataRateLimits,
+        lastRateLimitStatus = session.setProperty(kVTCompressionPropertyKey_DataRateLimits,
             [NSNumber(value: Double(bitRate) / 8.0 * 1.35), NSNumber(value: 1.0)] as CFArray)
+        try checked(lastRateLimitStatus, "data rate limits")
     }
     func setPrioritizeEncodingSpeed(_ enabled: Bool) -> Bool {
         requireQueue()
@@ -243,6 +261,16 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
             onEncodingError?(MediaEncoderError.videoToolbox(operation: "encoding speed", status: lastSpeedStatus))
         }
         return lastSpeedStatus == noErr
+    }
+    // Called on the same serial queue as live encode, not on a spare session.
+    func probePrioritizeEncodingSpeed(_ enabled: Bool) -> SpeedProbe {
+        requireQueue()
+        let accepted = setPrioritizeEncodingSpeed(enabled)
+        let (status, value) = session?.copyProperty(kVTCompressionPropertyKey_AverageBitRate) ?? (kVTInvalidSessionErr, nil)
+        return SpeedProbe(enabled: enabled, setterAccepted: accepted, speedStatus: lastSpeedStatus,
+            bitRateStatus: lastBitRateStatus, rateLimitStatus: lastRateLimitStatus,
+            queryStatus: status, observedBitRate: (value as? NSNumber)?.intValue,
+            baseBitRate: currentProfile?.baseBitRate ?? 0, generation: sessionGeneration)
     }
     func setTargetBitRateScale(_ scale: Double) {
         requireQueue()

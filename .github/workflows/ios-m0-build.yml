@@ -11,6 +11,9 @@ on:
       - tests/ios_m3_step2/**
       - tests/ios_m3_step3/**
       - tests/ios_m3_step4/**
+      - tests/ios_m3_step5/**
+      - tests/m3/verify_step5_movies.py
+      - tests/m3/test_verify_step5_movies.py
       - tests/m3/verify_step2_movies.py
       - tests/m3/test_verify_step2_movies.py
       - tests/m3/verify_step3_movies.py
@@ -37,6 +40,9 @@ on:
       - tests/ios_m3_step2/**
       - tests/ios_m3_step3/**
       - tests/ios_m3_step4/**
+      - tests/ios_m3_step5/**
+      - tests/m3/verify_step5_movies.py
+      - tests/m3/test_verify_step5_movies.py
       - tests/m3/verify_step2_movies.py
       - tests/m3/test_verify_step2_movies.py
       - tests/m3/verify_step3_movies.py
@@ -104,6 +110,10 @@ jobs:
           python3 -m unittest discover -s tests/m3 -p test_verify_step2_movies.py -v
           python3 -m unittest discover -s tests/m3 -p test_verify_step3_movies.py -v
           python3 -m unittest discover -s tests/m3 -p test_verify_step4_movies.py -v
+          python3 -m unittest discover -s tests/m3 -p test_verify_step5_movies.py -v
+          swiftc -swift-version 5 -warnings-as-errors -O ios/Media/MediaTimingAudit.swift \
+            tests/ios_m3_step5/main.swift -o "$RUNNER_TEMP/m3-step5-timing"
+          "$RUNNER_TEMP/m3-step5-timing" | tee "$RUNNER_TEMP/m3-audio-step5.log"
       - name: Verify Step3 real CoreMedia ownership and capture under ASan
         shell: bash
         run: |

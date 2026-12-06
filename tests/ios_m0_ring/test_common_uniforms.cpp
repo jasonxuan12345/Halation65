@@ -44,6 +44,7 @@ int main() {
     static_assert(kFC_SeriousThermal1Tap == 5);
     static_assert(kFC_EnableDebugView == 6);
     static_assert(kFC_RecordingBT1886 == 7);
+    static_assert(kFC_Output8Bit == 10);
 
     // Verify 10-bit x420 MSB-aligned round-trip quantization via UNorm16 floats.
     for (uint32_t code10 = 64u; code10 <= 960u; ++code10) {

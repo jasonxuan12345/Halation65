@@ -5,6 +5,28 @@ import UIKit
 @testable import Halation65M0
 
 final class MediaPipelineTests: XCTestCase {
+    func testStep5AudioOwnershipAndCrossingTrim() throws {
+        let report = try M3Step3AudioValidation.run()
+        XCTAssertTrue(report.passed, report.failures.joined(separator: ", "))
+        XCTAssertEqual(report.cycles, 50)
+    }
+    func testStep5DestinationDepthIndependentOfCameraIDT() throws {
+        let results = try M3Step2GPUValidation.run(device: XCTUnwrap(MTLCreateSystemDefaultDevice()), crossDepth: true)
+        XCTAssertEqual(results.count, 4)
+        XCTAssertTrue(results.allSatisfy(\.passed))
+    }
+    func testStep5VFRKeepsSourceClockAndDetectsPCMGap() {
+        var timing = MediaTimingAudit()
+        timing.video(pts: 10, duration: 1.0 / 60)
+        timing.video(pts: 10.5, duration: 1.0 / 60)
+        XCTAssertEqual(timing.maxVideoGapSeconds, 0.5, accuracy: 1e-9)
+        timing.audio(pts: 10, frames: 480, rate: 48000)
+        timing.audio(pts: 10.01, frames: 480, rate: 48000)
+        XCTAssertEqual(timing.audioDiscontinuities, 0)
+        timing.audio(pts: 10.022, frames: 480, rate: 48000)
+        XCTAssertEqual(timing.audioDiscontinuities, 1)
+        XCTAssertEqual(timing.audioSampleClockErrorSeconds ?? 0, 0.002, accuracy: 1e-9)
+    }
     func testStep2FullPlanePackingAndLeftApron() throws {
         let results = try M3Step2GPUValidation.run(device: XCTUnwrap(MTLCreateSystemDefaultDevice()))
         XCTAssertEqual(results.count,4)

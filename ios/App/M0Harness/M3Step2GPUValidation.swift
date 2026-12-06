@@ -14,7 +14,7 @@ enum M3Step2GPUValidation {
         let gpuMS: Double
         var passed: Bool { lumaMismatches == 0 && chromaMismatches == 0 && writeCountViolations == 0 }
     }
-    static func run(device: MTLDevice) throws -> [Case] {
+    static func run(device: MTLDevice, crossDepth: Bool = false) throws -> [Case] {
         guard let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary(),
               let mapper = MetalPipelineBridge(device:device) else { throw MediaEncoderError.invalidFrame }
         let previewDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:1920,height:1080,mipmapped:false)
@@ -31,8 +31,10 @@ enum M3Step2GPUValidation {
                     guard let buffer = try pool.acquire() else { throw MediaEncoderError.invalidFrame }
                     let mapped = try mapper.mapRecording(buffer,leftChroma:left)
                     let constants = MTLFunctionConstantValues()
-                    var mode: UInt32 = ten ? 2:1
+                    var mode: UInt32 = (ten != crossDepth) ? 2:1
                     constants.setConstantValue(&mode,type:.uint,index:0)
+                    var output8 = !ten
+                    constants.setConstantValue(&output8,type:.bool,index:10)
                     let name = left ? "m3Step2LeftFixture":"m3Step2PackingFixture"
                     let fn = try library.makeFunction(name:name,constantValues:constants)
                     let pso = try device.makeComputePipelineState(function:fn)
@@ -88,7 +90,7 @@ enum M3Step2GPUValidation {
                             }
                         }
                     }
-                    return Case(bitDepth:ten ? 10:8,fixture:left ? "Left 6-tap full-UHD apron/edge":"float black/grey/white packer",
+                    return Case(bitDepth:ten ? 10:8,fixture:(crossDepth ? "cross-input-depth ":"") + (left ? "Left 6-tap full-UHD apron/edge":"float black/grey/white packer"),
                         sharedBytes:pso.staticThreadgroupMemoryLength,lumaChecks:3840*2160,chromaChecks:1920*1080*2,
                         lumaMismatches:yErrors,chromaMismatches:uvErrors,writeCountViolations:writeErrors,
                         gpuMS:max(0,(command.gpuEndTime-command.gpuStartTime)*1000))

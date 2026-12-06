@@ -38,6 +38,8 @@ final class M0Batch1Model: ObservableObject {
     var m3Step3Session: M3VideoRenderHandoff?
     var m3RecordingRecovery: PendingRecordingRecovery?
     var m3Recorder: VideoRecorderCoordinator?
+    @Published var m3Step5Running = false
+    var m3Step5StopRequested = false
     @Published var m3Step4Running = false
     @Published var m3Step4CrashReady = false
     var m3Step4StopRequested = false

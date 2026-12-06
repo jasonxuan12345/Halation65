@@ -7,6 +7,13 @@ constant bool kChromaSampleTopLeft [[function_constant(kFC_ChromaSampleTopLeft)]
 constant bool kRecordingBT1886 [[function_constant(kFC_RecordingBT1886)]];
 constant bool kSeriousThermal1Tap [[function_constant(kFC_SeriousThermal1Tap)]];
 constant bool kOutputChromaLeft [[function_constant(kFC_OutputChromaLeft)]];
+constant bool kOutput8Bit [[function_constant(kFC_Output8Bit)]];
+
+static inline bool recordingOutput8Bit() {
+    // Existing diagnostic kernels may omit the new constant. Their old matched
+    // input/output convention remains valid; live PSOs always specify it.
+    return is_function_constant_defined(kOutput8Bit) ? kOutput8Bit : kBaseplateMode == 1u;
+}
 
 static inline float3 recordingSignal(half3 rgb, bool transfer) {
     float3 signal = saturate(float3(rgb));
@@ -130,7 +137,7 @@ static inline void writeRecordingValues(
     texture2d<half, access::write> texPreview1080, float codeDither = 0.0f)
 {
     if (gid.x < 3840u && gid.y < 2160u) {
-        if (kBaseplateMode != 1u) {
+        if (!recordingOutput8Bit()) {
             uint y10 = uint(clamp(round(float(yNorm) * 876.0f + 64.0f), 64.0f, 940.0f));
             texOutY.write(float4(float(y10 << 6) / 65535.0f, 0.0f, 0.0f, 1.0f), gid);
         } else {
@@ -140,7 +147,7 @@ static inline void writeRecordingValues(
 
         if (((gid.x | gid.y) & 1u) == 0u) {
             uint2 halfGid = gid >> 1;
-            if (kBaseplateMode != 1u) {
+            if (!recordingOutput8Bit()) {
                 uint2 uv10 = uint2(clamp(round(float2(uvAvg) * 896.0f + 512.0f), 64.0f, 960.0f));
                 texOutUV.write(float4(float2(uv10 << 6) / 65535.0f, 0.0f, 1.0f), halfGid);
             } else {
@@ -289,7 +296,7 @@ kernel void pass1MainOptical(
     } else {
         half n2 = texBlueNoise.sample(noiseRepeat, noiseUV + float2(0.37f, 0.73f)).r - 0.5h;
         float lsb = (kBaseplateMode != 1u) ? (0.5f / 1023.0f) : (0.5f / 255.0f);
-        grainDelta = kBaseplateMode == 1u && kPipelineWorkMode != 0u ? 0.0h : (n1 + n2) * half(lsb);
+        grainDelta = recordingOutput8Bit() && kPipelineWorkMode != 0u ? 0.0h : (n1 + n2) * half(lsb);
     }
 
     half3 rgbMaster = saturate(rgbClean + grainDelta);
@@ -304,7 +311,7 @@ kernel void pass1MainOptical(
     half3 rgbPreview = saturate(rgbClean + grainDelta * half(uniforms.previewGrainCompGain));
     // Compatibility recording always has TPDF at the FINAL 8-bit quantizer,
     // independent of aesthetic grain, avoiding half precision swallowing it.
-    float codeDither = kBaseplateMode == 1u ? 0.5f * (float(n1) +
+    float codeDither = recordingOutput8Bit() ? 0.5f * (float(n1) +
         float(texBlueNoise.sample(noiseRepeat,noiseUV+float2(0.37f,0.73f)).r-0.5h)) : 0.0f;
     threadgroup half2 tgCbCr[8][32];
     if (kOutputChromaLeft) {

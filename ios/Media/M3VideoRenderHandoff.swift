@@ -34,6 +34,8 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         let errors: [String]
         var audio: AudioSnapshot? = nil
         var gopDiscarded: UInt64 = 0
+        var timing: MediaTimingAudit? = nil
+        var speedProbes: [VTPrewarmEncoderSink.SpeedProbe]? = nil
         var passed: Bool {
             encoded > 0 && encoded == appended + gopDiscarded && vtSubmitted == encoded &&
                 gpuScheduled == vtSubmitted + gpuFailed && identityViolations == 0 &&
@@ -69,6 +71,8 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     private var firstVideoPTS: CMTime?
     private var audioPreroll = AudioPrerollQueue()
     private var audioClosed = false // writer queue
+    private var timing = MediaTimingAudit() // writer queue; constant space
+    private var speedProbes: [VTPrewarmEncoderSink.SpeedProbe] = [] // encode queue
     private var waitingNextIDR = false // lock: VT callback may be off encode queue
     private let fragmented: Bool
     var onFirstVideo: (() -> Void)? // installed once before rendering
@@ -95,8 +99,20 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         sink.onEncodingError = { [weak self] error in self?.fail(error) }
         try sink.encodeDispatchQueue.sync { try sink.prewarm(profile: profile) }
     }
-    func block() { H65RecordingGateBlock(gate) }
+    func block() { H65RecordingGateBlock(gate); H65RecordingGateSimulatePending(gate, -1) }
     func simulateWriterPending(_ value: Int32) { H65RecordingGateSimulatePending(gate, value) }
+    func timingSnapshot() async -> MediaTimingAudit {
+        await withCheckedContinuation { c in writerQueue.async { c.resume(returning: self.timing) } }
+    }
+    func probeEncodingSpeed(_ enabled: Bool) async -> VTPrewarmEncoderSink.SpeedProbe {
+        await withCheckedContinuation { c in
+            sink.encodeDispatchQueue.async {
+                let value = self.sink.probePrioritizeEncodingSpeed(enabled)
+                if self.speedProbes.count < 16 { self.speedProbes.append(value) }
+                c.resume(returning: value)
+            }
+        }
+    }
     private func count(_ index: UInt32) { H65RecordingGateCount(gate, index) }
     private func fail(_ error: Error) {
         block(); lock.lock()
@@ -178,6 +194,8 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
             }
             do {
                 try self.movie.append(sample, isIDR: idr); self.count(5)
+                self.timing.video(pts: CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample)),
+                    duration: CMTimeGetSeconds(CMSampleBufferGetDuration(sample)))
                 if idr { self.onAcceptedIDR?() }
                 if self.firstVideoPTS == nil {
                     self.firstVideoPTS = CMSampleBufferGetPresentationTimeStamp(sample)
@@ -218,6 +236,9 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         }
         try movie.appendAudio(trimmed)
         audioSnapshot.appendedFrames += CMSampleBufferGetNumSamples(trimmed)
+        let rate = CMSampleBufferGetFormatDescription(trimmed).flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0) }?.pointee.mSampleRate ?? 0
+        timing.audio(pts: CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(trimmed)),
+            frames: CMSampleBufferGetNumSamples(trimmed), rate: rate)
     }
     // Lifecycle queue only, AFTER producer/render fences and GPU group drain.
     func drainEncoder() {
@@ -257,7 +278,8 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
             gpuScheduled:n(1),gpuFailed:n(2),vtSubmitted:n(3),encoded:n(4),appended:n(5),
             identityViolations:n(6),idrPreservedOnGPUFailure:n(7),pendingWriter:H65RecordingGatePending(gate),
             firstIDRConfirmed:idr,formatAttachments:savedAttachments,writerResult:result["result"] as? String ?? "FAILED",
-            errors:savedErrors,audio:audio,gopDiscarded:n(8))
+            errors:savedErrors,audio:audio,gopDiscarded:n(8),timing:writerQueue.sync { timing },
+            speedProbes:sink.encodeDispatchQueue.sync { speedProbes })
         pool.flushAfterRecordingStopped()
         return snapshot
     }

@@ -21,7 +21,7 @@ final class SystemRecordingPhotoImporter: RecordingPhotoImporter {
 }
 
 final class PendingRecordingRecovery: @unchecked Sendable {
-    struct Event: Codable { let file: String; let result: String }
+    struct Event: Codable { let file: String; let result: String; var elapsedMS: Double? = nil }
     let registry: PendingRecordingRegistry
     private let importer: RecordingPhotoImporter
     private let diagnosticExportDirectory: URL?
@@ -41,9 +41,9 @@ final class PendingRecordingRecovery: @unchecked Sendable {
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: root.path)
         #endif
     }
-    private func note(_ url: URL, _ result: String) {
+    private func note(_ url: URL, _ result: String, elapsedMS: Double? = nil) {
         lock.lock(); defer { lock.unlock() }
-        events.append(Event(file: url.lastPathComponent, result: result))
+        events.append(Event(file: url.lastPathComponent, result: result, elapsedMS: elapsedMS))
         if events.count > 256 { events.removeFirst(events.count - 256) }
     }
     func audit() -> [Event] { lock.lock(); defer { lock.unlock() }; return events }
@@ -66,13 +66,15 @@ final class PendingRecordingRecovery: @unchecked Sendable {
                     }
                 } catch { self.note(url, "exportLinkFailed:\(error)") }
             }
+            let started = DispatchTime.now().uptimeNanoseconds
             self.importer.importMovie(url) { ok, detail in
                 // A failure, denied permission or slow IPC never unlinks media.
                 if ok, FileManager.default.fileExists(atPath: url.path) {
                     do { try FileManager.default.removeItem(at: url) }
                     catch { self.note(url, "importedResidualCleanupFailed:\(error)") }
                 }
-                self.note(url, detail); self.registry.releaseClaim(url); completion()
+                self.note(url, detail, elapsedMS: Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
+                self.registry.releaseClaim(url); completion()
             }
         }
     }

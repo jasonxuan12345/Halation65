@@ -1,0 +1,50 @@
+# M3 Step5 开发与验证记录
+
+日期：2026-12-06。状态：实现与 Windows 回归完成，iOS/Metal 编译及真机验收待执行。依据 M3 指导书 Step5，补齐元数据、4K60 20分钟 VFR 长录、M4 活跃会话降载及真实空间验证入口。Step4 已有用户指定验收继续有效，不要求重做来电/闹钟/App异常退出恢复，也不将此前接受的结果改写成新的 Step5 实测数据。
+
+## 实现
+
+- 手机新增当前方向双档样片（10/8-bit 各6秒）、20分钟 VFR 有声长录、25秒 M4 活跃会话测试、真实低空间红线、1.2GB 录像移动入相册五个入口，均复用 Step4 生产协调器及七步收尾。每轮报告含 UUID，避免覆盖历史证据；手动提前停止、后台及异常停止保留片段但不通过完整长录检查。
+- 双档样片使用同一 AppleLog/HLG 输入和同一709预览，锁定开始时的物理方向，方向未知/平放拒绝运行，双档期间改变方向则保留失败报告。四个方向分别运行即可得到8段样片。
+- 修复 Pass1 输出位深与输入 IDT 的耦合：Function Constant 10 根据目标 r8/rg8 或 r16/rg16 编码纹理选择量化及末级8-bit TPDF，不随相机输入档位推断。预编译 PSO 包含目标位深，旧诊断内核未设置常量时保留匹配输入/输出的默认行为。双档入口与 XCTest 增加四组交叉位深的 UHD 全平面/Left Apron 校验。M1 `core/color/` 无修改。
+- 长录按原始视频 PTS 覆盖至少1200秒才正常结束，而不是按循环 tick 数计算时长；每30秒模拟编码前 pending=8、保持250ms，共39段，保留原始PTS形成 VFR。停止立即清除诊断背压；不注入编码后P帧丢弃。超过目标20秒仍不足媒体时长则失败。
+- Writer 队列只累积固定大小的首尾PTS、帧/样本计数、最大间隔、PCM连续性及异常计数，不保留逐帧数组。每10秒持久化一次进度、进程 footprint、即时空间及热状态，长录最多124条。内存摘要不能替代 Instruments 的零泄漏结论。
+- M4 测试在实际录制会话第5秒启用速度提示、第15秒恢复，记录 setter OSStatus、AverageBitRate/DataRateLimits 状态、实时码率回读及会话代次。返回 -12900 时必须回读基准码率0.75倍，恢复后回到基准；其他错误失败。同一代次和后续完整编码用于确认不是另建空会话测试。支持提示时仅证明属性调用接受，实际吞吐收益留给M4。
+- 收尾报告记录最终文件字节数；Photos成功事件增加 IPC 用时。Photos 仍异步运行，不阻塞 idle；报告快照尚无成功回调时记为待核验，不能用“文件已封包”代替移动入库成功。
+
+Metal 可选常量沿用 Apple 的 `is_function_constant_defined` 机制，参考 [Metal Shading Language Specification §5.8](https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf)。
+
+## 当前验证
+
+- Windows DSP Debug、Release、ASan 各3/3通过，限幅2,602项、热分配0、THD约0.103%，80,000并发租约及无分配符号检查通过。首次ASan启动因运行时DLL不在PATH而失败；补齐Visual Studio工具链PATH后全部通过。
+- Step2–5 Python核验器共30项通过，其中Step5新增15项，覆盖不足20分钟、缺少独立相位源、漂移边界/测量不确定度、首音频偏移、丢包、非有限时间戳、M4码率回读失败、缺片及空四方向证据。使用稀疏MOV验证跳过大mdat；解析器只读取最多32MiB的moov，包清单输出到临时文件逐行核验，避免长片整段读入内存。
+- 在已有Step4真机短片上执行新的流式 ffprobe/atom 读取：10个视频包及18个AAC包解析成功，原有709/tkhd可读。此项只是工具兼容检查，不是Step5真机实录。
+- 新增纯Swift的20分钟VFR/57,600,000音频样本时钟回归，并将其及Python测试加入现有 macOS ARM64 CI；设备XCTest补充跨界裁剪/owner生命周期、PCM断流及交叉位深GPU测试。当前Windows没有Apple SDK，新增Swift/Metal/XCTest尚不能在本机编译或执行。
+- YAML、既有Pass0六个源码锚点、diff空白检查通过。后续CI和真机结果必须另填，不预先记为PASS。
+
+## 手机操作
+
+1. 允许相机、麦克风及相册添加权限。固定同一色卡、灰阶和人像场景，在竖屏、倒竖屏、横屏左、横屏右各点一次“当前方向双档样片”，每次保持方向直到两段完成。保留8段MOV及4份独立JSON，比较双档、预览与系统相册；QuickTime/达芬奇/微信的观感另行记录。
+2. 先运行25秒M4测试，检查录像完整及报告中两个speedProbes的返回值/回读值。同一手机只需一次；不要求支持该属性，允许真实返回-12900后按0.75码率兜底。
+3. 长录需至少21GB即时可用空间（含峰值码率预算及2GB看门狗余量）。对准独立的毫秒光条+整秒1kHz蜂鸣源，开头/结尾合掌，保持前台20分钟。App会自动注入VFR并保存进度；切后台会按生产逻辑停止，不能继续算满20分钟。
+4. 真实低空间入口要求即时空间2.0–2.6GB，只读容量，不自动填盘。录到不足2GB时应由真实看门狗安全封包；600秒还未触线则该场景未通过，可手动停止保片。
+5. 1.2GB移动入库入口要求开始时即时空间3.5–4.0GB，文件达到1,200,000,000字节后正常收尾并异步移动入相册，最长600秒。指导书的“2.5GB起始空间、再录1.2GB”和“低于2GB必停”无法同时满足，故拆为两次实测，保留2GB安全底线；本入口不自动豁免门禁或填满磁盘。移动IPC秒级、相册可播及无ENOSPC仍需实际结果。
+6. 按原Windows文件共享方式导出`Documents/M0Reports/m3_step5_*_report.json`及报告中的`recording_*.mov`，放入`tests/m3/step5/`。相册导入独立异步，如果首份报告没收到完成事件，可用既有“扫描并导出待恢复录像”保存后续入库事件；原片失败仍保留。不要把旧Step4片或被转码的视频改名作为Step5证据。
+
+## Windows核验
+
+```powershell
+python tests/m3/verify_step5_movies.py tests/m3/step5 `
+  --ffprobe .tmp/ffmpeg-review/bin/ffprobe.exe `
+  --ffmpeg .tmp/ffmpeg-review/bin/ffmpeg.exe --decode
+```
+
+默认只核验元数据、全部包PTS/计数及日志，只有显式`--decode`才执行完整音视频解码；输出分别保留`automaticChecksPassed`和`fullDecodePassed`。四方向覆盖仅接受全部解码通过的双档对照报告。大文件解码可能耗时，核验器限时2小时。MOV的colr、HEVC Main/Main10、1-1-1、色度VUI、原生UHD、60/59.94名义节奏、tkhd及封包尾帧均逐项检查。
+
+三项同步指标必须分开：PCM首尾PTS/样本计数一致不等于光声相对漂移<2ms；首包偏移必须在[0,1ms)内，跨界裁剪未发生则单独保留未触发事实；独立源在00:05与19:55的光声相位差及测量不确定度用于证明漂移，绝对初相须小于一个60fps帧。
+
+可选`--phase-evidence path.json`接受人工/独立测量的证据对象：`movieSHA256`、`source`、`reviewedBy`、两条`phaseObservations`（各含`timeSeconds`、`audioMinusVideoSeconds`、`uncertaintySeconds`），以及`initialOffsetSeconds`、`initialOffsetUncertaintySeconds`。两次观测窗口分别在5±1和1195±1秒；相位变化绝对值加两次不确定度必须<0.002秒，初相绝对值加不确定度必须<1/60秒。缺失证据保持NOT_MEASURED，不生成伪观测值。
+
+## 仍未关闭的正式门禁
+
+20分钟实录及独立光声测量、8片跨播放器观感、真实低空间/Photos移动实测、设备XCTest物理执行、Instruments零VTPixelTransferSession与10,000帧零泄漏仍需各自证据。既有Step2/3/4保留项不因本轮开发自动关闭。核验器始终将整体M3结项标为待独立门禁签字，不能仅凭部分自动检查放行M4。

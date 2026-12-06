@@ -27,6 +27,7 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
         let hasVideo: Bool
         let clip: M3VideoRenderHandoff.Snapshot
         let steps: [String]
+        var fileBytes: Int64? = nil
     }
     private final class Run: @unchecked Sendable {
         let id: UUID, url: URL
@@ -75,6 +76,21 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
     var state: RecordingLifecycle.State { lock.lock(); defer { lock.unlock() }; return lifecycle.state }
     var result: Result? { lock.lock(); defer { lock.unlock() }; return lastResult }
     var activeFileName: String? { lock.lock(); defer { lock.unlock() }; return current?.url.lastPathComponent }
+    var activeFileBytes: Int64? {
+        lock.lock(); let url = current?.url; lock.unlock()
+        guard let url, let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
+        return Int64(bytes)
+    }
+    private var activeTransport: M3VideoRenderHandoff? {
+        lock.lock(); defer { lock.unlock() }
+        guard lifecycle.state == .recording || lifecycle.state == .waitingFirstIDR else { return nil }
+        return current?.transport
+    }
+    func simulateWriterPending(_ value: Int32) { activeTransport?.simulateWriterPending(value) }
+    func timingSnapshot() async -> MediaTimingAudit? { await activeTransport?.timingSnapshot() }
+    func probeEncodingSpeed(_ enabled: Bool) async -> VTPrewarmEncoderSink.SpeedProbe? {
+        await activeTransport?.probeEncodingSpeed(enabled)
+    }
     func simulateLowStorage() { lock.lock(); let storage = current?.storage; lock.unlock(); storage?.simulateInsufficientStorage() }
 
     func start(profile: VideoEncodingProfile, orientation: RecordingOrientation, withAudio: Bool,
@@ -194,7 +210,8 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
             let hasVideo = clip.appended > 0 && clip.writerResult == "COMPLETED"
             let result = Result(id: run.id, reason: run.reason, stopToIdleMS: elapsed,
                 gpuDrainedWithin100MS: fast, hasVideo: hasVideo, clip: clip,
-                steps: run.steps + ["7:IdleBeforeAsyncPhotosImport"])
+                steps: run.steps + ["7:IdleBeforeAsyncPhotosImport"],
+                fileBytes: (try? run.url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) })
             let claimed = self.recovery.claimClosed(run.url)
             self.lock.lock()
             run.transport = nil
