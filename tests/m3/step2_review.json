@@ -211,5 +211,12 @@
         ]
       }
     ]
+  },
+  "instrumentsEnvironment": {
+    "userConfirmedOnlyWindows": true,
+    "macAvailable": false,
+    "status": "DEFERRED_ENVIRONMENT_LIMITATION",
+    "evidenceSubstitutionAccepted": false,
+    "step2FormalAcceptance": false
   }
 }

@@ -374,6 +374,6 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] `60ab621`真机GPU四case通过：49,766,400个Y/UV分量0误差、Left写次数0违规、共享0/1024字节；两段232/234帧首GPU故障注入后的IDR/交接/Writer排空通过。
 - [x] MOV原子+ffprobe+trace_headers：双档Main10/Main、原生UHD、1-1-1、Center VUI、首VCL NAL20真IDR、portrait tkhd、包数/严格PTS/DTS一致；全部232/234帧完整解码0错误。最大背压间隔1.0833/1.0667s；142/139编码前丢帧和额外间隔原样保留，普通4K60零丢帧未证。
 - [x] 用户确认无花屏/马赛克/方向异常；中间卡顿跳变定位为2.0667→3.1500/3.1333s，符合测试在第2至3秒主动pending=8、丢原始帧的注入。其余短间隔继续单独保留，不签署普通录像零掉帧或全程流畅。
-- [ ] Instruments零VTPixelTransferSession/额外像素复制待补；当前仅证明Center VUI保留，未冻结零转换分支，Step2尚未整体验收。见 [Step2真机复核记录](doc/M3-Step2真机复核记录.md)。
+- [ ] Instruments零VTPixelTransferSession/额外像素复制受环境限制待补：用户确认只有Windows，没有Mac；本轮手机测试和回放反馈已完成。当前仅证明Center VUI保留，未取得零转换实证或门禁豁免，Step2尚未整体验收。见 [Step2真机复核记录](doc/M3-Step2真机复核记录.md)。
 
 实现范围、验证命令与手机操作见 [M3 Step2 开发与验证记录](doc/M3-Step2开发与验证记录.md)。

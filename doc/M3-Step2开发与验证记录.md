@@ -51,4 +51,6 @@ SDR层实际查询 CAMetalLayer.colorspace.name==itur_709。每段开录读取�
 5. 在电脑运行 `python tests/m3/verify_step2_movies.py <报告路径> --decode`，需要ffprobe和ffmpeg在PATH中。工具核验MOV colr=1-1-1、tkhd匹配锁定矩阵、VUI色度/位深、首包关键帧、严格递增PTS/DTS==PTS、包数匹配和注入间隔，再全量解码。未安装工具或未执行解码不会给出通过。
 6. Instruments的VideoToolbox/Metal/System Trace确认实录 Pass1→VT 编码区间的隐式转换和缓冲复制；测试结束后 `M0MovieInspector` 会把首个文件帧解码成BGRA，需按调用栈/时间区间与编码路径区分。回放查看背压间隔前后无马赛克。色度不符时启用Left重复第2–5步；保留Center失败材料，不能把附件标Center当成VUI或零拷贝证据。
 
+当前手机测试与码流/回放确认均已完成。用户仅有Windows，步骤6的Instruments部分受环境限制待补；无需重复步骤2–5，Step2正式零转换门禁继续保持未测。
+
 Apple API依据：[AVAssetWriterInput直通](https://developer.apple.com/documentation/avfoundation/avassetwriterinput/outputsettings)、[sourceFormatHint](https://developer.apple.com/documentation/avfoundation/avassetwriterinput/sourceformathint)、[VT输出回调与图像保活](https://developer.apple.com/documentation/videotoolbox/vtcompressionsession-api-collection)。
