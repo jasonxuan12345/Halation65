@@ -1,6 +1,6 @@
 # M3 Step 2 开发与验证记录
 
-日期：2026-12-06。基线：M3 指导书 v1.1 Step 2，Step 1 验收提交 `86c9ae0`。当前为开发与云构建验证阶段，真机 GPU/VUI/Instruments 门禁待取证；`core/color/` 与 `core/audio/` 无改动。
+日期：2026-12-06。基线：M3 指导书 v1.1 Step 2，Step 1 验收提交 `86c9ae0`。当前真机GPU、录制交接和VUI/完整解码通过，Instruments零转换与回放观感证据待补；`core/color/` 与 `core/audio/` 无改动。实测见 [Step2真机复核记录](M3-Step2真机复核记录.md)。
 
 ## 录制接线与队列
 
@@ -36,7 +36,7 @@ SDR层实际查询 CAMetalLayer.colorspace.name==itur_709。每段开录读取�
 - Windows MSVC Release：原子门控1/1通过，包含threshold6、writer容量30、模拟8、持续IDR和80,000次并发租约。
 - Python MOV核验工具7/7通过：双档709、Center/Left区别、位深/原生尺寸、首帧/PTS/DTS、VFR间隔与tkhd固定点转换。工具复用既有MOV原子解析器。
 - Actions 新增同一C++门控、Swift四向/Apron/码值回归；Step1 DSP三配置、482项恢复回归和M1/M2原有回归继续保留。iOS应用和设备XCTest继续零告警编译。
-- 真机GPU四case、两段实录、ffprobe完整码流和Instruments尚未提供，Step2整体验收保持待完成。
+- 真机四case共49,766,400个Y/UV分量零误差、Left写次数与共享内存通过；两段实录232/234帧交接/Writer排空通过。ffprobe、MOV原子、首VCL IDR和全量解码通过，两档VUI均保留Center。142/139编码前丢帧及额外包间隔原样保留，不能视为普通4K60零掉帧。Instruments和观感确认尚未提供，Step2整体验收保持待完成。
 
 最终代码 `60ab6216da00b7c427013471c21a9ed360f38d87` 的 [Actions #65](https://github.com/jasonxuan12345/Halation65/actions/runs/47619101698) 三 Job 全绿：Step2 32,522项方向/Apron/码值检查、原子背压与80,000并发租约、Python7项通过；Step1 482项恢复和音频三配置各3/3、M1/M2原回归通过；iOS arm64 Release、Metal及设备XCTest零告警编译和IPA打包通过。#64首次编译发现ObjC方法导入Swift名为 `mapRecording(_:leftChroma:)`，修复后复跑，失败材料保留。
 

@@ -371,6 +371,8 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] 末端编码传递/矩阵/Center归约/量化float化，8-bit量化TPDF；Function Constant 9提供32×8 / 30×8有效输出、1KiB半精度色度共享内存的Left六抽头，含Apron写保护、边界钳位与真实2×2预览quad映射。四向物理朝向tkhd开录锁定，SDR层查询itur_709。
 - [x] `60ab621` [Actions #65](https://github.com/jasonxuan12345/Halation65/actions/runs/47619101698) 三Job全绿：新增32,522项策略、原子门控与80,000并发租约、MOV核验7项，Step1 482项及DSP三配置、M1/M2回归通过；iOS/Metal/XCTest零告警编译与IPA通过，本地包标识/架构/优化/ZIP已核验。
 - [x] 一键生成四个全UHD GPU验证case及10/8-bit两段4K60实录，每段注入一次首GPU失败与1秒pending=8背压；提供Center/Left选择及ffprobe/tkhd/包PTS/全量解码核验工具。
-- [ ] 物理GPU回读64/512/940及Left边界，实录首IDR/背压恢复，MOV VUI/色度与实际tkhd，Instruments零隐式转换/额外复制和回放观感待真机。Center目前待实证，Step2尚未验收。
+- [x] `60ab621`真机GPU四case通过：49,766,400个Y/UV分量0误差、Left写次数0违规、共享0/1024字节；两段232/234帧首GPU故障注入后的IDR/交接/Writer排空通过。
+- [x] MOV原子+ffprobe+trace_headers：双档Main10/Main、原生UHD、1-1-1、Center VUI、首VCL NAL20真IDR、portrait tkhd、包数/严格PTS/DTS一致；全部232/234帧完整解码0错误。最大背压间隔1.0833/1.0667s；142/139编码前丢帧和额外间隔原样保留，普通4K60零丢帧未证。
+- [ ] Instruments零VTPixelTransferSession/额外像素复制与回放观感待补；当前仅证明Center VUI保留，未冻结零转换分支，Step2尚未整体验收。见 [Step2真机复核记录](doc/M3-Step2真机复核记录.md)。
 
 实现范围、验证命令与手机操作见 [M3 Step2 开发与验证记录](doc/M3-Step2开发与验证记录.md)。
