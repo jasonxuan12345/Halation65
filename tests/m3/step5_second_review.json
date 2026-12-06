@@ -118,7 +118,7 @@
     ],
     "rootCauseState": "Camera startup/preview preparation transient suspected; old report has no exposure/preview-readiness telemetry to prove sensor vs rendering source",
     "remediation": "Wait for fresh preview frames and steady exposure/AWB before arming Step5 recording; preserve every admitted frame and genuine dark scenes",
-    "retest": "PENDING"
+    "retest": "PENDING_d6e39d8_preview_readiness_package"
   },
   "caveats": [
     "Setter accepted on the same live generation; no -12900 hardware fallback triggered in this trial",

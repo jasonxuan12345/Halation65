@@ -430,4 +430,11 @@ Step4本轮开发、CI及已回传真机验证已收尾（COMPLETE_WITH_FOLLOWUP
 - [x] `tests/m3/step5/1/`原始报告定位`tooManyPendingFrames/mediaError`，4.8165秒提前封包，M4第5秒接口尚未执行；193.788583ms收尾、七步完整，218帧全音视频解码通过。旧VT计数在实际接收前递增，不能把219/218之差直接当作已编码尾帧丢失。报告原`INTERRUPTED`按媒体失败保留，摘要`tests/m3/step5_first_review.json`。
 - [x] 修复渲染前及最终编码串行队列的容量检查，满六项只丢未送VT的原始帧，保持六项上限；实际接收后才计VT提交，新增原帧拒绝/峰值/有限诊断，媒体错误显示FAILED。核验器适配真实MOV时间基、明确AAC-LC MIME及声明priming，原失败片仍判失败。
 - [x] `bc3f9df` [Actions #84](https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853) 三Job全绿：Sink4,090项含100轮饱和恢复/700输出/300编码前拒绝、Python33项及原媒体/M1/M2回归通过，iOS/Metal/设备XCTest零告警编译；修复IPA提交/arm64/O3/ThinLTO/Metal库/权限/无签名/ZIP已核验。此前#83新增测试签名编译错误已修正，未记为通过。清单`tests/m3/step5_admission_fix_ci_review.json`。
-- [ ] 安装修复包确认Git `bc3f9df`，重测同一25秒M4入口并回传`tests/m3/step5/2/`。当前仅有自动回归通过，尚未宣称真机修复通过。
+- [x] 第二轮`tests/m3/step5/2/`的`bc3f9df`真机M4与满载修复通过：25.0682秒/1,075帧全解码、201.65ms收尾，启用/恢复status0且同generation1、输出222→659→1075、0媒体错误。423次编码前丢帧、首音频晚55.744182ms及trim0原样保留，不证明吞吐提升、零丢帧或长录同步。摘要`tests/m3/step5_second_review.json`。
+
+### Step5 首帧偏黑（2026-12-06，准备修正CI通过，待真机）
+
+- [x] 用户第二轮整体回放正常，但相册首帧偏暗；MOV直接解码确认首帧Y均值86.9069、第二帧265.984、第三帧0.15秒440.173，此后相近场景约440。实际视频含启动瞬态，不能归为仅相册封面缓存；旧报告未记录准备/曝光状态，源端细分原因未证。
+- [x] Step5录制前增加IDLE预览就绪屏障：新采集/成功GPU预览帧、持续PTS、曝光/AWB不调整、ISO×时长稳定，并记录有界观测；配置变化重新准备、8秒超时明确失败。自动滚回预览区域，保留全部正式录制帧和PTS，真实暗场不按绝对亮度过滤。
+- [x] `d6e39d8` [Actions #85](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689) 三Job全绿：新增准备策略34项、时间戳10项、Sink4,090项、Python33项及原回归通过；iOS/Metal/设备XCTest零告警编译。IPA提交/arm64/O3/ThinLTO/Metal库/无签名/ZIP核验通过，清单`tests/m3/step5_preview_ready_ci_review.json`。
+- [ ] 本包首帧观感待竖屏双档各6秒短片确认；JSON可回传`tests/m3/step5/3/`。M4已有真机PASS，首帧问题独立跟踪，四方向/长录同步及其余门禁仍待执行。

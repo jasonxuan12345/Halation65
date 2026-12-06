@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-06",
+  "testedCommit": "d6e39d8765bde545fb5975c7a1675d48949884e9",
+  "branch": "codex/ios-m3-step5",
+  "workflow": {
+    "id": 47642362689,
+    "number": 85,
+    "url": "https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689",
+    "conclusion": "success",
+    "jobs": {
+      "nativeAudioAndMedia": "success",
+      "m1m2Regression": "success",
+      "iosPackageAndDeviceXCTestCompile": "success"
+    }
+  },
+  "package": {
+    "path": ".tmp/m3-step5-delivery/preview-ready/validated/Halation65M0-unsigned.ipa",
+    "bytes": 1342261,
+    "sha256": "3335d6ee6d3a250da4e5915c9348718fef69918a62cf26a64d01f9b4ae383a1d",
+    "gitCommit": "d6e39d8765bde545fb5975c7a1675d48949884e9",
+    "architecture": "arm64",
+    "minimumOS": "17.0",
+    "optimization": "3",
+    "lto": "YES_THIN",
+    "unsigned": true,
+    "zipIntegrity": true,
+    "metalLibraryPresent": true,
+    "photoAddUsagePresent": true,
+    "artifactID": 15984368589,
+    "artifactZIPHash": "d31fd459be653db230aac39d6b55af4dbc4fc8204d97b8d12b03970d5627ecd9"
+  },
+  "checks": {
+    "previewReadiness": 34,
+    "step5Timing": 10,
+    "sinkRecovery": 4090,
+    "pythonStep2Through5": 33,
+    "audioConfigurations": "Debug/Release/ASan 3/3 each",
+    "iosAndDeviceXCTestWarnings": 0
+  },
+  "deviceState": {
+    "m4Interface": "PASS_bc3f9df_second_trial",
+    "encoderAdmissionFix": "PASS_bc3f9df_second_trial",
+    "firstDarkFrame": "CONFIRMED_IN_bc3f9df_MOV",
+    "previewReadinessFix": "PENDING_DEVICE_RETEST"
+  },
+  "preserves": "Every admitted recording IDR/frame and original PTS retained. Warmup happens in preview; no clipping or image brightness threshold.",
+  "logs": {
+    "ios.log": {
+      "bytes": 438012,
+      "sha256": "e4420434ea2325af81dcdd500c75ecabd846a10e2fed12f979425816ae4728ac"
+    },
+    "native.log": {
+      "bytes": 50599,
+      "sha256": "69ed176edd7c396d125977d0026499cbcaf9abc516d95e25db636550523758ab"
+    }
+  },
+  "deviceXCTestExecution": "NOT_RUN",
+  "m3ExitGatesPassed": false
+}

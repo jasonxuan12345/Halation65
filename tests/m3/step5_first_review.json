@@ -38,6 +38,7 @@
     "mediaError classified FAILED rather than CancellationError/INTERRUPTED",
     "verify MOV timing with actual track timebase and AAC with explicit LC MIME/declared priming"
   ],
-  "deviceRetest": "PENDING_bc3f9df_FIX_PACKAGE",
-  "passed": false
+  "deviceRetest": "PASS_bc3f9df_second_trial",
+  "passed": false,
+  "deviceRetestEvidence": "tests/m3/step5_second_review.json"
 }

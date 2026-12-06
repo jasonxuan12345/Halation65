@@ -2,7 +2,9 @@
 
 日期：2026-12-06。状态：开发及CI完成，待真机验收（IMPLEMENTED_CI_PASSED_DEVICE_PENDING）。依据 M3 指导书 Step5，补齐元数据、4K60 20分钟 VFR 长录、M4 活跃会话降载及真实空间验证入口。Step4 已有用户指定验收继续有效，不要求重做来电/闹钟/App异常退出恢复，也不将此前接受的结果改写成新的 Step5 实测数据。
 
-当前重测包：`bc3f9dfd8c57767a5259dbc0166b3c00318f84ea`，[Actions #84](https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853) 三Job全绿，修复首轮M4的编码账本满载停录。[下载修复版IPA](../.tmp/m3-step5-delivery/admission-fix/validated/Halation65M0-unsigned.ipa)，1,329,698字节，SHA256 `7fd9666b43fe7c503b61b2c1721d4d32b998f1540e8e0ce2b7d0acde34118d26`；[修复版云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853/artifacts/15983364669)。已核对包内提交、arm64、iOS17、O3/ThinLTO、Metal库、相册权限说明、无签名和ZIP完整性；清单及日志哈希`tests/m3/step5_admission_fix_ci_review.json`。安装后确认Git以`bc3f9df`开头，重做25秒M4入口，回传至`tests/m3/step5/2/`；当前真机重测待执行。
+当前包：`d6e39d8765bde545fb5975c7a1675d48949884e9`，[Actions #85](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689) 三Job全绿，增加Step5开录前预览就绪屏障。[下载预览准备修正版IPA](../.tmp/m3-step5-delivery/preview-ready/validated/Halation65M0-unsigned.ipa)，1,342,261字节，SHA256 `3335d6ee6d3a250da4e5915c9348718fef69918a62cf26a64d01f9b4ae383a1d`；[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689/artifacts/15984368589)。已核对包内提交、arm64、iOS17、O3/ThinLTO、Metal库、相册权限说明、无签名和ZIP完整性；清单及日志哈希`tests/m3/step5_preview_ready_ci_review.json`。M4与编码满载修复已由第二轮真机通过；本包首帧观感修正仍待真机确认。安装后确认Git `d6e39d8`，先做竖屏双档各6秒样片，JSON可放`tests/m3/step5/3/`，用户确认两档相册首帧及回放；无需重做M4验收。
+
+编码满载修复历史包：`bc3f9dfd8c57767a5259dbc0166b3c00318f84ea`，[Actions #84](https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853) 三Job全绿；IPA1,329,698字节，SHA256 `7fd9666b43fe7c503b61b2c1721d4d32b998f1540e8e0ce2b7d0acde34118d26`，清单`tests/m3/step5_admission_fix_ci_review.json`。其第二轮真机M4结果及首帧偏黑问题见文末。
 
 首版历史记录：分支`codex/ios-m3-step5`，受测代码`553a89454560588d825e93aaef217dd1259a5231`的 [Actions #82](https://github.com/jasonxuan12345/Halation65/actions/runs/47638879828) 三Job全绿。首版IPA为1,328,368字节，SHA256 `c3fdc85be976f6e96073ada79c829fa4e83b8cd3bf80125ffc9e10a4b60049d3`；原始CI清单`tests/m3/step5_ci_review.json`保留。首轮真机失败及修复见文末，CI不能代替真实4K60录制验收。
 
@@ -62,7 +64,7 @@ python tests/m3/verify_step5_movies.py tests/m3/step5 `
 
 新增100轮六项延迟回调饱和/释放/恢复回归，验证300次未提交丢帧、700次真实调用及完整输出、账本峰值仍为6、VFR原始PTS不重排，且无mediaError。核验器同时修正三项假失败：MOV按真实1/600时间基允许端点量化误差；ffprobe缺profile但明确`mp4a.40.2`可证明AAC-LC，显式冲突或缺失标识仍失败；AAC样本核算纳入本片声明的2112样本priming及末包最多1024样本补齐。Windows新增三项反例后共33项通过，失败片继续正确判为失败。日志首音频晚43.249828ms、跨界裁剪0次原样保留，不作为长录同步通过证据。
 
-修复版`bc3f9df`的Apple CI #84三Job通过：生产Sink回归4,090项，含100轮满载/释放/恢复、700次实际调用及输出、300次编码前拒绝、六项峰值不扩容；Python共33项及原20分钟样本时钟10项通过，原DSP三配置/CoreMedia/Writer/SIGKILL/M1/M2回归继续通过，iOS/Metal和设备XCTest零告警编译。先前CI #83因新增测试回调少写一个参数而编译失败，已在`bc3f9df`修正，未将#83记为通过。当前使用文首修复包，仅重测同一25秒M4入口；原片和原始报告继续保留为失败证据。
+修复版`bc3f9df`的Apple CI #84三Job通过：生产Sink回归4,090项，含100轮满载/释放/恢复、700次实际调用及输出、300次编码前拒绝、六项峰值不扩容；Python共33项及原20分钟样本时钟10项通过，原DSP三配置/CoreMedia/Writer/SIGKILL/M1/M2回归继续通过，iOS/Metal和设备XCTest零告警编译。先前CI #83因新增测试回调少写一个参数而编译失败，已在`bc3f9df`修正，未将#83记为通过。该版随后完成第二轮M4重测，见下一节；原片和原始报告继续保留为失败证据。
 
 ## 第二轮M4通过，首帧偏黑独立跟踪（2026-12-06）
 
@@ -72,4 +74,4 @@ python tests/m3/verify_step5_movies.py tests/m3/step5 `
 
 检查到Step5会在`applyControls`切换AppleLog/60fps、重启采集后立即调用recorder.start，缺少预览准备屏障。现于Step5每段录制前保持IDLE预览、自动滚回可见取景区，等待至少0.5秒、12个新采集帧、6个成功GPU预览完成帧、曝光/白平衡不调整且ISO×曝光时长在0.03EV内稳定至少0.25秒；采集PTS/帧数必须持续前进，配置变化重新计时，最多80次100ms观测后明确失败。JSON记录所有有界准备观测及版本。此检查在正式录制前运行，不剪掉/替换暗IDR，不修改原始PTS，也不以绝对亮度阈值排除真实暗场。新增纯Swift回归覆盖无帧空等、AE/AWB调整、EV变化、配置重启、停采集、非法曝光和暗场。
 
-该准备修正的CI/新包待更新；实际首帧观感仍需修复版真机确认。下一项采用竖屏双档各6秒样片，可同时检查两档首帧与开始四方向元数据验证；本轮M4已通过，无需因这项首帧修正重做其完整验收。
+准备修正版`d6e39d8`的CI #85三Job通过：新增预览就绪34项、原20分钟样本时钟10项、Sink4,090项、Python33项及既有DSP/媒体/M1/M2回归通过，iOS/Metal/设备XCTest零告警编译与IPA核验完成。实际首帧观感仍需本包真机确认。下一项采用竖屏双档各6秒样片，可同时检查两档首帧与开始四方向元数据验证；本轮M4已通过，无需因这项首帧修正重做其完整验收。
