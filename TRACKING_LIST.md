@@ -14,7 +14,7 @@
 | **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 收口待真机复验 | **Step 1~5 研发与红蓝对抗收口完成（精度/接缝/零分配/Debug 10/10 / ASan 9/9 全绿；Release AVX2+LTO 8/10 正确性全过，两项耗时用例受笔记本当前 2.50GHz/34%负载尾部抖动影响，`dual LUT 100%` 0.931ms 过线，`dual LUT 70%` P50=1.098ms/mean=1.326ms 待静置或 ARM64 真机复验）** |
 | **M2** | GPU 空间三频段渲染管线与零旋转录制 | 阶段 B (渲染/系统) | 开发与真机验证已有记录 | Step1–6开发/CI及功能验证见下文；性能、呈现节奏与Trace/SLC等正式门禁保留跟踪，本轮不改写其验收来源。 |
 | **M3** | iOS本机预热编码、Pure Cinema与防丢片录制 | 阶段 C (音视频媒体) | 阶段完成 | Step1–5实现/CI收口，按实测＋用户指定验收结项，未实测项保留。见[M3阶段结项记录](doc/M3阶段结项记录.md)。 |
-| **M4** | 高光优先AE、白平衡、防抖与热控 | 阶段 D (相机控制) | Step1–3代码已实现，Build A集中编译中 | 新增分物理镜头lensPosition查表/低通、固定焦点短路、EIS回读、环形CSV强刷和Build A取景/录制/导出入口。Step1–3静态检查22/22/15项及6个Shader冻结锚点通过；待Apple CI和本轮真机验证。Step4–5尚未实现。 |
+| **M4** | 高光优先AE、白平衡、防抖与热控 | 阶段 D (相机控制) | Step1–3开发/CI完成，Build A待真机 | Actions #88三Job全绿；M4 Swift检查25,540/4,543/1,017项通过，iOS Release及设备XCTest零告警编译，IPA已核验。分镜头实测曲线和Step1–3真机门禁待本包回传；Step4–5尚未实现。 |
 | **M5** | 松下 S9 极简风 120fps UI 与整机联调 | 阶段 E (UI/体验) | 待启动 | - |
 
 ---
@@ -480,7 +480,10 @@ WB范围及设备锁依据：[Apple setWhiteBalanceModeLocked](https://developer
 - [x] 原始CSV在`Documents/M4Telemetry/`，点“导出当前M4 CSV”或停止验证录像生成独立快照至`Documents/M0Reports/m4_buildA_export_*.csv`。每次启动文件UUID隔离，CSV携带Git提交；用户场景文字按标准CSV转义。M3生产录制协调器负责本次验证片封包/可选相册导入，不另外创建录制路径。
 - [x] Build A界面新增场景标签、50/60Hz及专业快门、曝光偏移、近焦光学倍率、对焦端点、可选合成对照双LUT、竖屏录像及CSV导出。沿用预览准备屏障，AE/AWB未稳定则超时拒绝启录；本入口固定竖屏，正式拍摄保持竖屏。自动录像终止会恢复界面并导出CSV。
 - [x] 本地已运行Step1/2/3静态集成22/22/15项、Pass0冻结锚点6项与diff空白检查；新增Swift测试覆盖查表、0.25s滤波、定焦短路、环形回绕/丢行、CSV转义、真实文件追加和强刷。已加入现有Apple ARM64工作流。M1及Shader无源码差异。
-- [ ] 本轮用户已明确授权提交并触发GitHub Actions、交付Build A安装包。构建及包清单将在成功后补记，不将静态检查写成编译或真机PASS；Step1–3正式真机场景、实测镜头曲线、红蓝霓虹单通道高光余量仍需用户回传。
+- [x] 用户授权后已提交并推送`codex/ios-m4-build-a`，最终受测提交`d64769008d7a65fa63e11331d5c7e597b55a1a5e`，[Actions #88](https://github.com/jasonxuan12345/Halation65/actions/runs/47650828939) 三Job全绿。M4 Step1/2/3生产Swift检查分别25,540/4,543/1,017项通过；M1/M2及M3 DSP三配置/媒体/真实分片/SIGKILL恢复回归继续通过。iOS Release应用与Metal、设备XCTest均零告警编译；设备XCTest未在物理手机执行。前两节的“Swift未执行”是当时研发状态，现由本轮云端回归补齐。
+- [x] [Build A IPA](.tmp/m4-build-a-delivery/validated/Halation65M0-unsigned.ipa) 已下载核验：1,467,109字节，SHA256 `60c184ce7af7b966dc79d1d9f3ae3a27563bc3af6fa92b2d227e097dde955930`；内嵌Git提交正确、arm64、iOS17、O3/ThinLTO、Metal库、文件共享/权限说明、无签名和ZIP完整性通过。[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47650828939/artifacts/15988691138)，机器清单`tests/m4/build_a_ci_review.json`。安装方式沿用Sideloadly。
+- [x] 首轮#86因计时器闭包的隐式strong/weak self捕获编译失败，已显式指定外层捕获；#87应用及设备测试包编译通过，但Step3测试中的整数`exp`重载歧义失败，已指定Double。最终#88全部通过，不交付失败轮次的包。另补齐Build A录制态与旧热控/休眠UI的同步，录制期间关闭旧自动休眠；完整四态仲裁和IdleTimerCoordinator仍属于后续Step4/5。
+- [ ] Step1–3正式真机场景、实测镜头曲线、红蓝霓虹单通道高光余量仍需用户回传；不把CI通过标为门禁1–3真机PASS。原始数据建议回传至已建立的`tests/m4/build_a/`。
 
 ### Build A真机操作
 
