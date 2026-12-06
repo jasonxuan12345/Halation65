@@ -115,7 +115,10 @@ extension M0Batch1Model {
             await renderer.setSleeping(true); await renderer.drain(); await renderer.setMediaRecording(nil)
             report.clip = await session.finish(); m3Step3Session = nil
             report.inspection = await M0MovieInspector.inspect(url)
-            let audioOK = !withAudio || (report.clip?.audio?.appendedFrames ?? 0) > 0
+            let audioOK = !withAudio || ((report.clip?.audio?.appendedFrames ?? 0) > 0 &&
+                report.after["actualChannels"] == "1" && report.after["mode"] == AVAudioSession.Mode.measurement.rawValue &&
+                report.after["inputPorts"] == AVAudioSession.Port.builtInMic.rawValue &&
+                !(report.after["selectedDataSource"] ?? "orientationUnavailable").hasPrefix("orientationUnavailable"))
             let watchdogOK = test == "stall" ? report.stopReason == "audioHeartbeat1.5s" : ["duration", "user"].contains(report.stopReason)
             report.automatedChecksPassed = report.synthetic?.passed == true && lifecycle.1 == 0 &&
                 report.clip?.passed == true && audioOK && watchdogOK &&

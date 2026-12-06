@@ -14,6 +14,7 @@ struct AudioCaptureState {
     CMSampleBufferRef ring[32]{};
     std::atomic<uint32_t> read{0},write{0};
     std::atomic<uint64_t> heartbeat{0},callbacks{0},processed{0},invalid{0},overflow{0};
+    std::atomic<int32_t> lastError{0},stage{0};
     std::atomic<bool> armed{false},pad{false},reset{true},stall{false};
     // Atomic fields avoid the undefined behaviour of a seqlock over plain data.
     std::atomic<uint64_t> sequence{0};
@@ -32,6 +33,7 @@ struct AudioCaptureState {
 static void consumeAudioSample(AudioCaptureState& s, CMSampleBufferRef sample) {
     if(s.stall.load(std::memory_order_relaxed)) return;
     s.heartbeat.store(uptimeNS(),std::memory_order_release); ++s.callbacks;
+    s.stage.store(1);
     const auto description=CMSampleBufferGetFormatDescription(sample);
     const auto asbd=description ? CMAudioFormatDescriptionGetStreamBasicDescription(description):nullptr;
     if(!asbd || asbd->mFormatID!=kAudioFormatLinearPCM || !std::isfinite(asbd->mSampleRate) ||
@@ -48,13 +50,15 @@ static void consumeAudioSample(AudioCaptureState& s, CMSampleBufferRef sample) {
     const auto count=CMSampleBufferGetNumSamples(sample);
     if(count<=0 || count>8192 || (!integer&&!floating) || (asbd->mFormatFlags&kAudioFormatFlagIsBigEndian) ||
        !(asbd->mFormatFlags&kAudioFormatFlagIsPacked) || asbd->mBytesPerFrame!=(integer?2:4)*(planar?1:ch)) { ++s.invalid; return; }
+    s.stage.store(2);
     struct { UInt32 count; AudioBuffer buffers[2]; } storage{};
     static_assert(offsetof(decltype(storage),buffers)==offsetof(AudioBufferList,mBuffers),"ABL ABI");
     auto *abl=reinterpret_cast<AudioBufferList *>(&storage);
     CMBlockBufferRef sourceBlock=nullptr;
     const auto status=CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(sample,nullptr,abl,sizeof(storage),
         kCFAllocatorDefault,kCFAllocatorNull,0,&sourceBlock);
-    if(status!=noErr || abl->mNumberBuffers!=(planar?ch:1)) {
+    if(status!=noErr || !sourceBlock || abl->mNumberBuffers!=(planar?ch:1)) {
+        s.lastError.store(status);
         if(sourceBlock) CFRelease(sourceBlock); ++s.invalid; return;
     }
     const void *source[2]{};
@@ -70,12 +74,16 @@ static void consumeAudioSample(AudioCaptureState& s, CMSampleBufferRef sample) {
         s.configuredRate=asbd->mSampleRate; s.configuredPad=pad;
     }
     CMBlockBufferRef block=nullptr; void *destination=nullptr;
-    if(s.factory(s.owner,size_t(count)*ch*sizeof(float),&block,&destination)!=noErr || !block || !destination) {
+    s.stage.store(3);
+    const auto created=s.factory(s.owner,size_t(count)*ch*sizeof(float),&block,&destination);
+    if(created!=noErr || !block || !destination) {
+        s.lastError.store(created);
         if(block) CFRelease(block); CFRelease(sourceBlock); ++s.invalid; return;
     }
     const bool valid=H65AudioLimiterProcessFloat(s.limiter,source,static_cast<float *>(destination),size_t(count),ch,integer,planar);
     CFRelease(sourceBlock);
-    if(!valid) { CFRelease(block); ++s.invalid; return; }
+    if(!valid) { s.lastError.store(-100); CFRelease(block); ++s.invalid; return; }
+    s.stage.store(4);
     if(!s.format || s.formatChannels!=ch || CMAudioFormatDescriptionGetStreamBasicDescription(s.format)->mSampleRate!=asbd->mSampleRate) {
         if(s.format) CFRelease(s.format); s.format=nullptr;
         AudioStreamBasicDescription canonical{};
@@ -91,7 +99,8 @@ static void consumeAudioSample(AudioCaptureState& s, CMSampleBufferRef sample) {
     const size_t sampleBytes=ch*4;
     const auto made=s.format ? CMSampleBufferCreateReady(kCFAllocatorDefault,block,s.format,count,1,&timing,1,&sampleBytes,&processed):-1;
     CFRelease(block);
-    if(made!=noErr || !processed) { ++s.invalid; return; }
+    if(made!=noErr || !processed) { s.lastError.store(made); ++s.invalid; return; }
+    s.stage.store(5);
     const auto w=s.write.load(std::memory_order_relaxed);
     if(w-s.read.load(std::memory_order_acquire)>=32) { ++s.overflow; CFRelease(processed); return; }
     s.ring[w%32]=processed;
@@ -141,6 +150,7 @@ static void consumeAudioSample(AudioCaptureState& s, CMSampleBufferRef sample) {
     const auto& s=*_state;
     return @{@"callbacks":@(s.callbacks.load()),@"processed":@(s.processed.load()),@"invalid":@(s.invalid.load()),
         @"overflow":@(s.overflow.load()),@"pending":@(s.write.load()-s.read.load()),
+        @"lastError":@(s.lastError.load()),@"stage":@(s.stage.load()),
         @"fallbackAllocations":@(H65AudioLimiterFallbackCount(s.limiter)),@"freeMask":@(H65AudioBlockFreeMask(s.limiter))};
 }
 @end

@@ -47,12 +47,14 @@ enum M3Step3AudioValidation {
             tap!.beginRecording(atUptimeNS: 10_000_000_000)
             check(!tap!.heartbeatExpired(atUptimeNS: 10_500_000_000), "heartbeat reset at start")
             check(tap!.heartbeatExpired(atUptimeNS: 11_500_000_001), "heartbeat threshold")
+            tap!.beginRecording(atUptimeNS: 20_000_000_000)
+            check(!tap!.heartbeatExpired(atUptimeNS: 20_500_000_000), "next recording resets stale heartbeat")
             tap!.endRecording()
             check(!tap!.heartbeatExpired(atUptimeNS: 99_000_000_000), "videoOnly watchdog disabled")
             tap!.consumeSample(input)
             check(tap!.copyLatestASBD(&initial) && initial.mSampleRate == 48000 && initial.mChannelsPerFrame == 1, "actual ASBD")
             var held = tap!.copyNextSample()
-            check(held != nil, "native capture -> owned PCM")
+            check(held != nil, "native capture -> owned PCM: \(tap!.statistics())")
             if let sample = held {
                 check(CMTimeCompare(CMSampleBufferGetPresentationTimeStamp(sample), CMTime(value: 10, timescale: 1)) == 0, "original PTS")
                 var memory: UnsafeMutablePointer<Int8>?
@@ -70,6 +72,18 @@ enum M3Step3AudioValidation {
                 let exact = try AudioCaptureTiming.trim(sample, firstVideoPTS: CMTime(value: 10001, timescale: 1000))
                 check(exact != nil && CMSampleBufferGetNumSamples(exact!) == 432, "exact boundary 48 samples")
             }
+            tap!.setPad(true)
+            tap!.consumeSample(input)
+            if let pad = tap!.copyNextSample() {
+                var memory: UnsafeMutablePointer<Int8>?
+                _ = CMBlockBufferGetDataPointer(CMSampleBufferGetDataBuffer(pad)!, atOffset: 0,
+                    lengthAtOffsetOut: nil, totalLengthOut: nil, dataPointerOut: &memory)
+                check(memory!.withMemoryRebound(to: Float.self, capacity: 480) { $0[0] == 0.125 }, "PAD 0dB")
+            } else { check(false, "PAD packet") }
+            var original: UnsafeMutablePointer<Int8>?
+            _ = CMBlockBufferGetDataPointer(CMSampleBufferGetDataBuffer(input)!, atOffset: 0,
+                lengthAtOffsetOut: nil, totalLengthOut: nil, dataPointerOut: &original)
+            check(original!.withMemoryRebound(to: Float.self, capacity: 480) { $0[0] == 0.125 && $0[479] == 0.125 }, "system PCM source untouched")
             for _ in 0..<33 { tap!.consumeSample(input) }
             check(tap!.statistics()["overflow"]?.intValue == 1, "SPSC bound 32")
             tap = nil // held PCM must remain valid after capture owner is destroyed

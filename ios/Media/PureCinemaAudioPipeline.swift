@@ -142,6 +142,8 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
             result["inputPorts"] = session.currentRoute.inputs.map { $0.portType.rawValue }.joined(separator: ",")
             result["outputPorts"] = session.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")
             result["selectedDataSource"] = sourceSelection
+            result["actualDataSource"] = session.currentRoute.inputs.first?.selectedDataSource?.dataSourceName ?? "none"
+            result["actualDataSourceOrientation"] = session.currentRoute.inputs.first?.selectedDataSource?.orientation?.rawValue ?? "none"
             result["sessionSampleRate"] = String(session.sampleRate)
             result["sessionInputChannels"] = String(session.inputNumberOfChannels)
             result["routeEvents"] = String(routeEvents); result["stopReason"] = reason ?? "none"
