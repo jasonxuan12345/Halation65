@@ -7,6 +7,25 @@ final class M0LutStressRunner: @unchecked Sendable {
     private let ring: LutTextureRing
     init(ring: LutTextureRing) { self.ring = ring }
 
+    func bakeM4(_ request: CameraColorController.Request, controller: CameraColorController) {
+        queue.async {
+            guard controller.isCurrent(request) else { return }
+            var recipe = LutEngineBridge.defaultRecipe(mode: request.mode.rawValue)
+            recipe.ambientCctKelvin = Float(request.equivalentCCT)
+            recipe.baseOpacity = request.controls.baseOpacity; recipe.lookOpacity = request.controls.lookOpacity
+            recipe.whiteBalanceAB = request.controls.whiteBalanceAB; recipe.whiteBalanceGM = request.controls.whiteBalanceGM
+            let tier: CaptureTier
+            switch request.mode { case .appleLog: tier = .s; case .hlg: tier = .a; case .bt1886: tier = .b }
+            let result = self.ring.bake(tier: tier, recipe: recipe) { publish in
+                controller.publish(request, action: publish)
+            }
+            if result.published { controller.didPublish(request, at: ProcessInfo.processInfo.systemUptime) }
+            else if result.contended, controller.isCurrent(request) {
+                self.queue.asyncAfter(deadline: .now() + .milliseconds(30)) { self.bakeM4(request, controller: controller) }
+            } else if result.status != 0 { NSLog("M4 LUT bake failed: %ld", result.status) }
+        }
+    }
+
     func bake(tier: CaptureTier, strength: Float) async -> LutTextureRing.BakeResult {
         await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: self.ring.bake(tier: tier, whiteBalance: strength)) }

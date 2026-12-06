@@ -1,29 +1,27 @@
-import CoreMotion
 import Foundation
 
 @MainActor
 final class StreamMotionMonitor {
-    private let manager = CMMotionManager()
+    private var timer: Timer?
     private var stationarySince: Double?
     private var sampledAt = -Double.infinity
     private var gravityZ = 0.0
     var onMovement: (() -> Void)?
-    var available: Bool { manager.isDeviceMotionAvailable }
+    var available: Bool { MotionTelemetryService.shared.available }
 
     func start() {
-        guard available, !manager.isDeviceMotionActive else { return }
-        manager.deviceMotionUpdateInterval = 0.05
-        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-            guard let motion else { return }
-            let r = motion.rotationRate
-            let speed = sqrt(r.x * r.x + r.y * r.y + r.z * r.z)
-            let z = motion.gravity.z
-            let now = ProcessInfo.processInfo.systemUptime
-            Task { @MainActor in self?.sample(speed: speed, gravityZ: z, now: now) }
+        guard available, timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 1 / 25, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self,
+                      let value = MotionTelemetryService.shared.snapshot(at: ProcessInfo.processInfo.systemUptime),
+                      value.uptime > self.sampledAt else { return }
+                self.sample(speed: value.rotationMagnitude, gravityZ: value.gravityZ, now: value.uptime)
+            }
         }
     }
     func stop() {
-        manager.stopDeviceMotionUpdates()
+        timer?.invalidate(); timer = nil
         stationarySince = nil; sampledAt = -Double.infinity
     }
     private func sample(speed: Double, gravityZ: Double, now: Double) {

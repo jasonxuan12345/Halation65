@@ -76,7 +76,7 @@ final class OpticalModulator {
             chromaPhaseOffset: chromaOffset,
             grainPhaseOffset: nextGrainPhase(),
             desharpStrength: params.desharpStrength,
-            focalLengthNormScale: focalLengthNormScale,
+            focalLengthNormScale: focalLengthNormScale.isFinite ? min(1.10, max(0.92, focalLengthNormScale)) : 1,
             invLtmStrength: params.invLtmStrength,
             noiseFloorY: tier == .b ? 0.08 : 0.06,
             halationStrength: params.halationStrength,

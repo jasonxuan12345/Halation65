@@ -15,7 +15,7 @@ private struct M0Batch2View: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("M3 · Step 5 长录与交付验证").font(.title2.bold())
+                Text("M4 · Build A 相机控制集中验证").font(.title2.bold())
                     .id("monitorTop")
                 Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
                     .font(.caption)
@@ -40,7 +40,41 @@ private struct M0Batch2View: View {
                 }
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
+                if model.exposureNDRecommended {
+                    Text("建议加装外置 ND").font(.footnote).foregroundStyle(.orange)
+                }
                 Text(model.audioCaptureMode).font(.caption.bold())
+                Group {
+                    TextField("场景标签（window / night / neon / warm / sunset_ND）", text: $model.m4Scenario)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: model.m4Scenario) { _, value in model.camera.m4Telemetry.update(["scenario": value]) }
+                    Text(model.m4OpticalStatus).font(.caption2.monospaced())
+                    Picker("电网频率", selection: $model.m4MainsHz) {
+                        Text("50 Hz").tag(50); Text("60 Hz").tag(60)
+                    }.pickerStyle(.segmented).onChange(of: model.m4MainsHz) { _, _ in model.setM4Mains() }
+                    Toggle("30fps / 50Hz 专业快门 1/100", isOn: $model.m4Professional50Hz)
+                        .onChange(of: model.m4Professional50Hz) { _, _ in model.setM4Mains() }
+                    Text("曝光偏移 \(model.m4ExposureBias, specifier: "%.2f") EV").font(.caption)
+                    Slider(value: $model.m4ExposureBias, in: -2...2, step: 1.0/3)
+                        .disabled(model.m4Recording)
+                        .onChange(of: model.m4ExposureBias) { _, value in model.camera.exposureAE.setUserExposureBiasEV(value) }
+                    Text("本物理镜头近焦倍率 \(model.m4NearScale, specifier: "%.4f")；默认1表示未标定").font(.caption)
+                    Slider(value: Binding(get: { model.m4NearScale }, set: { model.setM4NearScale($0) }), in: 0.92...1.10)
+                        .disabled(model.m4Recording)
+                    HStack {
+                        Button("近端对焦") { Task { await model.setM4Focus(0) } }
+                        Button("远端对焦") { Task { await model.setM4Focus(1) } }
+                        Button("恢复AF") { Task { await model.setM4Focus(nil) } }
+                    }.disabled(model.m4Recording || !model.ready)
+                    Button("加载合成对照双 LUT（可选）") { Task { await model.loadM4TestLUTs() } }
+                        .disabled(model.isRunningAction || !model.ready)
+                    Button(model.m4Recording ? "停止 M4 验证录像并导出 CSV" : "开始 M4 验证录像（竖屏）") {
+                        Task { if model.m4Recording { await model.stopM4Recording() } else { await model.startM4Recording() } }
+                    }.buttonStyle(.borderedProminent).disabled(model.m4Busy || !model.ready)
+                    Button("导出当前 M4 CSV") { Task { await model.exportM4CSV() } }
+                    Text(model.m4Status).font(.footnote)
+                    Text("M0Reports/\(model.m4ExportName)").font(.caption2).textSelection(.enabled)
+                }
                 Group {
                     Button("Step5：当前方向双档样片（各6秒）") { Task { await model.runM3Step5(test: "orientation") } }
                     Button("Step5：4K60 20分钟 VFR 有声长录") { Task { await model.runM3Step5(test: "long") } }
@@ -192,8 +226,22 @@ private struct M0Batch2View: View {
                         Text("LUT 高频滑块 · 白平衡 \(model.strength, specifier: "%.2f")")
                             .font(.caption)
                         Slider(value: $model.strength, in: -1...1)
-                            .disabled(model.isRunningAction || !model.ready)
+                            .disabled(!model.colorControlsAvailable)
                             .onChange(of: model.strength) { _, _ in Task { await model.updateStrength() } }
+                        Toggle("保留环境暖光", isOn: $model.preserveAmbientWarmth)
+                            .onChange(of: model.preserveAmbientWarmth) { _, _ in model.updateM4ColorControls() }
+                        Picker("外置 ND 补偿", selection: $model.ndCompensationStops) {
+                            ForEach(CameraColorControls.ndStops, id: \.self) { Text("\($0) EV").tag($0) }
+                        }.onChange(of: model.ndCompensationStops) { _, _ in model.updateM4ColorControls() }
+                        Text("Base LUT 强度 \(model.baseLutOpacity, specifier: "%.2f")").font(.caption)
+                        Slider(value: $model.baseLutOpacity, in: 0...1)
+                            .onChange(of: model.baseLutOpacity) { _, _ in model.updateM4ColorControls() }
+                        Text("Look LUT 强度 \(model.lookLutOpacity, specifier: "%.2f")").font(.caption)
+                        Slider(value: $model.lookLutOpacity, in: 0...1)
+                            .onChange(of: model.lookLutOpacity) { _, _ in model.updateM4ColorControls() }
+                        Text("白平衡 G–M \(model.whiteBalanceGM, specifier: "%.2f")").font(.caption)
+                        Slider(value: $model.whiteBalanceGM, in: -1...1)
+                            .onChange(of: model.whiteBalanceGM) { _, _ in model.updateM4ColorControls() }
 
                         Button(model.sweeping ? "60Hz LUT 自动扫频运行中…" : "10s / 60Hz LUT 热切压测 (复测 -O3 Bake)") {
                             Task { await model.sweep() }

@@ -91,10 +91,13 @@ extension M0Batch1Model {
         let previousIdle = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = true
         step6Running = true; step6CancelRequested = false; autoSleep = false; motion.stop()
+        camera.colorController.setAutomaticSuspended(true)
         step6Report = M2Step6Report(gitCommit:gitCommit)
         defer {
             UIApplication.shared.isIdleTimerDisabled = previousIdle
             step6Running = false; busy = false; benchmarking = false; batch3Busy = false
+            camera.colorController.setAutomaticSuspended(false)
+            updateM4ColorControls()
         }
         do {
             // Replace a previous run immediately, including if this process is

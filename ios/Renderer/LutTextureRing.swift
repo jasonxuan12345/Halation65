@@ -57,7 +57,8 @@ final class LutTextureRing {
     func loadCubes(base: Data, look: Data) -> Int { bridge.loadCubes(base: base, look: look) }
     func clearCubes() { bridge.clearCubes() }
 
-    func bake(tier: CaptureTier, recipe: H65ColorRecipe) -> BakeResult {
+    func bake(tier: CaptureTier, recipe: H65ColorRecipe,
+              publication: ((() -> Void) -> Bool)? = nil) -> BakeResult {
         let slot = bridge.reserveWriteSlot()
         guard slot >= 0 else {
             return BakeResult(milliseconds: 0, published: false, contended: true, status: 0)
@@ -78,7 +79,12 @@ final class LutTextureRing {
         slots[slot].generation = sequence
         slots[slot].tier = tier
         slots[slot].checksum = bridge.checksum(forSlot: slot)
-        bridge.publishSlot(slot)
+        if let publication {
+            guard publication({ self.bridge.publishSlot(slot) }) else {
+                bridge.cancelWrite()
+                return BakeResult(milliseconds: milliseconds, published: false, contended: false, status: 0)
+            }
+        } else { bridge.publishSlot(slot) }
         return BakeResult(milliseconds: milliseconds, published: true, contended: false, status: 0)
     }
 

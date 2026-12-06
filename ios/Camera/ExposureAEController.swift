@@ -1,0 +1,301 @@
+import Foundation
+
+enum AEInputMode: Int, Sendable, CaseIterable {
+    case hlg = 0, bt1886 = 1, appleLog = 2
+
+    func linearize(_ p: Double) -> Double {
+        switch self {
+        case .appleLog:
+            let r0 = -0.05641088, c = 47.28711236
+            let pt = c * pow(0.01 - r0, 2)
+            if p <= 0 { return r0 }
+            if p < pt { return r0 + sqrt(p / c) }
+            return exp2((p - 0.69336945) / 0.08550479) - 0.00964052
+        case .hlg:
+            let a = 0.17883277, b = 0.28466892, c = 0.55991073
+            return p <= 0.5 ? p * p / 3 : (exp((p - c) / a) + b) / 12
+        case .bt1886: return pow(max(0, p), 2.4)
+        }
+    }
+    var highlightTarget: Double {
+        self == .appleLog ? 0.18 * exp2(3.5) : 1
+    }
+}
+
+struct AELinearPercentiles: Sendable {
+    let p50: Double, p95: Double, p99: Double
+}
+
+struct AEMeter {
+    let mode: AEInputMode
+    let binToLinearLUT: [Double]
+    init(mode: AEInputMode) {
+        self.mode = mode
+        binToLinearLUT = (0..<256).map { mode.linearize(Double($0) / 255) }
+    }
+    func percentiles(_ counts: [UInt32]) -> AELinearPercentiles? {
+        guard counts.count == 256 else { return nil }
+        let total = counts.reduce(UInt64(0)) { $0 + UInt64($1) }
+        guard total > 0 else { return nil }
+        let ranks = [0.50, 0.95, 0.99].map { max(1, UInt64(ceil(Double(total) * $0))) }
+        var cumulative: UInt64 = 0, next = 0
+        var result = [Double](repeating: 0, count: 3)
+        for i in 0..<256 {
+            cumulative += UInt64(counts[i])
+            while next < 3 && cumulative >= ranks[next] {
+                result[next] = binToLinearLUT[i]; next += 1
+            }
+            if next == 3 { break }
+        }
+        return AELinearPercentiles(p50: result[0], p95: result[1], p99: result[2])
+    }
+    static func error(_ l: AELinearPercentiles, target: Double) -> Double {
+        let p50 = max(l.p50, 1e-4), p95 = max(l.p95, 1e-4), p99 = max(l.p99, 1e-4)
+        let ev99 = log2(target / p99), ev95 = log2(target / p95)
+        let floor = log2(0.045 / p50)
+        let x = min(1, max(0, (log2(p99 / p95) - 1.5) / 1.5))
+        let w = x * x * (3 - 2 * x)
+        return ev99 + (max(ev99, min(ev95, floor)) - ev99) * w
+    }
+    static func step(_ error: Double) -> Double {
+        error.isFinite && abs(error) >= 0.08 ? min(0.25, max(-0.25, error)) : 0
+    }
+}
+
+enum AEMainsFrequency: Sendable { case hz50, hz60 }
+struct AEExposure: Sendable { let seconds: Double, iso: Double }
+struct AEHardwareLimits: Sendable {
+    let minISO: Double, maxISO: Double, minSeconds: Double, maxSeconds: Double
+}
+enum AEShutterPolicy {
+    static func defaultSeconds(fps: Int, mains: AEMainsFrequency, professional50Hz: Bool = false) -> Double {
+        if mains == .hz50 { return fps == 60 || (fps == 30 && professional50Hz) ? 1 / 100 : 1 / 50 }
+        return 1 / (2 * Double(fps))
+    }
+    static func flickerLimit(_ mains: AEMainsFrequency) -> Double { mains == .hz50 ? 1 / 100 : 1 / 120 }
+    static func motionAdjustedSeconds(_ seconds: Double, rotationMagnitude: Double) -> Double {
+        seconds / (rotationMagnitude > 0.6 ? min(2, rotationMagnitude / 0.6) : 1)
+    }
+    static func target(current: AEExposure, step: Double, limits: AEHardwareLimits,
+                       preferredSeconds: Double, mains: AEMainsFrequency) -> AEExposure {
+        let ceiling = min(limits.maxSeconds, max(limits.minSeconds, preferredSeconds))
+        let product = current.seconds * current.iso * exp2(step)
+        var seconds = ceiling
+        if product < limits.minISO * ceiling {
+            // At the ISO floor first use the last useful anti-flicker shutter.
+            // Below it, vary continuously; there is deliberately no 1/200 rung.
+            seconds = min(ceiling, max(limits.minSeconds, flickerLimit(mains)))
+        }
+        let iso = min(limits.maxISO, max(limits.minISO, product / seconds))
+        seconds = min(ceiling, max(limits.minSeconds, product / iso))
+        return AEExposure(seconds: seconds, iso: iso)
+    }
+}
+
+struct AENDRecommendationGate {
+    private var shortSince: Double?
+    private var lastSample: Double?
+    mutating func update(shortAtMinISO: Bool, now: Double) -> Bool {
+        // A long gap in metering cannot prove continuous bright illumination.
+        if let lastSample, now - lastSample > 0.5 { shortSince = nil }
+        lastSample = now
+        if shortAtMinISO { if shortSince == nil { shortSince = now } } else { shortSince = nil }
+        return shortSince.map { now - $0 >= 1.5 } ?? false
+    }
+}
+
+// The gate starts at submission, including a missing completion callback. Its
+// serial token rejects late callbacks after timeout or a subsequent request.
+struct AESyncGate {
+    private(set) var timeoutCount = 0
+    private(set) var preSyncDrops = 0
+    private(set) var serial: UInt64 = 0
+    private var submittedAt: Double?
+    private var syncPTS: Double?
+    mutating func begin(at now: Double) -> UInt64 {
+        serial &+= 1; submittedAt = now; syncPTS = nil; return serial
+    }
+    mutating func complete(serial: UInt64, syncPTS: Double?) {
+        guard serial == self.serial, submittedAt != nil else { return }
+        self.syncPTS = syncPTS.flatMap { $0.isFinite ? $0 : nil }
+        // Invalid CMTime is a safe release, rather than a NaN comparison.
+        if self.syncPTS == nil { submittedAt = nil }
+    }
+    mutating func admits(pts: Double, now: Double) -> Bool {
+        guard pts.isFinite, now.isFinite else { return false }
+        guard let submittedAt else { return true }
+        let timedOut = now - submittedAt >= 0.300
+        if timedOut || syncPTS.map({ pts >= $0 }) == true {
+            if timedOut { timeoutCount += 1 }
+            self.submittedAt = nil; syncPTS = nil; return true
+        }
+        preSyncDrops += 1; return false
+    }
+}
+
+#if os(iOS)
+import AVFoundation
+import os
+
+// Only this queue runs AE math. The hardware sink ALWAYS hops to sessionQueue.
+final class ExposureAEController: @unchecked Sendable {
+    weak var telemetry: M4TelemetryRecorder?
+    struct Context: Sendable { let epoch: UInt64; let mode: AEInputMode }
+    private struct Admission {
+        var epoch: UInt64 = 0
+        var mode: AEInputMode = .bt1886
+        var active = false, recording = false, waking = false
+        var settled = false
+        var recordingToken: UInt64?
+        var committedExposure: AEExposure?
+        var context: Context? { active && !recording && !waking ? Context(epoch: epoch, mode: mode) : nil }
+    }
+    private let controlEpoch = OSAllocatedUnfairLock(initialState: Admission())
+    let controlQueue = DispatchQueue(label: "com.halation65.camera.control", qos: .userInitiated)
+    private var meter = AEMeter(mode: .bt1886)
+    private var limits: AEHardwareLimits?
+    private var current = AEExposure(seconds: 1 / 60, iso: 100)
+    private var fps = 30
+    private var gate = AESyncGate()
+    private var initialSerial: UInt64?
+    private var lastPTS = -Double.infinity
+    private var ndGate = AENDRecommendationGate()
+    private var ndRecommended = false
+    private var filteredShutter = 1.0 / 60
+    private var lastMeterTime: Double?
+    // These closures are installed once before capture.
+    var apply: ((AEExposure, Context, @escaping (Bool, CMTime) -> Void) -> Void)?
+    var onNDRecommendation: ((Bool) -> Void)?
+    var onRecordingChanged: ((Bool) -> Void)?
+    private var bias = 0.0
+    private var mains: AEMainsFrequency = .hz50
+    private var professional50Hz = false
+
+    var frameContext: Context? { controlEpoch.withLock { $0.context } }
+    var recordingToken: UInt64? { controlEpoch.withLock { $0.recordingToken } }
+    var currentControlEpoch: UInt64 { controlEpoch.withLock { $0.epoch } }
+    var lastCommittedExposure: AEExposure? { controlEpoch.withLock { $0.committedExposure } }
+    func clearCommittedExposure() { controlEpoch.withLock { $0.committedExposure = nil } }
+    func publishAutomaticColor(action: () -> Void) -> Bool {
+        controlEpoch.withLock {
+            guard !$0.recording, $0.active, !$0.waking else { return false }
+            action(); return true
+        }
+    }
+    // Claim before issuing the setter on sessionQueue. A record trigger either
+    // invalidates this claim or includes it in the last committed target; no
+    // hardware call or queue barrier is executed while holding the epoch lock.
+    func claimHardwareTarget(_ target: AEExposure, context: Context) -> Bool {
+        controlEpoch.withLock {
+            guard $0.context?.epoch == context.epoch, $0.mode == context.mode else { return false }
+            $0.committedExposure = target; return true
+        }
+    }
+    var isAdjustingExposure: Bool { controlEpoch.withLock { $0.context != nil && !$0.settled } }
+    func accepts(_ context: Context) -> Bool {
+        controlEpoch.withLock { $0.context?.epoch == context.epoch && $0.mode == context.mode }
+    }
+    func setActive(_ active: Bool, waking: Bool = false) {
+        controlEpoch.withLock { $0.epoch &+= 1; $0.active = active; $0.waking = waking; $0.settled = false }
+        controlQueue.async { self.resetFeedback() }
+    }
+    @discardableResult
+    func setRecording(_ recording: Bool) -> UInt64 {
+        let transition = controlEpoch.withLock { state -> (Bool, UInt64) in
+            if state.recording == recording { return (false, state.recordingToken ?? state.epoch) }
+            state.epoch &+= 1; state.recording = recording; state.settled = false
+            state.recordingToken = recording ? state.epoch : nil
+            return (true, state.epoch)
+        }
+        if transition.0 {
+            onRecordingChanged?(recording)
+            controlQueue.async { self.resetFeedback() }
+            MotionTelemetryService.shared.setRecording(recording)
+        }
+        return transition.1
+    }
+    @discardableResult
+    func configure(mode: AEInputMode, fps: Int, limits: AEHardwareLimits, initial: AEExposure,
+                   waitForInitialSync: Bool = false) -> Context {
+        let context = controlEpoch.withLock {
+            $0.epoch &+= 1; $0.mode = mode; $0.settled = false
+            $0.committedExposure = initial
+            return Context(epoch: $0.epoch, mode: mode)
+        }
+        controlQueue.async {
+            self.meter = AEMeter(mode: mode); self.fps = fps
+            self.limits = limits; self.current = initial
+            self.filteredShutter = AEShutterPolicy.defaultSeconds(fps: fps, mains: self.mains)
+            self.resetFeedback()
+            if waitForInitialSync { self.initialSerial = self.gate.begin(at: ProcessInfo.processInfo.systemUptime) }
+        }
+        return context
+    }
+    func initialExposureDidApply(_ sync: CMTime, context: Context) {
+        controlQueue.async {
+            guard self.accepts(context), let serial = self.initialSerial else { return }
+            self.gate.complete(serial: serial, syncPTS: sync.isNumeric ? sync.seconds : nil)
+            self.telemetry?.update(["syncPTS": sync.isNumeric ? String(sync.seconds) : ""])
+        }
+    }
+    func setUserExposureBiasEV(_ value: Double) {
+        controlQueue.async { self.bias = value.isFinite ? min(2, max(-2, value)) : 0 }
+    }
+    func setMainsFrequency(_ frequency: AEMainsFrequency, professional50Hz: Bool = false) {
+        controlQueue.async { self.mains = frequency; self.professional50Hz = professional50Hz }
+    }
+    private func resetFeedback() {
+        gate = AESyncGate(); lastPTS = -.infinity; lastMeterTime = nil; ndGate = AENDRecommendationGate()
+        initialSerial = nil
+        if ndRecommended { ndRecommended = false; onNDRecommendation?(false) }
+    }
+    func submit(counts: [UInt32], pts: CMTime, context: Context) {
+        controlQueue.async {
+            guard self.accepts(context), let limits = self.limits, pts.isNumeric,
+                  pts.seconds > self.lastPTS else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            let admitted = self.gate.admits(pts: pts.seconds, now: now)
+            self.telemetry?.update(["aeSyncTimeouts": String(self.gate.timeoutCount), "aePreSyncDrops": String(self.gate.preSyncDrops)])
+            guard admitted, let l = self.meter.percentiles(counts) else { return }
+            self.lastPTS = pts.seconds
+            let error = AEMeter.error(l, target: self.meter.mode.highlightTarget * exp2(self.bias))
+            let step = AEMeter.step(error)
+            let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
+            self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),
+                "meterEpoch": String(context.epoch), "Y_p50": String(encoded.values[0]), "Y_p95": String(encoded.values[1]),
+                "Y_p99": String(encoded.values[2]), "L_p50": String(l.p50), "L_p95": String(l.p95), "L_p99": String(l.p99),
+                "deltaEV": String(error), "stepEV": String(step), "userExposureBiasEV": String(self.bias)])
+            let motion = MotionTelemetryService.shared.snapshot(at: now)?.rotationMagnitude ?? 0
+            let preferred = AEShutterPolicy.motionAdjustedSeconds(
+                AEShutterPolicy.defaultSeconds(fps: self.fps, mains: self.mains,
+                    professional50Hz: self.professional50Hz), rotationMagnitude: motion)
+            let dt = max(0, now - (self.lastMeterTime ?? now))
+            self.filteredShutter += (preferred - self.filteredShutter) * (1 - exp(-dt / 0.25))
+            self.lastMeterTime = now
+            let target = AEShutterPolicy.target(current: self.current, step: step, limits: limits,
+                preferredSeconds: self.filteredShutter, mains: self.mains)
+            let shutterUnchanged = abs(log2(target.seconds / self.current.seconds)) <= 0.01
+            let isoUnchanged = abs(log2(target.iso / self.current.iso)) <= 0.01
+            self.controlEpoch.withLock {
+                if $0.epoch == context.epoch { $0.settled = shutterUnchanged && isoUnchanged }
+            }
+            let short = target.iso <= limits.minISO * 1.001 && target.seconds < AEShutterPolicy.flickerLimit(self.mains) - 1e-7
+            let nd = self.ndGate.update(shortAtMinISO: short, now: now)
+            if nd != self.ndRecommended { self.ndRecommended = nd; self.onNDRecommendation?(nd) }
+            guard !shutterUnchanged || !isoUnchanged else { return }
+            guard let apply = self.apply else { return }
+            let serial = self.gate.begin(at: now)
+            let previous = self.current
+            apply(target, context) { accepted, sync in
+                self.controlQueue.async {
+                    guard self.accepts(context), self.gate.serial == serial else { return }
+                    if !accepted { self.current = previous }
+                    self.gate.complete(serial: serial, syncPTS: sync.isNumeric ? sync.seconds : nil)
+                    self.telemetry?.update(["syncPTS": sync.isNumeric ? String(sync.seconds) : ""])
+                }
+            }
+            self.current = target
+        }
+    }
+}
+#endif

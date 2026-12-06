@@ -1,4 +1,8 @@
 import Foundation
+#if os(iOS)
+import Metal
+import CoreMedia
+#endif
 
 enum DisplaySurfaceMode: String, Codable, CaseIterable {
     case sdr, extendedLinear
@@ -40,6 +44,18 @@ struct DisplayPowerState {
 // a preview permit or clear forceNextIDR. The actual GPU/VT lease handoff is
 // M3VideoRenderHandoff, called by M0ProbeRenderer's command completion handler.
 final class MetalRenderer: @unchecked Sendable {
+#if os(iOS)
+    // Invoke inside addCompletedHandler, before releasing the GPU frame slot.
+    // No MTLBuffer, pointer or ring index is dispatched to controlQueue.
+    func copyHistogram(_ buffer: MTLBuffer, pts: CMTime,
+                       context: ExposureAEController.Context?, controller: ExposureAEController?) -> [UInt32] {
+        precondition(buffer.length >= 1024)
+        let ptr = buffer.contents().bindMemory(to: UInt32.self, capacity: 256)
+        let counts = Array(UnsafeBufferPointer(start: ptr, count: 256))
+        if let context { controller?.submit(counts: counts, pts: pts, context: context) }
+        return counts
+    }
+#endif
     private let inFlightSemaphore = DispatchSemaphore(value: 3)
     // Access on the renderer's serial encoding/completion queue only.
     var wakeGate = WakePresentationGate()

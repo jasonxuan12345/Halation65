@@ -17,6 +17,22 @@ final class M0Batch1Model: ObservableObject {
     @Published var monitorRotation: UInt32 = 1
     @Published var opticalParams = OpticalControlParams.defaults(for: .s)
     @Published var strength: Float = 0
+    @Published var m4Recording = false
+    @Published var m4Busy = false
+    @Published var m4Status = "Build A：先验证预览 AE / 暖光门控，再录制核对锁参。"
+    @Published var m4ExportName = ""
+    @Published var m4OpticalStatus = "等待镜头读数"
+    @Published var m4Scenario = "window"
+    @Published var m4NearScale: Float = 1
+    @Published var m4MainsHz = 50
+    @Published var m4Professional50Hz = false
+    @Published var m4ExposureBias = 0.0
+    var m4WasIdleDisabled = false
+    @Published var ndCompensationStops = 0
+    @Published var preserveAmbientWarmth = false
+    @Published var baseLutOpacity: Float = 1
+    @Published var lookLutOpacity: Float = 1
+    @Published var whiteBalanceGM: Float = 0
     @Published var busy = false
     @Published var sweeping = false
     @Published var benchmarking = false
@@ -73,7 +89,8 @@ final class M0Batch1Model: ObservableObject {
                                                        forceTierBMock: forceTierBMock) }
     }
     var controlsMatchCapture: Bool { selection == candidate && ready }
-    var isRunningAction: Bool { busy || sweeping || benchmarking || batch3Busy || recordingActive || sleepStage != "awake" }
+    var colorControlsAvailable: Bool { ready && !busy && !sweeping && !benchmarking && !batch3Busy && !step6Running && sleepStage == "awake" }
+    var isRunningAction: Bool { busy || sweeping || benchmarking || batch3Busy || recordingActive || m4Recording || m4Busy || sleepStage != "awake" }
 
     @Published var batch3Busy = false
     @Published var recordingActive = false
@@ -96,6 +113,7 @@ final class M0Batch1Model: ObservableObject {
     }
     @Published var wakeMaskOpacity = 0.0
     let motion = StreamMotionMonitor()
+    @Published var exposureNDRecommended = false
     var lastActivityUptime = ProcessInfo.processInfo.systemUptime
     var touchActive = false
     var sleepRestoreMode: PipelineWorkMode?
@@ -135,8 +153,21 @@ final class M0Batch1Model: ObservableObject {
         do {
             let renderer = try M0ProbeRenderer()
             self.renderer = renderer
+            renderer.exposureAE = camera.exposureAE
+            renderer.opticalSync = camera.opticalSync
+            renderer.m4Telemetry = camera.m4Telemetry
+            camera.m4Telemetry.update(["scenario": m4Scenario])
+            camera.exposureAE.onNDRecommendation = { [weak self] needed in
+                Task { @MainActor in self?.exposureNDRecommended = needed }
+            }
             if let recovery = m3RecordingRecovery { m3Recorder = VideoRecorderCoordinator(camera: camera, renderer: renderer, recovery: recovery) }
-            worker = M0LutStressRunner(ring: renderer.ring)
+            let producer = M0LutStressRunner(ring: renderer.ring)
+            worker = producer
+            let controller = camera.colorController
+            controller.onBakeRequest = { [weak producer, weak controller] request in
+                guard let controller else { return }
+                producer?.bakeM4(request, controller: controller)
+            }
             camera.onFrame = { [weak renderer] in renderer?.receive($0) }
             camera.onDrop = { [weak renderer] in renderer?.dropped($0) }
             camera.onAudio = { [weak renderer] in renderer?.receiveAudio($0) }
@@ -217,6 +248,7 @@ final class M0Batch1Model: ObservableObject {
         await renderer.setSleeping(false)
         selection = next
         ready = true
+        updateM4ColorControls()
         status = "正在采集：\(next.tier.rawValue) · 4K\(next.fps) · \(workMode.label)"
     }
 
@@ -235,14 +267,21 @@ final class M0Batch1Model: ObservableObject {
     }
 
     func updateStrength() async {
-        guard ready, !isRunningAction, let selection, let worker else { return }
-        let result = await worker.bake(tier: selection.tier, strength: strength)
-        if result.status != 0 { status = "LUT 烘焙失败：\(result.status)" }
+        guard ready, !sweeping, !benchmarking else { return }
+        updateM4ColorControls()
+    }
+    func updateM4ColorControls() {
+        var controls = CameraColorControls()
+        controls.ndCompensationStops = ndCompensationStops; controls.preserveAmbientWarmth = preserveAmbientWarmth
+        controls.baseOpacity = baseLutOpacity; controls.lookOpacity = lookLutOpacity
+        controls.whiteBalanceAB = strength; controls.whiteBalanceGM = whiteBalanceGM
+        camera.colorController.setControls(controls)
     }
 
     func sweep() async {
         guard ready, !isRunningAction, let selection, let worker, let renderer else { return }
         sweeping = true
+        camera.colorController.setAutomaticSuspended(true)
         status = "正在运行 10 秒 / 60Hz LUT 自动扫频（窗口精确计时）…"
         await renderer.beginWindow()
         var result = await worker.sweep(tier: selection.tier)
@@ -253,6 +292,7 @@ final class M0Batch1Model: ObservableObject {
         stressRuns.append(result)
         lastStress = result
         sweeping = false
+        camera.colorController.setAutomaticSuspended(false)
         status = "压测完成：\(result.published) 次发布 · Bake P50 \(String(format: "%.3f", result.bakeMS.p50)) / P95 \(String(format: "%.3f", result.bakeMS.p95)) ms · 窗长 \(String(format: "%.2f", window.captureWindowSeconds))s"
         await updateStrength()
     }
@@ -299,6 +339,7 @@ final class M0Batch1Model: ObservableObject {
     }
 
     func refreshTelemetry() async {
+        await pollM4Recording()
         thermalState = thermalStateString(ProcessInfo.processInfo.thermalState)
         if let renderer { telemetry = await renderer.snapshot() }
     }

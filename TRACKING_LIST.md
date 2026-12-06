@@ -14,7 +14,7 @@
 | **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 收口待真机复验 | **Step 1~5 研发与红蓝对抗收口完成（精度/接缝/零分配/Debug 10/10 / ASan 9/9 全绿；Release AVX2+LTO 8/10 正确性全过，两项耗时用例受笔记本当前 2.50GHz/34%负载尾部抖动影响，`dual LUT 100%` 0.931ms 过线，`dual LUT 70%` P50=1.098ms/mean=1.326ms 待静置或 ARM64 真机复验）** |
 | **M2** | GPU 空间三频段渲染管线与零旋转录制 | 阶段 B (渲染/系统) | 开发与真机验证已有记录 | Step1–6开发/CI及功能验证见下文；性能、呈现节奏与Trace/SLC等正式门禁保留跟踪，本轮不改写其验收来源。 |
 | **M3** | iOS本机预热编码、Pure Cinema与防丢片录制 | 阶段 C (音视频媒体) | 阶段完成 | Step1–5实现/CI收口，按实测＋用户指定验收结项，未实测项保留。见[M3阶段结项记录](doc/M3阶段结项记录.md)。 |
-| **M4** | 高光优先AE、白平衡、防抖与热控 | 阶段 D (相机控制) | 下一阶段，待启动 | 承接M3媒体边界及结项跟踪项；本次仅完成M3收口，尚未实现M4。 |
+| **M4** | 高光优先AE、白平衡、防抖与热控 | 阶段 D (相机控制) | Step1–3代码已实现，Build A集中编译中 | 新增分物理镜头lensPosition查表/低通、固定焦点短路、EIS回读、环形CSV强刷和Build A取景/录制/导出入口。Step1–3静态检查22/22/15项及6个Shader冻结锚点通过；待Apple CI和本轮真机验证。Step4–5尚未实现。 |
 | **M5** | 松下 S9 极简风 120fps UI 与整机联调 | 阶段 E (UI/体验) | 待启动 | - |
 
 ---
@@ -446,3 +446,49 @@ Step4本轮开发、CI及已回传真机验证已收尾（COMPLETE_WITH_FOLLOWUP
 - [x] 功能基线`d6e39d8`/Actions #85三Job全绿、IPA已核验；M4活跃接口/编码满载修复和竖屏双档/首帧修复已有真机结果，剩余Step5场景沿用明确的用户指定验收PASS。
 - [x] 已汇总[M3阶段结项记录](doc/M3阶段结项记录.md)及`tests/m3/m3_closure.json`，与Step5用户验收、受测代码和交付包清单关联。原失败报告、实测数值和指定验收来源全部保留。
 - [ ] 结项保留项：Instruments零隐式转换/额外复制/零泄漏、设备XCTest物理执行、真实跨界裁剪及独立长录相位等没有新增实测；保留原始丢帧/PTS间隔及M2后续项。本状态不等于五项硬门禁全部独立实测通过或V1.0发布验收通过。
+
+## 十五、M4 Step1（2026-12-06）
+
+- [x] 按M4指导书Step1完成代码接入。新增`MotionTelemetryService.swift`作为全App唯一`CMMotionManager`所有者，使用`.xArbitraryZVertical`融合`rotationRate`，取景25Hz、录制4Hz、深睡/后台0Hz；旧`StreamMotionMonitor`改为读取同一值快照，停用旧监测器不再中断AE运动保护。过期样本与旧代次回调丢弃。
+- [x] 新增`ExposureAEController.swift`：Apple Log分段逆变换/HLG逆OETF/BT.1886的256元LUT、UInt64累计的p50/p95/p99、线性高光目标与用户±2EV偏移、夜景单调护栏、0.08EV死区及±0.25EV步进。50Hz默认为24/30fps的1/50s与60fps的1/100s；60Hz为1/48、1/60、1/120；支持30fps/50Hz专业1/100选项。急摇阈值0.6rad/s配合0.25s快门低通；ISO触底连续缩短，持续1.5s提示外置ND。
+- [x] `MetalRenderer`拷贝助手由真实`M0ProbeRenderer.addCompletedHandler`直接调用，完成1024字节值拷贝后才派发AE控制队列；诊断百分位同样使用副本。录制时选择既有无直方图Pass0 PSO，含编码背压回退为预览帧的情况。M1及Pass0/Pass1 Shader均零改动。
+- [x] `CameraSessionManager`唯一session串行队列负责自定义曝光写入与硬件范围二次钳位；首轮显式接管custom模式，避免系统AE竞争。首次与后续提交均记录并转换曝光回调的设备时钟至session时钟；旧PTS丢弃、300ms无回调/不可达sync熔断、迟到回调令牌隔离。录制/切档/停止/深睡使在途AE代次失效，深睡唤醒完成前保留锁参。M3预览准备检查增加自定义AE收敛状态，避免只依赖系统`isAdjustingExposure`过早开录。
+- [x] 本地实际执行：`python tests/ios_m4_step1/verify_contracts.py`的22项静态集成检查、既有Pass0六个Shader冻结锚点、工作流YAML解析及`git diff --check`通过。无M1或Shader源码差异。Swift回归源码覆盖曲线锚点、分段接缝、百分位/溢出、曝光单调/闭环、快门表/连续缩短、硬件钳位、延迟及迟到回调、ND持续时间，已接入既有CI工作流。
+- [ ] Windows本机没有Swift/Xcode及可用WSL工具链，本轮未执行Swift数值回归、iOS编译或真机测试。遵循Day19–21连续编码策略，本轮不推送、不触发Actions、不出IPA；待Step2/3完成后在Build A集中编译/装机，验证窗景、50/60Hz灯光、夜景路灯及红蓝霓虹、急摇、ND提示和同步门控。此处代码完成不等于门禁1真机通过。
+- [x] M1只读审计：`ambient_cct_kelvin`的标量入口为`ApplyDualIlluminantWarmDamp`；另有`lut_baker.cpp`预计算`ctx.t_cct`后传给SIMD暖光衰减分支，属于同一语义模块的两条实现路径，不能称为源码仅出现一次。未发现额外IDT/ODT消费，也未改冻结核心；Step2反解注入时需同时保持标量与SIMD语义一致。
+
+曝光同步依据：[Apple setExposureModeCustom](https://developer.apple.com/documentation/avfoundation/avcapturedevice/setexposuremodecustom(duration:iso:completionhandler:))、[AVCaptureSession.synchronizationClock](https://developer.apple.com/documentation/avfoundation/avcapturesession/synchronizationclock)；运动采样依据：[Core Motion融合采样与独立操作队列](https://developer.apple.com/documentation/coremotion/cmmotionmanager/startdevicemotionupdates(using:to:withhandler:))。
+
+## 十六、M4 Step2（2026-12-06）
+
+- [x] 新增`CameraWhiteBalanceSanitizer.swift`。全部通道先校验有限性，再钳位至`[1,maxWhiteBalanceGain]`；异常回退当前物理镜头的`lastValidGains`，冷启动回退设备5500K/tint=0标定增益。标定也非法时返回不可用并拒绝硬件写入，不制造`(1,1,1)`兜底。色温换算、开录锁参及深睡恢复共用清洗器；换物理镜头重置缓存。
+- [x] 新增`IlluminanceCCTGate.swift`。场景EV100计入0/2/3/4/5/6档ND，CCT的3800→2700K权重与EV的7→8.5权重相乘，输出`d_eff∈[0,0.30]`；“保留环境暖光”直通0。M1反解使用`x=0.5-sin(asin(1-2*d_eff/0.55)/3)`、`CCT_eq=4200-1500*x`，匹配冻结标量/SIMD暖光衰减实现，不改C++。
+- [x] 复用Step1的`controlQueue`计算门控，sessionQueue每250ms读取清洗后的硬件照度/CCT。自动变化需达到0.02或新触达端点，并同时满足250ms间隔；不重复烘焙已发布端点。手动ND/保暖开关/双LUT强度/A–B及G–M白平衡绕过自动限频，直接向原单生产者队列请求烘焙。新增取景测试控件；完整2D盘外观仍属于后续UI阶段。
+- [x] `M0LutStressRunner`把等效色温及整组手动参数注入现有`H65ColorRecipe`；`LutTextureRing`最终发布接受代次校验。自动更新的最终发布与录制`controlEpoch`共享短临界区；烘焙及纹理上传在锁外进行。录中不接受新自动请求，已有自动结果不能发布；手动通道保留。过期请求合并丢弃，三槽争用只对当前请求异步重试，不阻塞主线程。M2显式LUT压测期间暂停自动照度更新，结束恢复当前手动配方。
+- [x] `ExposureAEController.controlEpoch`持有单调代次及最后已提交硬件曝光目标。AE在sessionQueue取得设备锁、钳位后原子认领提交；录制触发立即使未认领的在途结果失效，随后仅由sessionQueue锁定已提交目标及清洗后的WB/焦点。已认领写入和后续开录锁定按同一队列串行；冷启动兜底清洗的硬件值。没有主线程同步等待controlQueue/sessionQueue或持有原子锁调用设备setter。
+- [x] M3生产协调器先拒绝重复开录，再立即取得录制代次；异步硬件锁参成功后才进入编码器准备。成功封包及启动失败共用录制控制释放流程，恢复原WB/AF模式后才发布idle，避免上一段的迟到解锁影响下一段。原七步防死锁收尾和异步Photos流程保留；stopToIdle统计包含本次控制释放时间。旧M0/M3探针也在启动/录制功耗状态中复用同一硬件锁参入口。
+- [x] 本轮已运行：Step2静态集成22项、Step1回归静态集成22项、Pass0冻结锚点6项、工作流YAML解析、`git diff --check`通过。`core/color/`及Pass0/Pass1 Shader无源码差异。新增`tests/ios_m4_step2/main.swift`覆盖WB缓存/标定/非法值、EV100/ND补偿、门控边界/单调性、M1闭式反解、自动限频及真实控制器的录中/过期请求发布拒绝和手动直通，已加入Apple ARM64 CI入口。
+- [ ] 本轮仍无Swift/Xcode编译或真机结果；额外尝试安装本地Swift语法解析器因网络限制失败，不计作语法验证通过。遵循“两包集中验证”策略，不推送、不触发Actions、不出IPA。Swift回归、iOS构建、暖灯/夕阳含ND对照、开录锁参零漂移与UI延迟需在Step3完成后的Build A集中验证；门禁2未标为真机通过。
+
+WB范围及设备锁依据：[Apple setWhiteBalanceModeLocked](https://developer.apple.com/documentation/avfoundation/avcapturedevice/setwhitebalancemodelocked(with:completionhandler:))。无效标定拒绝写入及闭式反解是本项目的防御与适配策略。
+
+## 十七、M4 Step3 / Build A（2026-12-06）
+
+- [x] 新增`StabilizationOpticalSync.swift`，实时链路从相机帧读取`lensPosition`，按物理`uniqueID`独立保存查表，倍率范围0.92–1.10，最远端归一到1.0，tau=0.25s低通；切镜头重置，固定焦点镜头完全短路至1.0。Renderer不再读取内参矩阵；相机不再强制开启内参投递。会话提交并启动后回读实际防抖模式；Pass1 Pre-LUT暗角中心仍为`uvNorm-0.5`，Shader零改写。
+- [x] 处理指导书的一处硬件描述差异：Apple明确`lensPosition=1`是最远对焦端，不保证无穷远，也不代表跨设备统一焦距。因此未标定镜头以`uncalibrated_identity`中性表启动，提供本物理镜头近焦倍率和近端/远端/恢复AF操作，用户调整后以`user_calibration`保存。没有编造手机实测曲线；真机标定仍待本包。
+- [x] 新增`M4TelemetryRecorder.swift`，4Hz硬件采样、256条有界环形缓冲、5秒定时刷盘、critical及willResignActive强刷（后台任务保护）、明确丢行计数、部分写失败回滚及保留待刷数据。CSV保留原始Y百分位及线性L、误差/步进、硬件ISO/快门/WB、EV100/CCT/实际已发布d_eff、镜头倍率/EIS、去偏运动幅值、热态、代次与sync门控计数。硬件按键延迟未实现，`buttonLatencyMs`留空；屏幕启录延迟另列，不能冒充硬件测量。
+- [x] 原始CSV在`Documents/M4Telemetry/`，点“导出当前M4 CSV”或停止验证录像生成独立快照至`Documents/M0Reports/m4_buildA_export_*.csv`。每次启动文件UUID隔离，CSV携带Git提交；用户场景文字按标准CSV转义。M3生产录制协调器负责本次验证片封包/可选相册导入，不另外创建录制路径。
+- [x] Build A界面新增场景标签、50/60Hz及专业快门、曝光偏移、近焦光学倍率、对焦端点、可选合成对照双LUT、竖屏录像及CSV导出。沿用预览准备屏障，AE/AWB未稳定则超时拒绝启录；本入口固定竖屏，正式拍摄保持竖屏。自动录像终止会恢复界面并导出CSV。
+- [x] 本地已运行Step1/2/3静态集成22/22/15项、Pass0冻结锚点6项与diff空白检查；新增Swift测试覆盖查表、0.25s滤波、定焦短路、环形回绕/丢行、CSV转义、真实文件追加和强刷。已加入现有Apple ARM64工作流。M1及Shader无源码差异。
+- [ ] 本轮用户已明确授权提交并触发GitHub Actions、交付Build A安装包。构建及包清单将在成功后补记，不将静态检查写成编译或真机PASS；Step1–3正式真机场景、实测镜头曲线、红蓝霓虹单通道高光余量仍需用户回传。
+
+### Build A真机操作
+
+1. 用Sideloadly安装本轮IPA并允许相机/运动权限；麦克风/相册按需授权。应用标题为“M4 · Build A相机控制集中验证”，核对界面Git提交与本轮包一致。选择物理镜头、底片档、24/30/60fps并应用；保持竖屏。
+2. 在预览分别标记`window`、`night`、`neon`、`warm`、`sunset_ND`等场景，每段保持10–20秒；窗景观察高光收敛，夜间路灯/红蓝霓虹观察是否拉风箱及单色高光剪切。分别核对50Hz/60Hz与24/30/60fps快门，急摇时观察拖影保护；强光ISO触底时检查连续缩短及ND提示。电网频率按实际灯光选择，不把切换设置等同于已验证两种电网。
+3. 点“加载合成对照双LUT（可选）”可放大暖光差异。对比室内暖灯与户外夕阳、ND补偿0和实际ND档数、“保留环境暖光”开关及两轴WB/双LUT强度；确认手动跟手、自动不频繁重烘焙。
+4. 分别切AF镜头与固定焦点镜头。AF镜头切近端/远端或恢复AF观察CSV的lensPosition；近焦倍率可先调到1.04检查0.25秒低通和独立保存，再根据实际光学效果标定；这一步输入是用户测试值，不是出厂实测。定焦镜头始终scale=1。EIS实际值应为standard（通常rawValue=1），不要把preferred设置当成实际回读。
+5. 场景稳定后点“开始M4验证录像（竖屏）”；开录后改变光照、对准暖灯再回窗景，核对ISO/快门/WB锁定和d_eff自动冻结。手动LUT控制仍允许直通，测冻结时先不要动手动控件。点停止后确认视频完整、预览自动控制恢复；再做一次录中切后台，返回后确认安全结束、CSV尾部含willResignActive。
+6. 点“导出当前M4 CSV”，通过原文件共享方式拷出`M0Reports/`中的CSV及对应MOV，放到`tests/m4/build_a/`后告知回传位置。原始持续文件位于`M4Telemetry/`；界面导出的是已刷盘独立快照。返回CSV后再做Windows/Python曲线与锁参复核，不提前签字门禁1–3。
+
+镜头位置API依据：[Apple lensPosition](https://developer.apple.com/documentation/avfoundation/avcapturedevice/lensposition)。本轮尚未包含Step4/5完整四态热控、三脚架暗场或硬件按键入口。

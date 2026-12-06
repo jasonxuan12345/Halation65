@@ -10,6 +10,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
     let ring: LutTextureRing
     let quadValidation: M0QuadValidation
     private let frameFlow = MetalRenderer()
+    // Installed before the first capture frame, like the camera callbacks.
+    var exposureAE: ExposureAEController?
+    var opticalSync: StabilizationOpticalSync?
+    weak var m4Telemetry: M4TelemetryRecorder?
+    private var lastTelemetryDivisor = 0
 
     private let commandQueue: MTLCommandQueue
     private let mapper: MetalPipelineBridge
@@ -22,7 +27,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private let auditPyramidPipeline: MTLComputePipelineState
     private let pass0: PyramidPipeline
     private let pass1: OpticalPipeline
-    private var focalScale = FocalBreathingScale()
     private var verifyMockEncodePipelines: [Int: MTLComputePipelineState] = [:]
     private let pass2: DisplayPipeline
     private var assistLut: MTLTexture?
@@ -203,14 +207,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
             pool10Bit: mockPool10Bit, pool8Bit: mockPool8Bit)
     }
 
-    private static func focalPixels(_ sample: CMSampleBuffer) -> Float? {
-        guard let bytes = CMGetAttachment(sample, key: kCMSampleBufferAttachmentKey_CameraIntrinsicMatrix,
-            attachmentModeOut: nil) as? Data, bytes.count >= MemoryLayout<simd_float3x3>.size else { return nil }
-        var matrix = matrix_identity_float3x3
-        _ = withUnsafeMutableBytes(of: &matrix) { bytes.copyBytes(to: $0) }
-        return matrix.columns.0.x
-    }
-
     func attach(_ layer: CAMetalLayer) {
         attachedLayer = layer
         layer.device = device
@@ -236,7 +232,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
     ) async {
         await withCheckedContinuation { continuation in
             queue.async {
-                self.focalScale.reset()
                 self.tier = tier
                 self.captureFPS = captureFPS
                 let limited = self.displayPower.limited
@@ -279,12 +274,14 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     func setRecording(_ probe: M0RecordingProbe?) async {
+        exposureAE?.setRecording(probe != nil)
         await withCheckedContinuation { continuation in
             queue.async { self.recording = probe; continuation.resume() }
         }
     }
 
     func setMediaRecording(_ session: M3VideoRenderHandoff?) async {
+        exposureAE?.setRecording(session != nil)
         await withCheckedContinuation { c in
             queue.async {
                 precondition(self.activeInFlight == 0 && self.recording == nil, "Detach capture and drain before changing media ownership")
@@ -311,6 +308,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     func waitCaptureGPU(until deadline: DispatchTime) -> Bool { allCaptureGPU.wait(timeout: deadline) == .success }
     func notifyCaptureGPU(queue: DispatchQueue, completion: @escaping () -> Void) { allCaptureGPU.notify(queue: queue, execute: completion) }
     func installRecordingSynchronously(_ media: M3VideoRenderHandoff?) {
+        // Production admission/release belongs to VideoRecorderCoordinator;
+        // detaching a GPU sink must not release the recording control lease.
         queue.sync {
             precondition(activeInFlight == 0 && recording == nil)
             mediaRecording = media
@@ -703,6 +702,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let currentMedia = mediaRecording
         let now = CACurrentMediaTime()
         let parityCadence = displayPower.limited && captureFPS == 60 && workMode == .recDualOut
+        let divisor = parityCadence ? 2 : 1
+        if divisor != lastTelemetryDivisor { lastTelemetryDivisor = divisor; m4Telemetry?.update(["previewDivisor": String(divisor)]) }
         let previewDue = parityCadence
             ? !displayPower.skipsRecordingPreview(sequence: seq, captureFPS: captureFPS)
             : now - lastPreviewRequest >= previewInterval
@@ -764,7 +765,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
             telemetry.inFlightHighWaterMark = activeInFlight
         }
 
-        let enableHist = (seq % 4) == 0
+        let enableHist = workMode == .idle1080p && currentRecording == nil && currentMedia == nil && (seq % 4) == 0
+        let aeContext = exposureAE?.frameContext
         // The frame owns its histogram slot through GPU completion + CPU read.
         let histSlot = bufferIndex
 
@@ -779,7 +781,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             histSlot: UInt32(histSlot),
             frameSeq: seq,
             debugViewMode: currentDebugView.rawValue,
-            focalLengthNormScale: focalScale.update(focalPixels: Self.focalPixels(sample)))
+            focalLengthNormScale: opticalSync?.snapshot.focalScale ?? 1)
 
         let displayValues = displayPower.values(at: now)
         uniforms.maxEdrHeadroom = displayValues.x
@@ -949,6 +951,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
         allCaptureGPU.enter()
         command.addCompletedHandler { completed in
             defer { self.allCaptureGPU.leave() }
+            let histogramReadStart = CACurrentMediaTime()
+            let histogramCounts = enableHist && completed.status == .completed
+                ? self.frameFlow.copyHistogram(self.pyramid.histRingBuffers[histSlot], pts: capturePTS,
+                    context: aeContext, controller: self.exposureAE) : nil
+            let histogramReadUS = (CACurrentMediaTime() - histogramReadStart) * 1_000_000
             if let currentMedia, let mockOut {
                 currentMedia.gpuCompleted(mockOut, pts:capturePTS, duration:captureDuration,
                     success:completed.status == .completed)
@@ -1013,8 +1020,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
                             currentRecording.submitFrame(mockOut, presentationTime: capturePTS, duration: captureDuration)
                         }
                         self.telemetry.rendered += 1
-                        if enableHist {
-                            let histogram = self.pyramid.readHistogram(slot: histSlot, frameSequenceId: seq)
+                        if let histogramCounts {
+                            let summary = histogramCounts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
+                            let histogram = HistogramSnapshot(frameSequenceId: seq, slotIndex: histSlot,
+                                totalPixels: summary.total, yP50: summary.values[0], yP95: summary.values[1],
+                                yP99: summary.values[2], yP999: summary.values[3], readbackMicroseconds: histogramReadUS)
                             self.telemetry.lastHistogram = histogram
                             windowRef?.lastHistogram = histogram
                             if histogram.totalPixels != MicroPyramidResources.expectedHistogramPixels {

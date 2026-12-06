@@ -34,6 +34,7 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
         let withAudio: Bool
         let exportDirectory: URL?
         var transport: M3VideoRenderHandoff?
+        var controlToken: UInt64 = 0
         var storage: LocalStorageWatchdog?
         var budget: RecordingBackgroundBudget?
         var stopTime: UInt64 = 0
@@ -96,18 +97,28 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
     func start(profile: VideoEncodingProfile, orientation: RecordingOrientation, withAudio: Bool,
                exportDirectory: URL? = nil, omitVideoForValidation: Bool = false) async throws -> UUID {
         try await withCheckedThrowingContinuation { c in
-            lifecycleQueue.async { [self] in
+            // Admit and invalidate AE at the trigger, before queueing any slow
+            // preflight or encoder work. A rejected duplicate never gets a lease.
+            self.lock.lock()
+            guard let id = self.lifecycle.start() else {
+                self.lock.unlock(); c.resume(throwing: NSError(domain: "M3.RecorderBusy", code: 1)); return
+            }
+            let token = self.camera.beginRecordingControlLock()
+            let run = Run(id: id, url: self.recovery.registry.reserve(), withAudio: withAudio, exportDirectory: exportDirectory)
+            run.controlToken = token
+            self.current = run; self.lock.unlock()
+            self.camera.lockRecordingControls(token: token) { controlError in
+              self.lifecycleQueue.async { [self] in
                 do {
+                    if let controlError { throw controlError }
+                    self.lock.lock()
+                    let cancelledBeforePrepare = self.current !== run || self.lifecycle.state == .finalizing
+                    self.lock.unlock()
+                    if cancelledBeforePrepare { c.resume(returning: id); return }
                     switch LocalStorageWatchdog.classify(LocalStorageWatchdog.actualAvailableBytes(at: self.recovery.registry.directory)) {
                     case .sufficient: break
                     default: throw NSError(domain: "M3.StoragePreflight", code: 2)
                     }
-                    self.lock.lock()
-                    guard let id = self.lifecycle.start() else {
-                        self.lock.unlock(); throw NSError(domain: "M3.RecorderBusy", code: 1)
-                    }
-                    let run = Run(id: id, url: self.recovery.registry.reserve(), withAudio: withAudio, exportDirectory: exportDirectory)
-                    self.current = run; self.lock.unlock()
                     do {
                         let transport = try M3VideoRenderHandoff(profile: profile, chroma: .center, url: run.url,
                             orientation: orientation, audioSettings: withAudio ? self.camera.audioPipeline?.outputSettings() : nil, fragmented: true)
@@ -149,9 +160,13 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
                         }
                         self.lock.unlock(); c.resume(returning: id)
                     } catch {
-                        self.requestStop(reason: "startFailed"); c.resume(throwing: error)
+                        self.requestStop(reason: "startFailed", epoch: id); c.resume(throwing: error)
                     }
-                } catch { c.resume(throwing: error) }
+                } catch {
+                    self.requestStop(reason: "startFailed", epoch: id)
+                    c.resume(throwing: error)
+                }
+              }
             }
         }
     }
@@ -206,38 +221,46 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
             self.renderer.installRecordingSynchronously(nil)
             let clip = transport.finishSealedOnLifecycle()
             run.steps.append("6:FinishWritingOnLifecycle")
-            let elapsed = Double(DispatchTime.now().uptimeNanoseconds - run.stopTime)/1_000_000
             let hasVideo = clip.appended > 0 && clip.writerResult == "COMPLETED"
-            let result = Result(id: run.id, reason: run.reason, stopToIdleMS: elapsed,
-                gpuDrainedWithin100MS: fast, hasVideo: hasVideo, clip: clip,
-                steps: run.steps + ["7:IdleBeforeAsyncPhotosImport"],
-                fileBytes: (try? run.url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) })
             let claimed = self.recovery.claimClosed(run.url)
-            self.lock.lock()
-            run.transport = nil
-            _ = self.lifecycle.finish(run.id); self.current = nil; self.lastResult = result
-            let callbacks = run.callbacks; self.lock.unlock()
-            callbacks.forEach { $0(result) } // New take can start immediately.
-            let budget = run.budget // Photos must not retain a whole GPU/VT run.
-            if claimed {
-                if hasVideo {
-                    self.recovery.importClosed(run.url, exportDirectory: run.exportDirectory) { budget?.end() }
-                } else {
-                    // NO_IDR path creates no production writer/file. A positive
-                    // failed fragment is retained, not blindly removed.
-                    if let size = try? run.url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size == 0 {
-                        try? FileManager.default.removeItem(at: run.url)
+            self.camera.endRecordingControls(token: run.controlToken) {
+              self.lifecycleQueue.async {
+                let elapsed = Double(DispatchTime.now().uptimeNanoseconds - run.stopTime)/1_000_000
+                let result = Result(id: run.id, reason: run.reason, stopToIdleMS: elapsed,
+                    gpuDrainedWithin100MS: fast, hasVideo: hasVideo, clip: clip,
+                    steps: run.steps + ["7:IdleBeforeAsyncPhotosImport"],
+                    fileBytes: (try? run.url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) })
+                self.lock.lock()
+                run.transport = nil
+                _ = self.lifecycle.finish(run.id); self.current = nil; self.lastResult = result
+                let callbacks = run.callbacks; self.lock.unlock()
+                callbacks.forEach { $0(result) }
+                let budget = run.budget // Photos must not retain a whole GPU/VT run.
+                if claimed {
+                    if hasVideo {
+                        self.recovery.importClosed(run.url, exportDirectory: run.exportDirectory) { budget?.end() }
+                    } else {
+                        // NO_IDR has no production writer/file. Retain any
+                        // unexpected positive fragment for recovery.
+                        if let size = try? run.url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size == 0 {
+                            try? FileManager.default.removeItem(at: run.url)
+                        }
+                        self.recovery.registry.releaseClaim(run.url); run.budget?.end()
                     }
-                    self.recovery.registry.releaseClaim(run.url); run.budget?.end()
-                }
-            } else { run.budget?.end() }
+                } else { run.budget?.end() }
+              }
+            }
         }
     }
     private func finishWithoutTransport(_ run: Run) {
         camera.audioPipeline?.endRecording()
         if recovery.claimClosed(run.url) { recovery.registry.releaseClaim(run.url) }
-        lock.lock(); _ = lifecycle.finish(run.id); current = nil
-        let callbacks = run.callbacks; lock.unlock()
-        callbacks.forEach { $0(nil) }; run.budget?.end()
+        camera.endRecordingControls(token: run.controlToken) {
+            self.lifecycleQueue.async {
+                self.lock.lock(); _ = self.lifecycle.finish(run.id); self.current = nil
+                let callbacks = run.callbacks; self.lock.unlock()
+                callbacks.forEach { $0(nil) }; run.budget?.end()
+            }
+        }
     }
 }
