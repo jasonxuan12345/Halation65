@@ -93,11 +93,18 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
             try checked(VTCompressionSessionPrepareToEncodeFrames(created), "prepare")
             hardwareVerified = nil
             if #available(iOS 17.4, *) {
-                var hardware: CFTypeRef?
-                try checked(VTSessionCopyProperty(created,
-                    key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
-                    allocator: nil, valueOut: &hardware), "hardware query")
-                hardwareVerified = (hardware as? Bool) == true
+                // VT's untyped out-pointer transfers a retained CF object. Use
+                // Unmanaged storage and adopt it explicitly, avoiding both ARC
+                // aliasing and Swift's raw-pointer-to-object-reference warning.
+                var hardware: Unmanaged<CFTypeRef>?
+                let status = withUnsafeMutablePointer(to: &hardware) { pointer in
+                    VTSessionCopyProperty(created,
+                        key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
+                        allocator: nil, valueOut: UnsafeMutableRawPointer(pointer))
+                }
+                let value = hardware?.takeRetainedValue()
+                try checked(status, "hardware query")
+                hardwareVerified = (value as? Bool) == true
                 guard hardwareVerified == true else {
                     throw MediaEncoderError.videoToolbox(operation: "hardware encoder required", status: kVTVideoEncoderNotAvailableNowErr)
                 }
