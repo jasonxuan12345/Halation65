@@ -2,7 +2,9 @@
 
 日期：2026-12-06。状态：开发及CI完成，待真机验收（IMPLEMENTED_CI_PASSED_DEVICE_PENDING）。依据 M3 指导书 Step5，补齐元数据、4K60 20分钟 VFR 长录、M4 活跃会话降载及真实空间验证入口。Step4 已有用户指定验收继续有效，不要求重做来电/闹钟/App异常退出恢复，也不将此前接受的结果改写成新的 Step5 实测数据。
 
-分支`codex/ios-m3-step5`，受测代码`553a89454560588d825e93aaef217dd1259a5231`的 [Actions #82](https://github.com/jasonxuan12345/Halation65/actions/runs/47638879828) 三Job全绿。安装包：[Halation65M0-unsigned.ipa](../.tmp/m3-step5-delivery/validated/Halation65M0-unsigned.ipa)，1,328,368字节，SHA256 `c3fdc85be976f6e96073ada79c829fa4e83b8cd3bf80125ffc9e10a4b60049d3`；[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47638879828/artifacts/15983655546)。已核对包内受测提交、iOS17、arm64、O3/ThinLTO、Metal库、相册权限说明、无签名和ZIP完整性。机器可读清单及日志哈希：`tests/m3/step5_ci_review.json`。
+当前重测包：`bc3f9dfd8c57767a5259dbc0166b3c00318f84ea`，[Actions #84](https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853) 三Job全绿，修复首轮M4的编码账本满载停录。[下载修复版IPA](../.tmp/m3-step5-delivery/admission-fix/validated/Halation65M0-unsigned.ipa)，1,329,698字节，SHA256 `7fd9666b43fe7c503b61b2c1721d4d32b998f1540e8e0ce2b7d0acde34118d26`；[修复版云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853/artifacts/15983364669)。已核对包内提交、arm64、iOS17、O3/ThinLTO、Metal库、相册权限说明、无签名和ZIP完整性；清单及日志哈希`tests/m3/step5_admission_fix_ci_review.json`。安装后确认Git以`bc3f9df`开头，重做25秒M4入口，回传至`tests/m3/step5/2/`；当前真机重测待执行。
+
+首版历史记录：分支`codex/ios-m3-step5`，受测代码`553a89454560588d825e93aaef217dd1259a5231`的 [Actions #82](https://github.com/jasonxuan12345/Halation65/actions/runs/47638879828) 三Job全绿。首版IPA为1,328,368字节，SHA256 `c3fdc85be976f6e96073ada79c829fa4e83b8cd3bf80125ffc9e10a4b60049d3`；原始CI清单`tests/m3/step5_ci_review.json`保留。首轮真机失败及修复见文末，CI不能代替真实4K60录制验收。
 
 ## 实现
 
@@ -60,4 +62,4 @@ python tests/m3/verify_step5_movies.py tests/m3/step5 `
 
 新增100轮六项延迟回调饱和/释放/恢复回归，验证300次未提交丢帧、700次真实调用及完整输出、账本峰值仍为6、VFR原始PTS不重排，且无mediaError。核验器同时修正三项假失败：MOV按真实1/600时间基允许端点量化误差；ffprobe缺profile但明确`mp4a.40.2`可证明AAC-LC，显式冲突或缺失标识仍失败；AAC样本核算纳入本片声明的2112样本priming及末包最多1024样本补齐。Windows新增三项反例后共33项通过，失败片继续正确判为失败。日志首音频晚43.249828ms、跨界裁剪0次原样保留，不作为长录同步通过证据。
 
-修复版Apple CI与安装包待更新；本轮无需重复旧包测试，待修复包完成后仅重测同一25秒M4入口。
+修复版`bc3f9df`的Apple CI #84三Job通过：生产Sink回归4,090项，含100轮满载/释放/恢复、700次实际调用及输出、300次编码前拒绝、六项峰值不扩容；Python共33项及原20分钟样本时钟10项通过，原DSP三配置/CoreMedia/Writer/SIGKILL/M1/M2回归继续通过，iOS/Metal和设备XCTest零告警编译。先前CI #83因新增测试回调少写一个参数而编译失败，已在`bc3f9df`修正，未将#83记为通过。当前使用文首修复包，仅重测同一25秒M4入口；原片和原始报告继续保留为失败证据。

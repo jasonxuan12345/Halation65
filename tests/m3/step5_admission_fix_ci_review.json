@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-06",
+  "testedCommit": "bc3f9dfd8c57767a5259dbc0166b3c00318f84ea",
+  "branch": "codex/ios-m3-step5",
+  "workflow": {
+    "id": 47640567853,
+    "number": 84,
+    "url": "https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853",
+    "conclusion": "success",
+    "jobs": {
+      "nativeAudioAndMedia": "success",
+      "m1m2Regression": "success",
+      "iosPackageAndDeviceXCTestCompile": "success"
+    }
+  },
+  "package": {
+    "path": ".tmp/m3-step5-delivery/admission-fix/validated/Halation65M0-unsigned.ipa",
+    "bytes": 1329698,
+    "sha256": "7fd9666b43fe7c503b61b2c1721d4d32b998f1540e8e0ce2b7d0acde34118d26",
+    "gitCommit": "bc3f9dfd8c57767a5259dbc0166b3c00318f84ea",
+    "architecture": "arm64",
+    "minimumOS": "17.0",
+    "optimization": "3",
+    "lto": "YES_THIN",
+    "unsigned": true,
+    "zipIntegrity": true,
+    "metalLibraryPresent": true,
+    "photoAddUsagePresent": true,
+    "artifactID": 15983364669,
+    "artifactZIPHash": "f7a671cee50999a089404517f2232d021f009c33d72d59874d176d5ff60c7604"
+  },
+  "regression": {
+    "nativeSinkChecks": 4090,
+    "delayedCallbackSaturationCycles": 100,
+    "actualVTSubmissionsAndOutputs": 700,
+    "preVTAdmissionDrops": 300,
+    "maximumPendingTickets": 6,
+    "pythonStep2Through5": 33,
+    "step5TimingChecks": 10,
+    "audioConfigurations": "Debug/Release/ASan 3/3 each",
+    "iosBuildWarnings": 0,
+    "deviceXCTestBuildWarnings": 0
+  },
+  "initialCI": {
+    "run": 47640420331,
+    "number": 83,
+    "conclusion": "failure",
+    "reason": "New test callback accepted one argument instead of two; corrected in bc3f9df"
+  },
+  "deviceRetest": "PENDING",
+  "deviceXCTestExecution": "NOT_RUN",
+  "m3ExitGatesPassed": false,
+  "logs": {
+    "ios.log": {
+      "bytes": 437376,
+      "sha256": "62d29987338e1f82c10a129afea64066474af9b4a0784823d8b5cf21558ffddc"
+    },
+    "native.log": {
+      "bytes": 50483,
+      "sha256": "0d4ed03b4b359a4438613172ddc8a0486e9c0301ebd6075f588f73cde4b789cf"
+    }
+  }
+}

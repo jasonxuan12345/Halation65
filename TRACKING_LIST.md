@@ -424,3 +424,10 @@ Step4本轮开发、CI及已回传真机验证已收尾（COMPLETE_WITH_FOLLOWUP
 - [ ] Step2/3/4保留项、Instruments零隐式转换/零泄漏、设备XCTest物理执行及跨播放器观感签字未关闭，M3尚不整体验收。
 
 安装包、手机操作、Windows核验与证据格式见 [M3 Step5 开发与验证记录](doc/M3-Step5开发与验证记录.md)。
+
+### Step5 首轮M4真机失败及修复（2026-12-06）
+
+- [x] `tests/m3/step5/1/`原始报告定位`tooManyPendingFrames/mediaError`，4.8165秒提前封包，M4第5秒接口尚未执行；193.788583ms收尾、七步完整，218帧全音视频解码通过。旧VT计数在实际接收前递增，不能把219/218之差直接当作已编码尾帧丢失。报告原`INTERRUPTED`按媒体失败保留，摘要`tests/m3/step5_first_review.json`。
+- [x] 修复渲染前及最终编码串行队列的容量检查，满六项只丢未送VT的原始帧，保持六项上限；实际接收后才计VT提交，新增原帧拒绝/峰值/有限诊断，媒体错误显示FAILED。核验器适配真实MOV时间基、明确AAC-LC MIME及声明priming，原失败片仍判失败。
+- [x] `bc3f9df` [Actions #84](https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853) 三Job全绿：Sink4,090项含100轮饱和恢复/700输出/300编码前拒绝、Python33项及原媒体/M1/M2回归通过，iOS/Metal/设备XCTest零告警编译；修复IPA提交/arm64/O3/ThinLTO/Metal库/权限/无签名/ZIP已核验。此前#83新增测试签名编译错误已修正，未记为通过。清单`tests/m3/step5_admission_fix_ci_review.json`。
+- [ ] 安装修复包确认Git `bc3f9df`，重测同一25秒M4入口并回传`tests/m3/step5/2/`。当前仅有自动回归通过，尚未宣称真机修复通过。
