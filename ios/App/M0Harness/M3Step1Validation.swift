@@ -101,7 +101,7 @@ enum M3Step1Validation {
             footprintBeforeFlush: beforeFlush, footprintAfterFlush: afterFlush)
     }
 
-    private static func fillBlack(_ buffer: CVPixelBuffer, tenBit: Bool) throws {
+    static func fillBlack(_ buffer: CVPixelBuffer, tenBit: Bool) throws {
         let status = CVPixelBufferLockBaseAddress(buffer, [])
         guard status == kCVReturnSuccess else { throw MediaEncoderError.coreVideo(status) }
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
@@ -209,6 +209,26 @@ enum M3Step1Validation {
 }
 
 extension M0Batch1Model {
+    func armM3BackgroundPoolProbe() async {
+        guard ready, !isRunningAction else { return }
+        busy = true
+        m3BackgroundPoolProbe = nil
+        status = "M3：准备后台六帧池回收验证…"
+        let commit = gitCommit
+        let result = await withCheckedContinuation { (c: CheckedContinuation<Result<M3BackgroundPoolProbe, Error>, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                c.resume(returning: Result { try M3BackgroundPoolProbe(commit: commit) })
+            }
+        }
+        busy = false
+        switch result {
+        case let .success(probe):
+            m3BackgroundPoolProbe = probe
+            status = "M3 后台池已就绪：切到桌面，等待约 2 秒后返回；导出 m3_step1_background_pool.json。返回后轻触唤醒取景。"
+        case let .failure(error): status = "M3 后台池准备失败：\(error.localizedDescription)"
+        }
+    }
+
     func runM3Step1() async {
         guard ready, !isRunningAction, let renderer else { return }
         busy = true
@@ -231,5 +251,71 @@ extension M0Batch1Model {
         case let .failure(error): status = "M3 Step1 报告错误：\(error.localizedDescription)"
         }
         lastActivity = Date(); lastActivityUptime = ProcessInfo.processInfo.systemUptime
+    }
+}
+
+// Dedicated idle pool: no GPU or VT can retain its frames. Forward the real
+// platform background event through the pool's injectable NotificationCenter
+// so snapshots bracket the gated observer itself, independent of observer order.
+final class M3BackgroundPoolProbe {
+    struct Report: Encodable {
+        let gitCommit: String
+        var state = "ARMED"
+        let footprintWithSixHeld: UInt64
+        var footprintBeforeFlush: UInt64 = 0
+        var footprintAfterFlush: UInt64 = 0
+        var didReceiveBackground = false
+        var stoppedGateChecks = 0
+        var observedDecrease = false
+        let scope = "Actual UIApplication background event, dedicated stopped x420 six-frame pool. Process footprint is noisy; confirm pool VM/IOSurface release in Instruments. This does not certify live recording shutdown."
+    }
+    private let pool: BoundedIOSurfaceBufferPool
+    private let forwardedCenter: NotificationCenter
+    private var observer: NSObjectProtocol?
+    private var report: Report
+    private final class Gate {
+        var checks = 0 // Only accessed synchronously on the notification thread.
+        func stopped() -> Bool { checks += 1; return true }
+    }
+    private let gate: Gate
+    init(commit: String) throws {
+        let gate = Gate()
+        self.gate = gate
+        let center = NotificationCenter()
+        forwardedCenter = center
+        let constructedPool = try BoundedIOSurfaceBufferPool(
+            profile: .hevc10BitSDR_1_1_1(width: 3840, height: 2160, fps: 60),
+            notificationCenter: center, isRecordingFullyStopped: { gate.stopped() })
+        pool = constructedPool
+        var held: [CVPixelBuffer] = []
+        try autoreleasepool {
+            for _ in 0..<6 {
+                guard let buffer = try constructedPool.acquire() else { throw MediaEncoderError.invalidFrame }
+                try M3Step1Validation.fillBlack(buffer, tenBit: true)
+                held.append(buffer)
+            }
+        }
+        report = Report(gitCommit: commit, footprintWithSixHeld: LutEngineBridge.physicalFootprintBytes())
+        held.removeAll()
+        _ = try M0ReportStore.write(report, name: "m3_step1_background_pool.json")
+        observer = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.receivedBackground() }
+    }
+    deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+    private func receivedBackground() {
+        guard !report.didReceiveBackground else { return }
+        report.didReceiveBackground = true
+        report.footprintBeforeFlush = LutEngineBridge.physicalFootprintBytes()
+        forwardedCenter.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        report.footprintAfterFlush = LutEngineBridge.physicalFootprintBytes()
+        report.stoppedGateChecks = gate.checks
+        report.observedDecrease = report.footprintAfterFlush < report.footprintBeforeFlush
+        report.state = "MEASURED"
+        let snapshot = report
+        // The event and flush complete synchronously; disk IO runs off main.
+        DispatchQueue.global(qos: .utility).async {
+            _ = try? M0ReportStore.write(snapshot, name: "m3_step1_background_pool.json")
+        }
     }
 }

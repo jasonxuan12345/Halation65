@@ -43,6 +43,8 @@ private struct M0Batch2View: View {
                 Button("M3 Step 1：六帧池 / VT 预热与失效重建") { Task { await model.runM3Step1() } }
                     .buttonStyle(.borderedProminent)
                     .disabled(!model.ready || model.isRunningAction)
+                Button("M3 Step 1：准备真实后台 Flush 验证") { Task { await model.armM3BackgroundPoolProbe() } }
+                    .disabled(!model.ready || model.isRunningAction)
                 Button("M2：一键测 GPU 耗时") { Task { await model.runM2GPUProfile() } }
                     .buttonStyle(.borderedProminent)
                     .disabled(!model.ready || model.isRunningAction)

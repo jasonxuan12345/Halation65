@@ -50,7 +50,8 @@ macOS / Linux 可用 `-DCMAKE_BUILD_TYPE=Debug/Release/RelWithDebInfo`，ASan �
 3. 导出 `Documents/M0Reports/m3_step1_report.json`。必须是 `state=COMPLETED`、`automatedChecksPassed=true`，两项池结果与四项编码结果完整。
 4. 每个 x420/420v 池需六个不同 IOSurface、双平面 Metal 映射成功、第七次 nil、释放一帧后立刻成功。报告保留六帧 IOSurface 实际分配字节及 Flush 前后 footprint。六帧是硬上限；指导书约 144 MB 是估算，驱动行对齐及进程其他内存必须按实测记录。
 5. 两档各 4K30/4K60 编码两帧：首帧 IDR；主动失效原生会话后，下一帧真正经过 -12903 重建并为 IDR；generation 增 1，709 附件齐全，无编码回调错误。速度提示返回值及码率兜底状态单独记录；动态有效性最终仍属 Step 5。
-6. 用有签名 XCTest 的物理设备执行 `MediaPipelineTests`，并以 Instruments 实测停稳后切后台的 Flush / 显存回落。App 内 Flush 是受控前台代理实验，不能替代真实通知和后台内存证据；报告两项外部门禁保留 NOT_MEASURED。
+6. 点击 **M3 Step 1：准备真实后台 Flush 验证**，待提示就绪后切到桌面，约 2 秒后返回并轻触唤醒。导出 `m3_step1_background_pool.json`，要求 `state=MEASURED`、`didReceiveBackground=true`、`stoppedGateChecks=1`，核查 Flush 前后 footprint 与 `observedDecrease`。它持有一个没有 GPU/VT 使用的专用 x420 池，真实系统后台通知转发到同一生产池的停稳门控；原一键报告保留前台代理实验数据。进程内存受其他模块影响，仍以 Instruments 的池 VM / IOSurface 回落复核，不能拿此探针冒充活跃录制后台收尾验证。
+7. 用有签名 XCTest 的物理设备执行 `MediaPipelineTests`。主报告两项外部门禁保留 NOT_MEASURED；独立后台报告有数据后人工结合 Instruments 签字。
 
 尚无本轮真机报告，不能签发 Step 1 整体验收。Step 2 的 GPU→VT 零拷贝、VUI 色度位置、Metal System Trace，以及后续音频采集/Writer 长录均未在本步冒充完成。
 

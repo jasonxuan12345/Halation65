@@ -163,6 +163,7 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
                 if status != noErr {
                     if status == kVTInvalidSessionErr {
                         self?.markInvalidSession(generation: generation)
+                        return
                     }
                     report?(MediaEncoderError.videoToolbox(operation: "output", status: status))
                     return
