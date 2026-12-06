@@ -6,6 +6,32 @@ constant uint kPipelineWorkMode   [[function_constant(kFC_PipelineWorkMode)]];
 constant bool kChromaSampleTopLeft [[function_constant(kFC_ChromaSampleTopLeft)]];
 constant bool kRecordingBT1886 [[function_constant(kFC_RecordingBT1886)]];
 constant bool kSeriousThermal1Tap [[function_constant(kFC_SeriousThermal1Tap)]];
+constant bool kOutputChromaLeft [[function_constant(kFC_OutputChromaLeft)]];
+
+static inline float3 recordingSignal(half3 rgb, bool transfer) {
+    float3 signal = saturate(float3(rgb));
+    return transfer ? select((signal + 0.055f) / 1.055f,
+        pow(signal / 12.92f, float3(1.0f / 2.4f)), signal <= 0.04045f) : signal;
+}
+static inline float recordingY(float3 rgb) { return dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)); }
+static inline float2 recordingUV(float3 rgb) {
+    return float2(dot(rgb, float3(-0.114572f,-0.385428f,0.5f)),
+                  dot(rgb, float3(0.5f,-0.454153f,-0.045847f)));
+}
+static inline uint2 m3LeftLocal(uint quad, uint lane) {
+    uint qx = quad % 16u;
+    return uint2(qx == 15u ? ((lane & 1u) == 0u ? 0u : 31u) : 1u + qx * 2u + (lane & 1u),
+                 (quad / 16u) * 2u + (lane >> 1u));
+}
+static inline uint2 m3LeftGid(uint2 group, uint2 local) {
+    return uint2(clamp(int2(group * uint2(30u,8u)) + int2(local) - int2(1,0), int2(0), int2(3839,2159)));
+}
+static inline float2 m3LeftAverage(threadgroup half2* values, uint2 local) {
+    uint a = (local.y & ~1u) * 32u + local.x, b = a + 32u;
+    return (float2(values[a-1u]) + float2(values[b-1u]) +
+        2.0f * (float2(values[a]) + float2(values[b])) +
+        float2(values[a+1u]) + float2(values[b+1u])) * 0.125f;
+}
 
 static inline half decodeLumaFull(float raw) {
     if (kBaseplateMode == 1u) {
@@ -98,39 +124,17 @@ static inline half applyInverseLTM(half yFull, half3 pyrB, constant FrameUniform
     return saturate(yFull + (correctedSignal - originalSignal));
 }
 
-static inline void writeRecordingPixel(
-    half3 rgbMaster, half3 rgbPreview, uint2 gid, bool writesPreview, bool encodeBT1886,
+static inline void writeRecordingValues(
+    float yNorm, float2 uvAvg, half3 rgbPreview, uint2 gid, bool writesPreview,
     texture2d<float, access::write> texOutY, texture2d<float, access::write> texOutUV,
-    texture2d<half, access::write> texPreview1080)
+    texture2d<half, access::write> texPreview1080, float codeDither = 0.0f)
 {
-    // Existing LUT/preview uses sRGB. Real Main10/ProRes recording uses the
-    // common SDR BT.1886 reference (gamma 2.4), tagged 1-1-1; preview stays sRGB.
-    if (encodeBT1886) {
-        float3 signal = saturate(float3(rgbMaster));
-        // In the sRGB upper segment, gamma 2.4 and its inverse cancel.
-        // Preserve the lower segment and the original half-precision output.
-        rgbMaster = half3(select((signal + 0.055f) / 1.055f,
-            pow(signal / 12.92f, float3(1.0f / 2.4f)), signal <= 0.04045f));
-    }
-    half yNorm = rgbMaster.r * 0.2126h + rgbMaster.g * 0.7152h + rgbMaster.b * 0.0722h;
-    half2 uvAvg = half2(
-        rgbMaster.r * -0.114572h + rgbMaster.g * -0.385428h + rgbMaster.b * 0.5h,
-        rgbMaster.r *  0.5h      + rgbMaster.g * -0.454153h + rgbMaster.b * -0.045847h);
-    uvAvg += quad_shuffle_xor(uvAvg, 1);
-    uvAvg += quad_shuffle_xor(uvAvg, 2);
-    uvAvg *= 0.25h;
-    if (writesPreview) {
-        rgbPreview += quad_shuffle_xor(rgbPreview, 1);
-        rgbPreview += quad_shuffle_xor(rgbPreview, 2);
-        rgbPreview *= 0.25h;
-    }
-
     if (gid.x < 3840u && gid.y < 2160u) {
         if (kBaseplateMode != 1u) {
             uint y10 = uint(clamp(round(float(yNorm) * 876.0f + 64.0f), 64.0f, 940.0f));
             texOutY.write(float4(float(y10 << 6) / 65535.0f, 0.0f, 0.0f, 1.0f), gid);
         } else {
-            uint y8 = uint(clamp(round(float(yNorm) * 219.0f + 16.0f), 16.0f, 235.0f));
+            uint y8 = uint(clamp(round(yNorm * 219.0f + 16.0f + codeDither), 16.0f, 235.0f));
             texOutY.write(float4(float(y8) / 255.0f, 0.0f, 0.0f, 1.0f), gid);
         }
 
@@ -140,7 +144,7 @@ static inline void writeRecordingPixel(
                 uint2 uv10 = uint2(clamp(round(float2(uvAvg) * 896.0f + 512.0f), 64.0f, 960.0f));
                 texOutUV.write(float4(float2(uv10 << 6) / 65535.0f, 0.0f, 1.0f), halfGid);
             } else {
-                uint2 uv8 = uint2(clamp(round(float2(uvAvg) * 224.0f + 128.0f), 16.0f, 240.0f));
+                uint2 uv8 = uint2(clamp(round(uvAvg * 224.0f + 128.0f + codeDither), 16.0f, 240.0f));
                 texOutUV.write(float4(float2(uv8) / 255.0f, 0.0f, 1.0f), halfGid);
             }
             if (writesPreview) {
@@ -148,6 +152,22 @@ static inline void writeRecordingPixel(
             }
         }
     }
+}
+
+static inline void writeRecordingPixel(
+    half3 rgbMaster, half3 rgbPreview, uint2 gid, bool writesPreview, bool encodeBT1886,
+    texture2d<float, access::write> texOutY, texture2d<float, access::write> texOutUV,
+    texture2d<half, access::write> texPreview1080, float codeDither = 0.0f) {
+    // Keep conversion, matrix, quad reduction and quantization in float through
+    // r16Unorm packing. Both 8/10-bit real recording use the same SDR transfer.
+    float3 signal = recordingSignal(rgbMaster, encodeBT1886);
+    float2 uv = recordingUV(signal);
+    uv += quad_shuffle_xor(uv, 1); uv += quad_shuffle_xor(uv, 2); uv *= 0.25f;
+    if (writesPreview) {
+        rgbPreview += quad_shuffle_xor(rgbPreview, 1);
+        rgbPreview += quad_shuffle_xor(rgbPreview, 2); rgbPreview *= 0.25h;
+    }
+    writeRecordingValues(recordingY(signal), uv, rgbPreview, gid, writesPreview, texOutY, texOutUV, texPreview1080, codeDither);
 }
 
 kernel void pass1MainOptical(
@@ -168,8 +188,13 @@ kernel void pass1MainOptical(
 {
     // Give each actual hardware quad its own logical 2x2 pixels. Never assume
     // thread_position_in_grid neighbours share a quad (the M0 test disproved it).
-    uint2 gid = kPipelineWorkMode == 0u ? grid : group * 16u +
-        uint2((quad % 8u) * 2u + (lane & 1u), (quad / 8u) * 2u + (lane >> 1u));
+    // Fifteen quads per pair of rows cover valid (1...30) columns; the last
+    // quad owns both apron columns. Thus preview quads still cover true 2x2
+    // pixels, despite the 30-pixel output stride.
+    uint2 local = m3LeftLocal(quad, lane);
+    uint2 gid = kPipelineWorkMode == 0u ? grid : (kOutputChromaLeft ?
+        m3LeftGid(group, local) :
+        group * 16u + uint2((quad % 8u) * 2u + (lane & 1u), (quad / 8u) * 2u + (lane >> 1u)));
     if (kPipelineWorkMode == 0u && (gid.x >= 1920u || gid.y >= 1080u)) return;
     constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
     constexpr sampler noiseRepeat(coord::normalized, address::repeat, filter::nearest);
@@ -264,7 +289,7 @@ kernel void pass1MainOptical(
     } else {
         half n2 = texBlueNoise.sample(noiseRepeat, noiseUV + float2(0.37f, 0.73f)).r - 0.5h;
         float lsb = (kBaseplateMode != 1u) ? (0.5f / 1023.0f) : (0.5f / 255.0f);
-        grainDelta = (n1 + n2) * half(lsb);
+        grainDelta = kBaseplateMode == 1u && kPipelineWorkMode != 0u ? 0.0h : (n1 + n2) * half(lsb);
     }
 
     half3 rgbMaster = saturate(rgbClean + grainDelta);
@@ -277,7 +302,53 @@ kernel void pass1MainOptical(
     }
 
     half3 rgbPreview = saturate(rgbClean + grainDelta * half(uniforms.previewGrainCompGain));
-    writeRecordingPixel(rgbMaster, rgbPreview, gid, kPipelineWorkMode == 1u, kRecordingBT1886, texOutY, texOutUV, texPreview1080);
+    // Compatibility recording always has TPDF at the FINAL 8-bit quantizer,
+    // independent of aesthetic grain, avoiding half precision swallowing it.
+    float codeDither = kBaseplateMode == 1u ? 0.5f * (float(n1) +
+        float(texBlueNoise.sample(noiseRepeat,noiseUV+float2(0.37f,0.73f)).r-0.5h)) : 0.0f;
+    threadgroup half2 tgCbCr[8][32];
+    if (kOutputChromaLeft) {
+        float3 signal = recordingSignal(rgbMaster, kRecordingBT1886);
+        tgCbCr[local.y][local.x] = half2(recordingUV(signal));
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (kPipelineWorkMode == 1u) {
+            rgbPreview += quad_shuffle_xor(rgbPreview, 1);
+            rgbPreview += quad_shuffle_xor(rgbPreview, 2); rgbPreview *= 0.25h;
+        }
+        // Apron never writes Y, UV or preview. Even global columns use two
+        // rows of [1/4,1/2,1/4], centered at Left (0.0, 0.5).
+        if (local.x >= 1u && local.x <= 30u) {
+            float2 uv = m3LeftAverage(&tgCbCr[0][0], local);
+            writeRecordingValues(recordingY(signal), uv, rgbPreview, gid, kPipelineWorkMode == 1u,
+                texOutY, texOutUV, texPreview1080, codeDither);
+        }
+    } else {
+        writeRecordingPixel(rgbMaster, rgbPreview, gid, kPipelineWorkMode == 1u, kRecordingBT1886, texOutY, texOutUV, texPreview1080, codeDither);
+    }
+}
+
+// Uses the production float packer. Neutral grey means video code 512, not
+// RGB 0.5 (which maps to code 502). CPU readback verifies complete planes.
+kernel void m3Step2PackingFixture(texture2d<float,access::write> y [[texture(0)]],
+    texture2d<float,access::write> uv [[texture(1)]],
+    texture2d<half,access::write> preview [[texture(2)]], uint2 gid [[thread_position_in_grid]]) {
+    uint band = min(2u, gid.x / 1280u);
+    float code = band == 0u ? 64.0f : (band == 1u ? 512.0f : 940.0f);
+    writeRecordingValues((code-64.0f)/876.0f, float2(0.0f), half3(0.0h), gid, false, y, uv, preview);
+}
+
+kernel void m3Step2LeftFixture(texture2d<float,access::write> y [[texture(0)]],
+    texture2d<float,access::write> uv [[texture(1)]], texture2d<half,access::write> preview [[texture(2)]],
+    device atomic_uint* writes [[buffer(0)]], uint2 group [[threadgroup_position_in_grid]],
+    uint quad [[quadgroup_index_in_threadgroup]], uint lane [[thread_index_in_quadgroup]]) {
+    uint2 local = m3LeftLocal(quad,lane), gid = m3LeftGid(group,local);
+    threadgroup half2 tgCbCr[8][32];
+    tgCbCr[local.y][local.x] = half2(float(int(gid.x % 17u)-8)*0.03125f, float(int(gid.y % 7u)-3)*0.0625f);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (local.x >= 1u && local.x <= 30u) {
+        writeRecordingValues(0.0f, m3LeftAverage(&tgCbCr[0][0],local), half3(0.0h), gid, false, y, uv, preview);
+        atomic_fetch_add_explicit(&writes[gid.y*3840u+gid.x],1u,memory_order_relaxed);
+    }
 }
 
 // Feed fixed colours directly into the same reduction, packing and writes as REC DualOut.

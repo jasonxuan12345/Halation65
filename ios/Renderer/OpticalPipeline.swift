@@ -4,15 +4,16 @@ import Metal
 final class OpticalPipeline {
     private var states: [Int: MTLComputePipelineState] = [:]
     private static func key(_ tier: CaptureTier, _ mode: PipelineWorkMode, _ topLeft: Bool,
-                            _ serious: Bool, _ transfer: Bool) -> Int {
-        (((tier.idtMode * 3 + mode.rawValue) * 2 + (topLeft ? 1 : 0)) * 2 + (serious ? 1 : 0)) * 2 + (transfer ? 1 : 0)
+                            _ serious: Bool, _ transfer: Bool, _ left: Bool) -> Int {
+        ((((tier.idtMode * 3 + mode.rawValue) * 2 + (topLeft ? 1 : 0)) * 2 + (serious ? 1 : 0)) * 2 + (transfer ? 1 : 0)) * 2 + (left ? 1 : 0)
     }
     init(device: MTLDevice, library: MTLLibrary) throws {
         for tier in CaptureTier.allCases {
             for mode in PipelineWorkMode.allCases {
                 for topLeft in [false, true] {
                     for serious in [false, true] {
-                        for transfer in [false, true] where !transfer || (tier != .b && mode != .idle1080p) {
+                        for transfer in [false, true] where !transfer || mode != .idle1080p {
+                          for left in [false, true] where !left || mode != .idle1080p {
                             let constants = MTLFunctionConstantValues()
                             var base = UInt32(tier.idtMode), work = UInt32(mode.rawValue)
                             var phase = topLeft, thermal = serious, recording = transfer
@@ -21,13 +22,16 @@ final class OpticalPipeline {
                             constants.setConstantValue(&phase, type: .bool, index: 3)
                             constants.setConstantValue(&thermal, type: .bool, index: 5)
                             constants.setConstantValue(&recording, type: .bool, index: 7)
+                            var outputLeft = left
+                            constants.setConstantValue(&outputLeft, type: .bool, index: 9)
                             let fn = try library.makeFunction(name: "pass1MainOptical", constantValues: constants)
                             let pso = try device.makeComputePipelineState(function: fn)
                             guard pso.maxTotalThreadsPerThreadgroup >= 256,
-                                  pso.staticThreadgroupMemoryLength == 0 else {
-                                throw NSError(domain: "M2.Pass1", code: 1, userInfo: [NSLocalizedDescriptionKey: "Pass1 requires 256 threads and zero threadgroup memory"])
+                                  pso.staticThreadgroupMemoryLength == (left ? 1024 : 0) else {
+                                throw NSError(domain: "M3.Pass1", code: 1, userInfo: [NSLocalizedDescriptionKey: "Pass1 requires 256 threads, Center 0 bytes / Left 1024 bytes shared memory"])
                             }
-                            states[Self.key(tier, mode, topLeft, serious, transfer)] = pso
+                            states[Self.key(tier, mode, topLeft, serious, transfer, left)] = pso
+                          }
                         }
                     }
                 }
@@ -36,14 +40,15 @@ final class OpticalPipeline {
     }
     func encode(command: MTLCommandBuffer, tier: CaptureTier, mode: PipelineWorkMode,
                 topLeft: Bool, serious: Bool, recordingTransfer: Bool, uniforms: inout FrameUniforms,
-                textures: [MTLTexture?], counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0) throws {
+                textures: [MTLTexture?], counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0,
+                outputChromaLeft: Bool = false) throws {
         let descriptor = MTLComputePassDescriptor()
         if let counters {
             descriptor.sampleBufferAttachments[0].sampleBuffer = counters
             descriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = counterBase
             descriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = counterBase + 1
         }
-        guard let pso = states[Self.key(tier, mode, topLeft, serious, recordingTransfer)],
+        guard let pso = states[Self.key(tier, mode, topLeft, serious, recordingTransfer, outputChromaLeft)],
               let encoder = command.makeComputeCommandEncoder(descriptor: descriptor) else {
             throw NSError(domain: "M2.Pass1", code: 2, userInfo: [NSLocalizedDescriptionKey: "Pass1 encoding failed"])
         }
@@ -51,9 +56,9 @@ final class OpticalPipeline {
         encoder.setComputePipelineState(pso)
         for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
         encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
-        encoder.dispatchThreadgroups(MTLSize(width: mode == .idle1080p ? 120 : 240,
-                                            height: mode == .idle1080p ? 68 : 135, depth: 1),
-                                     threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        encoder.dispatchThreadgroups(MTLSize(width: mode == .idle1080p ? 120 : (outputChromaLeft ? 128 : 240),
+                                            height: mode == .idle1080p ? 68 : (outputChromaLeft ? 270 : 135), depth: 1),
+                                     threadsPerThreadgroup: MTLSize(width: outputChromaLeft ? 32 : 16, height: outputChromaLeft ? 8 : 16, depth: 1))
         encoder.endEncoding()
     }
 }

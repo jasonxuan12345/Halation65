@@ -8,6 +8,9 @@ on:
       - core/audio/**
       - tests/native_audio_unit/**
       - tests/ios_m3_step1/**
+      - tests/ios_m3_step2/**
+      - tests/m3/verify_step2_movies.py
+      - tests/m3/test_verify_step2_movies.py
       - tests/native_color_unit/**
       - tests/ios_m0_ring/**
       - tests/ios_m2_step2/**
@@ -25,6 +28,9 @@ on:
       - core/audio/**
       - tests/native_audio_unit/**
       - tests/ios_m3_step1/**
+      - tests/ios_m3_step2/**
+      - tests/m3/verify_step2_movies.py
+      - tests/m3/test_verify_step2_movies.py
       - tests/native_color_unit/**
       - tests/ios_m0_ring/**
       - tests/ios_m2_step2/**
@@ -73,6 +79,17 @@ jobs:
             ios/Media/VideoCompressionSessionDriver.swift ios/Media/VTPrewarmEncoderSink.swift \
             tests/ios_m3_step1/main.swift -o "$RUNNER_TEMP/m3-recovery-tests"
           "$RUNNER_TEMP/m3-recovery-tests" 2>&1 | tee "$RUNNER_TEMP/m3-audio-recovery.log"
+      - name: Verify M3 Step2 admission geometry and MOV inspector
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S tests/ios_m3_step2 -B "$RUNNER_TEMP/m3-step2-gate" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/m3-step2-gate" --parallel
+          ctest --test-dir "$RUNNER_TEMP/m3-step2-gate" --verbose --no-tests=error 2>&1 | tee "$RUNNER_TEMP/m3-audio-step2-gate.log"
+          swiftc -swift-version 5 -warnings-as-errors -O ios/Media/RecordingGeometry.swift \
+            tests/ios_m3_step2/main.swift -o "$RUNNER_TEMP/m3-step2-policy"
+          "$RUNNER_TEMP/m3-step2-policy" | tee "$RUNNER_TEMP/m3-audio-step2-policy.log"
+          python3 -m unittest discover -s tests/m3 -p test_verify_step2_movies.py -v
       - name: Upload M3 audio test logs
         if: always()
         uses: actions/upload-artifact@v6

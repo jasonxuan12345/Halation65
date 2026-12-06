@@ -113,6 +113,16 @@ static_assert(sizeof(MockEncodeAuditResult) == 16, "MockEncodeAuditResult size m
     return [self mapPixelBuffer:buffer writable:NO error:error];
 }
 
+- (MappedCameraFrame *)mapRecordingPixelBuffer:(CVPixelBufferRef)buffer leftChroma:(BOOL)left error:(NSError **)error {
+    CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
+    CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
+    CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
+    CFStringRef chroma = left ? kCVImageBufferChromaLocation_Left : kCVImageBufferChromaLocation_Center;
+    CVBufferSetAttachment(buffer, kCVImageBufferChromaLocationTopFieldKey, chroma, kCVAttachmentMode_ShouldPropagate);
+    CVBufferSetAttachment(buffer, kCVImageBufferChromaLocationBottomFieldKey, chroma, kCVAttachmentMode_ShouldPropagate);
+    return [self mapPixelBuffer:buffer writable:YES error:error];
+}
+
 - (MappedCameraFrame *)mapPixelBuffer:(CVPixelBufferRef)buffer
                              writable:(BOOL)writable
                                 error:(NSError **)error {

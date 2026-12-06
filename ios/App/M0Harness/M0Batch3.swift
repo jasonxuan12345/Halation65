@@ -475,6 +475,7 @@ extension M0Batch1Model {
     }
 
     func batch3Background() async {
+        m3Step2Session?.block()
         batch3InBackground = true
         wakeLoopCancelled = true
         autoSleep = false

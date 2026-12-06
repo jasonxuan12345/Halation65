@@ -1,5 +1,7 @@
 #import "LutEngineBridge.h"
 #import "AudioLimiterBridge.h"
+#import "RecordingGateBridge.h"
+#import "M3MovieProbeBridge.h"
 #import "MetalPipelineBridge.h"
 #import "M0RecordingProbe.h"
 #import "../App/M0Harness/M0ColorSmoke.h"

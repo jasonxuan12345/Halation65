@@ -30,7 +30,8 @@ enum H65FunctionConstantIndex : uint32_t {
     kFC_SeriousThermal1Tap  = 5, // bool: .serious thermal 1-tap desharp fallback
     kFC_RecordingBT1886     = 7, // bool: real 10-bit recording converts sRGB preview signal to BT.1886
     kFC_EnableDebugView     = 6, // bool: Pass 2 diagnostic debug views
-    kFC_DisplayExtendedRange = 8 // bool: decode display signal for linear EDR surface
+    kFC_DisplayExtendedRange = 8, // bool: decode display signal for linear EDR surface
+    kFC_OutputChromaLeft = 9 // bool: 32x8 / 30x8 apron 6-tap Left output; false=Center box
 };
 
 enum H65DebugViewMode : uint32_t {

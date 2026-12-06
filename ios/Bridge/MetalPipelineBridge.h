@@ -24,6 +24,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable MappedCameraFrame *)mapPixelBuffer:(CVPixelBufferRef)buffer
                                     writable:(BOOL)writable
                                        error:(NSError **)error;
+- (nullable MappedCameraFrame *)mapRecordingPixelBuffer:(CVPixelBufferRef)buffer
+                                             leftChroma:(BOOL)leftChroma error:(NSError **)error;
 // Inspect once when creating an owned output pool. CPU lock flags are call flags,
 // not pool attributes, and cannot be queried through Core Video.
 + (BOOL)auditPixelBufferPool:(CVPixelBufferPoolRef)pool error:(NSError **)error;

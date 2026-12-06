@@ -1,9 +1,19 @@
 import XCTest
 import CoreVideo
+import Metal
 import UIKit
 @testable import Halation65M0
 
 final class MediaPipelineTests: XCTestCase {
+    func testStep2FullPlanePackingAndLeftApron() throws {
+        let results = try M3Step2GPUValidation.run(device: XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        XCTAssertEqual(results.count,4)
+        for result in results {
+            XCTAssertTrue(result.passed,"\(result.bitDepth) bit \(result.fixture)")
+            XCTAssertEqual(result.lumaChecks,3840*2160)
+            XCTAssertEqual(result.chromaChecks,1920*1080*2)
+        }
+    }
     func testProfileValidationAndBitRates() {
         XCTAssertEqual(VideoEncodingProfile.hevc10BitSDR_1_1_1(width: 3840, height: 2160, fps: 30).baseBitRate, 60_000_000)
         XCTAssertEqual(VideoEncodingProfile.hevc8BitSDR_1_1_1(width: 3840, height: 2160, fps: 60).baseBitRate, 90_000_000)

@@ -15,7 +15,7 @@ private struct M0Batch2View: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("M3 · Step 1 音频与编码底座").font(.title2.bold())
+                Text("M3 · Step 2 零拷贝编码接线").font(.title2.bold())
                     .id("monitorTop")
                 Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
                     .font(.caption)
@@ -40,6 +40,11 @@ private struct M0Batch2View: View {
                 }
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
+                Button("M3 Step 2：一键 GPU 回读与双档实录") { Task { await model.runM3Step2() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!model.ready || model.isRunningAction || model.m3Step2Running)
+                Toggle("Step2 使用 Left 6-Tap（首次保持关闭，先验证 Center）",isOn:$model.m3Step2UseLeft)
+                    .font(.caption).disabled(model.isRunningAction || model.m3Step2Running)
                 Button("M3 Step 1：六帧池 / VT 预热与失效重建") { Task { await model.runM3Step1() } }
                     .buttonStyle(.borderedProminent)
                     .disabled(!model.ready || model.isRunningAction)
@@ -215,8 +220,12 @@ private struct M0Batch2View: View {
             .padding()
         }
         .scrollDisabled(model.shortDisplayDiagnosticRunning || model.step6Running)
-        .disabled(model.step6Running)
+        .disabled(model.step6Running || model.m3Step2Running)
         .overlay(alignment: .topTrailing) {
+            if model.m3Step2Running {
+                Button("停止 Step2") { model.m3Step2CancelRequested = true }
+                    .buttonStyle(.borderedProminent).padding()
+            }
             if model.step6Running {
                 Button("停止 Step6") { model.step6CancelRequested = true; model.wakeLoopCancelled = true }
                     .buttonStyle(.borderedProminent).padding()

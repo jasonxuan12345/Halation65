@@ -40,6 +40,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.halation65.m0.render", qos: .userInteractive)
     private var layer: CAMetalLayer?
     private var recording: M0RecordingProbe?
+    private var mediaRecording: M3VideoRenderHandoff?
     private var sleeping = false
     private var previewInterval = 0.0
     private var lastPreviewRequest = -Double.infinity
@@ -281,6 +282,19 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
     }
 
+    func setMediaRecording(_ session: M3VideoRenderHandoff?) async {
+        await withCheckedContinuation { c in
+            queue.async {
+                precondition(self.activeInFlight == 0 && self.recording == nil, "Detach capture and drain before changing media ownership")
+                self.mediaRecording = session
+                c.resume()
+            }
+        }
+    }
+    func isSDRLayer709() async -> Bool {
+        await MainActor.run { self.attachedLayer?.colorspace?.name == CGColorSpace.itur_709 }
+    }
+
     func receiveAudio(_ sample: CMSampleBuffer) {
         queue.async { self.recording?.receiveAudio(sample) }
     }
@@ -323,7 +337,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     func configureDisplaySurface(_ mode: DisplaySurfaceMode) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             queue.async {
-                guard self.sleeping, self.activeInFlight == 0, self.recording == nil else {
+                guard self.sleeping, self.activeInFlight == 0, self.recording == nil, self.mediaRecording == nil else {
                     c.resume(throwing: NSError(domain: "M2.DisplaySurface", code: 1,
                         userInfo: [NSLocalizedDescriptionKey: "显示格式变更需先停止采集并排空 GPU，且不能正在录制"]))
                     return
@@ -661,13 +675,30 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
 
         let currentRecording = recording
+        let currentMedia = mediaRecording
         let now = CACurrentMediaTime()
         let parityCadence = displayPower.limited && captureFPS == 60 && workMode == .recDualOut
         let previewDue = parityCadence
             ? !displayPower.skipsRecordingPreview(sequence: seq, captureFPS: captureFPS)
             : now - lastPreviewRequest >= previewInterval
-        let currentWorkMode: PipelineWorkMode = workMode == .recDualOut && !previewDue
+        var currentWorkMode: PipelineWorkMode = workMode == .recDualOut && !previewDue
             ? .recNoPreviewWrite : workMode
+        var mockOut: MappedCameraFrame?
+        if currentWorkMode != .idle1080p {
+            do {
+                if let currentMedia {
+                    mockOut = try currentMedia.acquire(mapper)
+                    // Pressure drops only the raw recording frame. The same
+                    // camera sample still runs the normal preview-only path.
+                    if mockOut == nil { currentWorkMode = .idle1080p }
+                } else if let currentRecording { mockOut = try currentRecording.acquireFrame(mapper) }
+                else { mockOut = try (tier == .b ? mockPool8Bit : mockPool10Bit).acquireFrame(mapper) }
+            } catch {
+                telemetry.mappingErrors += 1; windowRef?.mappingErrors += 1
+                if telemetry.errors.count < 20 { telemetry.errors.append(error.localizedDescription) }
+                ring.release(lease); frameFlow.endFrame(); return
+            }
+        }
         let needsDrawable = currentWorkMode != .recNoPreviewWrite && previewDue
         let oddFairRecording = parityCadence && (seq & 1) == 1
         if oddFairRecording { displayAudit.oddFairRecordingFrames += 1 }
@@ -688,22 +719,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 }
             }
         } else { drawable = nil }
-
-        var mockOut: MappedCameraFrame?
-        if currentWorkMode != .idle1080p {
-            let pool = (tier == .b) ? mockPool8Bit : mockPool10Bit
-            do {
-                if let currentRecording { mockOut = try currentRecording.acquireFrame(mapper) }
-                else { mockOut = try pool.acquireFrame(mapper) }
-            } catch {
-                telemetry.mappingErrors += 1
-                windowRef?.mappingErrors += 1
-                if telemetry.errors.count < 20 { telemetry.errors.append(error.localizedDescription) }
-                ring.release(lease)
-                frameFlow.endFrame()
-                return
-            }
-        }
 
         guard let command = commandQueue.makeCommandBuffer() else {
             ring.release(lease)
@@ -771,10 +786,12 @@ final class M0ProbeRenderer: @unchecked Sendable {
         // --- Pass 1: Spatial 3-band optical pipeline + LUT + IDLE / REC DualOut / NoPreviewWrite ---
         do {
             try pass1.encode(command: command, tier: tier, mode: currentWorkMode, topLeft: topLeft,
-                serious: opticalParams.seriousThermal1Tap, recordingTransfer: currentRecording != nil && tier != .b,
+                serious: opticalParams.seriousThermal1Tap,
+                recordingTransfer: currentMedia != nil ? currentWorkMode != .idle1080p : currentRecording != nil && tier != .b,
                 uniforms: &uniforms, textures: [mapped.luma, mapped.chroma, lease.texture,
                     pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, pyramid.texPreview1080p,
-                    mockOut?.luma, mockOut?.chroma], counters: counterBuffer, counterBase: counterBase + 2)
+                    mockOut?.luma, mockOut?.chroma], counters: counterBuffer, counterBase: counterBase + 2,
+                outputChromaLeft: currentWorkMode != .idle1080p && currentMedia?.outputChromaLeft == true)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
             return
@@ -902,7 +919,13 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let capturePTS = CMSampleBufferGetPresentationTimeStamp(sample)
         let captureDuration = CMSampleBufferGetDuration(sample)
 
+        let hasMediaOutput = currentMedia != nil && mockOut != nil
+        if hasMediaOutput { currentMedia?.gpuWillCommit() }
         command.addCompletedHandler { completed in
+            if let currentMedia, let mockOut {
+                currentMedia.gpuCompleted(mockOut, pts:capturePTS, duration:captureDuration,
+                    success:completed.status == .completed)
+            }
             withExtendedLifetime((mapped, mockOut)) {
                 var lutChecksumSum: UInt32 = 0
                 var pyrAudit = PyramidAuditResult(nanCount: 0, infCount: 0, negCount: 0, maxHalationBits: 0)

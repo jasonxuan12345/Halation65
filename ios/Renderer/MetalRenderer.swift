@@ -35,7 +35,10 @@ struct DisplayPowerState {
     }
 }
 
-// Flow-control foundation used directly by the live Metal encoder.
+// Flow-control foundation used directly by the live Metal encoder. M3's
+// recording admission is independent: dropping an encode lease must not spend
+// a preview permit or clear forceNextIDR. The actual GPU/VT lease handoff is
+// M3VideoRenderHandoff, called by M0ProbeRenderer's command completion handler.
 final class MetalRenderer: @unchecked Sendable {
     private let inFlightSemaphore = DispatchSemaphore(value: 3)
     // Access on the renderer's serial encoding/completion queue only.

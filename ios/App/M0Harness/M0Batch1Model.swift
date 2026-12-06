@@ -33,6 +33,10 @@ final class M0Batch1Model: ObservableObject {
     @Published var shortDisplayDiagnosticRunning = false
     @Published var step6Running = false
     var m3BackgroundPoolProbe: M3BackgroundPoolProbe?
+    var m3Step2Session: M3VideoRenderHandoff?
+    @Published var m3Step2Running = false
+    @Published var m3Step2UseLeft = false
+    var m3Step2CancelRequested = false
     var step6CancelRequested = false
     var step6Report: M2Step6Report?
     @Published var renderer: M0ProbeRenderer?
