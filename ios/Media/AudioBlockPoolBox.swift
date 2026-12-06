@@ -61,8 +61,11 @@ private let audioPoolFreeBlock: @convention(c) (UnsafeMutableRawPointer?, Unsafe
 
 let audioPoolFactory: H65AudioBlockFactory = { owner, bytes, block, data in
     guard let owner else { return kCMBlockBufferBadPointerParameterErr }
-    return Unmanaged<AudioBlockPoolBox>.fromOpaque(owner).takeUnretainedValue()
-        .makeBlock(bytes: bytes, block: block, data: data)
+    var buffer: CMBlockBuffer?
+    let status = Unmanaged<AudioBlockPoolBox>.fromOpaque(owner).takeUnretainedValue()
+        .makeBlock(bytes: bytes, block: &buffer, data: data)
+    block.pointee = buffer.map { Unmanaged.passRetained($0) }
+    return status
 }
 let audioPoolReleaseOwner: H65AudioPoolOwnerRelease = { owner in
     if let owner { Unmanaged<AudioBlockPoolBox>.fromOpaque(owner).release() }

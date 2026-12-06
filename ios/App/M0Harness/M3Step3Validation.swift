@@ -60,7 +60,9 @@ extension M0Batch1Model {
                 DispatchQueue.global(qos: .userInitiated).async {
                     do {
                         let before = H65AudioLimiterLiveCount()
-                        for _ in 0..<50 { try autoreleasepool { _ = try PureCinemaAudioPipeline() } }
+                        for _ in 0..<50 { try autoreleasepool {
+                            let pipeline = try PureCinemaAudioPipeline(); pipeline.shutdownForValidation()
+                        } }
                         c.resume(returning: (50, Int64(H65AudioLimiterLiveCount()) - Int64(before)))
                     } catch { c.resume(throwing: error) }
                 }

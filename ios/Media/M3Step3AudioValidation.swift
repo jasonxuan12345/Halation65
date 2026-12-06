@@ -25,6 +25,7 @@ enum M3Step3AudioValidation {
                 check(weakBox != nil, "CM buffers retain owner")
                 blocks.removeAll()
                 check(weakBox == nil, "FreeBlock releases owner")
+                weakBox = nil
                 let failed = try AudioBlockPoolBox(simulateCreationFailure: true)
                 var block: CMBlockBuffer?; var pointer: UnsafeMutableRawPointer?
                 check(failed.makeBlock(bytes: 1920, block: &block, data: &pointer) != noErr &&

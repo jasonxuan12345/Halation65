@@ -51,6 +51,14 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
         timer?.setEventHandler {}; timer?.cancel()
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
+    // Deterministic teardown for the 50-cycle test: wait for any timer handler
+    // which temporarily promoted weak self before checking live owner counts.
+    func shutdownForValidation() {
+        timer?.setEventHandler {}; timer?.cancel()
+        queue.sync { drain() }
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers.removeAll()
+    }
 
     // Camera control queue, preview configuration only; never called at shutter.
     func prepareSession(front: Bool) throws {

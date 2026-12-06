@@ -1,8 +1,8 @@
 import AVFoundation
 import Metal
 
-// Step 2's GPU/VT handoff with a diagnostic passthrough writer. The production
-// recorder, audio, background budget, fragments and recovery belong to Step 4.
+// Step2 GPU/VT handoff plus Step3 diagnostic AAC. Production recorder state,
+// background budget, fragments and recovery belong to Step4.
 final class M3VideoRenderHandoff: @unchecked Sendable {
     struct AudioSnapshot: Codable {
         var appendedFrames = 0
@@ -67,9 +67,6 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     private var firstVideoPTS: CMTime?
     private var audioPreroll: [CMSampleBuffer] = []
     private var audioPrerollBytes = 0
-    // Reserve bounded admission before dispatch, so writer stalls cannot grow
-    // unbounded retained PCM/closures outside the <100KiB preroll itself.
-    private var audioPending = 0 // lock
     private var audioClosed = false // writer queue
 
     init(profile: VideoEncodingProfile, chroma: VideoChromaLocation, url: URL,
@@ -164,13 +161,10 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     }
     func receiveAudio(_ sample: CMSampleBuffer) {
         guard audioEnabled else { return }
-        lock.lock()
-        guard audioPending < 32 else {
-            lock.unlock(); fail(NSError(domain: "M3.AudioWriterQueueOverflow", code: 32)); return
-        }
-        audioPending += 1; lock.unlock()
-        writerQueue.async {
-            defer { self.lock.lock(); self.audioPending -= 1; self.lock.unlock() }
+        // Consumer queue may wait for the writer; the native capture queue
+        // never waits. Its fixed SPSC detects prolonged stalls explicitly.
+        // No extra async PCM closure queue can bypass the preroll byte limit.
+        writerQueue.sync {
             guard !self.audioClosed else { return }
             do {
                 if self.firstVideoPTS != nil { try self.appendAlignedAudio(sample) }
