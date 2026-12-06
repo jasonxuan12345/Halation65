@@ -1,0 +1,113 @@
+{
+  "automatedChecksPassed" : false,
+  "backgroundMemoryGate" : "NOT_MEASURED: inspect real background flush and memory fall in Instruments",
+  "device" : "iPhone18,2",
+  "encoders" : [
+    {
+      "bitDepth" : 10,
+      "bitRateStatus" : 0,
+      "decodeOrderValid" : true,
+      "encodedSamples" : 1,
+      "errors" : [
+        "videoToolbox(operation: \"encoding speed\", status: -12903)",
+        "videoToolbox(operation: \"encoding speed\", status: -12903)"
+      ],
+      "firstWasIDR" : true,
+      "fps" : 30,
+      "generationAfter" : 1,
+      "generationBefore" : 1,
+      "hardwareVerified" : true,
+      "rec709Attachments" : true,
+      "recoveryWasIDR" : true,
+      "speedStatus" : -12903
+    },
+    {
+      "bitDepth" : 10,
+      "bitRateStatus" : 0,
+      "decodeOrderValid" : true,
+      "encodedSamples" : 1,
+      "errors" : [
+        "videoToolbox(operation: \"encoding speed\", status: -12903)",
+        "videoToolbox(operation: \"encoding speed\", status: -12903)"
+      ],
+      "firstWasIDR" : true,
+      "fps" : 60,
+      "generationAfter" : 1,
+      "generationBefore" : 1,
+      "hardwareVerified" : true,
+      "rec709Attachments" : true,
+      "recoveryWasIDR" : true,
+      "speedStatus" : -12903
+    },
+    {
+      "bitDepth" : 8,
+      "bitRateStatus" : 0,
+      "decodeOrderValid" : true,
+      "encodedSamples" : 1,
+      "errors" : [
+        "videoToolbox(operation: \"encoding speed\", status: -12903)",
+        "videoToolbox(operation: \"encoding speed\", status: -12903)"
+      ],
+      "firstWasIDR" : true,
+      "fps" : 30,
+      "generationAfter" : 1,
+      "generationBefore" : 1,
+      "hardwareVerified" : true,
+      "rec709Attachments" : true,
+      "recoveryWasIDR" : true,
+      "speedStatus" : -12903
+    },
+    {
+      "bitDepth" : 8,
+      "bitRateStatus" : 0,
+      "decodeOrderValid" : true,
+      "encodedSamples" : 1,
+      "errors" : [
+        "videoToolbox(operation: \"encoding speed\", status: -12903)",
+        "videoToolbox(operation: \"encoding speed\", status: -12903)"
+      ],
+      "firstWasIDR" : true,
+      "fps" : 60,
+      "generationAfter" : 1,
+      "generationBefore" : 1,
+      "hardwareVerified" : true,
+      "rec709Attachments" : true,
+      "recoveryWasIDR" : true,
+      "speedStatus" : -12903
+    }
+  ],
+  "gitCommit" : "f3658f6ba315a665ab7ea1932dea50a37409ae95",
+  "os" : "Version 27.3 (Build 24C5037i)",
+  "pools" : [
+    {
+      "acquired" : 6,
+      "bitDepth" : 10,
+      "footprintAfterFlush" : 357828616,
+      "footprintBefore" : 208308136,
+      "footprintBeforeFlush" : 357828616,
+      "footprintHeld" : 357812232,
+      "metalPlanesMapped" : true,
+      "recoveredAfterRelease" : true,
+      "seventhWasNil" : true,
+      "surfaceAllocationBytes" : 149351424,
+      "uniqueSurfaces" : 6
+    },
+    {
+      "acquired" : 6,
+      "bitDepth" : 8,
+      "footprintAfterFlush" : 283068352,
+      "footprintBefore" : 208340904,
+      "footprintBeforeFlush" : 283068352,
+      "footprintHeld" : 283068352,
+      "metalPlanesMapped" : true,
+      "recoveredAfterRelease" : true,
+      "seventhWasNil" : true,
+      "surfaceAllocationBytes" : 74701824,
+      "uniqueSurfaces" : 6
+    }
+  ],
+  "schemaVersion" : 1,
+  "state" : "COMPLETED",
+  "timestamp" : "2026-12-06T05:52:31Z",
+  "zeroCopyGate" : "NOT_MEASURED: Step 2 must inspect implicit VT pixel transfer and chroma VUI"
+}
