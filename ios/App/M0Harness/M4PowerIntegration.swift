@@ -2,6 +2,11 @@ import AVFoundation
 import UIKit
 
 extension M0Batch1Model {
+    func setM4Validation(_ enabled: Bool, thermal: CameraThermalState? = nil, motion: Double? = nil) {
+        cameraPower.configureValidation(enabled, thermal: thermal, motion: motion)
+        camera.m4Telemetry.update(["injectedThermalState": thermal.map { String($0.rawValue) } ?? "",
+            "injectedGyroMag": motion.map { String($0) } ?? "", "validationAccelerated": String(enabled)])
+    }
     func wakeM4Tripod(hardware: Bool = false) {
         cameraPower.touch(); tripodDimmed = false; hardwareControls.dimmed = false
         if hardware {
@@ -32,9 +37,10 @@ extension M0Batch1Model {
         let snapshot = await cameraPower.tick(fps: selection?.fps ?? fps, recording: recording,
             active: !batch3InBackground && ready && sleepStage != "deep")
         let p = snapshot.policy
+        hudTransitionSeconds = p.hudOpacity < effectivePreviewPolicy.hudOpacity ? 1.5 : 0.25
         effectivePreviewPolicy = p; tripodDimmed = snapshot.tripod
         hardwareControls.dimmed = snapshot.tripod
-        let viewing = ready && !batch3InBackground && sleepStage == "awake" && !m4QuickPresentShare
+        let viewing = ready && !batch3InBackground && sleepStage == "awake" && !m4QuickPresentShare && !thermalAlert
         hardwareControls.setEnabled(viewing)
         camera.setCameraControlsEnabled(viewing && !recording)
         idleTimer.update(activePreview: ready, recording: recording || recordingActive,
@@ -59,6 +65,9 @@ extension M0Batch1Model {
             m3Recorder?.requestStop(reason: "thermalCritical")
             if recordingActive, !batch3Busy { await stopBatch3Recording(reason: "thermalCritical") }
             if !recording { hardwareToast = "设备温度过高，录制已禁用，请等待降温" }
+            if !m4QuickRunning, !didAlertCritical { thermalAlert = true; didAlertCritical = true }
+        } else {
+            didAlertCritical = false
         }
         if p.serious1Tap, !recording, !m4QuickRunning, ready, !busy, !batch3Busy,
            ProcessInfo.processInfo.systemUptime - lastActivityUptime >= p.deepSleepSeconds {

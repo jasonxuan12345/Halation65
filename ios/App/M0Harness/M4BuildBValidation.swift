@@ -11,6 +11,8 @@ private struct M4BuildBReport: Encodable {
     var state = "RUNNING"
     var checks: [M4QuickCheck] = []
     var recordings: [VideoRecorderCoordinator.Result] = []
+    var phases: [M4BuildBPhase] = []
+    var hardwareCapabilities: [String: String] = [:]
     var files: [String] = []
     var error: String?
     let physicalAcceptance = "PENDING"
@@ -18,6 +20,13 @@ private struct M4BuildBReport: Encodable {
         "真实拿起机身、触觉、0黑闪、OLED功耗需观察；运动注入不能替代传感器实测",
         "真实热态与注入值分别记录；自动测试不会把手机加热至critical",
         "Step1–3的实景光照、ND和镜头标定沿用Build A证据，缺失时不自动通过"]
+}
+
+private struct M4BuildBPhase: Encodable {
+    let name: String
+    let fps: Int
+    let policy: EffectivePreviewPowerPolicy
+    let display: M0DisplayAudit
 }
 
 extension M0Batch1Model {
@@ -38,7 +47,7 @@ extension M0Batch1Model {
             system: UIDevice.current.systemVersion, startedAt: Date())
         var folder: URL?
         defer {
-            cameraPower.configureValidation(false); cameraPower.touch()
+            setM4Validation(false); cameraPower.touch()
             m4QuickRunning = false
             if budget != .invalid { UIApplication.shared.endBackgroundTask(budget) }
         }
@@ -63,9 +72,11 @@ extension M0Batch1Model {
             m4Scenario = "buildB/\(id.uuidString)/\(selection?.fps ?? 0)/\(name)"
             camera.m4Telemetry.update(["scenario": m4Scenario, "hardwareSource": "automaticInjection"])
             camera.m4Telemetry.event("phaseStart", flush: true)
-            cameraPower.configureValidation(true, thermal: thermal, motion: motion)
+            setM4Validation(true, thermal: thermal, motion: motion)
             try await wait(seconds, "自动验证：\(name) · \(selection?.fps ?? 0)fps\n画面明暗和帧率变化是测试过程，无需设置。")
             await m4PowerTick()
+            report.phases.append(M4BuildBPhase(name: name, fps: selection?.fps ?? 0,
+                policy: effectivePreviewPolicy, display: await renderer.displaySnapshot()))
             report.checks.append(.measured("\(selection?.fps ?? 0)/\(name)/持续录制", recorder.state != .idle, "state=\(recorder.state.rawValue)"))
             try await save()
         }
@@ -101,13 +112,20 @@ extension M0Batch1Model {
                 guard let route = DeviceTierPolicy.select(lens: lens, fps: fps) else {
                     report.checks.append(M4QuickCheck(name: "4K\(fps)", status: "UNSUPPORTED", detail: "实际设备不支持")); continue
                 }
-                cameraPower.configureValidation(true, thermal: .nominal, motion: 0.06)
+                setM4Validation(true, thermal: .nominal, motion: 0.06)
                 try await applyM4QuickSelection(route)
                 try await wait(4, "自动准备 4K\(fps)，等待恢复滞回…")
                 await m4PowerTick()
+                report.hardwareCapabilities = await camera.hardwareControlAudit()
                 guard effectivePreviewPolicy.recordingAllowed else { throw M4QuickCSVReview.failure("热保护仍在禁止录制") }
                 try await start(route)
                 try await phase("nominal", thermal: .nominal)
+                let locked = await camera.hardwareControlAudit()
+                if locked["sliderSupported"] == "true" {
+                    report.checks.append(.measured("\(fps)Camera Control录中锁定", locked["sliderEnabled"] == "false", "sessionQueue实际回读"))
+                } else {
+                    report.checks.append(M4QuickCheck(name: "\(fps)Camera Control滑块", status: "UNSUPPORTED", detail: "设备/系统未提供此能力"))
+                }
                 try await phase("fair", thermal: .fair)
                 report.checks.append(.measured("\(fps)fair整数分频", effectivePreviewPolicy.divisor == (fps == 60 ? 2 : 1), "divisor=\(effectivePreviewPolicy.divisor)"))
                 cameraPower.touch()
@@ -128,14 +146,14 @@ extension M0Batch1Model {
                 try await phase("nominal_hysteresis", thermal: .nominal, seconds: 4)
                 let actual = CameraThermalState(rawValue: ProcessInfo.processInfo.thermalState.rawValue) ?? .critical
                 report.checks.append(.measured("\(fps)恢复受真实热态保护", effectivePreviewPolicy.serious1Tap == (actual >= .serious), "actual=\(actual.rawValue)"))
-                cameraPower.configureValidation(true, thermal: .critical)
+                setM4Validation(true, thermal: .critical)
                 await m4PowerTick() // production requestStop + forced telemetry flush
                 try await collect(await recorder.stop(reason: "thermalCritical"), expected: "thermalCritical")
                 await m4PowerTick()
                 report.checks.append(.measured("\(fps)待机critical禁录", !effectivePreviewPolicy.recordingAllowed, "recordingAllowed=\(effectivePreviewPolicy.recordingAllowed)"))
                 m4QuickProgress = Double(index + 1) * 0.20
             }
-            cameraPower.configureValidation(true, thermal: .nominal, motion: 0.06)
+            setM4Validation(true, thermal: .nominal, motion: 0.06)
             try await applyM4QuickSelection(base); try await wait(4, "自动恢复并执行20次交替启停入口…")
             await m4PowerTick()
             guard effectivePreviewPolicy.recordingAllowed else { throw M4QuickCSVReview.failure("热保护尚未解除") }
@@ -155,7 +173,7 @@ extension M0Batch1Model {
                 report.recordings.append(result); if result.hasVideo { report.files.append(result.clip.movie) }
             }
         }
-        cameraPower.configureValidation(false); cameraPower.touch()
+        setM4Validation(false); cameraPower.touch()
         workMode = .idle1080p; streamPowerState = batch3InBackground ? .deepSleepStopped : .activeIdle; syncOpticalControls()
         report.finishedAt = Date()
         guard let folder else { m4QuickStatus = "结果目录创建失败：\(report.error ?? "未知错误")"; return }

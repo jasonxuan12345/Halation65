@@ -85,10 +85,13 @@ final class M0Batch1Model: ObservableObject {
     @Published var tripodDimmed = false
     @Published var isSystemControlsOverlayActive = false
     @Published var hardwareToast = ""
+    @Published var thermalAlert = false
+    var didAlertCritical = false
     var hardwareToastUntil = 0.0
     var lastPowerRecording = false
     var lastEncodingSerious = false
     var powerPolicyKey = ""
+    var hudTransitionSeconds = 1.5
     var hardwareActionBusy = false
     var m4BuildBResults: [VideoRecorderCoordinator.Result] = []
     let gitCommit = Bundle.main.object(forInfoDictionaryKey: "GitCommitHash") as? String ?? "unknown"

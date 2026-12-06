@@ -31,6 +31,17 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var colorTimer: DispatchSourceTimer?
     private var cameraControlBridge: AnyObject?
     var onSystemControlsOverlay: ((Bool) -> Void)?
+    func hardwareControlAudit() async -> [String: String] {
+        await withCheckedContinuation { c in queue.async {
+            var values = ["shutterAPIAvailable": "false", "sliderSupported": "false"]
+            if #available(iOS 17.2, *) { values["shutterAPIAvailable"] = "true" }
+            if #available(iOS 18.0, *), let bridge = self.cameraControlBridge as? CameraControlSliderBridge,
+               let enabled = bridge.isEnabled {
+                values["sliderSupported"] = "true"; values["sliderEnabled"] = String(enabled)
+            }
+            c.resume(returning: values)
+        } }
+    }
     func setCameraControlsEnabled(_ enabled: Bool) {
         queue.async {
             if #available(iOS 18.0, *) { (self.cameraControlBridge as? CameraControlSliderBridge)?.setEnabled(enabled && self.exposureAE.recordingToken == nil) }

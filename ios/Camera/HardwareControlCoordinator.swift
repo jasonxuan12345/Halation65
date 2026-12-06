@@ -24,6 +24,10 @@ final class HardwareControlCoordinator {
     func setEnabled(_ enabled: Bool) {
         if #available(iOS 17.2, *) { (interaction as? AVCaptureEventInteraction)?.isEnabled = enabled }
     }
+    var isEnabled: Bool {
+        if #available(iOS 17.2, *) { return (interaction as? AVCaptureEventInteraction)?.isEnabled ?? false }
+        return false
+    }
     @discardableResult func ended(at now: Double) -> ShutterButtonGate.Decision {
         let decision = gate.ended(at: now, dimmed: dimmed, directStop: directStop)
         switch decision {
@@ -54,6 +58,7 @@ final class CameraControlSliderBridge: NSObject, AVCaptureSessionControlsDelegat
         return true
     }
     func setEnabled(_ enabled: Bool) { slider?.isEnabled = enabled }
+    var isEnabled: Bool? { slider?.isEnabled }
     func sessionControlsDidBecomeActive(_ session: AVCaptureSession) { onOverlay?(true) }
     func sessionControlsWillEnterFullscreenAppearance(_ session: AVCaptureSession) { onOverlay?(true) }
     func sessionControlsWillExitFullscreenAppearance(_ session: AVCaptureSession) { onOverlay?(false) }

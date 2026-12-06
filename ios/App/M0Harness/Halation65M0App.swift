@@ -39,7 +39,7 @@ private struct M0Batch2View: View {
 
                 M4OneClickPanel(model: model)
                     .opacity(Double(model.effectivePreviewPolicy.hudOpacity))
-                    .animation(.easeOut(duration: model.tripodDimmed ? 1.5 : 0.25), value: model.effectivePreviewPolicy.hudOpacity)
+                    .animation(.easeOut(duration: model.hudTransitionSeconds), value: model.effectivePreviewPolicy.hudOpacity)
                 if !model.hardwareToast.isEmpty { Text(model.hardwareToast).font(.callout).accessibilityAddTraits(.updatesFrequently) }
                 Button(model.m4Recording ? "停止录制" : "录制") {
                     Task { await model.m4Shutter(source: "screen", at: ProcessInfo.processInfo.systemUptime) }
@@ -365,6 +365,9 @@ private struct M0Batch2View: View {
                 Task { await model.scanM3Pending() }
             }
         }
+        .alert("设备温度过高", isPresented: $model.thermalAlert) {
+            Button("知道了", role: .cancel) {}
+        } message: { Text("录像已安全收尾，降温前无法开始新的录制。") }
         .task { await model.initialize() }
         .task {
             while !Task.isCancelled {
