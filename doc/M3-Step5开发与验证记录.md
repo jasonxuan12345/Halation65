@@ -2,7 +2,7 @@
 
 日期：2026-12-06。状态：开发及CI完成，待真机验收（IMPLEMENTED_CI_PASSED_DEVICE_PENDING）。依据 M3 指导书 Step5，补齐元数据、4K60 20分钟 VFR 长录、M4 活跃会话降载及真实空间验证入口。Step4 已有用户指定验收继续有效，不要求重做来电/闹钟/App异常退出恢复，也不将此前接受的结果改写成新的 Step5 实测数据。
 
-当前包：`d6e39d8765bde545fb5975c7a1675d48949884e9`，[Actions #85](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689) 三Job全绿，增加Step5开录前预览就绪屏障。[下载预览准备修正版IPA](../.tmp/m3-step5-delivery/preview-ready/validated/Halation65M0-unsigned.ipa)，1,342,261字节，SHA256 `3335d6ee6d3a250da4e5915c9348718fef69918a62cf26a64d01f9b4ae383a1d`；[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689/artifacts/15984368589)。已核对包内提交、arm64、iOS17、O3/ThinLTO、Metal库、相册权限说明、无签名和ZIP完整性；清单及日志哈希`tests/m3/step5_preview_ready_ci_review.json`。M4与编码满载修复已由第二轮真机通过；本包首帧观感修正仍待真机确认。安装后确认Git `d6e39d8`，先做竖屏双档各6秒样片，JSON可放`tests/m3/step5/3/`，用户确认两档相册首帧及回放；无需重做M4验收。
+当前包：`d6e39d8765bde545fb5975c7a1675d48949884e9`，[Actions #85](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689) 三Job全绿，增加Step5开录前预览就绪屏障。[下载预览准备修正版IPA](../.tmp/m3-step5-delivery/preview-ready/validated/Halation65M0-unsigned.ipa)，1,342,261字节，SHA256 `3335d6ee6d3a250da4e5915c9348718fef69918a62cf26a64d01f9b4ae383a1d`；[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689/artifacts/15984368589)。已核对包内提交、arm64、iOS17、O3/ThinLTO、Metal库、相册权限说明、无签名和ZIP完整性；清单及日志哈希`tests/m3/step5_preview_ready_ci_review.json`。M4与编码满载修复已由第二轮真机通过；本包首帧修正及竖屏双档已由第三轮真机通过。继续使用Git `d6e39d8`，下一项为倒竖屏双档各6秒，JSON可放`tests/m3/step5/4/`；无需重做M4或竖屏验收。
 
 编码满载修复历史包：`bc3f9dfd8c57767a5259dbc0166b3c00318f84ea`，[Actions #84](https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853) 三Job全绿；IPA1,329,698字节，SHA256 `7fd9666b43fe7c503b61b2c1721d4d32b998f1540e8e0ce2b7d0acde34118d26`，清单`tests/m3/step5_admission_fix_ci_review.json`。其第二轮真机M4结果及首帧偏黑问题见文末。
 
@@ -74,4 +74,12 @@ python tests/m3/verify_step5_movies.py tests/m3/step5 `
 
 检查到Step5会在`applyControls`切换AppleLog/60fps、重启采集后立即调用recorder.start，缺少预览准备屏障。现于Step5每段录制前保持IDLE预览、自动滚回可见取景区，等待至少0.5秒、12个新采集帧、6个成功GPU预览完成帧、曝光/白平衡不调整且ISO×曝光时长在0.03EV内稳定至少0.25秒；采集PTS/帧数必须持续前进，配置变化重新计时，最多80次100ms观测后明确失败。JSON记录所有有界准备观测及版本。此检查在正式录制前运行，不剪掉/替换暗IDR，不修改原始PTS，也不以绝对亮度阈值排除真实暗场。新增纯Swift回归覆盖无帧空等、AE/AWB调整、EV变化、配置重启、停采集、非法曝光和暗场。
 
-准备修正版`d6e39d8`的CI #85三Job通过：新增预览就绪34项、原20分钟样本时钟10项、Sink4,090项、Python33项及既有DSP/媒体/M1/M2回归通过，iOS/Metal/设备XCTest零告警编译与IPA核验完成。实际首帧观感仍需本包真机确认。下一项采用竖屏双档各6秒样片，可同时检查两档首帧与开始四方向元数据验证；本轮M4已通过，无需因这项首帧修正重做其完整验收。
+准备修正版`d6e39d8`的CI #85三Job通过：新增预览就绪34项、原20分钟样本时钟10项、Sink4,090项、Python33项及既有DSP/媒体/M1/M2回归通过，iOS/Metal/设备XCTest零告警编译与IPA核验完成。第三轮竖屏双档已验证首帧正常，见下一节；本轮M4已通过，无需因这项首帧修正重做其完整验收。
+
+## 第三轮：竖屏双档及首帧修复通过（2026-12-06）
+
+`tests/m3/step5/3/`为`d6e39d8`的portrait双档，COMPLETED/自动检查通过。10-bit271帧、8-bit278帧，共549帧全音视频完整解码，原生UHD、Main10/Main、名义60、709/Center、portrait tkhd、包计数/PTS和零GoP丢弃通过。两段媒体长6.016457/6.083121秒，安全收尾197.949334/195.586875ms，七步齐全/GPU100ms内排空，音频invalid/overflow/fallback增量0。交叉输入/输出位深GPU四case共49,766,400个分量0误差、Left写次数0违规。第一段Photos成功回调561.078292ms已入快照，第二段回调未在报告中出现，不补写该IPC结果。
+
+两档准备分别0.523824/0.536134秒，新增采集24/33帧、成功GPU预览23/32帧；第一档明确观察到AE/AWB调整中，后续标记稳定后才开录。10-bit首帧Y均值402.733、后续前缀402.501–402.733；8-bit首帧100.095、前缀100.09–100.141，各自在本场景保持稳定，没有上一轮的暗→亮跳变。用户明确反馈“首帧正常”，**首帧修复本轮真机通过**。两档码值尺度不同且拍摄时间不同，不用这些均值直接声称双档Gamma定量一致。
+
+独立摘要`tests/m3/step5_third_review.json`。四方向目前仅完成portrait的2/8片；下一项为portraitUpsideDown（充电口朝上）双档各6秒，JSON放`tests/m3/step5/4/`。90/87次编码前原帧丢弃、首音频晚30.85633/37.756173ms和trim0次原样保留，不作为长录首帧裁剪或同步通过证据；跨播放器观感/长录/真实空间等门禁仍待执行。

@@ -420,7 +420,7 @@ Step4本轮开发、CI及已回传真机验证已收尾（COMPLETE_WITH_FOLLOWUP
 - [x] 长录按媒体PTS至少1200秒结束，39次250ms编码前背压保留VFR原始时钟；M4记录真实setter/码率与峰值限流状态、回读、同代次和启用/恢复前后输出，-12900必须0.75码率兜底。首帧裁剪、独立光声相位与绝对初相分开核验，缺失证据不放行。
 - [x] `553a894` [Actions #82](https://github.com/jasonxuan12345/Halation65/actions/runs/47638879828) 三Job全绿：音频三配置各3/3、Sink485项、几何32,522项、Python30项、20分钟样本时钟10项及既有M1/M2/Writer/SIGKILL回归通过；iOS/Metal/设备XCTest零告警编译与IPA打包完成。M1原生Job的10条既有告警保留，不能称全部Job零告警。
 - [x] Windows DSP三配置/原子门控/Uniform ABI/源码锚点通过；新工具以历史MOV和合成报告适配验证466帧全解码及缺少四方向证据时不误通过，仅计工具验证。IPA提交/arm64/O3/ThinLTO/Metal库/权限/无签名/ZIP及artifact哈希已核验，详见`tests/m3/step5_ci_review.json`。
-- [ ] 真机四方向双档8片、20分钟光声漂移<2ms/首帧裁剪<1ms/初相<1帧、M4硬件状态及真实空间移动入库待验。2.5GB起始再录1.2GB会先触及2GB停录线，拆为真实红线与3.5–4.0GB起始录1.2GB两次验证，不改生产阈值。
+- [ ] 真机四方向双档已完成竖屏2片，余倒竖屏/横屏左/横屏右6片；20分钟光声漂移<2ms/首帧裁剪<1ms/初相<1帧及真实空间移动入库待验。M4硬件状态已由第二轮通过。2.5GB起始再录1.2GB会先触及2GB停录线，拆为真实红线与3.5–4.0GB起始录1.2GB两次验证，不改生产阈值。
 - [ ] Step2/3/4保留项、Instruments零隐式转换/零泄漏、设备XCTest物理执行及跨播放器观感签字未关闭，M3尚不整体验收。
 
 安装包、手机操作、Windows核验与证据格式见 [M3 Step5 开发与验证记录](doc/M3-Step5开发与验证记录.md)。
@@ -432,9 +432,10 @@ Step4本轮开发、CI及已回传真机验证已收尾（COMPLETE_WITH_FOLLOWUP
 - [x] `bc3f9df` [Actions #84](https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853) 三Job全绿：Sink4,090项含100轮饱和恢复/700输出/300编码前拒绝、Python33项及原媒体/M1/M2回归通过，iOS/Metal/设备XCTest零告警编译；修复IPA提交/arm64/O3/ThinLTO/Metal库/权限/无签名/ZIP已核验。此前#83新增测试签名编译错误已修正，未记为通过。清单`tests/m3/step5_admission_fix_ci_review.json`。
 - [x] 第二轮`tests/m3/step5/2/`的`bc3f9df`真机M4与满载修复通过：25.0682秒/1,075帧全解码、201.65ms收尾，启用/恢复status0且同generation1、输出222→659→1075、0媒体错误。423次编码前丢帧、首音频晚55.744182ms及trim0原样保留，不证明吞吐提升、零丢帧或长录同步。摘要`tests/m3/step5_second_review.json`。
 
-### Step5 首帧偏黑（2026-12-06，准备修正CI通过，待真机）
+### Step5 首帧偏黑（2026-12-06，第三轮竖屏双档真机通过）
 
 - [x] 用户第二轮整体回放正常，但相册首帧偏暗；MOV直接解码确认首帧Y均值86.9069、第二帧265.984、第三帧0.15秒440.173，此后相近场景约440。实际视频含启动瞬态，不能归为仅相册封面缓存；旧报告未记录准备/曝光状态，源端细分原因未证。
 - [x] Step5录制前增加IDLE预览就绪屏障：新采集/成功GPU预览帧、持续PTS、曝光/AWB不调整、ISO×时长稳定，并记录有界观测；配置变化重新准备、8秒超时明确失败。自动滚回预览区域，保留全部正式录制帧和PTS，真实暗场不按绝对亮度过滤。
 - [x] `d6e39d8` [Actions #85](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689) 三Job全绿：新增准备策略34项、时间戳10项、Sink4,090项、Python33项及原回归通过；iOS/Metal/设备XCTest零告警编译。IPA提交/arm64/O3/ThinLTO/Metal库/无签名/ZIP核验通过，清单`tests/m3/step5_preview_ready_ci_review.json`。
-- [ ] 本包首帧观感待竖屏双档各6秒短片确认；JSON可回传`tests/m3/step5/3/`。M4已有真机PASS，首帧问题独立跟踪，四方向/长录同步及其余门禁仍待执行。
+- [x] 第三轮`tests/m3/step5/3/`：用户确认首帧正常，10/8-bit竖屏271/278帧共549帧全音视频解码、Main10/Main/709/Center/tkhd通过。两档准备0.523824/0.536134秒、成功预览新增23/32帧；第一档明确从AE/AWB调整中等到稳定，正式首帧Y均值402.733（10-bit）/100.095（8-bit），各自随后前缀稳定；首帧修复本轮真机通过。交叉位深GPU四case共49,766,400分量0误差、Left写次数0违规。摘要`tests/m3/step5_third_review.json`。
+- [ ] 余倒竖屏、横屏左、横屏右双档与长录同步等仍待执行；90/87次编码前丢帧、30.85633/37.756173ms首音频偏移及trim0保留，不将本轮短片记为零丢帧或长录同步验收。

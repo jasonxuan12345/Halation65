@@ -41,7 +41,7 @@
     "m4Interface": "PASS_bc3f9df_second_trial",
     "encoderAdmissionFix": "PASS_bc3f9df_second_trial",
     "firstDarkFrame": "CONFIRMED_IN_bc3f9df_MOV",
-    "previewReadinessFix": "PENDING_DEVICE_RETEST"
+    "previewReadinessFix": "PASS_d6e39d8_third_portrait_trial"
   },
   "preserves": "Every admitted recording IDR/frame and original PTS retained. Warmup happens in preview; no clipping or image brightness threshold.",
   "logs": {
@@ -55,5 +55,6 @@
     }
   },
   "deviceXCTestExecution": "NOT_RUN",
-  "m3ExitGatesPassed": false
+  "m3ExitGatesPassed": false,
+  "deviceEvidence": "tests/m3/step5_third_review.json"
 }
