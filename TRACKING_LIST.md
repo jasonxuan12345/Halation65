@@ -14,7 +14,7 @@
 | **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 收口待真机复验 | **Step 1~5 研发与红蓝对抗收口完成（精度/接缝/零分配/Debug 10/10 / ASan 9/9 全绿；Release AVX2+LTO 8/10 正确性全过，两项耗时用例受笔记本当前 2.50GHz/34%负载尾部抖动影响，`dual LUT 100%` 0.931ms 过线，`dual LUT 70%` P50=1.098ms/mean=1.326ms 待静置或 ARM64 真机复验）** |
 | **M2** | GPU 空间三频段渲染管线与零旋转录制 | 阶段 B (渲染/系统) | 开发与真机验证已有记录 | Step1–6开发/CI及功能验证见下文；性能、呈现节奏与Trace/SLC等正式门禁保留跟踪，本轮不改写其验收来源。 |
 | **M3** | iOS本机预热编码、Pure Cinema与防丢片录制 | 阶段 C (音视频媒体) | 阶段完成 | Step1–5实现/CI收口，按实测＋用户指定验收结项，未实测项保留。见[M3阶段结项记录](doc/M3阶段结项记录.md)。 |
-| **M4** | 高光优先AE、白平衡、防抖与热控 | 阶段 D (相机控制) | Step1–3开发/CI完成，Build A待真机 | Actions #88三Job全绿；M4 Swift检查25,540/4,543/1,017项通过，iOS Release及设备XCTest零告警编译，IPA已核验。分镜头实测曲线和Step1–3真机门禁待本包回传；Step4–5尚未实现。 |
+| **M4** | 高光优先AE、白平衡、防抖与热控 | 阶段 D (相机控制) | Step1–3开发/CI完成，一键版待真机 | 最新一键版Actions #90三Job全绿；原M4 Swift检查25,540/4,543/1,017项及一键作用域/反例/真实ZIP20项通过，iOS Release及设备XCTest零告警编译，IPA已核验。用户只需点一次，自动配置、采集、录制及打包；Step4–5尚未实现。 |
 | **M5** | 松下 S9 极简风 120fps UI 与整机联调 | 阶段 E (UI/体验) | 待启动 | - |
 
 ---
@@ -503,7 +503,9 @@ WB范围及设备锁依据：[Apple setWhiteBalanceModeLocked](https://developer
 - [x] 自动等待预览稳定，再复用M3生产协调器录制竖屏10秒；结束、异常或手动中止均尝试封包及保存已有资料。自动休眠停用，运行期保屏；后台/取消/critical中断不能标成完整成功。
 - [x] 每轮创建独立CSV作用域和结果目录，保存阶段配置/采集时长/错误、实际CSV采样检查、短片信息与未实测项目；导出时只分析本轮数据。JSON、CSV和成功导出的MOV自动生成一个ZIP，结束弹出系统分享面板，之后也可点“分享刚才的结果包”。打包通过系统NSFileCoordinator.forUploading完成，及时复制临时归档；失败时保留原始目录并明确提示。
 - [x] 自动检查包括硬件曝光/WB范围、倍率/定焦短路、实际standard防抖、CSV溢出、AE步进、实际d_eff范围及录中4Hz锁参采样。没有录像采样时记NOT_MEASURED；真实电网、夜景霓虹、外置ND与设备实测镜头标定不由自动切换设置冒充PASS。
-- [ ] 新版Swift反例、作用域隔离、真实ZIP完整性及iOS/设备测试包编译待本轮Actions；成功后补充最终IPA清单。原Actions #88为手动版历史包。
+- [x] 最新受测提交`ce25cf1bddce8b59ed15d355b3997384e5feaeda`，[Actions #90](https://github.com/jasonxuan12345/Halation65/actions/runs/47655155849) 三Job全绿。新增一键Swift检查20项（真实ZIP生成及unzip完整性、CSV作用域隔离、缺测及异常反例、临时标定不落盘）通过，原Step1–3共31,100项及M1/M2/M3回归继续通过；iOS Release/Metal与设备XCTest均零告警编译。UIKit一键流程仍待用户在手机实际运行，不把编译及宿主检查当作手机已通过。
+- [x] [下载一键版IPA](.tmp/m4-oneclick-delivery/validated/M4-OneClick-unsigned.ipa)：1,576,923字节，SHA256 `6aadf9f6046586f98ae9f7da14b61a5bd5a42a0ccdd14069342440579cfebe58`；内嵌提交、arm64、iOS17、O3/ThinLTO、Metal库、无签名、文件共享与ZIP完整性已核验。沿用Sideloadly安装；[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47655155849/artifacts/15989124551)，机器清单`tests/m4/oneclick_ci_review.json`。原#88为手动版历史包，当前交付使用#90。
+- [x] #89曾因未使用局部变量告警及测试夹具覆盖场景标签而失败，已修正；最终#90全绿。增加后台中断与旧自动唤醒互斥，录制结束时同步修正深睡快照的WB/AF恢复模式；取消/后台不会恢复为未实际唤醒的active状态。其他工作区已有的文档删除保持未提交，不纳入本轮变更。
 
 新版用户操作：安装本轮新版IPA，打开后保持竖屏，点一次“一键开始验证 · 自动设置并保存”。按屏幕提示拿稳或缓慢移动手机，等结束自动弹出结果包分享；无需查找设置、应用配置或手动保存。将结果包回传即可。
 
