@@ -2,6 +2,8 @@
 
 日期：2026-12-06。基线：M3 指导书 v1.1 Step 1；M2 收口提交 `b73c5e7`，沿用 DR-012，不修改 `core/color/`。
 
+当前状态：**Step 1 按指导书单步标准验收通过**。修复版 `0e81115` 的真机四组编码恢复和双档六帧池通过；此前真实后台回落探针及 PC/ARM64 音频测试通过。M3 后续零拷贝、同步、录制稳定性与整体结项门禁继续在 Step 2–5 完成。
+
 ## 实现
 
 - `core/audio/`：纯 C++17 两级限幅，默认 +6 dB / PAD 0 dB；-2 dBFS 包络、0.4 ms Attack / 60 ms Release；-1.2 至 -1 dBFS C¹ 软削波。逐帧全声道联动，支持 Float32 / Int16、交错 / 平面格式。Int16 按 32768 归一化，安全截断输出以守住数字天花板。单遍统计输出 Peak/RMS，64 位原子发布一致快照。
@@ -61,7 +63,7 @@ macOS / Linux 可用 `-DCMAKE_BUILD_TYPE=Debug/Release/RelWithDebInfo`，ASan �
 6. 点击 **M3 Step 1：准备真实后台 Flush 验证**，待提示就绪后切到桌面，约 2 秒后返回。取景可自动恢复；前台 scenePhase 会调用 `touchBatch3()`，从深睡眠触发 `wakeBatch3()`，无需手动点击。导出 `m3_step1_background_pool.json`，要求 `state=MEASURED`、`didReceiveBackground=true`、`stoppedGateChecks=1`，核查 Flush 前后 footprint 与 `observedDecrease`。它持有一个没有 GPU/VT 使用的专用 x420 池，真实系统后台通知转发到同一生产池的停稳门控；原一键报告保留前台代理实验数据。进程内存受其他模块影响，仍以 Instruments 的池 VM / IOSurface 回落复核，不能拿此探针冒充活跃录制后台收尾验证。
 7. 用有签名 XCTest 的物理设备执行 `MediaPipelineTests`。主报告两项外部门禁保留 NOT_MEASURED；独立后台报告有数据后人工结合 Instruments 签字。
 
-已收到首版真机报告，六帧池与后台回落探针通过；编码恢复失败，修复版待真机复测，Step 1 尚未整体验收。Step 2 的 GPU→VT 零拷贝、VUI 色度位置、Metal System Trace，以及后续音频采集/Writer 长录均未在本步冒充完成。
+修复版主报告及独立后台报告已经完成复核，Step 1 单步验收通过。GPU→VT 零拷贝和 VUI 色度位置留待 Step 2，设备 XCTest 物理执行、Instruments 归属核验及后续音频采集/Writer 长录仍按 M3 后续门禁保留。
 
 ## 首轮真机复核与失效恢复修复（2026-12-06）
 
@@ -80,6 +82,16 @@ macOS / Linux 可用 `-DCMAKE_BUILD_TYPE=Debug/Release/RelWithDebInfo`，ASan �
 
 修复代码 `0e81115fa83dbbbdf8f04017282b32ec873da2f1` 的 [Actions #63](https://github.com/jasonxuan12345/Halation65/actions/runs/47616157747) 三 Job 全绿：生产 Sink 故障回归 482 项通过，ARM64 音频三配置各 3/3、既有 M1/M2 回归、iOS Release 和设备 XCTest 零告警编译及 IPA 打包通过。新 IPA 已下载至 `.tmp/m3-step1-recovery-delivery/Halation65M0-unsigned.ipa`，提交、ZIP、arm64、最低 iOS17.0、O3/Thin LTO 与无签名核验通过；大小与 SHA-256 见 `tests/m3/step1_fix_review.json`。新云日志在 `tests/m3/step1_fix_ci_logs/`。
 
-修复版真机复测：安装新 IPA，确认 Git 为 `0e81115`，重跑主测试；四组都应得到真实两个输出、generation 1→2、pendingFramesAfterFlush=0，encodedPTS 为 [0,1/fps]，自动检查通过。原始失败材料保留；新报告另存到新目录。后台探针首轮已经通过，可选再跑一次，返回自动唤醒属于预期。
+修复版真机复测方法（已完成）：安装新 IPA，确认 Git 为 `0e81115`，重跑主测试；四组都应得到真实两个输出、generation 1→2、pendingFramesAfterFlush=0，encodedPTS 为 [0,1/fps]，自动检查通过。原始失败材料保留。后台探针首轮已经通过，返回自动唤醒属于预期。
+
+## 修复版真机复核与 Step 1 验收（2026-12-06）
+
+更新原始报告：`tests/m3/step1/m3_step1_report_update.json`；设备仍为 iPhone18,2 / iOS27.3，被测提交 `0e81115fa83dbbbdf8f04017282b32ec873da2f1`。本地独立重算逐项门槛，未仅依赖 App 的自动通过标记。机器可读证据见 `tests/m3/step1_update_review.json`。
+
+- schemaVersion=2、state=COMPLETED、automatedChecksPassed=true；四组唯一组合完整覆盖 10-bit/8-bit × 4K30/60。
+- 四组均输出 2 帧，首帧和恢复帧均为 IDR，generation 严格 1→2；各有 1 个未完成帧进入恢复、原缓冲重试 1 次。日志确认原提交返回 0 时仍触发了恢复，先前遗漏的路径本轮实际执行。
+- 30fps 输出 PTS=[0,0.03333333333333333]，60fps=[0,0.016666666666666666]；无时间戳重置或重复首帧。四组 pendingFramesAfterFlush=0，errors=[]，硬编查询、709 格式附件及解码顺序均通过，速度提示与码率状态均为 0。
+- x420 与 420v 池均为 6 个不同 IOSurface；双平面 Metal 映射、第七次 nil、归还后立即恢复全部通过。前台 Flush 即时 footprint 未回落仍原样保存；真实后台独立报告已测得 47.5156 MiB 回落。两次被测提交之间 `BoundedIOSurfaceBufferPool.swift` 和音频核心无变化。
+- 指导书 Step 1 的 PC Debug/Release/ASan DSP 指标、零分配、池上限/IOSurface/归还恢复与后台可观测回落均有证据；加上本轮 VT 预热与失效恢复复测，**Step 1 单步验收通过**。原始失败报告、#62/#63 构建与修复过程继续保留。设备 XCTest/Instruments 归属及 M3 整体门禁保持各自的未测状态，不将 Step 1 功能通过扩大为后续端到端结论。
 
 Apple API 依据：[分配阈值](https://developer.apple.com/documentation/corevideo/kcvpixelbufferpoolallocationthresholdkey)、[Flush 行为](https://developer.apple.com/documentation/corevideo/cvpixelbufferpoolflush(_:_:))、[硬件编码强制选项](https://developer.apple.com/documentation/videotoolbox/kvtvideoencoderspecification_requirehardwareacceleratedvideoencoder)、[EncodeFrame outputHandler](https://developer.apple.com/documentation/videotoolbox/vtcompressionsession-api-collection)。

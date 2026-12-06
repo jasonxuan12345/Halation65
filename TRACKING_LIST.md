@@ -357,9 +357,10 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] 独立有界 IOSurface 池、HEVC Main10/Main 预热与 1-1-1、单次 -12903 重建重试、M4 速度提示/码率回退接口。
 - [x] Windows Debug / Release / ASan 各 3/3；DSP 2,590 项检查、THD 约 0.103%、热分配 0，80,000 次并发租约及延迟销毁通过。
 - [x] App 一键验证两档六帧池、四组 4K30/60 编码和真实无效会话重建；设备 XCTest 纳入现有构建，云端增加 ARM64 Debug / Release / ASan Job。
-- [x] 最终代码 `f3658f6` 的 [Actions #62](https://github.com/jasonxuan12345/Halation65/actions/runs/47614415943) 三 Job 全绿：ARM64 音频三配置各 3/3、既有 M1/M2 回归、iOS Release 与设备 XCTest 零告警编译、IPA 打包通过；本地 IPA 提交/架构/优化与 ZIP 检查通过。
+- [x] 首版代码 `f3658f6` 的 [Actions #62](https://github.com/jasonxuan12345/Halation65/actions/runs/47614415943) 三 Job 全绿：ARM64 音频三配置各 3/3、既有 M1/M2 回归、iOS Release 与设备 XCTest 零告警编译、IPA 打包通过；本地 IPA 提交/架构/优化与 ZIP 检查通过。
 - [x] 首轮 iPhone18,2 / iOS27.3 真机：x420/420v 六帧池全部通过；后台通知和停稳门控成立，Flush footprint 下降 47.5156 MiB。返回可自动唤醒，已修正操作说明。
 - [x] `0e81115` 的 [Actions #63](https://github.com/jasonxuan12345/Halation65/actions/runs/47616157747) 三 Job 全绿：新增生产 Sink 故障回归 482 项，回调/排空失效保留原缓冲/PTS、强制 IDR 单次重试；原音频三配置、M1/M2 回归与 iOS/XCTest 编译通过，修复 IPA 已校验。
-- [ ] 首版四组 VT 恢复失败（只输出1帧，generation=1，速度属性-12903）的修复包待手机复测；设备 XCTest/Instruments 仍待执行，Step 1 尚未整体验收。
+- [x] `0e81115` 修复版真机复测：10/8-bit × 4K30/60 四组均为 2 帧、generation 1→2、恢复 IDR、PTS=[0,1/fps]、排空租约0、错误0，硬编/709/解码顺序及属性状态通过；双档六帧池全部通过。独立逐字段复核与此前后台 47.5156 MiB 回落、DSP 证据共同满足指导书单步标准，**Step 1 验收通过**。原始更新报告 `tests/m3/step1/m3_step1_report_update.json`，派生复核 `tests/m3/step1_update_review.json`。
+- [ ] 后续 M3 门禁：Step 2 GPU→VT 零拷贝/色度 VUI 实证，设备 XCTest/Instruments 归属，Step 3–5 音频/Writer/长录同步和混沌验证仍按原计划执行。
 
 实现、API 差异与真机操作见 [M3 Step1 开发与验证记录](doc/M3-Step1开发与验证记录.md)。

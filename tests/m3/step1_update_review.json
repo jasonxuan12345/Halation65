@@ -1,0 +1,130 @@
+{
+  "date": "2026-12-06",
+  "status": "STEP1_ACCEPTANCE_PASSED",
+  "testedCommit": "0e81115fa83dbbbdf8f04017282b32ec873da2f1",
+  "device": "iPhone18,2",
+  "os": "Version 27.3 (Build 24C5037i)",
+  "reportTimestampUTC": "2026-12-06T06:12:14Z",
+  "sources": [
+    {
+      "path": "tests\\m3\\step1\\m3_step1_report_update.json",
+      "sha256": "beda445a3f00d5a55ea366519ab075a8ec21c3eec319e2891c64217316f67352"
+    },
+    {
+      "path": "tests\\m3\\step1\\m3_step1_background_pool.json",
+      "sha256": "059beead3aafccfa39dfb0fd9067cc30a7a08cdaba3e6d2108e05c1740e0372f"
+    }
+  ],
+  "independentFieldVerification": true,
+  "applicationAutomatedFlag": true,
+  "poolsPassed": 2,
+  "encoderRoutesPassed": 4,
+  "encoders": [
+    {
+      "bitDepth": 10,
+      "fps": 30,
+      "samples": 2,
+      "generationBefore": 1,
+      "generationAfter": 2,
+      "firstIDR": true,
+      "recoveryIDR": true,
+      "pts": [
+        0,
+        0.03333333333333333
+      ],
+      "pendingFrames": 0,
+      "hardware": true,
+      "rec709": true,
+      "decodeOrderValid": true,
+      "speedStatus": 0,
+      "bitRateStatus": 0,
+      "errorCount": 0,
+      "recoveries": 1,
+      "retries": 1
+    },
+    {
+      "bitDepth": 10,
+      "fps": 60,
+      "samples": 2,
+      "generationBefore": 1,
+      "generationAfter": 2,
+      "firstIDR": true,
+      "recoveryIDR": true,
+      "pts": [
+        0,
+        0.016666666666666666
+      ],
+      "pendingFrames": 0,
+      "hardware": true,
+      "rec709": true,
+      "decodeOrderValid": true,
+      "speedStatus": 0,
+      "bitRateStatus": 0,
+      "errorCount": 0,
+      "recoveries": 1,
+      "retries": 1
+    },
+    {
+      "bitDepth": 8,
+      "fps": 30,
+      "samples": 2,
+      "generationBefore": 1,
+      "generationAfter": 2,
+      "firstIDR": true,
+      "recoveryIDR": true,
+      "pts": [
+        0,
+        0.03333333333333333
+      ],
+      "pendingFrames": 0,
+      "hardware": true,
+      "rec709": true,
+      "decodeOrderValid": true,
+      "speedStatus": 0,
+      "bitRateStatus": 0,
+      "errorCount": 0,
+      "recoveries": 1,
+      "retries": 1
+    },
+    {
+      "bitDepth": 8,
+      "fps": 60,
+      "samples": 2,
+      "generationBefore": 1,
+      "generationAfter": 2,
+      "firstIDR": true,
+      "recoveryIDR": true,
+      "pts": [
+        0,
+        0.016666666666666666
+      ],
+      "pendingFrames": 0,
+      "hardware": true,
+      "rec709": true,
+      "decodeOrderValid": true,
+      "speedStatus": 0,
+      "bitRateStatus": 0,
+      "errorCount": 0,
+      "recoveries": 1,
+      "retries": 1
+    }
+  ],
+  "background": {
+    "testedCommit": "f3658f6ba315a665ab7ea1932dea50a37409ae95",
+    "poolImplementationUnchangedBetweenTestedCommits": true,
+    "realEvent": true,
+    "gateChecks": 1,
+    "before": 384059424,
+    "after": 334235656,
+    "dropBytes": 49823768,
+    "dropMiB": 47.515647888183594
+  },
+  "audioEvidence": "step1_ci_review.json and step1_fix_ci_logs: Debug/Release/ASan 3/3 each, 2590 DSP checks, zero hot allocations",
+  "recoveryCI": "Actions 63: 482 production-sink fault checks, all three jobs successful",
+  "scope": "M3 guide Step 1 single-step acceptance; later M3 exit gates remain separate",
+  "laterUnmeasured": [
+    "GPU to VT zero-copy and chroma VUI pass-through (Step 2)",
+    "physical XCTest execution and Instruments allocation attribution",
+    "20-minute 4K60 VFR synchronization, Writer recovery and chaos gates (Steps 3-5)"
+  ]
+}
