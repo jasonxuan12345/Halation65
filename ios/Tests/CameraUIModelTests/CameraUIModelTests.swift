@@ -155,12 +155,15 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(model.importedLUTs.count, 1)
         let entry = try XCTUnwrap(model.importedLUTs.first)
         XCTAssertEqual(model.grade.baseID, entry.id)
+        model.saveRecipe(named: "External LUT Recipe")
         let file = model.lutDirectory.appendingPathComponent(try XCTUnwrap(entry.fileName))
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
         try FileManager.default.removeItem(at: file)
         let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
         XCTAssertEqual(restored.grade.baseID, "soft-neutral")
         XCTAssertTrue(restored.importedLUTs.isEmpty)
+        restored.resetAdjustment()
+        XCTAssertEqual(restored.grade.baseID, "soft-neutral")
     }
 
     @MainActor func testCompareIsClearedOnNavigationAndSceneInterruption() throws {

@@ -20,7 +20,9 @@ final class CameraUIFlowTests: XCTestCase {
         // XCTest's element queries can complete while the 220ms drawer animation
         // is still compositing. Capture its settled appearance, not a transition.
         Thread.sleep(forTimeInterval: 0.35)
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        // Capture the display, not the application accessibility element. The
+        // latter can use a stale portrait crop after a landscape rotation.
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)

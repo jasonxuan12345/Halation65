@@ -285,7 +285,9 @@ final class CameraUIModel {
 
     func resetAdjustment() {
         guard canAdjust else { return }
-        let defaults = selectedRecipe?.grade ?? GradeSettings()
+        var defaults = selectedRecipe?.grade ?? GradeSettings()
+        if !allLUTs.contains(where: { $0.id == defaults.baseID && $0.slot == .base }) { defaults.baseID = "soft-neutral" }
+        if !allLUTs.contains(where: { $0.id == defaults.lookID && $0.slot == .look }) { defaults.lookID = "amber-fade" }
         switch adjustmentTab {
         case .color:
             grade.baseID = defaults.baseID; grade.lookID = defaults.lookID
