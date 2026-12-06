@@ -18,6 +18,8 @@ extension M0Batch1Model {
         guard ready, !isRunningAction, let selection, let renderer, let recorder = m3Recorder else { return }
         m4Busy = true
         defer { m4Busy = false }
+        autoSleep = false; motion.stop()
+        workMode = .idle1080p; debugViewMode = .normal; diagnosticAuditsEnabled = false; syncOpticalControls()
         do {
             if recordAudio, AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
                 _ = await AVCaptureDevice.requestAccess(for: .audio)
@@ -45,6 +47,7 @@ extension M0Batch1Model {
             UIApplication.shared.isIdleTimerDisabled = true
             m4Recording = recorder.state != .idle
             if !m4Recording { await finishM4Recording(result: recorder.result); return }
+            workMode = .recDualOut; streamPowerState = .recordingDualOut; syncOpticalControls()
             camera.m4Telemetry.update(["screenStartLatencyMs": String((ProcessInfo.processInfo.systemUptime - origin) * 1000)])
             m4Status = "录制中：保持竖屏；改变光照/转向暖灯核对锁参，完成后点停止。"
         } catch { m4Status = "未开始录制：\(error.localizedDescription)" }
@@ -68,6 +71,7 @@ extension M0Batch1Model {
         m4Recording = false
         UIApplication.shared.isIdleTimerDisabled = m4WasIdleDisabled
         workMode = .idle1080p; syncOpticalControls()
+        streamPowerState = batch3InBackground ? .deepSleepStopped : .activeIdle
         if !batch3InBackground { await renderer?.setSleeping(false) }
         camera.m4Telemetry.event("recordingFinished", flush: true)
         m4Status = "录像结束：\(result?.reason ?? "unknown") · \(result?.hasVideo == true ? "已封包" : "无有效视频")；CSV仍持续记录预览。"
