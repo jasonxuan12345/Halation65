@@ -368,7 +368,7 @@ jobs:
       - name: Upload the unsigned IPA
         uses: actions/upload-artifact@v6
         with:
-          name: Halation65-M4-4K60-Diagnostics-unsigned.ipa
+          name: Halation65-M4-BuildB-6Slot-Fix-unsigned.ipa
           path: ${{ runner.temp }}/Halation65M0-unsigned.ipa
           if-no-files-found: error
           compression-level: 0

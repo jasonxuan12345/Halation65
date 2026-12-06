@@ -4,7 +4,7 @@ def read(p): return (root / p).read_text(encoding="utf-8")
 renderer = read("ios/App/M0Harness/M0ProbeRenderer.swift")
 runner = read("ios/App/M0Harness/M4BuildBValidation.swift")
 panel = read("ios/App/M0Harness/M4OneClickPanel.swift")
-assert "runM4MediaDiagnostics" in panel
+assert "runM4BuildBValidation" in panel
 assert "seq % UInt32(max(1, divisor)) == 0" in renderer
 assert "effectivePower.minimumPresentDuration" in renderer
 assert renderer.index("if needsDrawable {") < renderer.index("drawable = layer?.nextDrawable()")

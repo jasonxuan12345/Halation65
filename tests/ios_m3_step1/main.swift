@@ -281,6 +281,38 @@ do {
 }
 print("M3 recovery PASS \(checks) checks: synchronous, callback-during-flush, flush-only, dropped-output, bounded retry, source ownership, stale callbacks, thermal fallback, 100 delayed-output saturation cycles")
 
+// Production defaults must leave speed and rate-limit properties unset, while
+// retaining the hard six-ticket bound and the serious-only bitrate fallback.
+do {
+    let queue = DispatchQueue(label: "test.production.default.properties")
+    let driver = DeferredDriver()
+    let compact = MediaDiagnosticRecorder(captureFrames: false)
+    let sink = VTPrewarmEncoderSink(queue: queue, sessionFactory: { driver }, diagnostics: compact)
+    try queue.sync {
+        try sink.prewarm(profile: profile)
+        check(driver.bitRate == profile.baseBitRate, "production full AverageBitRate retained")
+        check(!driver.propertyKeys.contains(kVTCompressionPropertyKey_DataRateLimits as String), "production has no DataRateLimits setter")
+        check(!driver.propertyKeys.contains(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality as String), "production initial speed is untouched")
+        for i in 0..<6 {
+            let accepted = try sink.encodeIfReady(pixelBuffer: buffer, pts: CMTime(value: Int64(i), timescale: 30), duration: duration, forceKeyFrame: false)
+            check(accepted, "production six-ticket admission")
+        }
+        let rejected = try sink.encodeIfReady(pixelBuffer: buffer, pts: CMTime(value: 6, timescale: 30), duration: duration, forceKeyFrame: false)
+        check(!rejected && sink.pendingFrameHighWaterMark == 6, "production does not expand capacity")
+        try sink.flushPendingFrames(until: .invalid)
+        check(sink.recoveryDiagnostics.filter { $0.hasPrefix("submit ") }.isEmpty, "production has no successful per-frame log")
+        check(compact.snapshot().frames.isEmpty, "production has no full frame trace")
+        check(sink.setPrioritizeEncodingSpeed(true), "serious explicitly enables speed")
+        sink.setTargetBitRateScale(0.75)
+        check(!driver.propertyKeys.contains(kVTCompressionPropertyKey_DataRateLimits as String), "bitrate scale also avoids hard rate limits")
+        sink.invalidate(); driver.propertyKeys.removeAll()
+        try sink.prewarm(profile: profile)
+        check(!driver.propertyKeys.contains(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality as String), "new session resets serious latch to default")
+        sink.invalidate()
+    }
+}
+print("M4 production encoder defaults PASS \(checks) accumulated checks")
+
 #if M4_VALIDATION
 for capacity in [6,8,10] {
     let queue = DispatchQueue(label: "diagnostic.capacity.\(capacity)")

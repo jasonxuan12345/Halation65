@@ -41,3 +41,28 @@ check(recorder.token(surface: 4) == 2 && recorder.snapshot().frames[0].token == 
 for i in 0..<MediaDiagnosticRecorder.maximumFrames { recorder.acquired(surface: UInt32(i + 100)) }
 check(recorder.snapshot().traceOverflow == 2, "hard trace bound reports overflow")
 print("M4 media diagnostics PASS \(checks) production plan/trace/false-pass regression checks")
+
+let counterOnly = MediaDiagnosticRecorder(captureFrames: false)
+for i in 0..<1000 {
+    counterOnly.acquired(surface: UInt32(i)); counterOnly.gpuCompleted(nil)
+    counterOnly.output(nil, status: 0, idr: false); counterOnly.cacheFlushed(ms: 1)
+}
+counterOnly.dropped("gate"); counterOnly.dropped("ledgerFull"); counterOnly.dropped("poolExhausted")
+let compact = counterOnly.snapshot()
+check(!compact.frameTracingEnabled && compact.frames.isEmpty && compact.traceOverflow == 0, "normal recording allocates no frame traces")
+check(compact.drops == ["gate":1,"ledgerFull":1,"poolExhausted":1], "normal compact report retains all three rejection causes")
+check(compact.latency.values.allSatisfy { $0.count == 0 }, "normal recording does not retain per-frame latency arrays")
+var hint = RecordingEncodingSpeedPolicy()
+let clipA = UUID(), clipB = UUID()
+check(hint.claim(recordingID: clipA, serious: false) == nil, "new nominal clip never sends a false hint")
+check(hint.claim(recordingID: clipA, serious: true) == clipA, "serious claims one true hint")
+check(hint.claim(recordingID: clipA, serious: true) == nil, "in-flight hint cannot duplicate")
+hint.complete(recordingID: clipA, delivered: false)
+check(hint.claim(recordingID: clipA, serious: true) == clipA, "transport not yet available retries")
+hint.complete(recordingID: clipA, delivered: true)
+check(hint.claim(recordingID: clipA, serious: false) == nil, "nominal recovery never writes false")
+check(hint.claim(recordingID: clipA, serious: true) == nil, "same clip does not repeat accepted hint")
+check(hint.claim(recordingID: clipB, serious: false) == nil, "back-to-back new UUID resets without false")
+hint.complete(recordingID: clipA, delivered: true)
+check(hint.claim(recordingID: clipB, serious: true) == clipB, "stale completion cannot affect next clip")
+print("M4 production policy/counter regression PASS \(checks) accumulated checks")

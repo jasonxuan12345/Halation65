@@ -56,11 +56,11 @@ extension M0Batch1Model {
                 "recordingAllowed": String(p.recordingAllowed), "idleTimerDisabled": String(IdleTimerCoordinator.validationIdleDisabled)])
             camera.m4Telemetry.event("effectivePowerPolicy", flush: snapshot.thermal == .critical)
         }
-        if recording && m3Recorder?.isDiagnosticRecording != true && (!lastPowerRecording || lastEncodingSerious != p.serious1Tap) {
-            lastEncodingSerious = p.serious1Tap
-            _ = await m3Recorder?.probeEncodingSpeed(p.serious1Tap)
+        let hintRecordingID = m3Recorder?.isDiagnosticRecording == true ? nil : m3Recorder?.activeRecordingID
+        if let id = encodingSpeedPolicy.claim(recordingID: hintRecordingID, serious: p.serious1Tap) {
+            let probe = await m3Recorder?.probeEncodingSpeed(true)
+            encodingSpeedPolicy.complete(recordingID: id, delivered: probe != nil)
         }
-        lastPowerRecording = recording
         if snapshot.thermal == .critical {
             m3Recorder?.requestStop(reason: "thermalCritical")
             if recordingActive, !batch3Busy { await stopBatch3Recording(reason: "thermalCritical") }

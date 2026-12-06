@@ -117,6 +117,7 @@ struct MediaDiagnosticCheckpoint: Codable {
 // Preallocated, bounded traces; no per-frame file I/O or formatted strings.
 final class MediaDiagnosticRecorder: @unchecked Sendable {
     static let maximumFrames = 12_000
+    let frameTracingEnabled: Bool
     private let lock = NSLock()
     private var frames: [MediaFrameDiagnostic] = []
     private var surfaceTokens: [UInt32: UInt64] = [:]
@@ -124,16 +125,23 @@ final class MediaDiagnosticRecorder: @unchecked Sendable {
     private var properties: [String: String] = [:]
     private var outputs = 0, gpuInFlight = 0, gpuPeak = 0, writerPeak = 0, overflow = 0
     private var flushMS: [Double] = []
-    init() { frames.reserveCapacity(Self.maximumFrames); flushMS.reserveCapacity(Self.maximumFrames) }
+    init(captureFrames: Bool = true) {
+        frameTracingEnabled = captureFrames
+        if captureFrames { frames.reserveCapacity(Self.maximumFrames); flushMS.reserveCapacity(Self.maximumFrames) }
+    }
     static var now: UInt64 { DispatchTime.now().uptimeNanoseconds }
     func acquired(surface: UInt32) {
+        guard frameTracingEnabled else { return }
         lock.lock(); defer { lock.unlock() }
         guard frames.count < Self.maximumFrames else { overflow += 1; surfaceTokens.removeValue(forKey: surface); return }
         let token = UInt64(frames.count + 1)
         frames.append(MediaFrameDiagnostic(token: token, surfaceID: surface, acquireNS: Self.now))
         surfaceTokens[surface] = token; gpuInFlight += 1; gpuPeak = max(gpuPeak, gpuInFlight)
     }
-    func token(surface: UInt32) -> UInt64? { lock.lock(); defer { lock.unlock() }; return surfaceTokens[surface] }
+    func token(surface: UInt32) -> UInt64? {
+        guard frameTracingEnabled else { return nil }
+        lock.lock(); defer { lock.unlock() }; return surfaceTokens[surface]
+    }
     func mark(_ token: UInt64?, _ action: (inout MediaFrameDiagnostic) -> Void) {
         guard let token else { return }
         lock.lock(); defer { lock.unlock() }
@@ -141,6 +149,7 @@ final class MediaDiagnosticRecorder: @unchecked Sendable {
         action(&frames[Int(token - 1)])
     }
     func gpuCompleted(_ token: UInt64?) {
+        guard frameTracingEnabled else { return }
         mark(token) { $0.gpuCompleteNS = Self.now }
         lock.lock(); gpuInFlight = max(0, gpuInFlight - 1); lock.unlock()
     }
@@ -148,18 +157,20 @@ final class MediaDiagnosticRecorder: @unchecked Sendable {
         lock.lock(); drops[reason, default: 0] += 1; writerPeak = max(writerPeak, writerPending); lock.unlock()
     }
     func output(_ token: UInt64?, status: Int32, idr: Bool?) {
+        guard frameTracingEnabled else { return }
         mark(token) { $0.outputNS = Self.now; $0.outputStatus = status; $0.outputIDR = idr }
         lock.lock(); outputs += status == 0 ? 1 : 0; lock.unlock()
     }
-    func writerPending(_ count: Int) { lock.lock(); writerPeak = max(writerPeak, count); lock.unlock() }
+    func writerPending(_ count: Int) { guard frameTracingEnabled else { return }; lock.lock(); writerPeak = max(writerPeak, count); lock.unlock() }
     func property(_ name: String, _ value: String) { lock.lock(); properties[name] = value; lock.unlock() }
-    func cacheFlushed(ms: Double) { lock.lock(); if flushMS.count < Self.maximumFrames { flushMS.append(ms) }; lock.unlock() }
+    func cacheFlushed(ms: Double) { guard frameTracingEnabled else { return }; lock.lock(); if flushMS.count < Self.maximumFrames { flushMS.append(ms) }; lock.unlock() }
     func checkpoint(footprint: UInt64, thermal: Int = 0) -> MediaDiagnosticCheckpoint {
         lock.lock(); defer { lock.unlock() }
         return MediaDiagnosticCheckpoint(uptimeNS: Self.now, acquired: frames.count, outputs: outputs, drops: drops,
             gpuInFlightHighWaterMark: gpuPeak, writerPendingHighWaterMark: writerPeak, footprintBytes: footprint, actualThermalState: thermal)
     }
     struct Snapshot: Codable {
+        let frameTracingEnabled: Bool
         let frames: [MediaFrameDiagnostic]
         let drops: [String: Int]
         let properties: [String: String]
@@ -175,7 +186,7 @@ final class MediaDiagnosticRecorder: @unchecked Sendable {
         func interval(_ a: UInt64?, _ b: UInt64?) -> Double? {
             guard let a, let b, b >= a else { return nil }; return Double(b - a) / 1_000_000
         }
-        return Snapshot(frames: saved, drops: reasons, properties: props, traceOverflow: excess,
+        return Snapshot(frameTracingEnabled: frameTracingEnabled, frames: saved, drops: reasons, properties: props, traceOverflow: excess,
             gpuInFlightHighWaterMark: gp, writerPendingHighWaterMark: wp, latency: [
                 "acquireToGPU": MediaLatencySummary(saved.compactMap { interval($0.acquireNS, $0.gpuCompleteNS) }),
                 "encodeQueueWait": MediaLatencySummary(saved.compactMap { interval($0.gpuCompleteNS, $0.encodeEnterNS) }),
@@ -187,6 +198,23 @@ final class MediaDiagnosticRecorder: @unchecked Sendable {
                 "writerAppend": MediaLatencySummary(saved.compactMap { interval($0.writerStartNS, $0.writerEndNS) }),
                 "textureCacheFlush": MediaLatencySummary(flush)
             ])
+    }
+}
+
+// A serious hint is latched only for the current clip. New nominal clips keep
+// the encoder default; unsuccessful early delivery can be retried.
+struct RecordingEncodingSpeedPolicy {
+    private var recordingID: UUID?
+    private var applied = false
+    private var pending = false
+    mutating func claim(recordingID: UUID?, serious: Bool) -> UUID? {
+        if self.recordingID != recordingID { self.recordingID = recordingID; applied = false; pending = false }
+        guard let recordingID, serious, !applied, !pending else { return nil }
+        pending = true; return recordingID
+    }
+    mutating func complete(recordingID: UUID, delivered: Bool) {
+        guard self.recordingID == recordingID else { return }
+        pending = false; applied = delivered
     }
 }
 

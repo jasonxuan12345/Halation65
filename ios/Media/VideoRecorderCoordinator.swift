@@ -95,6 +95,10 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
         await activeTransport?.probeEncodingSpeed(enabled)
     }
     var isDiagnosticRecording: Bool { lock.lock(); defer { lock.unlock() }; return current?.diagnosticConfiguration != nil }
+    var activeRecordingID: UUID? {
+        lock.lock(); defer { lock.unlock() }
+        return lifecycle.state != .idle && lifecycle.state != .finalizing ? current?.id : nil
+    }
     func diagnosticCheckpoint() -> MediaDiagnosticCheckpoint? {
         activeTransport?.diagnostics?.checkpoint(footprint: LutEngineBridge.physicalFootprintBytes(), thermal: ProcessInfo.processInfo.thermalState.rawValue)
     }

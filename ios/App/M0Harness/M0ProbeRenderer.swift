@@ -1123,9 +1123,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     self.frameFlow.endFrame()
 
                     if flushInterval > 0 && self.telemetry.rendered % flushInterval == 0 {
-                        let start = MediaDiagnosticRecorder.now
+                        let start = diagnostics?.frameTracingEnabled == true ? MediaDiagnosticRecorder.now : 0
                         self.mapper.flushCache()
-                        diagnostics?.cacheFlushed(ms: Double(MediaDiagnosticRecorder.now - start) / 1_000_000)
+                        if start > 0 { diagnostics?.cacheFlushed(ms: Double(MediaDiagnosticRecorder.now - start) / 1_000_000) }
                     }
                     if let w = windowRef {
                         w.pendingSubmitted -= 1
@@ -1136,9 +1136,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     }
                     if self.freeBuffers.count == 3 && self.activeInFlight == 0 {
                         if flushInterval > 0 {
-                            let start = MediaDiagnosticRecorder.now
+                            let start = diagnostics?.frameTracingEnabled == true ? MediaDiagnosticRecorder.now : 0
                             self.mapper.flushCache()
-                            diagnostics?.cacheFlushed(ms: Double(MediaDiagnosticRecorder.now - start) / 1_000_000)
+                            if start > 0 { diagnostics?.cacheFlushed(ms: Double(MediaDiagnosticRecorder.now - start) / 1_000_000) }
                         }
                         self.drainWaiters.forEach { $0.resume() }
                         self.drainWaiters.removeAll()

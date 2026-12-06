@@ -78,7 +78,7 @@ extension M0Batch1Model {
         func writeResult(_ result: VideoRecorderCoordinator.Result, name: String) async throws {
             guard let folder else { return }
             try await M4QuickFiles.write(encoder.encode(result), to: folder.appendingPathComponent(name + ".json"))
-            if let trace = result.clip.mediaDiagnostic {
+            if let trace = result.clip.mediaDiagnostic, trace.frameTracingEnabled {
                 var lines = ["token,surfaceID,pts,acquireNS,gpuCompleteNS,encodeEnterNS,encodeCallStartNS,encodeReturnNS,outputNS,rendererReleaseNS,writerEnqueueNS,writerStartNS,writerEndNS,requestedIDR,outputIDR,submitStatus,outputStatus"]
                 func s<T>(_ v: T?) -> String { v.map { String(describing: $0) } ?? "" }
                 for f in trace.frames {

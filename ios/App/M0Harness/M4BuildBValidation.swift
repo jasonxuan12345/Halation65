@@ -7,10 +7,13 @@ private struct M4BuildBReport: Encodable {
     let device: String
     let system: String
     let startedAt: Date
+    let regressionConfiguration = ["poolCapacity": "6", "ledgerCapacity": "6", "initialSpeed": "unset",
+        "dataRateLimits": "unset", "frameTrace": "disabled", "sixSlotRetest": "true"]
     var finishedAt: Date?
     var state = "RUNNING"
     var checks: [M4QuickCheck] = []
     var recordings: [VideoRecorderCoordinator.Result] = []
+    var renderAudits: [M4BuildBRenderAudit] = []
     var phases: [M4BuildBPhase] = []
     var hardwareCapabilities: [String: String] = [:]
     var files: [String] = []
@@ -27,6 +30,14 @@ private struct M4BuildBPhase: Encodable {
     let fps: Int
     let policy: EffectivePreviewPowerPolicy
     let display: M0DisplayAudit
+}
+
+private struct M4BuildBRenderAudit: Encodable {
+    let recordingID: UUID
+    let fps: Int
+    let before: RenderTelemetry
+    let after: RenderTelemetry
+    let scope = "录制激活后快照至封包后快照，累计计数差"
 }
 
 extension M0Batch1Model {
@@ -46,6 +57,7 @@ extension M0Batch1Model {
         var report = M4BuildBReport(runID: id, gitCommit: gitCommit, device: hardwareModel(),
             system: UIDevice.current.systemVersion, startedAt: Date())
         var folder: URL?
+        var renderStart: RenderTelemetry?
         defer {
             setM4Validation(false); cameraPower.touch()
             m4QuickRunning = false
@@ -83,15 +95,35 @@ extension M0Batch1Model {
         func collect(_ result: VideoRecorderCoordinator.Result?, expected: String) async throws {
             guard let result else { throw M4QuickCSVReview.failure("录像收尾没有返回结果") }
             report.recordings.append(result); m4BuildBResults.append(result)
+            if let renderStart {
+                report.renderAudits.append(M4BuildBRenderAudit(recordingID: result.id, fps: selection?.fps ?? 30,
+                    before: renderStart, after: await renderer.snapshot()))
+            }
             report.checks.append(.measured("录像完整封包 \(report.recordings.count)", result.hasVideo && result.clip.passed && result.reason == expected,
                 "\(result.reason), frames=\(result.clip.appended), stopToIdle=\(result.stopToIdleMS)ms"))
-            if let timing = result.clip.timing {
-                report.checks.append(.measured("母片吞吐与零丢帧 \(report.recordings.count)",
-                    MediaThroughputGate.passed(frames: result.clip.appended, span: timing.videoSpanSeconds,
-                        fps: selection?.fps ?? 30, maxGap: timing.maxVideoGapSeconds,
-                        preDrops: result.clip.preEncodeDroppedFrames, lateDrops: result.clip.encoderAdmissionDroppedFrames ?? 0),
-                    "preDrops=\(result.clip.preEncodeDroppedFrames), lateDrops=\(result.clip.encoderAdmissionDroppedFrames ?? 0)"))
-            }
+            let fps = selection?.fps ?? 30
+            let timing = result.clip.timing
+            let average = timing.flatMap { $0.videoSpanSeconds > 0 ? Double(result.clip.appended) / $0.videoSpanSeconds : nil }
+            let drops = result.clip.preEncodeDroppedFrames, late = result.clip.encoderAdmissionDroppedFrames ?? 0
+            report.checks.append(.measured("母片零丢帧 \(report.recordings.count)", drops == 0 && late == 0,
+                "preDrops=\(drops),lateDrops=\(late),分类=\(String(describing: result.clip.mediaDiagnostic?.drops))"))
+            report.checks.append(.measured("母片实际帧率 \(report.recordings.count)", average.map {
+                $0.isFinite && abs($0 - Double(fps)) <= max(0.5, Double(fps) * 0.01)
+            } ?? false, "actual=\(average ?? 0),target=\(fps)"))
+            report.checks.append(.measured("母片最大帧间隔 \(report.recordings.count)", timing.map {
+                $0.maxVideoGapSeconds.isFinite && $0.maxVideoGapSeconds > 0 && $0.maxVideoGapSeconds <= 1.5 / Double(fps)
+            } ?? false, "maxGapMS=\((timing?.maxVideoGapSeconds ?? 0)*1000),limitMS=\(1500/Double(fps))"))
+            report.checks.append(.measured("母片吞吐与零丢帧 \(report.recordings.count)", timing.map {
+                MediaThroughputGate.passed(frames: result.clip.appended, span: $0.videoSpanSeconds,
+                    fps: fps, maxGap: $0.maxVideoGapSeconds, preDrops: drops, lateDrops: late)
+            } ?? false, "缺失时序证据也判为FAIL"))
+            let audit = result.clip.mediaDiagnostic
+            report.checks.append(.measured("分类丢帧计数闭合 \(report.recordings.count)", audit.map {
+                UInt64($0.drops.values.reduce(0,+)) == drops
+            } ?? false, "gate+ledgerFull+poolExhausted+lateEncoderAdmission"))
+            report.checks.append(.measured("默认无逐帧大日志 \(report.recordings.count)", audit.map {
+                !$0.frameTracingEnabled && $0.frames.isEmpty
+            } ?? false, "保留分类汇总与会话参数"))
             if expected == "thermalCritical" {
                 report.checks.append(.measured("critical封包<400ms", result.stopToIdleMS < 400, "\(result.stopToIdleMS)ms"))
             }
@@ -108,6 +140,7 @@ extension M0Batch1Model {
             _ = try await recorder.start(profile: profile, orientation: .portrait,
                 withAudio: audio["audioMode"] == "pureCinema", exportDirectory: folder)
             workMode = .recDualOut; streamPowerState = .recordingDualOut; syncOpticalControls()
+            renderStart = await renderer.snapshot()
         }
         do {
             let target = try M0ReportStore.directory().appendingPathComponent("M4_BuildB_\(id.uuidString)", isDirectory: true)
@@ -203,7 +236,7 @@ extension M0Batch1Model {
             if report.state == "COMPLETED_WITH_PHYSICAL_FOLLOWUPS", report.checks.contains(where: { $0.status == "FAIL" }) { report.state = "COMPLETED_WITH_FAILURES" }
             try await save()
             let zip = folder.deletingLastPathComponent().appendingPathComponent("M4_BuildB_结果_\(id.uuidString).zip")
-            m4QuickArchiveURL = try await M4QuickFiles.archive(directory: folder, to: zip)
+            m4QuickArchiveURL = try await M4QuickFiles.archive(directory: folder, to: zip, moveSnapshot: true)
             m4QuickProgress = 1
             m4QuickSaveStatus = "已自动保存：\(zip.lastPathComponent)\n包含本轮报告、CSV、录像和渲染计数。"
             m4QuickStatus = "\(report.state) · 自动采集完成，实按硬件与屏幕观感待真机确认。"

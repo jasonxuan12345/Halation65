@@ -20,7 +20,7 @@ final class M0Batch1Model: ObservableObject {
     @Published var m4Recording = false
     @Published var m4QuickRunning = false
     @Published var m4DiagnosticsRunning = false
-    @Published var m4QuickStatus = "4K60 专项诊断：保持竖屏并让场景尽量不变，点一次自动完成24组对照和全部资料打包。约20分钟，遇到升温会自动等待降温；无需设置。"
+    @Published var m4QuickStatus = "六帧池修复复测：点一次自动完成4K60/30/24热控、暗场、唤醒和启停测试，保存全部录像、分类丢帧计数和吞吐门禁。约3分钟，无需设置。"
     @Published var m4QuickProgress = 0.0
     @Published var m4QuickCancel = false
     var m4QuickWasBackgrounded = false
@@ -89,8 +89,7 @@ final class M0Batch1Model: ObservableObject {
     @Published var thermalAlert = false
     var didAlertCritical = false
     var hardwareToastUntil = 0.0
-    var lastPowerRecording = false
-    var lastEncodingSerious = false
+    var encodingSpeedPolicy = RecordingEncodingSpeedPolicy()
     var powerPolicyKey = ""
     var hudTransitionSeconds = 1.5
     var hardwareActionBusy = false

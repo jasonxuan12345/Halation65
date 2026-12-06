@@ -98,7 +98,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         outputChromaLeft = chroma == .left
         let config = MediaDiagnosticConfiguration.enabled ? diagnosticConfiguration : nil
         self.diagnosticConfiguration = config
-        diagnostics = config.flatMap { $0.traceFrames ? MediaDiagnosticRecorder() : nil }
+        diagnostics = MediaDiagnosticRecorder(captureFrames: config?.traceFrames ?? false)
         // All creation/prewarm is done by a worker, never on the main thread.
         let encoder = VTPrewarmEncoderSink(chromaLocation: chroma, diagnosticConfiguration: config, diagnostics: diagnostics)
         try encoder.encodeDispatchQueue.sync { try encoder.prewarm(profile: profile) }
