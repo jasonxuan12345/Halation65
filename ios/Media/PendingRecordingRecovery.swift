@@ -1,5 +1,6 @@
 import AVFoundation
 import Photos
+import Darwin
 
 protocol RecordingPhotoImporter: AnyObject {
     func importMovie(_ url: URL, completion: @escaping (Bool, String) -> Void)
@@ -52,13 +53,13 @@ final class PendingRecordingRecovery: @unchecked Sendable {
     func importClosed(_ url: URL, exportDirectory: URL? = nil, completion: @escaping () -> Void) {
         queue.async {
             if let exportDirectory, FileManager.default.fileExists(atPath: url.path) {
-                // Explicit test export: same-volume hard link, no second media
-                // payload. A normal production recording passes nil here.
+                // APFS clone has its own inode. Photos shouldMoveFile rejects
+                // hard links; never create one to export a pending recording.
                 do {
                     try FileManager.default.createDirectory(at: exportDirectory, withIntermediateDirectories: true)
                     let link = exportDirectory.appendingPathComponent(url.lastPathComponent)
                     if !FileManager.default.fileExists(atPath: link.path) {
-                        try FileManager.default.linkItem(at: url, to: link)
+                        try Self.cloneForExport(url, to: link)
                     }
                 } catch { self.note(url, "exportLinkFailed:\(error)") }
             }
@@ -71,6 +72,17 @@ final class PendingRecordingRecovery: @unchecked Sendable {
                 self.note(url, detail); self.registry.releaseClaim(url); completion()
             }
         }
+    }
+    static func cloneForExport(_ source: URL, to destination: URL) throws {
+        let status = source.withUnsafeFileSystemRepresentation { src in
+            destination.withUnsafeFileSystemRepresentation { dst in clonefile(src!, dst!, 0) }
+        }
+        if status != 0 { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+    }
+    private func isPlayableMovie(_ url: URL) async throws -> Bool {
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: false])
+        let (playable, duration) = try await asset.load(.isPlayable, .duration)
+        return playable && duration.isNumeric && duration.seconds > 0.1
     }
     // No unconditional deletion defer. Nonzero unplayable fragments are retained
     // for export/repair; only confirmed zero-byte debris is removed.
@@ -85,9 +97,7 @@ final class PendingRecordingRecovery: @unchecked Sendable {
                     try FileManager.default.removeItem(at: url)
                     note(url, "removedZeroByteDebris"); registry.releaseClaim(url); continue
                 }
-                let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: false])
-                let (playable, duration) = try await asset.load(.isPlayable, .duration)
-                guard playable, duration.isNumeric, duration.seconds > 0.1 else {
+                guard try await isPlayableMovie(url) else {
                     note(url, "retainedUnplayableNonzero"); registry.releaseClaim(url); continue
                 }
                 await withCheckedContinuation { c in importClosed(url) { c.resume() } }

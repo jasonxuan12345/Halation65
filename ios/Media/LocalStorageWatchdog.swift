@@ -14,12 +14,14 @@ final class LocalStorageWatchdog: @unchecked Sendable {
     }
     private let queue = DispatchQueue(label: "com.halation65.storage.health", qos: .utility)
     private var timer: DispatchSourceTimer?
+    private var simulatedBytes: Int64? // health queue only, diagnostic injection
     init(url: URL, read: @escaping (URL) -> Int64? = LocalStorageWatchdog.actualAvailableBytes,
          onFailure: @escaping (String) -> Void) {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .seconds(1))
-        timer.setEventHandler {
-            switch Self.classify(read(url)) {
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            switch Self.classify(self.simulatedBytes ?? read(url)) {
             case .sufficient: break
             case .insufficient: onFailure("insufficientStorage")
             case .unavailable: onFailure("storageCapacityUnavailable")
@@ -27,6 +29,7 @@ final class LocalStorageWatchdog: @unchecked Sendable {
         }
         self.timer = timer; timer.resume()
     }
+    func simulateInsufficientStorage() { queue.async { self.simulatedBytes = 1_999_999_999 } }
     func cancel() { timer?.setEventHandler {}; timer?.cancel() }
     deinit { cancel() }
 }

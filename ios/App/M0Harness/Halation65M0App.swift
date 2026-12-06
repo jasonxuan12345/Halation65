@@ -15,7 +15,7 @@ private struct M0Batch2View: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("M3 · Step 3 Pure Cinema 原声").font(.title2.bold())
+                Text("M3 · Step 4 防丢片录制").font(.title2.bold())
                     .id("monitorTop")
                 Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
                     .font(.caption)
@@ -41,6 +41,23 @@ private struct M0Batch2View: View {
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
                 Text(model.audioCaptureMode).font(.caption.bold())
+                Group {
+                    Button("Step4：30次极速启停 + 首帧前停止") { Task { await model.runM3Step4(test: "rapid") } }
+                    Button("Step4：25秒分片实录（可切后台/来电）") { Task { await model.runM3Step4(test: "record") } }
+                    Button("Step4：音频停流安全封包") { Task { await model.runM3Step4(test: "stall") } }
+                    Button("Step4：模拟低空间看门狗") { Task { await model.runM3Step4(test: "storage") } }
+                    Button("Step4：准备崩溃恢复测试") { Task { await model.runM3Step4(test: "recovery") } }
+                    Button("Step4：允许保存相册（可选）") { Task { await model.prepareM3PhotoLibrary() } }
+                    Button("Step4：扫描并导出待恢复录像") { Task { await model.scanM3Pending() } }
+                    Text("无相册权限时录像保留在本机；测试片以APFS克隆导出，原片成功入相册后才移除。")
+                        .font(.caption)
+                }.disabled(!model.ready || model.isRunningAction || model.m3Step4Running)
+                if model.m3Step4Running {
+                    Button("结束 Step4 并保存") { model.m3Step4StopRequested = true; model.m3Recorder?.requestStop(reason: "user") }
+                    if model.m3Step4CrashReady {
+                        Button("模拟进程崩溃：不封包退出 App") { model.crashM3Step4ForValidation() }.tint(.red)
+                    }
+                }
                 Group {
                     Button("Step3：准备麦克风权限与预览") { Task { await model.prepareM3Step3Audio() } }
                     Button("Step3：标准 +6dB · 30秒原声") { Task { await model.runM3Step3(test: "standard") } }
@@ -259,7 +276,10 @@ private struct M0Batch2View: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { Task { await model.batch3Background() } }
-            else if phase == .active { model.batch3InBackground = false; model.touchBatch3() }
+            else if phase == .active {
+                model.batch3InBackground = false; model.touchBatch3()
+                Task { await model.scanM3Pending() }
+            }
         }
         .task { await model.initialize() }
         .task {

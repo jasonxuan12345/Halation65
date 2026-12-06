@@ -12,6 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)appendAudio:(CMSampleBufferRef)sample error:(NSError **)error;
 - (void)seal; // writerQueue FIFO fence; no append can follow
 - (BOOL)hasStarted;
+- (BOOL)readyForVideo;
+- (void)releaseClosedFile;
 - (void)cancel;
 - (void)finish:(void (^)(NSDictionary<NSString *, id> *))completion;
 @end

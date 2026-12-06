@@ -10,6 +10,7 @@ on:
       - tests/ios_m3_step1/**
       - tests/ios_m3_step2/**
       - tests/ios_m3_step3/**
+      - tests/ios_m3_step4/**
       - tests/m3/verify_step2_movies.py
       - tests/m3/test_verify_step2_movies.py
       - tests/m3/verify_step3_movies.py
@@ -33,6 +34,7 @@ on:
       - tests/ios_m3_step1/**
       - tests/ios_m3_step2/**
       - tests/ios_m3_step3/**
+      - tests/ios_m3_step4/**
       - tests/m3/verify_step2_movies.py
       - tests/m3/test_verify_step2_movies.py
       - tests/m3/verify_step3_movies.py
@@ -111,6 +113,20 @@ jobs:
             tests/ios_m3_step3/main.swift "$RUNNER_TEMP/audio-capture.o" "$RUNNER_TEMP/audio-limiter.o" \
             "$RUNNER_TEMP/m3-audio-ASan/libhalation65_audio.a" -lc++ -o "$RUNNER_TEMP/m3-step3-tests"
           ASAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/m3-step3-tests" 2>&1 | tee "$RUNNER_TEMP/m3-audio-step3.log"
+      - name: Verify Step4 fragmented MOV and real SIGKILL recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun clang++ -target arm64-apple-macosx14.0 -std=c++17 -fobjc-arc -O1 -g \
+            -fsanitize=address -fno-omit-frame-pointer -Wall -Wextra -Werror \
+            -c ios/Bridge/M3MovieProbeBridge.mm -o "$RUNNER_TEMP/m3-step4-writer.o"
+          swiftc -target arm64-apple-macosx14.0 -swift-version 5 -warnings-as-errors -O -g -sanitize=address \
+            -import-objc-header tests/ios_m3_step4/Test-Bridging.h \
+            ios/Media/RecordingLifecycle.swift ios/Media/RecordingCommitFence.swift \
+            ios/Media/LocalStorageWatchdog.swift ios/Media/PendingRecordingRecovery.swift \
+            tests/ios_m3_step4/main.swift "$RUNNER_TEMP/m3-step4-writer.o" -lc++ -o "$RUNNER_TEMP/m3-step4-tests"
+          ASAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/m3-step4-tests" \
+            "$GITHUB_WORKSPACE/tests/ios_m3_step4/fixtures/synthetic_hevc.mov" 2>&1 | tee "$RUNNER_TEMP/m3-audio-step4.log"
       - name: Upload M3 audio test logs
         if: always()
         uses: actions/upload-artifact@v6

@@ -36,6 +36,11 @@ final class M0Batch1Model: ObservableObject {
     var m3BackgroundPoolProbe: M3BackgroundPoolProbe?
     var m3Step2Session: M3VideoRenderHandoff?
     var m3Step3Session: M3VideoRenderHandoff?
+    var m3RecordingRecovery: PendingRecordingRecovery?
+    var m3Recorder: VideoRecorderCoordinator?
+    @Published var m3Step4Running = false
+    @Published var m3Step4CrashReady = false
+    var m3Step4StopRequested = false
     @Published var m3Step3Running = false
     var m3Step3StopRequested = false
     @Published var m3Step2Running = false
@@ -114,6 +119,10 @@ final class M0Batch1Model: ObservableObject {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         guard !initialized else { return }
         initialized = true
+        do {
+            let recovery = try PendingRecordingRecovery(); m3RecordingRecovery = recovery
+            Task { _ = await recovery.scan() }
+        } catch { NSLog("M3 pending recovery unavailable: %@", String(describing: error)) }
         busy = true
         defer { busy = false }
         guard await AVCaptureDevice.requestAccess(for: .video) else {
@@ -122,6 +131,7 @@ final class M0Batch1Model: ObservableObject {
         do {
             let renderer = try M0ProbeRenderer()
             self.renderer = renderer
+            if let recovery = m3RecordingRecovery { m3Recorder = VideoRecorderCoordinator(camera: camera, renderer: renderer, recovery: recovery) }
             worker = M0LutStressRunner(ring: renderer.ring)
             camera.onFrame = { [weak renderer] in renderer?.receive($0) }
             camera.onDrop = { [weak renderer] in renderer?.dropped($0) }

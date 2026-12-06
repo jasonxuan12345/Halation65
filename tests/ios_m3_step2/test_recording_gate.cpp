@@ -19,6 +19,16 @@ int main() {
     check(H65RecordingGateMayEncode(g));
     for (int i=0;i<5;++i) H65RecordingGateReleaseWriter(g);
     H65RecordingGateReceivedIDR(g); check(!H65RecordingGateForceIDR(g));
+    H65RecordingGateRequestIDR(g); check(H65RecordingGateForceIDR(g));
+    H65RecordingGateReceivedIDR(g);
+    check(H65RecordingGateReserveWriterBytes(g,6ULL*1024ULL*1024ULL));
+    check(!H65RecordingGateReserveWriterBytes(g,1));
+    H65RecordingGateReleaseWriterBytes(g,6ULL*1024ULL*1024ULL);
+    check(!H65RecordingGateReserveWriterBytes(g,6ULL*1024ULL*1024ULL+1));
+    for(int n=0;n<30;++n) check(H65RecordingGateReserveWriterBytes(g,1024));
+    check(!H65RecordingGateReserveWriterBytes(g,1024));
+    for(int n=0;n<30;++n) H65RecordingGateReleaseWriterBytes(g,1024);
+    check(H65RecordingGatePending(g)==0);
     std::atomic<bool> valid{true};
     std::vector<std::thread> threads;
     for (int i=0;i<8;++i) threads.emplace_back([&] {

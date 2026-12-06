@@ -85,6 +85,10 @@
     return YES;
 }
 - (BOOL)hasStarted { return _input != nil && _samples > 0; }
+- (BOOL)readyForVideo { return !_input || _input.readyForMoreMediaData; }
+- (void)releaseClosedFile {
+    if (_writer.status != AVAssetWriterStatusWriting) { _audio=nil; _input=nil; _writer=nil; }
+}
 - (void)seal {
     if (_sealed) return;
     _sealed = YES;

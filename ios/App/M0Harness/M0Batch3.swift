@@ -475,6 +475,7 @@ extension M0Batch1Model {
     }
 
     func batch3Background() async {
+        m3Recorder?.requestStop(reason: "background")
         m3Step2Session?.block()
         m3Step3Session?.block()
         batch3InBackground = true

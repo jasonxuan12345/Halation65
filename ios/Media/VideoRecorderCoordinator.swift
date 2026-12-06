@@ -74,11 +74,13 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
     deinit { for observer in observers { NotificationCenter.default.removeObserver(observer) } }
     var state: RecordingLifecycle.State { lock.lock(); defer { lock.unlock() }; return lifecycle.state }
     var result: Result? { lock.lock(); defer { lock.unlock() }; return lastResult }
+    var activeFileName: String? { lock.lock(); defer { lock.unlock() }; return current?.url.lastPathComponent }
+    func simulateLowStorage() { lock.lock(); let storage = current?.storage; lock.unlock(); storage?.simulateInsufficientStorage() }
 
     func start(profile: VideoEncodingProfile, orientation: RecordingOrientation, withAudio: Bool,
-               exportDirectory: URL? = nil) async throws -> UUID {
+               exportDirectory: URL? = nil, omitVideoForValidation: Bool = false) async throws -> UUID {
         try await withCheckedThrowingContinuation { c in
-            lifecycleQueue.async {
+            lifecycleQueue.async { [self] in
                 do {
                     switch LocalStorageWatchdog.classify(LocalStorageWatchdog.actualAvailableBytes(at: self.recovery.registry.directory)) {
                     case .sufficient: break
@@ -100,6 +102,7 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
                             }
                         }
                         transport.onFailure = { [weak self] _ in self?.requestStop(reason: "mediaError", epoch: id) }
+                        if omitVideoForValidation { transport.block() }
                         self.lock.lock(); run.transport = transport
                         let cancelled = self.lifecycle.state == .finalizing
                         self.lock.unlock()

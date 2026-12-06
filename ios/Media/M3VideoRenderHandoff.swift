@@ -237,6 +237,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
             movie.cancel(); fail(NSError(domain: "M3.FinishTimeout", code: 5))
         }
         box.lock.lock(); let result = box.result; box.lock.unlock()
+        movie.releaseClosedFile()
         lock.lock(); let savedErrors = errors, savedAttachments = attachments, idr = firstIDR; lock.unlock()
         let audio = writerQueue.sync { audioEnabled ? audioSnapshot : nil }
         func n(_ i: UInt32) -> UInt64 { H65RecordingGateReadCount(gate,i) }
