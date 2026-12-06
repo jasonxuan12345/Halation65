@@ -107,7 +107,7 @@ jobs:
             -Wall -Wextra -Werror -I core/audio -c ios/Bridge/AudioLimiterBridge.mm -o "$RUNNER_TEMP/audio-limiter.o"
           swiftc -swift-version 5 -warnings-as-errors -O -g -sanitize=address \
             -import-objc-header tests/ios_m3_step3/AudioTest-Bridging.h \
-            ios/Media/AudioBlockPoolBox.swift ios/Media/AudioCaptureTiming.swift ios/Media/M3Step3AudioValidation.swift \
+            ios/Media/AudioBlockPoolBox.swift ios/Media/AudioCaptureTiming.swift ios/Media/AudioPrerollQueue.swift ios/Media/M3Step3AudioValidation.swift \
             tests/ios_m3_step3/main.swift "$RUNNER_TEMP/audio-capture.o" "$RUNNER_TEMP/audio-limiter.o" \
             "$RUNNER_TEMP/m3-audio-ASan/libhalation65_audio.a" -lc++ -o "$RUNNER_TEMP/m3-step3-tests"
           ASAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/m3-step3-tests" 2>&1 | tee "$RUNNER_TEMP/m3-audio-step3.log"

@@ -42,6 +42,11 @@ enum M3Step3AudioValidation {
             var tap: H65AudioCaptureTap? = H65AudioCaptureTap(limiter: pool.limiter,
                 owner: Unmanaged.passRetained(pool).toOpaque(), factory: audioPoolFactory, releaseOwner: audioPoolReleaseOwner)
             let input = try makePCM()
+            var preroll = AudioPrerollQueue()
+            for _ in 0..<200 { preroll.append(input) }
+            check(preroll.bytes == 97_920 && preroll.peakBytes < 100*1024 && preroll.evictedPackets == 149,
+                "preroll retains latest packets strictly below100KiB")
+            check(preroll.takeAll().count == 51 && preroll.bytes == 0, "preroll drain returns all admitted packets")
             var initial = AudioStreamBasicDescription()
             check(!tap!.copyLatestASBD(&initial), "cold latestASBD nil")
             tap!.beginRecording(atUptimeNS: 10_000_000_000)

@@ -21,6 +21,7 @@ final class M0Batch1Model: ObservableObject {
     @Published var sweeping = false
     @Published var benchmarking = false
     @Published var ready = false
+    @Published var audioCaptureMode = "尚未准备音频"
     @Published var status = "正在准备硬件探测…"
     @Published var telemetry = RenderTelemetry()
     @Published var lastStress: StressTelemetry?
@@ -197,6 +198,8 @@ final class M0Batch1Model: ObservableObject {
             diagnosticAuditsEnabled: diagnosticAuditsEnabled,
             opticalParams: opticalParams)
         configuration = try await camera.start(selection: next)
+        let audioAudit = await camera.audioAudit()
+        audioCaptureMode = audioAudit["audioMode"] == "pureCinema" ? "Pure Cinema · 内置单麦" : "静音录制 · videoOnly"
         await renderer.setSleeping(false)
         selection = next
         ready = true

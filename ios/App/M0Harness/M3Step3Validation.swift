@@ -46,7 +46,13 @@ extension M0Batch1Model {
         m3Step3Running = true; m3Step3StopRequested = false; busy = true
         autoSleep = false; motion.stop(); UIApplication.shared.isIdleTimerDisabled = true
         do {
-            report.permission = String(describing: AVCaptureDevice.authorizationStatus(for: .audio))
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .authorized: report.permission = "authorized"
+            case .denied: report.permission = "denied"
+            case .restricted: report.permission = "restricted"
+            case .notDetermined: report.permission = "notDetermined"
+            @unknown default: report.permission = "unknown"
+            }
             status = "Step3：检查真实 CoreMedia 所有权、ceil 裁剪与50次生命周期…"
             await camera.stop(); await renderer.setSleeping(true); await renderer.drain()
             report.synthetic = try await withCheckedThrowingContinuation { c in
@@ -80,6 +86,10 @@ extension M0Batch1Model {
             try await Task.sleep(for: .seconds(1))
             report.before = await camera.audioAudit()
             let withAudio = report.before["audioMode"] == "pureCinema"
+            if test != "videoOnly", report.permission == "authorized", !withAudio {
+                throw NSError(domain: "M3.Step3.AudioSetup", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                    report.before["audioSetupError"] ?? "已授权但音频管线不可用"])
+            }
             if test == "stall", !withAudio { throw NSError(domain: "M3.Step3.RequiresAudioPermission", code: 1) }
             let audioSettings = withAudio ? camera.audioPipeline?.outputSettings() : nil
             report.settings = audioSettings?.mapValues { String(describing: $0) } ?? [:]

@@ -15,6 +15,7 @@ struct AudioCaptureState {
     std::atomic<uint32_t> read{0},write{0};
     std::atomic<uint64_t> heartbeat{0},callbacks{0},processed{0},invalid{0},overflow{0};
     std::atomic<int32_t> lastError{0},stage{0};
+    std::atomic<uint64_t> requiredABLBytes{0};
     std::atomic<bool> armed{false},pad{false},reset{true},stall{false};
     // Atomic fields avoid the undefined behaviour of a seqlock over plain data.
     std::atomic<uint64_t> sequence{0};
@@ -52,11 +53,14 @@ static void consumeAudioSample(AudioCaptureState& s, CMSampleBufferRef sample) {
        !(asbd->mFormatFlags&kAudioFormatFlagIsPacked) || asbd->mBytesPerFrame!=(integer?2:4)*(planar?1:ch)) { ++s.invalid; return; }
     s.stage.store(2);
     struct { UInt32 count; AudioBuffer buffers[2]; } storage{};
+    storage.count=2;
     static_assert(offsetof(decltype(storage),buffers)==offsetof(AudioBufferList,mBuffers),"ABL ABI");
     auto *abl=reinterpret_cast<AudioBufferList *>(&storage);
     CMBlockBufferRef sourceBlock=nullptr;
-    const auto status=CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(sample,nullptr,abl,sizeof(storage),
+    size_t needed=0;
+    const auto status=CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(sample,&needed,abl,sizeof(storage),
         kCFAllocatorDefault,kCFAllocatorNull,0,&sourceBlock);
+    s.requiredABLBytes.store(needed);
     if(status!=noErr || !sourceBlock || abl->mNumberBuffers!=(planar?ch:1)) {
         s.lastError.store(status);
         if(sourceBlock) CFRelease(sourceBlock); ++s.invalid; return;
@@ -151,6 +155,7 @@ static void consumeAudioSample(AudioCaptureState& s, CMSampleBufferRef sample) {
     return @{@"callbacks":@(s.callbacks.load()),@"processed":@(s.processed.load()),@"invalid":@(s.invalid.load()),
         @"overflow":@(s.overflow.load()),@"pending":@(s.write.load()-s.read.load()),
         @"lastError":@(s.lastError.load()),@"stage":@(s.stage.load()),
+        @"requiredABLBytes":@(s.requiredABLBytes.load()),
         @"fallbackAllocations":@(H65AudioLimiterFallbackCount(s.limiter)),@"freeMask":@(H65AudioBlockFreeMask(s.limiter))};
 }
 @end

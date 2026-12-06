@@ -40,6 +40,7 @@ private struct M0Batch2View: View {
                 }
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
+                Text(model.audioCaptureMode).font(.caption.bold())
                 Group {
                     Button("Step3：准备麦克风权限与预览") { Task { await model.prepareM3Step3Audio() } }
                     Button("Step3：标准 +6dB · 30秒原声") { Task { await model.runM3Step3(test: "standard") } }

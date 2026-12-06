@@ -65,8 +65,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     private let audioEnabled: Bool
     private var audioSnapshot = AudioSnapshot() // writer queue only
     private var firstVideoPTS: CMTime?
-    private var audioPreroll: [CMSampleBuffer] = []
-    private var audioPrerollBytes = 0
+    private var audioPreroll = AudioPrerollQueue()
     private var audioClosed = false // writer queue
 
     init(profile: VideoEncodingProfile, chroma: VideoChromaLocation, url: URL,
@@ -152,7 +151,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
                 try self.movie.append(sample, isIDR: idr); self.count(5)
                 if self.firstVideoPTS == nil {
                     self.firstVideoPTS = CMSampleBufferGetPresentationTimeStamp(sample)
-                    let pending = self.audioPreroll; self.audioPreroll = []; self.audioPrerollBytes = 0
+                    let pending = self.audioPreroll.takeAll()
                     for pcm in pending { try self.appendAlignedAudio(pcm) }
                 }
             }
@@ -169,15 +168,9 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
             do {
                 if self.firstVideoPTS != nil { try self.appendAlignedAudio(sample) }
                 else {
-                    let bytes = CMSampleBufferGetTotalSampleSize(sample)
-                    // Leave strictly less than 100KiB, including one oversized packet.
-                    guard bytes < 98_304 else { self.audioSnapshot.prerollEvictedPackets += 1; return }
-                    while self.audioPrerollBytes + bytes >= 98_304, !self.audioPreroll.isEmpty {
-                        self.audioPrerollBytes -= CMSampleBufferGetTotalSampleSize(self.audioPreroll.removeFirst())
-                        self.audioSnapshot.prerollEvictedPackets += 1
-                    }
-                    self.audioPreroll.append(sample); self.audioPrerollBytes += bytes
-                    self.audioSnapshot.prerollPeakBytes = max(self.audioSnapshot.prerollPeakBytes, self.audioPrerollBytes)
+                    self.audioPreroll.append(sample)
+                    self.audioSnapshot.prerollEvictedPackets = self.audioPreroll.evictedPackets
+                    self.audioSnapshot.prerollPeakBytes = self.audioPreroll.peakBytes
                 }
             } catch { self.fail(error) }
         }
@@ -205,7 +198,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
                 self.sink.invalidate()
                 self.writerQueue.async {
                     self.audioClosed = true
-                    self.audioPreroll = []; self.audioPrerollBytes = 0
+                    _ = self.audioPreroll.takeAll()
                     self.movie.finish { result in
                         self.lock.lock()
                         let errors = self.errors, attachments = self.attachments, idr = self.firstIDR
