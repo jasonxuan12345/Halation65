@@ -25,7 +25,7 @@
   "functionalPassed": true,
   "metadataAndFullDecodePassed": true,
   "step2Accepted": false,
-  "status": "FUNCTIONAL_AND_BITSTREAM_PASSED_INSTRUMENTS_AND_VISUAL_CONFIRMATION_PENDING",
+  "status": "FUNCTIONAL_BITSTREAM_AND_NO_CORRUPTION_CONFIRMED_INSTRUMENTS_PENDING",
   "gpu": {
     "cases": 4,
     "YUVChecks": 49766400,
@@ -144,8 +144,7 @@
     }
   ],
   "remainingGates": [
-    "Instruments verifies no VTPixelTransferSession or extra input-buffer copy during Pass1 -> VT encoding",
-    "Human playback confirms no visible mosaic/incorrect orientation; decoder success alone is not subjective smoothness"
+    "Instruments verifies no VTPixelTransferSession or extra input-buffer copy during Pass1 -> VT encoding"
   ],
   "followups": [
     "142/139 pre-encode drops combine injected pending8 and other pool/writer pressure; per-reason counts unavailable",
@@ -163,5 +162,54 @@
     "trace": "FFmpeg9.1 trace_headers first packet",
     "download": "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
     "publishedArchiveSHA256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+  },
+  "humanPlayback": {
+    "noCorruptionConfirmed": true,
+    "noMosaicConfirmed": true,
+    "orientationCorrect": true,
+    "observedMiddlePauseAndJump": true,
+    "userReport": "花屏、马赛克、方向没有异常；中间卡顿后跳到另一画面，感觉中间画面缺失",
+    "interpretation": "Longest gaps at ~2.067s through 3.133/3.150s align with the intentional pending=8 injection at test ticks40..59 (~2..3s). Raw frames during backpressure were not submitted to VT; playback holds the previous frame then resumes with a later camera frame.",
+    "ordinaryRecordingSmoothnessCertified": false,
+    "measuredGapLocations": [
+      {
+        "bitDepth": 10,
+        "gaps": [
+          {
+            "afterFrame": 8,
+            "beforePTS": 0.133333,
+            "nextPTS": 0.266667,
+            "gapSeconds": 0.13333399999999998,
+            "nominalMissingFrames": 7
+          },
+          {
+            "afterFrame": 91,
+            "beforePTS": 2.066667,
+            "nextPTS": 3.15,
+            "gapSeconds": 1.083333,
+            "nominalMissingFrames": 64
+          }
+        ]
+      },
+      {
+        "bitDepth": 8,
+        "gaps": [
+          {
+            "afterFrame": 8,
+            "beforePTS": 0.133333,
+            "nextPTS": 0.25,
+            "gapSeconds": 0.11666699999999999,
+            "nominalMissingFrames": 6
+          },
+          {
+            "afterFrame": 93,
+            "beforePTS": 2.066667,
+            "nextPTS": 3.133333,
+            "gapSeconds": 1.0666660000000001,
+            "nominalMissingFrames": 63
+          }
+        ]
+      }
+    ]
   }
 }
