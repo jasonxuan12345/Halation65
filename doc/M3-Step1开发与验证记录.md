@@ -41,7 +41,15 @@ macOS / Linux 可用 `-DCMAKE_BUILD_TYPE=Debug/Release/RelWithDebInfo`，ASan �
 
 ## GitHub Actions
 
-现有 `ios-m0-build.yml` 新增独立 M3 ARM64 音频 Job，执行 Debug / Release / ASan 三组并保留完整日志；原 M1/M2 ARM64 回归继续执行。iOS Job 以零告警要求编译 arm64 Release、包含 MediaPipelineTests 的设备 XCTest，以及未签名 IPA。构建链接和最终结果在云构建完成后补记。
+现有 `ios-m0-build.yml` 新增独立 M3 ARM64 音频 Job，执行 Debug / Release / ASan 三组并保留完整日志；原 M1/M2 ARM64 回归继续执行。iOS Job 以零告警要求编译 arm64 Release、包含 MediaPipelineTests 的设备 XCTest，以及未签名 IPA。
+
+最终代码 `f3658f6ba315a665ab7ea1932dea50a37409ae95` 的 [Actions #62](https://github.com/jasonxuan12345/Halation65/actions/runs/47614415943) 三个 Job 全绿：
+
+- M3 ARM64 Debug / Release / ASan 各 3/3；每组 DSP 2,590 项、80,000 次并发租约、生命周期和无分配符号检查通过。ARM64 +6 dB 稳态峰值 -1.794921398 dBFS、THD 0.102783919%，增益误差 1.19761978e-9；PAD 峰值 -1.794915676 dBFS、THD 0.102783441%；热路径分配 0。
+- M1/M2 原有回归通过，M1 9/9，三槽/ABI 2/2，Swift 策略、配方桥接与 MOV 检查继续保留。
+- iOS arm64 Release 和设备 XCTest 零告警编译通过；XCTest 尚未在手机执行。IPA 已下载并验证 ZIP、arm64、最低 iOS 17.0、Git 标识、O3、Thin LTO 及无签名。
+
+本地交付：`.tmp/m3-step1-delivery/Halation65M0-unsigned.ipa`，994,461 字节，SHA-256 `45eedb34cc0ca0f01912fa3cdd3783f4f10be81931fdb431daa25ee7f6d3bbc9`。原始 ARM64 音频日志在 `tests/m3/step1_ci_logs/`，机器可读复核在 `tests/m3/step1_ci_review.json`。Actions #59/#60 的编译失败已保留，分别修复 iOS 17.4 可用性和 CF Copy 出参所有权；#61 首次全绿，#62 包含最终后台取数入口。
 
 ## 真机操作与验收边界
 

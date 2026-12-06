@@ -357,6 +357,7 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [x] 独立有界 IOSurface 池、HEVC Main10/Main 预热与 1-1-1、单次 -12903 重建重试、M4 速度提示/码率回退接口。
 - [x] Windows Debug / Release / ASan 各 3/3；DSP 2,590 项检查、THD 约 0.103%、热分配 0，80,000 次并发租约及延迟销毁通过。
 - [x] App 一键验证两档六帧池、四组 4K30/60 编码和真实无效会话重建；设备 XCTest 纳入现有构建，云端增加 ARM64 Debug / Release / ASan Job。
-- [ ] GitHub Actions 云编译待完成；iPhone 原始报告、真实后台 Flush 显存回落与设备 XCTest 执行待测，Step 1 尚未整体验收。
+- [x] 最终代码 `f3658f6` 的 [Actions #62](https://github.com/jasonxuan12345/Halation65/actions/runs/47614415943) 三 Job 全绿：ARM64 音频三配置各 3/3、既有 M1/M2 回归、iOS Release 与设备 XCTest 零告警编译、IPA 打包通过；本地 IPA 提交/架构/优化与 ZIP 检查通过。
+- [ ] iPhone 原始报告、真实后台 Flush 显存回落与设备 XCTest 执行待测，Step 1 尚未整体验收；已提供主测试和真实后台 Flush 两个 IPA 入口。
 
 实现、API 差异与真机操作见 [M3 Step1 开发与验证记录](doc/M3-Step1开发与验证记录.md)。

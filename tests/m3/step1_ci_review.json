@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-06",
+  "stage": "M3 Step 1",
+  "implementationCommit": "f3658f6ba315a665ab7ea1932dea50a37409ae95",
+  "branch": "codex/ios-m3-step1",
+  "baseline": "b73c5e76a25de2fd6c73d9021a3879d220039d3c",
+  "ci": {
+    "run": 62,
+    "id": 47614415943,
+    "url": "https://github.com/jasonxuan12345/Halation65/actions/runs/47614415943",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "iOS M0 unsigned IPA",
+        "id": 145971178933,
+        "conclusion": "success"
+      },
+      {
+        "name": "M1 ARM64 regression",
+        "id": 145971179185,
+        "conclusion": "success"
+      },
+      {
+        "name": "M3 audio Debug Release ASan",
+        "id": 145971179201,
+        "conclusion": "success"
+      }
+    ],
+    "deviceXCTest": "compiled, not executed",
+    "buildWarnings": 0
+  },
+  "audio": {
+    "localConfigurations": [
+      "Debug",
+      "Release",
+      "ASan"
+    ],
+    "arm64Configurations": [
+      "Debug",
+      "Release",
+      "ASan"
+    ],
+    "ctestPassedPerConfiguration": 3,
+    "dspChecks": 2590,
+    "arm64": {
+      "linearGainError": 1.19761978e-9,
+      "standardPeakDBFS": -1.794921398,
+      "standardTHDPercent": 0.102783919,
+      "padPeakDBFS": -1.794915676,
+      "padTHDPercent": 0.102783441,
+      "hotAllocations": 0
+    },
+    "concurrentPoolLeases": 80000,
+    "ownerReleasedBeforeFinalBlockTest": "passed",
+    "noAllocatorSymbols": "passed"
+  },
+  "ipa": {
+    "path": "D:\\Dev_App\\Halation65\\.tmp\\m3-step1-delivery\\Halation65M0-unsigned.ipa",
+    "bytes": 994461,
+    "sha256": "45eedb34cc0ca0f01912fa3cdd3783f4f10be81931fdb431daa25ee7f6d3bbc9",
+    "gitCommit": "f3658f6ba315a665ab7ea1932dea50a37409ae95",
+    "minimumOS": "17.0",
+    "optimization": "3",
+    "lto": "YES_THIN",
+    "arm64": true,
+    "unsigned": true,
+    "zipIntegrityPassed": true,
+    "commitMatches": true
+  },
+  "colorCoreModified": false,
+  "device": {
+    "status": "NOT_MEASURED",
+    "mainReport": "m3_step1_report.json",
+    "backgroundReport": "m3_step1_background_pool.json",
+    "remaining": [
+      "six IOSurface slots and seventh nil/recovery",
+      "four 4K HEVC routes and invalid-session IDR recovery",
+      "real background flush footprint and Instruments",
+      "physical XCTest execution"
+    ]
+  },
+  "acceptance": "CODE_LOCAL_AND_CI_PASSED_DEVICE_PENDING"
+}
