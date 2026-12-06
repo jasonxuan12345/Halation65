@@ -70,6 +70,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var profileFrameRequest: (id: UUID, reply: CheckedContinuation<Bool, Never>)?
     private var profileFrame: MappedCameraFrame?
     private var liveProfileCase: M2LiveGPUCase?
+    private var inlineProbes: M2InlineProbes?
     private var liveProfileTargets: [MTLTexture] = []
     private var profilePrivateMaster: [(MTLTexture, MTLTexture)] = []
     private var pass1Replay: M2Pass1Replay?
@@ -189,7 +190,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             let csDesc = MTLCounterSampleBufferDescriptor()
             csDesc.counterSet = timestampSet
             csDesc.storageMode = .shared
-            csDesc.sampleCount = 3 * 8
+            csDesc.sampleCount = 3 * 16
             resolvedCounterBuffer = try? device.makeCounterSampleBuffer(descriptor: csDesc)
         }
         self.counterBuffer = resolvedCounterBuffer
@@ -787,7 +788,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             captureTexture = device.makeTexture(descriptor: desc)
         }
 
-        let counterBase = bufferIndex * 8
+        let counterBase = bufferIndex * 16
         let frameCounters = profileCase?.sampleCounters == false ? nil : counterBuffer
         let hasCounters = frameCounters != nil
         let recordingTransfer = tier != .b && (profileCase?.recordingTransfer ?? (currentRecording != nil))
@@ -806,6 +807,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
             return
         }
 
+        // Probe windows intentionally add load to the same command as the real frame.
+        do {
+            if profileCase?.inlineProbes == true {
+                try inlineProbes?.encode(command, bandwidthOnly: false, slot: bufferIndex, sequence: seq,
+                    counters: frameCounters, base: counterBase + 6)
+            }
+        } catch {
+            abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
+            return
+        }
         // --- Pass 1: Spatial 3-band optical pipeline + LUT + IDLE / REC DualOut / NoPreviewWrite ---
         do {
             try pass1.encode(command: command, tier: tier, mode: currentWorkMode, topLeft: topLeft,
@@ -814,6 +825,17 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, pyramid.texPreview1080p,
                     master?.0 ?? mockOut?.luma, master?.1 ?? mockOut?.chroma],
                 counters: frameCounters, counterBase: counterBase + 2, variant: profileCase?.variant ?? .foundation)
+            if profileCase?.pass1Copies == 2 {
+                try pass1.encode(command: command, tier: tier, mode: currentWorkMode, topLeft: topLeft,
+                    serious: thermalOneTap, recordingTransfer: recordingTransfer, uniforms: &uniforms,
+                    textures: [mapped.luma, mapped.chroma, lease.texture, pyramid.texPyr0B, pyramid.texPyr0C,
+                        pyramid.texBlueNoise, pyramid.texPreview1080p, master?.0 ?? mockOut?.luma, master?.1 ?? mockOut?.chroma],
+                    counters: frameCounters, counterBase: counterBase + 10)
+            }
+            if profileCase?.inlineProbes == true {
+                try inlineProbes?.encode(command, bandwidthOnly: true, slot: bufferIndex, sequence: seq,
+                    counters: frameCounters, base: counterBase + 8)
+            }
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
             return
@@ -1025,7 +1047,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
                             masterOnly: masterOnly, recordingTransfer: recordingTransfer,
                             thermalOneTap: thermalOneTap, histogramSlot: histSlot, lutGeneration: lease.generation,
                             displayHeadroom: displayValues.x, displayDimFactor: displayValues.y,
-                            inputSurfaceID: inputSurfaceID, outputSurfaceID: outputSurfaceID))
+                            inputSurfaceID: inputSurfaceID, outputSurfaceID: outputSurfaceID,
+                            probeTicks: profileCase?.inlineProbes == true ? M2InlineProbes.ticks(frameCounters,
+                                range: (counterBase + 6)..<(counterBase + (profileCase?.pass1Copies == 2 ? 12 : 10))) : nil,
+                            inlineProbeResult: profileCase?.inlineProbes == true ? self.inlineProbes?.result(slot: bufferIndex) : nil))
                     }
                     self.frameFlow.wakeGate.completed(wakeToken, success: completed.status == .completed)
                     if completed.status == .completed {
@@ -1145,6 +1170,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
         try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, Error>) in
             queue.async {
                 do {
+                    if config?.inlineProbes == true && self.inlineProbes == nil {
+                        self.inlineProbes = try M2InlineProbes(device: self.device, queue: self.commandQueue)
+                    }
                     if config?.privateMaster == true && self.profilePrivateMaster.isEmpty {
                         self.profilePrivateMaster = try (0..<3).map { _ in
                             try M2Pass1Replay.makePrivateMaster(self.device)
@@ -1171,6 +1199,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 if config == nil {
                     self.liveProfileTargets.removeAll()
                     self.profilePrivateMaster.removeAll()
+                    self.inlineProbes = nil
+                    self.pass1.clearProfileTextures()
                 }
                 reply.resume()
             }

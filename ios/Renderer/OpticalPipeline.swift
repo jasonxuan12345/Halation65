@@ -2,6 +2,10 @@ import Metal
 
 enum M2Pass1Variant: UInt32, Codable, Sendable {
     case foundation = 0, wide32 = 2, wide64 = 3, trilinear = 4, reducedTransfer = 5, centerRead = 6, scalarLTM = 7
+    case tetraTwoSample = 8, packedLUT = 9, packedTwoSample = 10, lut65 = 11
+    case sharedDesharp = 12, decodeAfterMean = 13, symmetricTwoTap = 14
+    case step4Disabled = 15, step4Branched = 16, step4Curves = 17, packedPyramid = 18, conservative = 19, combined = 20
+    case inverseLTMDisabled = 21, halfLuma = 22, halationOnly = 23, vignetteOnly = 24
 
     var groupWidth: Int {
         switch self {
@@ -16,6 +20,9 @@ enum M2Pass1Variant: UInt32, Codable, Sendable {
 final class OpticalPipeline {
     private let device: MTLDevice
     private let library: MTLLibrary
+    private var profileTextures: [MTLTexture] = []
+    private var profileSource: MTLTexture?
+    private var profilePreparation: [String: MTLComputePipelineState] = [:]
     private var states: [Int: MTLComputePipelineState] = [:]
     private static func key(_ tier: CaptureTier, _ mode: PipelineWorkMode, _ topLeft: Bool,
                             _ serious: Bool, _ transfer: Bool) -> Int {
@@ -52,7 +59,7 @@ final class OpticalPipeline {
         constants.setConstantValue(&profile, type: .uint, index: 9)
         let fn = try library.makeFunction(name: "pass1MainOptical", constantValues: constants)
         let state = try device.makeComputePipelineState(function: fn)
-        guard state.maxTotalThreadsPerThreadgroup >= 256, state.staticThreadgroupMemoryLength == 0 else {
+        guard state.maxTotalThreadsPerThreadgroup >= 256, (variant == .sharedDesharp ? state.staticThreadgroupMemoryLength <= 1024 : state.staticThreadgroupMemoryLength == 0) else {
             throw NSError(domain: "M2.Pass1", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "Pass1 requires 256 threads and zero threadgroup memory"])
         }
@@ -72,13 +79,24 @@ final class OpticalPipeline {
         }
         let selected = mode == .idle1080p ? .foundation : variant
         let pso = try state(tier, mode, topLeft, serious, recordingTransfer, selected)
+        let extra = try prepareProfile(command, textures: textures, variant: selected)
         guard let encoder = command.makeComputeCommandEncoder(descriptor: descriptor) else {
             throw NSError(domain: "M2.Pass1", code: 2, userInfo: [NSLocalizedDescriptionKey: "Pass1 encoding failed"])
         }
         encoder.label = "Pass1.\(mode.label)"
         encoder.setComputePipelineState(pso)
         for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
-        if selected == .trilinear { encoder.setTexture(textures[2], index: 9) }
+        if selected == .halfLuma { encoder.setTexture(textures[0], index: 13) }
+        if selected == .trilinear || selected == .tetraTwoSample || selected == .combined { encoder.setTexture(textures[2], index: 9) }
+        if selected == .packedLUT { encoder.setTexture(extra[0], index: 2) }
+        if selected == .packedTwoSample { encoder.setTexture(extra[0], index: 9) }
+        if selected == .lut65 { encoder.setTexture(extra[1], index: 9) }
+        if selected == .packedPyramid { encoder.setTexture(extra[2], index: 10) }
+        if selected == .step4Curves {
+            encoder.setTexture(extra[3], index: 11)
+            encoder.setTexture(extra[4], index: 12)
+        }
+        if selected == .sharedDesharp { encoder.setThreadgroupMemoryLength(656, index: 0) }
         encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         let width = selected.groupWidth, height = 256 / width
         encoder.dispatchThreadgroups(MTLSize(width: mode == .idle1080p ? 120 : (3840 + width - 1) / width,
@@ -86,4 +104,51 @@ final class OpticalPipeline {
                                      threadsPerThreadgroup: MTLSize(width: width, height: height, depth: 1))
         encoder.endEncoding()
     }
+    // Diagnostic textures are derived from the currently leased LUT before first use.
+    // The diagnostic run freezes LUT publication. Reset after that run.
+    func clearProfileTextures() {
+        profileTextures.removeAll()
+        profileSource = nil
+    }
+
+    private func prepareProfile(_ command: MTLCommandBuffer, textures: [MTLTexture?],
+                                variant: M2Pass1Variant) throws -> [MTLTexture] {
+        guard [.packedLUT, .packedTwoSample, .lut65, .packedPyramid, .step4Curves].contains(variant),
+              let source = textures[2] else { return [] }
+        func texture(_ format: MTLPixelFormat, _ width: Int, _ height: Int, depth: Int = 1) throws -> MTLTexture {
+            let d = MTLTextureDescriptor()
+            d.textureType = depth == 1 ? .type2D : .type3D
+            d.pixelFormat = format; d.width = width; d.height = height; d.depth = depth
+            d.storageMode = .private; d.usage = [.shaderRead, .shaderWrite]
+            guard let t = device.makeTexture(descriptor: d) else { throw M2Pass1Replay.failure("诊断纹理分配失败") }
+            return t
+        }
+        func encode(_ name: String, _ bindings: [MTLTexture?], _ size: MTLSize) throws {
+            if profilePreparation[name] == nil {
+                guard let f = library.makeFunction(name: name) else { throw M2Pass1Replay.failure("缺少诊断 kernel") }
+                profilePreparation[name] = try device.makeComputePipelineState(function: f)
+            }
+            guard let pso = profilePreparation[name], let e = command.makeComputeCommandEncoder() else {
+                throw M2Pass1Replay.failure("诊断预处理编码失败")
+            }
+            e.setComputePipelineState(pso)
+            for (i, t) in bindings.enumerated() { e.setTexture(t, index: i) }
+            e.dispatchThreads(size, threadsPerThreadgroup: MTLSize(width: 8, height: 4, depth: 1))
+            e.endEncoding()
+        }
+        if profileSource !== source || profileTextures.isEmpty {
+            profileTextures = [try texture(.rgb10a2Unorm, 33, 33, depth: 33),
+                try texture(.rgb10a2Unorm, 65, 65, depth: 65), try texture(.rgba16Float, 320, 180),
+                try texture(.r16Float, 512, 1), try texture(.r16Float, 512, 1)]
+            try encode("m2ConvertProfileLUT", [source, profileTextures[0]], MTLSize(width: 33, height: 33, depth: 33))
+            try encode("m2ConvertProfileLUT", [source, profileTextures[1]], MTLSize(width: 65, height: 65, depth: 65))
+            try encode("m2ProfileCurves", [profileTextures[3], profileTextures[4]], MTLSize(width: 512, height: 1, depth: 1))
+            profileSource = source
+        }
+        if variant == .packedPyramid {
+            try encode("m2PackPyramid", [textures[3], textures[4], profileTextures[2]], MTLSize(width: 320, height: 180, depth: 1))
+        }
+        return profileTextures
+    }
+
 }

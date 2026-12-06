@@ -85,6 +85,36 @@ static inline half3 sampleTetrahedral33(texture3d<half, access::read> lut, half3
     return v0 + a * (v1 - v0) + b * (v2 - v1) + c * (v3 - v2);
 }
 
+static inline half3 sampleTetrahedral33TwoSample(texture3d<half, access::sample> lut, half3 rgb) {
+    half3 p = saturate(rgb) * 32.0h;
+    uint3 lo = min(uint3(p), uint3(31u));
+    half3 f = p - half3(lo);
+    half a = f.r, b = f.g, c = f.b;
+    uint3 da = uint3(1u, 0u, 0u), db = uint3(0u, 1u, 0u), dc = uint3(0u, 0u, 1u);
+
+    bool swap = a < b;
+    half t = a; uint3 d = da;
+    a = select(a, b, swap); da = select(da, db, swap);
+    b = select(b, t, swap); db = select(db, d, swap);
+
+    swap = b < c; t = b; d = db;
+    b = select(b, c, swap); db = select(db, dc, swap);
+    c = select(c, t, swap); dc = select(dc, d, swap);
+
+    swap = a < b; t = a; d = da;
+    a = select(a, b, swap); da = select(da, db, swap);
+    b = select(b, t, swap); db = select(db, d, swap);
+
+    constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
+    float middle = float(b);
+    float t01 = saturate((float(a) - middle) / max(1.0f - middle, 1e-6f));
+    float t23 = saturate(float(c) / max(middle, 1e-6f));
+    float3 origin = float3(lo) + 0.5f;
+    half3 p01 = lut.sample(linearClamp, (origin + float3(da) * t01) / 33.0f).rgb;
+    half3 p23 = lut.sample(linearClamp, (origin + float3(da + db) + float3(dc) * t23) / 33.0f).rgb;
+    return mix(p01, p23, b);
+}
+
 static inline half applyInverseLTM(half yFull, half3 pyrB, constant FrameUniforms& uniforms) {
     half muBase = pyrB.r;
     half sigmaMad = pyrB.g * 0.25h;
@@ -139,7 +169,7 @@ static inline void writeRecordingPixel(
     // common SDR BT.1886 reference (gamma 2.4), tagged 1-1-1; preview stays sRGB.
     if (encodeBT1886) {
         float3 signal = saturate(float3(rgbMaster));
-        if (profileVariant() == 5u) {
+        if ((profileVariant() == 5u || profileVariant() == 19u || profileVariant() == 20u)) {
             rgbMaster = half3(select((signal + 0.055f) / 1.055f,
                 pow(signal / 12.92f, float3(1.0f / 2.4f)), signal <= 0.04045f));
         } else {
@@ -197,9 +227,15 @@ kernel void pass1MainOptical(
     texture2d<float, access::write>  texOutY        [[texture(7)]],
     texture2d<float, access::write>  texOutUV       [[texture(8)]],
     texture3d<half, access::sample> profileLut [[texture(9)]],
+    texture2d<half, access::sample> profilePackedPyramid [[texture(10)]],
+    texture2d<half, access::sample> profileDecodeCurve [[texture(11)]],
+    texture2d<half, access::sample> profileEncodeCurve [[texture(12)]],
+    texture2d<half, access::sample> profileHalfY [[texture(13)]],
+    threadgroup half* profileTile [[threadgroup(0)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]],
     uint2                            grid           [[thread_position_in_grid]],
     uint2                            group          [[threadgroup_position_in_grid]],
+    uint                             localIndex [[thread_index_in_threadgroup]],
     uint                             quad           [[quadgroup_index_in_threadgroup]],
     uint                             lane           [[thread_index_in_quadgroup]])
 {
@@ -228,8 +264,20 @@ kernel void pass1MainOptical(
         uvNorm = uvY;
     }
 
-    half yFull = decodeLumaFull(profileVariant() == 6u ? texCamY.read(gid).r : texCamY.sample(linearClamp, uvY).r);
+    half yFull = decodeLumaFull((profileVariant() == 6u || profileVariant() == 19u || profileVariant() == 20u) ? texCamY.read(gid).r : (profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY)) : texCamY.sample(linearClamp, uvY)).r);
 
+    if (profileVariant() == 12u) {
+        threadgroup half* tile = profileTile;
+        for (uint i = localIndex; i < 324u; i += 256u) {
+            int2 pos = int2(group * 16u) + int2(i % 18u, i / 18u) - 1;
+            tile[i] = decodeLumaFull(texCamY.read(uint2(clamp(pos, int2(0), int2(3839, 2159)))).r);
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        uint2 local = gid - group * 16u + 1u;
+        uint i = local.y * 18u + local.x;
+        half blur = (tile[i-1u] + tile[i+1u] + tile[i-18u] + tile[i+18u]) * 0.25h;
+        yFull = saturate(yFull - (yFull - blur) * half(clamp(uniforms.desharpStrength, 0.0f, 1.0f) * 0.45f));
+    } else {
     // 1. High-Frequency Radial 4-Tap Rotated-Grid Desharp
     if (!kSeriousThermal1Tap && uniforms.desharpStrength > 0.0f) {
         float2 centered = uvNorm - 0.5f;
@@ -237,18 +285,31 @@ kernel void pass1MainOptical(
         float tapScale = (0.65f + 0.75f * r) * uniforms.focalLengthNormScale;
         float2 d1 = float2(0.8944f, 0.4472f) * uniforms.invSource4KSize * tapScale;
         float2 d2 = float2(-0.4472f, 0.8944f) * uniforms.invSource4KSize * tapScale;
-        half yBlur = (decodeLumaFull(texCamY.sample(linearClamp, uvY + d1).r) +
-                      decodeLumaFull(texCamY.sample(linearClamp, uvY - d1).r) +
-                      decodeLumaFull(texCamY.sample(linearClamp, uvY + d2).r) +
-                      decodeLumaFull(texCamY.sample(linearClamp, uvY - d2).r)) * 0.25h;
+        half yBlur;
+        if (profileVariant() == 13u) {
+            float raw = ((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY + d1)) : texCamY.sample(linearClamp, uvY + d1)).r + (profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY - d1)) : texCamY.sample(linearClamp, uvY - d1)).r +
+                         (profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY + d2)) : texCamY.sample(linearClamp, uvY + d2)).r + (profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY - d2)) : texCamY.sample(linearClamp, uvY - d2)).r) * 0.25f;
+            yBlur = decodeLumaFull(raw);
+        } else if (profileVariant() == 14u) {
+            yBlur = (decodeLumaFull((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY + d1)) : texCamY.sample(linearClamp, uvY + d1)).r) +
+                     decodeLumaFull((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY - d1)) : texCamY.sample(linearClamp, uvY - d1)).r)) * 0.5h;
+        } else {
+        yBlur = (decodeLumaFull((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY + d1)) : texCamY.sample(linearClamp, uvY + d1)).r) +
+                      decodeLumaFull((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY - d1)) : texCamY.sample(linearClamp, uvY - d1)).r) +
+                      decodeLumaFull((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY + d2)) : texCamY.sample(linearClamp, uvY + d2)).r) +
+                      decodeLumaFull((profileVariant() == 22u ? float4(profileHalfY.sample(linearClamp, uvY - d2)) : texCamY.sample(linearClamp, uvY - d2)).r)) * 0.25h;
+        }
         half hp = yFull - yBlur;
         yFull = saturate(yFull - hp * half(clamp(uniforms.desharpStrength, 0.0f, 1.0f) * 0.45f));
     }
 
+    }
+
     // 2. Mid-Frequency Perceptual 2nd-Order Butterworth Flat-Top Inverse LTM
-    half3 pyrB = texPyr0B.sample(linearClamp, uvNorm).rgb;
-    half halC  = texPyr0C.sample(linearClamp, uvNorm).r;
-    if (uniforms.invLtmStrength > 0.0f) {
+    half4 packedPyramid = profileVariant() == 18u ? profilePackedPyramid.sample(linearClamp, uvNorm) : half4(0.0h);
+    half3 pyrB = profileVariant() == 18u ? packedPyramid.rgb : texPyr0B.sample(linearClamp, uvNorm).rgb;
+    half halC = profileVariant() == 18u ? packedPyramid.a : texPyr0C.sample(linearClamp, uvNorm).r;
+    if (profileVariant() != 21u && uniforms.invLtmStrength > 0.0f) {
         yFull = profileVariant() == 7u && kBaseplateMode == 2u
             ? profileScalarInverseLTM(yFull, pyrB, uniforms) : applyInverseLTM(yFull, pyrB, uniforms);
     }
@@ -272,25 +333,45 @@ kernel void pass1MainOptical(
     rgbCam = saturate(rgbCam);
 
     // 4. Low-Frequency Pre-LUT cos^4(theta) Vignette (locked to 0.5, 0.5) & Dual-Kernel Halation
-    if (uniforms.vignetteStrength > 0.0f || uniforms.halationStrength > 0.0f) {
-        half3 linCam = approxSignalToLinear3(rgbCam);
-        if (uniforms.vignetteStrength > 0.0f) {
+    if (profileVariant() != 15u && (uniforms.vignetteStrength > 0.0f || uniforms.halationStrength > 0.0f)) {
+        half3 linCam;
+        if (profileVariant() == 16u || profileVariant() == 17u || profileVariant() == 20u) {
+            for (uint channel = 0; channel < 3; ++channel) {
+                float c = float(rgbCam[channel]);
+                float l;
+                if (profileVariant() == 17u) l = float(profileDecodeCurve.sample(linearClamp, float2((c * 511.0f + 0.5f) / 512.0f, 0.5f)).r);
+                else if (c < 0.2085553f) l = -0.05641088f + sqrt(max(c, 0.0f) / 47.28711236f);
+                else l = fast::exp2((c - 0.69336945f) / 0.08550479f) - 0.00964052f;
+                linCam[channel] = half(clamp(l, 0.0f, 64.0f));
+            }
+        } else linCam = approxSignalToLinear3(rgbCam);
+        if (profileVariant() != 23u && uniforms.vignetteStrength > 0.0f) {
             float2 d = (uvNorm - 0.5f) * float2(uniforms.vignetteAspect, 1.0f) * 0.55f;
             float cos2 = 1.0f / (1.0f + dot(d, d));
             half vig = half(mix(1.0f, cos2 * cos2, clamp(uniforms.vignetteStrength, 0.0f, 1.0f)));
             linCam *= vig;
         }
-        if (uniforms.halationStrength > 0.0f) {
+        if (profileVariant() != 24u && uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
             half damp = fast::exp2(-half(uniforms.halationDampRate) * yFull * yFull);
             half hAmt = hEnergy * half(uniforms.halationStrength) * damp * 0.35h;
             linCam += half3(hAmt, hAmt * 0.28h, 0.0h);
         }
-        rgbCam = approxLinearToSignal3(linCam);
+        if (profileVariant() == 16u || profileVariant() == 17u || profileVariant() == 20u) {
+            for (uint channel = 0; channel < 3; ++channel) {
+                float l = max(float(linCam[channel]), 0.0f);
+                if (profileVariant() == 17u) {
+                    float coord = (sqrt(clamp(l / 64.0f, 0.0f, 1.0f)) * 511.0f + 0.5f) / 512.0f;
+                    rgbCam[channel] = profileEncodeCurve.sample(linearClamp, float2(coord, 0.5f)).r;
+                } else rgbCam[channel] = profileAppleLogEncode(half(l));
+            }
+        } else rgbCam = approxLinearToSignal3(linCam);
     }
 
     // 5. Branchless 33^3 Tetrahedral 3D LUT Lookup
-    half3 rgbClean = profileVariant() == 4u ? profileLut.sample(linearClamp, (float3(rgbCam) * 32.0f + 0.5f) / 33.0f).rgb
+    half3 rgbClean = (profileVariant() == 8u || profileVariant() == 10u || profileVariant() == 20u) ? sampleTetrahedral33TwoSample(profileLut, rgbCam)
+        : profileVariant() == 11u ? profileLut.sample(linearClamp, (float3(rgbCam) * 64.0f + 0.5f) / 65.0f).rgb
+        : profileVariant() == 4u ? profileLut.sample(linearClamp, (float3(rgbCam) * 32.0f + 0.5f) / 33.0f).rgb
                                          : sampleTetrahedral33(texLut, rgbCam);
 
     // 6. Gate-Anchored Blue-Noise Grain (or +/-0.5 LSB TPDF dither when grainSigma <= 0)
@@ -446,4 +527,72 @@ kernel void m2ProfileCompare(
         y1 >= 64 * 64 && y1 <= 940 * 64 && all(c1 >= int2(64 * 64)) && all(c1 <= int2(960 * 64));
     out[id] = uint4(abs(y0 - y1), max(abs(c0.x - c1.x), abs(c0.y - c1.y)),
                    max(d.x, max(d.y, d.z)), packed ? 0u : 1u);
+}
+
+
+// Diagnostic preparation is timed within the frame for the packed pyramid.
+// B is rg11b10Float in production, so this is an explicit resampling candidate.
+kernel void m2PackPyramid(texture2d<half, access::read> b [[texture(0)]],
+    texture2d<half, access::sample> c [[texture(1)]],
+    texture2d<half, access::write> packed [[texture(2)]], uint2 p [[thread_position_in_grid]]) {
+    if (p.x >= 320u || p.y >= 180u) return;
+    constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
+    packed.write(half4(b.read(p).rgb, c.sample(linearClamp, (float2(p) + 0.5f) / float2(320,180)).r), p);
+}
+
+kernel void m2ConvertProfileLUT(texture3d<half, access::read> source [[texture(0)]],
+    texture3d<half, access::write> target [[texture(1)]], uint3 p [[thread_position_in_grid]]) {
+    uint size = target.get_width();
+    if (any(p >= uint3(size))) return;
+    half3 rgb = half3(float3(p) / float(size - 1u));
+    target.write(half4(sampleTetrahedral33(source, rgb), 1.0h), p);
+}
+
+kernel void m2ProfileCurves(texture2d<half, access::write> decode [[texture(0)]],
+    texture2d<half, access::write> encode [[texture(1)]], uint i [[thread_position_in_grid]]) {
+    if (i >= 512u) return;
+    float c = float(i) / 511.0f;
+    float l = c < 0.2085553f ? -0.05641088f + sqrt(c / 47.28711236f)
+        : fast::exp2((c - 0.69336945f) / 0.08550479f) - 0.00964052f;
+    float e = 64.0f * c * c;
+    float code = e < 0.01f ? 47.28711236f * (e + 0.05641088f) * (e + 0.05641088f)
+        : 0.08550479f * fast::log2(e + 0.00964052f) + 0.69336945f;
+    decode.write(half4(half(clamp(l,0.0f,64.0f))), uint2(i,0));
+    encode.write(half4(saturate(half(code))), uint2(i,0));
+}
+
+kernel void m2ProfileBandwidth(device const uint4 *source [[buffer(0)]],
+    device uint4 *target [[buffer(1)]], constant uint &offset [[buffer(2)]],
+    uint i [[thread_position_in_grid]]) {
+    target[offset + i] = source[offset + i];
+}
+
+kernel void m2ProfileALULong(device float *result [[buffer(0)]], constant uint &seed [[buffer(1)]],
+                         uint tid [[thread_position_in_grid]]) {
+    float4 x = float4(float(tid + seed) * 0.00001f) + float4(0.1f, 0.2f, 0.3f, 0.4f);
+    for (uint i = 0; i < 576; ++i) x = fma(x.yzwx, float4(0.99991f, 0.99987f, 0.9998f, 0.9997f), x * 0.00013f);
+    result[tid] = dot(x, float4(0.25f));
+}
+
+// Deterministic stress inputs, generated only after replay timing has finished.
+kernel void m2ProfileFixture(texture2d<float, access::write> y [[texture(0)]],
+    texture2d<float, access::write> uv [[texture(1)]], constant uint &kind [[buffer(0)]],
+    uint2 p [[thread_position_in_grid]]) {
+    if (p.x >= 3840u || p.y >= 2160u) return;
+    float level;
+    if (kind == 1u) level = float(p.x) / 3839.0f;
+    else if (kind == 2u) level = ((p.x + p.y) & 1u) ? 1.0f : 0.0f;
+    else if (kind == 3u) level = float((p.x / 16u + p.y / 16u) % 16u) / 15.0f;
+    else {
+        uint hash = (p.x + p.y * 3840u) * 1664525u + 1013904223u;
+        hash ^= hash >> 16u;
+        level = float(hash & 65535u) / 65535.0f;
+    }
+    uint code = uint(round(64.0f + 876.0f * level));
+    y.write(float4(float(code << 6u) / 65535.0f), p);
+    if (((p.x | p.y) & 1u) == 0u) {
+        float2 color = kind == 3u ? float2(float((p.x / 64u) % 8u), float((p.y / 64u) % 8u)) / 7.0f : float2(0.5f);
+        uint2 c = uint2(round(64.0f + 896.0f * color));
+        uv.write(float4(float2(c << 6u) / 65535.0f, 0, 1), p >> 1u);
+    }
 }
