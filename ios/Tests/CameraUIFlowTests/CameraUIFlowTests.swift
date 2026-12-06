@@ -29,15 +29,14 @@ final class CameraUIFlowTests: XCTestCase {
         app.buttons["camera.deck.调节"].tap()
         capture("03-portrait-color", app: app)
         app.buttons["保存配方"].tap()
-        let alert = app.alerts["保存配方"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 3))
-        let name = alert.textFields.firstMatch
+        let name = app.textFields["recipe.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
         if let current = name.value as? String {
             name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
         }
         name.typeText("UI Test Recipe")
-        alert.buttons["保存"].tap()
+        app.buttons["recipe.save"].tap()
         app.buttons["收起面板"].tap()
         app.buttons["camera.deck.配方库"].tap()
         let recipe = app.staticTexts["UI Test Recipe"]

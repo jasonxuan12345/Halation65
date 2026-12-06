@@ -42,6 +42,7 @@ final class CameraUIModel {
     var adjustmentTab = AdjustmentTab.color
     var exposureTab = ExposureTab.shutter
     var isLUTPickerPresented = false
+    var recipeNamePrompt: RecipeNamePrompt?
     var notice: String?
     var errorMessage: String?
 
@@ -131,7 +132,7 @@ final class CameraUIModel {
         if isDimmed { wake(); return }
         switch phase {
         case .idle:
-            guard !isImporting, thermal != .critical else {
+            guard !isImporting, thermal != .critical, !isLUTPickerPresented, recipeNamePrompt == nil else {
                 notice = thermal == .critical ? "设备过热，冷却后再开始" : "请等待导入完成"
                 return
             }

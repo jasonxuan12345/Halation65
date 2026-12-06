@@ -156,6 +156,17 @@ struct CameraRecipe: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+enum RecipeNamePrompt: Identifiable {
+    case save
+    case rename(CameraRecipe)
+    var id: String {
+        switch self {
+        case .save: return "save"
+        case .rename(let recipe): return recipe.id.uuidString
+        }
+    }
+}
+
 struct RecipeTransfer: Codable, Sendable {
     var version = 1
     var name: String

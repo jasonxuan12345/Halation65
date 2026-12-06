@@ -4,8 +4,6 @@ struct AdjustmentPanel: View {
     @Bindable var model: CameraUIModel
     var landscape: Bool
     @State private var choosingLUT: LUTSlot?
-    @State private var saving = false
-    @State private var recipeName = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,8 +22,7 @@ struct AdjustmentPanel: View {
                 CameraTextButton(title: "重置") { model.resetAdjustment() }
                 Spacer()
                 CameraTextButton(title: "保存配方", prominent: true) {
-                    recipeName = model.selectedRecipe.map { $0.name + " 副本" } ?? "我的配方"
-                    saving = true
+                    model.recipeNamePrompt = .save
                 }
             }.padding(.bottom, landscape ? 4 : 12)
         }
@@ -33,11 +30,6 @@ struct AdjustmentPanel: View {
         .background(CameraUITheme.panel)
         .disabled(!model.canAdjust)
         .sheet(item: $choosingLUT) { slot in LUTSelectionSheet(model: model, slot: slot) }
-        .alert("保存配方", isPresented: $saving) {
-            TextField("配方名称", text: $recipeName)
-            Button("取消", role: .cancel) {}
-            Button("保存") { model.saveRecipe(named: recipeName) }
-        } message: { Text("保存当前色彩、质感和白平衡设置。") }
         .accessibilityIdentifier("panel.adjustments")
     }
 

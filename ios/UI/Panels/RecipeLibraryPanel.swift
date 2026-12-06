@@ -17,9 +17,7 @@ struct RecipeDocument: FileDocument {
 struct RecipeLibraryPanel: View {
     var model: CameraUIModel
     var landscape: Bool
-    @State private var renaming: CameraRecipe?
     @State private var deleting: CameraRecipe?
-    @State private var name = ""
     @State private var importing = false
     @State private var exporting = false
     @State private var document = RecipeDocument(data: Data())
@@ -46,14 +44,6 @@ struct RecipeLibraryPanel: View {
         }
         .padding(.horizontal, landscape ? 12 : 16).background(CameraUITheme.panel)
         .disabled(!model.canAdjust)
-        .alert("重命名配方", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("配方名称", text: $name)
-            Button("取消", role: .cancel) { renaming = nil }
-            Button("保存") {
-                if let recipe = renaming { model.renameRecipe(recipe, to: name) }
-                renaming = nil
-            }
-        }
         .confirmationDialog("删除这份配方？", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             if let recipe = deleting {
@@ -96,7 +86,7 @@ struct RecipeLibraryPanel: View {
             Menu {
                 Button("导出配方", systemImage: "square.and.arrow.up") { export(recipe) }
                 if !recipe.isBuiltIn {
-                    Button("重命名", systemImage: "pencil") { name = recipe.name; renaming = recipe }
+                    Button("重命名", systemImage: "pencil") { model.recipeNamePrompt = .rename(recipe) }
                     Button("用当前设置更新", systemImage: "arrow.triangle.2.circlepath") { model.updateRecipe(recipe) }
                     Button("删除", systemImage: "trash", role: .destructive) { deleting = recipe }
                 }
