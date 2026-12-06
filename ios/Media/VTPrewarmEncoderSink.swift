@@ -14,6 +14,7 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
         let observedBitRate: Int?
         let baseBitRate: Int
         let generation: Int
+        var encodedFrames: UInt64? = nil
         var passed: Bool {
             queryStatus == noErr && (observedBitRate ?? 0) > 0 && (speedStatus == noErr && setterAccepted ||
                 speedStatus == kVTPropertyNotSupportedErr && bitRateStatus == noErr && rateLimitStatus == noErr &&

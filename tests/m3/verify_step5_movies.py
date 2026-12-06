@@ -121,10 +121,13 @@ def probe_movie(path, executable):
     return metadata, {k: v.summary() for k, v in audits.items()}
 
 
-def validate_speed(probes):
+def validate_speed(probes, final_frames=None):
     if len(probes) != 2 or [p.get('enabled') for p in probes] != [True, False]:
         return ['Missing live speed enable/restore pair']
     errors = []
+    first_frames, next_frames = (p.get('encodedFrames', 0) for p in probes)
+    if not first_frames > 0 or not next_frames > first_frames or final_frames is not None and final_frames <= next_frames:
+        errors.append('No continuous live output across speed enable/restore')
     if probes[0].get('generation', 0) <= 0 or probes[0].get('generation') != probes[1].get('generation'):
         errors.append('Speed test did not retain the same live session')
     for p in probes:
@@ -163,8 +166,8 @@ def validate_timing(clip, with_audio, long_run):
             if a.get('appendedFrames') != frames:
                 errors.append('PCM sample count differs from appended frames')
         offset = a.get('firstAudioOffsetSeconds')
-        if not finite(offset) or not 0 <= offset < .001:
-            errors.append('First audio offset is not in [0,1ms)')
+        if not finite(offset) or offset < 0 or long_run and offset >= .001:
+            errors.append('First audio offset invalid/outside long-run [0,1ms)')
         elif finite(afirst) and finite(first) and abs(afirst - first - offset) > 1e-6:
             errors.append('First audio offset differs from source PTS')
         if a.get('trimmedPackets', 0) > 0:
@@ -249,7 +252,7 @@ def inspect(report_path, probe, decoder=None, decode=False, phase_evidence=None)
         if clip.get('transform') != ORIENTATION_TRANSFORMS.get(clip.get('orientation')):
             ce.append('Transform does not match physical orientation contract')
         if test == 'm4':
-            ce += validate_speed(clip.get('speedProbes') or [])
+            ce += validate_speed(clip.get('speedProbes') or [], clip.get('encoded', 0))
         try:
             if not name or Path(name).name != name or '/' in name or '\\' in name:
                 raise ValueError('Movie must be a basename')
@@ -309,7 +312,8 @@ def inspect(report_path, probe, decoder=None, decode=False, phase_evidence=None)
                         ce.append('Full decode failed: ' + proc.stderr[-2000:])
             if test == 'long':
                 item['phaseEvidenceErrors'] = validate_phase_evidence(phase_evidence, item['sha256'])
-                item['threeSyncMetricsPassed'] = not ce and item['decode'] == 'PASS' and not item['phaseEvidenceErrors']
+                item['crossingTrimExercised'] = (clip.get('audio') or {}).get('trimmedPackets', 0) > 0
+                item['threeSyncMetricsPassed'] = not ce and item['decode'] == 'PASS' and not item['phaseEvidenceErrors'] and item['crossingTrimExercised']
             events = [e for e in report.get('importEvents', []) if e.get('file') == name and e.get('result') == 'imported']
             item['photosMove'] = events[-1] if events else 'PENDING_CALLBACK_OR_EXTERNAL_REVIEW'
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:

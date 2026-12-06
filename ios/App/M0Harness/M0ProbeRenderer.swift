@@ -919,7 +919,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 diagEnc.dispatchThreads(MTLSize(width: 256, height: 1, depth: 1),
                                         threadsPerThreadgroup: MTLSize(width: 64, height: 1, depth: 1))
 
-                if let mockOut, let verifyPSO = verifyMockEncodePipelines[tier.idtMode] {
+                if let mockOut, let verifyPSO = verifyMockEncodePipelines[mockOut.luma.pixelFormat == .r8Unorm ? 1 : 2] {
                     diagEnc.setComputePipelineState(verifyPSO)
                     diagEnc.setTexture(mockOut.luma, index: 0)
                     diagEnc.setTexture(mockOut.chroma, index: 1)

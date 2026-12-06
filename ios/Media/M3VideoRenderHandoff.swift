@@ -107,7 +107,8 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     func probeEncodingSpeed(_ enabled: Bool) async -> VTPrewarmEncoderSink.SpeedProbe {
         await withCheckedContinuation { c in
             sink.encodeDispatchQueue.async {
-                let value = self.sink.probePrioritizeEncodingSpeed(enabled)
+                var value = self.sink.probePrioritizeEncodingSpeed(enabled)
+                value.encodedFrames = H65RecordingGateReadCount(self.gate, 4)
                 if self.speedProbes.count < 16 { self.speedProbes.append(value) }
                 c.resume(returning: value)
             }

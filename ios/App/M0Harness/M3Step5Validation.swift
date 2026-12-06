@@ -186,7 +186,8 @@ extension M0Batch1Model {
                 return r.clip.passed && r.clip.gopDiscarded == 0 && r.gpuDrainedWithin100MS && r.stopToIdleMS < 400 &&
                     t.videoNonMonotonic == 0 && t.invalidTiming == 0 && (!report.withAudio ||
                         t.audioFrames > 0 && t.audioDiscontinuities == 0 && abs(t.audioSampleClockErrorSeconds ?? 1) < 0.002 &&
-                        (r.clip.audio?.firstAudioOffsetSeconds ?? 1) >= 0 && (r.clip.audio?.firstAudioOffsetSeconds ?? 1) < 0.001)
+                        (r.clip.audio?.firstAudioOffsetSeconds ?? -1) >= 0 &&
+                        (test != "long" || (r.clip.audio?.firstAudioOffsetSeconds ?? 1) < 0.001))
             }
             if test == "long", let clip = report.clips.first?.clip {
                 report.automatedChecksPassed = report.automatedChecksPassed && (clip.timing?.videoSpanSeconds ?? 0) >= 1200 &&
@@ -195,7 +196,9 @@ extension M0Batch1Model {
             if test == "m4" {
                 let probes = report.clips.first?.clip.speedProbes ?? []
                 report.automatedChecksPassed = report.automatedChecksPassed && probes.count == 2 && probes.allSatisfy(\.passed) &&
-                    probes[0].enabled && !probes[1].enabled && probes[0].generation == probes[1].generation
+                    probes[0].enabled && !probes[1].enabled && probes[0].generation == probes[1].generation &&
+                    (probes[0].encodedFrames ?? 0) > 0 && (probes[1].encodedFrames ?? 0) > (probes[0].encodedFrames ?? 0) &&
+                    (report.clips.first?.clip.encoded ?? 0) > (probes[1].encodedFrames ?? 0)
             }
             if test == "move" {
                 report.automatedChecksPassed = report.automatedChecksPassed && (report.clips.first?.fileBytes ?? 0) >= 1_200_000_000

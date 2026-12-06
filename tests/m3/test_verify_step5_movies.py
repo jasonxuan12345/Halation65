@@ -67,7 +67,7 @@ class Step5VerifierTests(unittest.TestCase):
     def speed(self, unsupported=False):
         return [dict(enabled=enabled, setterAccepted=not unsupported, speedStatus=-12900 if unsupported else 0,
             bitRateStatus=0, rateLimitStatus=0, queryStatus=0, observedBitRate=67500000 if enabled and unsupported else 90000000,
-            baseBitRate=90000000, generation=1) for enabled in (True, False)]
+            baseBitRate=90000000, generation=1, encodedFrames=300 if enabled else 900) for enabled in (True, False)]
 
     def test_speed_supported_and_fallback_readback(self):
         self.assertEqual(validate_speed(self.speed()), [])
@@ -78,6 +78,9 @@ class Step5VerifierTests(unittest.TestCase):
         probes = self.speed(); probes[1]['generation'] = 2
         self.assertTrue(validate_speed(probes))
         self.assertTrue(validate_speed([]))
+        self.assertTrue(validate_speed(self.speed(), 900))
+        probes = self.speed(); probes[1]['encodedFrames'] = 300
+        self.assertTrue(validate_speed(probes))
 
     def test_packet_vfr_preserves_gaps_without_random_reindex(self):
         audit = PacketAudit()
