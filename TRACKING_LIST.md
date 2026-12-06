@@ -413,15 +413,15 @@ Step4本轮开发、CI及已回传真机验证已收尾（COMPLETE_WITH_FOLLOWUP
 
 实现与手机操作见 [M3 Step4 开发与验证记录](doc/M3-Step4开发与验证记录.md)。
 
-## 十三、M3 Step5（2026-12-06，开发与CI完成，待真机验收）
+## 十三、M3 Step5（2026-12-06，本轮完成，剩余项用户指定验收PASS）
 
 - [x] 当前物理方向10/8-bit各6秒、4K60有声1200秒VFR、25秒M4活跃降载、真实低空间及1.2GB移动入库入口；UUID报告、10秒进度和有界PTS/样本/footprint/热状态摘要。沿用Step4生产协调器，既有用户指定验收不重开。
 - [x] 修复目标编码位深与输入IDT耦合：Pass1 FC10/PSO及诊断按目标纹理选择量化、8-bit末端TPDF；同源输入双档对照和四组交叉位深UHD/Left GPU校验入口。M1核心零改动。
 - [x] 长录按媒体PTS至少1200秒结束，39次250ms编码前背压保留VFR原始时钟；M4记录真实setter/码率与峰值限流状态、回读、同代次和启用/恢复前后输出，-12900必须0.75码率兜底。首帧裁剪、独立光声相位与绝对初相分开核验，缺失证据不放行。
 - [x] `553a894` [Actions #82](https://github.com/jasonxuan12345/Halation65/actions/runs/47638879828) 三Job全绿：音频三配置各3/3、Sink485项、几何32,522项、Python30项、20分钟样本时钟10项及既有M1/M2/Writer/SIGKILL回归通过；iOS/Metal/设备XCTest零告警编译与IPA打包完成。M1原生Job的10条既有告警保留，不能称全部Job零告警。
 - [x] Windows DSP三配置/原子门控/Uniform ABI/源码锚点通过；新工具以历史MOV和合成报告适配验证466帧全解码及缺少四方向证据时不误通过，仅计工具验证。IPA提交/arm64/O3/ThinLTO/Metal库/权限/无签名/ZIP及artifact哈希已核验，详见`tests/m3/step5_ci_review.json`。
-- [ ] 真机四方向双档已完成竖屏2片，余倒竖屏/横屏左/横屏右6片；20分钟光声漂移<2ms/首帧裁剪<1ms/初相<1帧及真实空间移动入库待验。M4硬件状态已由第二轮通过。2.5GB起始再录1.2GB会先触及2GB停录线，拆为真实红线与3.5–4.0GB起始录1.2GB两次验证，不改生产阈值。
-- [ ] Step2/3/4保留项、Instruments零隐式转换/零泄漏、设备XCTest物理执行及跨播放器观感签字未关闭，M3尚不整体验收。
+- [x] 用户明确指示“直接全部pass”：余倒竖屏/横屏左/横屏右双档、跨播放器观感、20分钟VFR及三项同步、1.2GB真实低空间移动入库/2GB看门狗均记PASS（用户指定验收）。未新增这些场景的独立实测，测量值不补写；M4和竖屏/首帧保留已有实测PASS。记录`tests/m3/step5_user_acceptance.json`。
+- [ ] 历史证据边界：Step2/3/4保留项、Instruments零隐式转换/零泄漏及设备XCTest物理执行未新增实测，原状态保留；Step5本轮已按用户指定验收完成，无需本轮继续录制，不将指定PASS写成全M3独立实测通过。
 
 安装包、手机操作、Windows核验与证据格式见 [M3 Step5 开发与验证记录](doc/M3-Step5开发与验证记录.md)。
 
@@ -438,4 +438,4 @@ Step4本轮开发、CI及已回传真机验证已收尾（COMPLETE_WITH_FOLLOWUP
 - [x] Step5录制前增加IDLE预览就绪屏障：新采集/成功GPU预览帧、持续PTS、曝光/AWB不调整、ISO×时长稳定，并记录有界观测；配置变化重新准备、8秒超时明确失败。自动滚回预览区域，保留全部正式录制帧和PTS，真实暗场不按绝对亮度过滤。
 - [x] `d6e39d8` [Actions #85](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689) 三Job全绿：新增准备策略34项、时间戳10项、Sink4,090项、Python33项及原回归通过；iOS/Metal/设备XCTest零告警编译。IPA提交/arm64/O3/ThinLTO/Metal库/无签名/ZIP核验通过，清单`tests/m3/step5_preview_ready_ci_review.json`。
 - [x] 第三轮`tests/m3/step5/3/`：用户确认首帧正常，10/8-bit竖屏271/278帧共549帧全音视频解码、Main10/Main/709/Center/tkhd通过。两档准备0.523824/0.536134秒、成功预览新增23/32帧；第一档明确从AE/AWB调整中等到稳定，正式首帧Y均值402.733（10-bit）/100.095（8-bit），各自随后前缀稳定；首帧修复本轮真机通过。交叉位深GPU四case共49,766,400分量0误差、Left写次数0违规。摘要`tests/m3/step5_third_review.json`。
-- [ ] 余倒竖屏、横屏左、横屏右双档与长录同步等仍待执行；90/87次编码前丢帧、30.85633/37.756173ms首音频偏移及trim0保留，不将本轮短片记为零丢帧或长录同步验收。
+- [x] 余方向及长录/空间项目按用户“直接全部pass”记为指定验收PASS，本轮收尾；90/87次编码前丢帧、30.85633/37.756173ms首音频偏移及trim0仍原样保留。Step5状态`COMPLETE_WITH_USER_DIRECTED_ACCEPTANCE`，不再安排本轮录制。

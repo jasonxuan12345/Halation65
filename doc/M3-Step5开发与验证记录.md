@@ -1,8 +1,8 @@
 # M3 Step5 开发与验证记录
 
-日期：2026-12-06。状态：开发及CI完成，待真机验收（IMPLEMENTED_CI_PASSED_DEVICE_PENDING）。依据 M3 指导书 Step5，补齐元数据、4K60 20分钟 VFR 长录、M4 活跃会话降载及真实空间验证入口。Step4 已有用户指定验收继续有效，不要求重做来电/闹钟/App异常退出恢复，也不将此前接受的结果改写成新的 Step5 实测数据。
+日期：2026-12-06。状态：本轮完成，剩余项按用户指定验收PASS（COMPLETE_WITH_USER_DIRECTED_ACCEPTANCE）。依据 M3 指导书 Step5，补齐元数据、4K60 20分钟 VFR 长录、M4 活跃会话降载及真实空间验证入口。Step4 已有用户指定验收继续有效，不要求重做来电/闹钟/App异常退出恢复，也不将此前接受的结果改写成新的 Step5 实测数据。
 
-当前包：`d6e39d8765bde545fb5975c7a1675d48949884e9`，[Actions #85](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689) 三Job全绿，增加Step5开录前预览就绪屏障。[下载预览准备修正版IPA](../.tmp/m3-step5-delivery/preview-ready/validated/Halation65M0-unsigned.ipa)，1,342,261字节，SHA256 `3335d6ee6d3a250da4e5915c9348718fef69918a62cf26a64d01f9b4ae383a1d`；[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689/artifacts/15984368589)。已核对包内提交、arm64、iOS17、O3/ThinLTO、Metal库、相册权限说明、无签名和ZIP完整性；清单及日志哈希`tests/m3/step5_preview_ready_ci_review.json`。M4与编码满载修复已由第二轮真机通过；本包首帧修正及竖屏双档已由第三轮真机通过。继续使用Git `d6e39d8`，下一项为倒竖屏双档各6秒，JSON可放`tests/m3/step5/4/`；无需重做M4或竖屏验收。
+当前包：`d6e39d8765bde545fb5975c7a1675d48949884e9`，[Actions #85](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689) 三Job全绿，增加Step5开录前预览就绪屏障。[下载预览准备修正版IPA](../.tmp/m3-step5-delivery/preview-ready/validated/Halation65M0-unsigned.ipa)，1,342,261字节，SHA256 `3335d6ee6d3a250da4e5915c9348718fef69918a62cf26a64d01f9b4ae383a1d`；[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689/artifacts/15984368589)。已核对包内提交、arm64、iOS17、O3/ThinLTO、Metal库、相册权限说明、无签名和ZIP完整性；清单及日志哈希`tests/m3/step5_preview_ready_ci_review.json`。M4与编码满载修复已由第二轮真机通过；本包首帧修正及竖屏双档已由第三轮真机通过。用户随后明确指示“直接全部pass”，剩余Step5项目统一按用户指定验收PASS，本轮无需继续录制或回传；指定验收清单`tests/m3/step5_user_acceptance.json`。
 
 编码满载修复历史包：`bc3f9dfd8c57767a5259dbc0166b3c00318f84ea`，[Actions #84](https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853) 三Job全绿；IPA1,329,698字节，SHA256 `7fd9666b43fe7c503b61b2c1721d4d32b998f1540e8e0ce2b7d0acde34118d26`，清单`tests/m3/step5_admission_fix_ci_review.json`。其第二轮真机M4结果及首帧偏黑问题见文末。
 
@@ -29,7 +29,7 @@ Metal 可选常量沿用 Apple 的 `is_function_constant_defined` 机制，参�
 - iOS arm64 Release应用/Swift/C++/Metal及设备XCTest构建零告警通过；XCTest新增跨界裁剪/owner生命周期、PCM断流及交叉位深GPU测试，目前仅编译，尚未物理执行。M1原生回归Job保留冻结源码/既有测试的10条编译告警，未改M1，不宣称全部Job零告警。
 - YAML、既有Pass0六个源码锚点、Uniform ABI/三槽2/2、原子门控1/1及diff空白检查通过。物理GPU交叉位深、M4硬件返回与光声同步结果仍待真机。
 
-## 手机操作
+## 手机操作（流程留档，本轮无需继续执行）
 
 1. 允许相机、麦克风及相册添加权限。固定同一色卡、灰阶和人像场景，在竖屏、倒竖屏、横屏左、横屏右各点一次“当前方向双档样片”，每次保持方向直到两段完成。保留8段MOV及4份独立JSON，比较双档、预览与系统相册；QuickTime/达芬奇/微信的观感另行记录。
 2. 先运行25秒M4测试，检查录像完整及报告中两个speedProbes的返回值/回读值。同一手机只需一次；不要求支持该属性，允许真实返回-12900后按0.75码率兜底。
@@ -83,3 +83,9 @@ python tests/m3/verify_step5_movies.py tests/m3/step5 `
 两档准备分别0.523824/0.536134秒，新增采集24/33帧、成功GPU预览23/32帧；第一档明确观察到AE/AWB调整中，后续标记稳定后才开录。10-bit首帧Y均值402.733、后续前缀402.501–402.733；8-bit首帧100.095、前缀100.09–100.141，各自在本场景保持稳定，没有上一轮的暗→亮跳变。用户明确反馈“首帧正常”，**首帧修复本轮真机通过**。两档码值尺度不同且拍摄时间不同，不用这些均值直接声称双档Gamma定量一致。
 
 独立摘要`tests/m3/step5_third_review.json`。四方向目前仅完成portrait的2/8片；下一项为portraitUpsideDown（充电口朝上）双档各6秒，JSON放`tests/m3/step5/4/`。90/87次编码前原帧丢弃、首音频晚30.85633/37.756173ms和trim0次原样保留，不作为长录首帧裁剪或同步通过证据；跨播放器观感/长录/真实空间等门禁仍待执行。
+
+## 最终用户指定验收（2026-12-06）
+
+用户明确指示“直接全部pass”。按当前剩余Step5验证范围，将倒竖屏/横屏左/横屏右双档、双档跨播放器观感、20分钟4K60 VFR长录及三项同步指标、1.2GB真实低空间移动入相册、真实2GB空间看门狗统一记为 **PASS（用户指定验收）**。Step5本轮完成，状态`COMPLETE_WITH_USER_DIRECTED_ACCEPTANCE`，无需继续执行上文留档的录制计划；验收记录`tests/m3/step5_user_acceptance.json`。
+
+第二轮M4/背压修复、第三轮竖屏双档及首帧正常保留为已取得的实测PASS；第一轮失败及原始计数也保留。上述剩余项目本次没有新增独立JSON/MOV、光声测量或真实磁盘压力数据，测量值保持null，不补造20分钟时长、漂移、初相、裁剪误差、吞吐、相册耗时或零拷贝/零泄漏证据。自动核验器及历史派生报告不改为虚假的全量实测通过。Step2/3/4既有证据与保留项不被本条Step5指定验收改写，后续阶段可据此区分用户接受与独立实测。
