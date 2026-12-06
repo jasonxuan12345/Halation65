@@ -1,0 +1,131 @@
+{
+  "date": "2026-12-06",
+  "testedCommit": "bc3f9dfd8c57767a5259dbc0166b3c00318f84ea",
+  "originalReport": "tests/m3/step5/2/m3_step5_m4_01463702-7E61-4EB8-804B-9C610ADF2569_report.json",
+  "originalReportSHA256": "34df4b6402981c673a75ee7e52fa03363eeb6a49ab92b8fe98b1032b056833f2",
+  "state": "COMPLETED",
+  "m4InterfacePassed": true,
+  "encoderAdmissionFixDevicePassed": true,
+  "speedProbes": [
+    {
+      "baseBitRate": 90000000,
+      "bitRateStatus": 0,
+      "enabled": true,
+      "encodedFrames": 222,
+      "generation": 1,
+      "observedBitRate": 90000000,
+      "queryStatus": 0,
+      "rateLimitStatus": 0,
+      "setterAccepted": true,
+      "speedStatus": 0
+    },
+    {
+      "baseBitRate": 90000000,
+      "bitRateStatus": 0,
+      "enabled": false,
+      "encodedFrames": 659,
+      "generation": 1,
+      "observedBitRate": 90000000,
+      "queryStatus": 0,
+      "rateLimitStatus": 0,
+      "setterAccepted": true,
+      "speedStatus": 0
+    }
+  ],
+  "frameCount": 1075,
+  "mediaSeconds": 25.068200864669052,
+  "preEncodeDroppedFrames": 423,
+  "stopToIdleMS": 201.65,
+  "errors": [],
+  "gopDiscarded": 0,
+  "audio": {
+    "frames": 1203360,
+    "continuityErrors": 0,
+    "firstOffsetSeconds": 0.055744182,
+    "trimmedPackets": 0
+  },
+  "file": {
+    "name": "recording_FD510BD6-8EEB-4401-BB54-DF3327B4F1C8.mov",
+    "bytes": 268222960,
+    "sha256": "d30f6e3b2ea5f9ac2f1f1b8acb902a1908afb6f94f42fe821f3312da792b5d6f",
+    "fullDecode": "PASS"
+  },
+  "automatedMovieChecksPassed": true,
+  "userPlayback": "Overall normal; first frame/Photos poster too dark",
+  "firstFrameIssue": {
+    "status": "CONFIRMED_IN_DECODED_MOV",
+    "samples": [
+      {
+        "header": "frame:0    pts:0       pts_time:0",
+        "YMIN": 58.0,
+        "YLOW": 75.0,
+        "YAVG": 86.9069,
+        "YHIGH": 117.0,
+        "YMAX": 285.0,
+        "YDIF": 0.0,
+        "YBITDEPTH": 9.0
+      },
+      {
+        "header": "frame:1    pts:10      pts_time:0.0166667",
+        "YMIN": 66.0,
+        "YLOW": 138.0,
+        "YAVG": 265.984,
+        "YHIGH": 426.0,
+        "YMAX": 564.0,
+        "YDIF": 179.079,
+        "YBITDEPTH": 10.0
+      },
+      {
+        "header": "frame:2    pts:90      pts_time:0.15",
+        "YMIN": 71.0,
+        "YLOW": 235.0,
+        "YAVG": 440.173,
+        "YHIGH": 702.0,
+        "YMAX": 858.0,
+        "YDIF": 175.054,
+        "YBITDEPTH": 10.0
+      },
+      {
+        "header": "frame:3    pts:100     pts_time:0.166667",
+        "YMIN": 64.0,
+        "YLOW": 235.0,
+        "YAVG": 440.45,
+        "YHIGH": 703.0,
+        "YMAX": 856.0,
+        "YDIF": 4.59094,
+        "YBITDEPTH": 10.0
+      },
+      {
+        "header": "frame:4    pts:110     pts_time:0.183333",
+        "YMIN": 64.0,
+        "YLOW": 235.0,
+        "YAVG": 440.567,
+        "YHIGH": 703.0,
+        "YMAX": 860.0,
+        "YDIF": 4.47097,
+        "YBITDEPTH": 10.0
+      },
+      {
+        "header": "frame:5    pts:120     pts_time:0.2",
+        "YMIN": 69.0,
+        "YLOW": 235.0,
+        "YAVG": 440.81,
+        "YHIGH": 704.0,
+        "YMAX": 861.0,
+        "YDIF": 4.56499,
+        "YBITDEPTH": 10.0
+      }
+    ],
+    "rootCauseState": "Camera startup/preview preparation transient suspected; old report has no exposure/preview-readiness telemetry to prove sensor vs rendering source",
+    "remediation": "Wait for fresh preview frames and steady exposure/AWB before arming Step5 recording; preserve every admitted frame and genuine dark scenes",
+    "retest": "PENDING"
+  },
+  "caveats": [
+    "Setter accepted on the same live generation; no -12900 hardware fallback triggered in this trial",
+    "423 raw pre-encode drops retained; not a 60fps-zero-drop acceptance",
+    "First audio offset55.744182ms and trim0 are not long-recording sync acceptance",
+    "Photos callback not in snapshot; Photos preview observation comes from user",
+    "No measured throughput benefit or optical/acoustic drift conclusion"
+  ],
+  "m3ExitGatesPassed": false
+}

@@ -279,6 +279,9 @@ private struct M0Batch2View: View {
         .onChange(of: model.step6Running) { _, running in
             if running { proxy.scrollTo("monitorTop", anchor: .top) }
         }
+        .onChange(of: model.m3Step5Running) { _, running in
+            if running { proxy.scrollTo("monitorTop", anchor: .top) }
+        }
         .onChange(of: model.shortDisplayDiagnosticRunning) { _, running in
             if running { proxy.scrollTo("monitorTop", anchor: .top) }
         }

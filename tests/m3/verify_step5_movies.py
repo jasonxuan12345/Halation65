@@ -229,6 +229,11 @@ def inspect(report_path, probe, decoder=None, decode=False, phase_evidence=None)
         errors.append('Actual 4K60 capture selection missing')
     if len(report.get('clips', [])) != (2 if test == 'orientation' else 1):
         errors.append('Expected clip count missing')
+    if report.get('startupReadinessVersion') is not None:
+        warmups = report.get('warmups', [])
+        if report['startupReadinessVersion'] != 1 or len(warmups) != len(report.get('clips', [])) or any(
+                not w.get('ready') or len(w.get('observations', [])) < 2 for w in warmups):
+            errors.append('Pre-record preview readiness evidence missing/failed')
     if test == 'orientation' and [r['clip'].get('bitDepth') for r in report.get('clips', [])] != [10, 8]:
         errors.append('Dual bit-depth pair missing')
     if test == 'orientation':

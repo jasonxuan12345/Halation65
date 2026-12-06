@@ -13,6 +13,11 @@ struct M3Step5Report: Encodable {
         let startSeconds: Double
         var endSeconds: Double?
     }
+    struct Warmup: Encodable {
+        let bitDepth: Int
+        var ready = false
+        var observations: [CaptureWarmupObservation] = []
+    }
     let schemaVersion = 1
     let runID = UUID()
     let timestamp = Date()
@@ -21,6 +26,7 @@ struct M3Step5Report: Encodable {
     let iOSVersion = UIDevice.current.systemVersion
     let test: String
     let captureFPS = 60
+    let startupReadinessVersion = 1
     var state = "RUNNING"
     var phase = "preparing"
     var error: String?
@@ -29,6 +35,7 @@ struct M3Step5Report: Encodable {
     var orientation: RecordingOrientation?
     var captureTier: String?
     var crossDepthPacking: [M3Step2GPUValidation.Case] = []
+    var warmups: [Warmup] = []
     var before: [String: String] = [:]
     var after: [String: String] = [:]
     var activeFile: String?
@@ -124,6 +131,28 @@ extension M0Batch1Model {
                 }
                 let profile: VideoEncodingProfile = bits == 10 ? .hevc10BitSDR_1_1_1(width: 3840, height: 2160, fps: 60) :
                     .hevc8BitSDR_1_1_1(width: 3840, height: 2160, fps: 60)
+                // applyControls restarts capture when changing to AppleLog/60.
+                // startRunning returning does not mean its first source frames
+                // have settled. Warm the real preview before arming recording.
+                workMode = .idle1080p; syncOpticalControls(); await renderer.setSleeping(false)
+                var gate = CaptureWarmupGate()
+                report.warmups.append(.init(bitDepth: bits))
+                let warmupIndex = report.warmups.count - 1
+                try save("preparing preview \(bits)bit")
+                for _ in 0..<80 {
+                    guard !m3Step5StopRequested, !batch3InBackground, !Task.isCancelled,
+                          UIApplication.shared.applicationState == .active else { throw CancellationError() }
+                    let rendered = await renderer.completedPreviewFrames()
+                    let observation = await camera.warmupObservation(previewFrames: rendered)
+                    report.warmups[warmupIndex].observations.append(observation)
+                    if gate.observe(observation) { report.warmups[warmupIndex].ready = true; break }
+                    status = "Step5：正在准备录像，请保持取景稳定…"
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                guard report.warmups[warmupIndex].ready else {
+                    throw NSError(domain: "M3.Step5.PreviewNotReady", code: 12,
+                        userInfo: [NSLocalizedDescriptionKey: "预览帧或曝光/白平衡尚未稳定，请保持取景后重试。"])
+                }
                 let id = try await recorder.start(profile: profile, orientation: physical,
                     withAudio: report.withAudio, exportDirectory: folder)
                 workMode = .recDualOut

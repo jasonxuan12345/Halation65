@@ -296,6 +296,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
     func isSDRLayer709() async -> Bool {
         await MainActor.run { self.attachedLayer?.colorspace?.name == CGColorSpace.itur_709 }
     }
+    func completedPreviewFrames() async -> Int {
+        await withCheckedContinuation { c in queue.async { c.resume(returning: self.telemetry.rendered) } }
+    }
 
     func receiveAudio(_ sample: CMSampleBuffer) {
         // Media recording receives PCM directly from its armed consumer. Preview

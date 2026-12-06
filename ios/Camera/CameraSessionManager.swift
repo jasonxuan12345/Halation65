@@ -35,6 +35,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var configuration: [String: String] = [:]
     private var wakeAudit: [String: String] = [:]
     private var admission = CaptureFrameAdmission() // frames queue only
+    private var lastVideoPTS: Double? // frames queue only
     private struct SavedControls {
         let iso: Float
         let duration: CMTime
@@ -60,6 +61,20 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     // Lifecycle queue, never either delegate queue. Native PCM admitted before
     // the stop flag is visible must finish publishing to the SPSC before drain.
     func recordingCaptureBarrier() { frames.sync {}; audioCaptureQueue.sync {} }
+    func warmupObservation(previewFrames: Int) async -> CaptureWarmupObservation {
+        await withCheckedContinuation { c in
+            queue.async {
+                let capture = self.frames.sync { (self.admission.audit.forwarded, self.lastVideoPTS) }
+                c.resume(returning: CaptureWarmupObservation(uptime: ProcessInfo.processInfo.systemUptime,
+                    configuration: self.configurationCount, running: self.session.isRunning,
+                    captureFrames: capture.0, previewFrames: previewFrames, lastVideoPTS: capture.1,
+                    iso: self.device.map { Double($0.iso) },
+                    exposureSeconds: self.device.map { CMTimeGetSeconds($0.exposureDuration) },
+                    adjustingExposure: self.device?.isAdjustingExposure ?? true,
+                    adjustingWhiteBalance: self.device?.isAdjustingWhiteBalance ?? true))
+            }
+        }
+    }
     func audioAudit() async -> [String: String] {
         await withCheckedContinuation { c in
             queue.async {
@@ -319,7 +334,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
         if output === audioOutput { onAudio?(sampleBuffer) }
-        else if admission.admit() { onFrame?(sampleBuffer) }
+        else if admission.admit() {
+            lastVideoPTS = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+            onFrame?(sampleBuffer)
+        }
     }
     func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) { onDrop?(sampleBuffer) }
