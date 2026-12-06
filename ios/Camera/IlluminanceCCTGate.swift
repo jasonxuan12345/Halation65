@@ -88,6 +88,9 @@ final class CameraColorController: @unchecked Sendable {
     var automaticPublication: ((() -> Void) -> Bool)?
     init(queue: DispatchQueue) { self.queue = queue }
     var isRecording: Bool { admission.withLock { $0.recording } }
+    #if H65_LIVE_UI
+    var uiRequestSerial: UInt64 { admission.withLock { $0.serial } }
+    #endif
     func configure(mode: AEInputMode) {
         let revision = admission.withLock { $0.revision &+= 1; $0.mode = mode; return $0.revision }
         queue.async {

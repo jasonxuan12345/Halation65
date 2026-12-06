@@ -284,9 +284,9 @@ extension M0Batch1Model {
         guard ready, !isRunningAction, let renderer, let selection else { return }
         busy = true
         ready = false
-        let previousIdleTimer = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
-        defer { UIApplication.shared.isIdleTimerDisabled = previousIdleTimer; busy = false }
+        let previousIdleTimer = IdleTimerCoordinator.validationIdleDisabled
+        IdleTimerCoordinator.validationIdleDisabled = true
+        defer { IdleTimerCoordinator.validationIdleDisabled = previousIdleTimer; busy = false }
         status = "M2 Step 1：10,000 次 Bake / GPU 校验，目标 500Hz / 120Hz，请保持前台（至少 84 秒）…"
         await renderer.setSleeping(true)
         await camera.stop()

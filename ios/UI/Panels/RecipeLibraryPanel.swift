@@ -63,6 +63,8 @@ struct RecipeLibraryPanel: View {
                 if (error as NSError).code != CocoaError.Code.userCancelled.rawValue { model.errorMessage = error.localizedDescription }
             }
         }
+        .onChange(of: importing) { _, _ in model.transport.submit(.setViewfinderActive(!importing && !exporting)) }
+        .onChange(of: exporting) { _, _ in model.transport.submit(.setViewfinderActive(!importing && !exporting)) }
         .accessibilityIdentifier("panel.recipes")
     }
 

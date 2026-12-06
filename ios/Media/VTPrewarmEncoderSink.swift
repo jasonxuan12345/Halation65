@@ -24,6 +24,10 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     let encodeDispatchQueue: DispatchQueue
     var onEncodedSampleBuffer: ((CMSampleBuffer, Bool) -> Void)?
     var onEncodingError: ((Error) -> Void)?
+    var onDiagnosticEncodedSampleBuffer: ((CMSampleBuffer, Bool, UInt64?) -> Void)?
+    private let diagnosticConfiguration: MediaDiagnosticConfiguration?
+    let diagnostics: MediaDiagnosticRecorder?
+    var diagnosticSourcePool: CVPixelBufferPool? { session?.sourcePixelBufferPool }
     private(set) var currentProfile: VideoEncodingProfile?
     private(set) var sessionGeneration = 0
     private(set) var lastSpeedStatus: OSStatus = noErr
@@ -36,8 +40,9 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
         let buffer: CVPixelBuffer
         let pts: CMTime
         let duration: CMTime
+        var diagnosticToken: UInt64? = nil
     }
-    private let submissions = EncoderSubmissionLedger<Frame>()
+    private let submissions: EncoderSubmissionLedger<Frame>
     private(set) var recoveryDiagnostics: [String] = []
     var pendingFrameCount: Int { submissions.count }
     var pendingFrameHighWaterMark: Int { submissions.highWaterMark }
@@ -53,10 +58,14 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
 
     init(queue: DispatchQueue = DispatchQueue(label: "com.halation65.encodeDispatchQueue"),
          chromaLocation: VideoChromaLocation = .center,
-         sessionFactory: @escaping () -> VideoCompressionSessionDriver = { VTCompressionSessionDriver() }) {
+         sessionFactory: @escaping () -> VideoCompressionSessionDriver = { VTCompressionSessionDriver() },
+         diagnosticConfiguration: MediaDiagnosticConfiguration? = nil, diagnostics: MediaDiagnosticRecorder? = nil) {
         encodeDispatchQueue = queue
         self.chromaLocation = chromaLocation
         self.sessionFactory = sessionFactory
+        self.diagnosticConfiguration = MediaDiagnosticConfiguration.enabled ? diagnosticConfiguration : nil
+        self.diagnostics = diagnostics
+        submissions = EncoderSubmissionLedger<Frame>(capacity: self.diagnosticConfiguration?.ledgerCapacity ?? 6)
     }
     deinit {
         // No callback captures self strongly. Owners must explicitly drain and
@@ -97,15 +106,20 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
                 profile.is10Bit ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel)
             try set(created, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
             try set(created, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
-            try set(created, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, NSNumber(value: 1.0))
+            if diagnosticConfiguration?.oneSecondGOP ?? true {
+                try set(created, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, NSNumber(value: 1.0))
+            }
             try set(created, kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: d.fps))
             try set(created, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2)
             try set(created, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2)
             try set(created, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
             // VT has no public ChromaLocation compression property. Set both
             // fields on source buffers; Step 2 must inspect the encoded VUI.
-            lastSpeedStatus = created.setProperty(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality,
-                prioritizeSpeed ? kCFBooleanTrue : kCFBooleanFalse)
+            if let c = diagnosticConfiguration { prioritizeSpeed = c.initialSpeed ?? false }
+            if diagnosticConfiguration == nil || diagnosticConfiguration?.initialSpeed != nil {
+                lastSpeedStatus = created.setProperty(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality,
+                    prioritizeSpeed ? kCFBooleanTrue : kCFBooleanFalse)
+            } else { lastSpeedStatus = noErr }
             if lastSpeedStatus != noErr && lastSpeedStatus != kVTPropertyNotSupportedErr {
                 try checked(lastSpeedStatus, "initial encoding speed")
             }
@@ -113,6 +127,15 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
                 ? min(targetBitRateScale, 0.75) : targetBitRateScale
             try applyBitRate(created, profile: profile, scale: scale)
             try checked(created.prepare(), "prepare")
+            if let diagnostics {
+                for key in [kVTCompressionPropertyKey_AverageBitRate, kVTCompressionPropertyKey_DataRateLimits,
+                    kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality] {
+                    let (status, value) = created.copyProperty(key)
+                    diagnostics.property(key as String, "status=\(status),value=\(String(describing: value))")
+                }
+                diagnostics.property("initialSpeedPropertyWasSet", String(diagnosticConfiguration?.initialSpeed != nil))
+                diagnostics.property("speedSetterStatus", String(lastSpeedStatus))
+            }
             hardwareVerified = nil
             if #available(iOS 17.4, *) {
                 let (status, value) = created.copyProperty(kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder)
@@ -143,7 +166,8 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     // capacity can change between the render/GPU admission and this queue.
     // Returning false never submits or discards a compressed reference frame.
     @discardableResult
-    func encodeIfReady(pixelBuffer: CVPixelBuffer, pts: CMTime, duration: CMTime, forceKeyFrame: Bool) throws -> Bool {
+    func encodeIfReady(pixelBuffer: CVPixelBuffer, pts: CMTime, duration: CMTime, forceKeyFrame: Bool,
+                       diagnosticToken: UInt64? = nil) throws -> Bool {
         requireQueue()
         guard let profile = currentProfile else { throw MediaEncoderError.notPrewarmed }
         let d = profile.dimensions
@@ -160,8 +184,8 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
             trace("pre-VT backpressure pending=\(submissions.count) generation=\(sessionGeneration)")
             return false
         }
-        VideoSDRAttachments.apply(to: pixelBuffer, chroma: chromaLocation)
-        try submit(Frame(buffer: pixelBuffer, pts: pts, duration: duration),
+        if diagnosticConfiguration?.repeatAttachments ?? true { VideoSDRAttachments.apply(to: pixelBuffer, chroma: chromaLocation) }
+        try submit(Frame(buffer: pixelBuffer, pts: pts, duration: duration, diagnosticToken: diagnosticToken),
             keyFrame: forceKeyFrame || forceNextKeyFrame, attempt: 0)
         forceNextKeyFrame = false
         try repairIfNeeded()
@@ -176,9 +200,14 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
         let deliver = onEncodedSampleBuffer
         let report = onEncodingError
         let ledger = submissions
+        let diagnostics = diagnostics
+        let diagnosticDeliver = onDiagnosticEncodedSampleBuffer
+        let diagnosticToken = frame.diagnosticToken // Do not capture Frame/CVPixelBuffer in the VT output closure.
+        diagnostics?.mark(frame.diagnosticToken) { $0.encodeCallStartNS = MediaDiagnosticRecorder.now; $0.requestedIDR = keyFrame }
         let status = session.encode(frame.buffer, pts: frame.pts, duration: frame.duration,
             keyFrame: keyFrame) { [weak self] status, flags, sample in
                 if status != noErr {
+                    diagnostics?.output(diagnosticToken, status: status, idr: nil)
                     if status == kVTInvalidSessionErr {
                         // Publish before returning, even when encodeDispatchQueue
                         // is inside CompleteFrames. Only the repair is enqueued.
@@ -192,6 +221,7 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
                     return
                 }
                 guard !flags.contains(.frameDropped), let sample, CMSampleBufferDataIsReady(sample) else {
+                    diagnostics?.output(diagnosticToken, status: 1, idr: nil)
                     // A dropped/nil output alone does not prove invalidation.
                     // Preserve the source until the control queue checks health.
                     ledger.markNoOutput(ticket)
@@ -202,8 +232,11 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
                 let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
                     as? [[CFString: Any]]
                 let notSync = attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool ?? false
-                deliver?(sample, !notSync)
+                diagnostics?.output(diagnosticToken, status: status, idr: !notSync)
+                if let diagnosticDeliver { diagnosticDeliver(sample, !notSync, diagnosticToken) }
+                else { deliver?(sample, !notSync) }
             }
+        diagnostics?.mark(frame.diagnosticToken) { $0.encodeReturnNS = MediaDiagnosticRecorder.now; $0.submitStatus = status }
         trace("submit generation=\(ticket.generation) attempt=\(attempt) status=\(status)")
         if status == kVTInvalidSessionErr {
             ledger.markInvalid(ticket)
@@ -262,11 +295,13 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     }
 
     private func applyBitRate(_ session: VideoCompressionSessionDriver, profile: VideoEncodingProfile, scale: Double) throws {
-        let bitRate = max(1, Int(Double(profile.baseBitRate) * scale))
+        let bitRate = max(1, Int(Double(diagnosticConfiguration?.bitRate ?? profile.baseBitRate) * scale))
         lastBitRateStatus = session.setProperty(kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: bitRate))
         try checked(lastBitRateStatus, "average bit rate")
-        lastRateLimitStatus = session.setProperty(kVTCompressionPropertyKey_DataRateLimits,
-            [NSNumber(value: Double(bitRate) / 8.0 * 1.35), NSNumber(value: 1.0)] as CFArray)
+        if diagnosticConfiguration?.dataRateLimits ?? true {
+            lastRateLimitStatus = session.setProperty(kVTCompressionPropertyKey_DataRateLimits,
+                [NSNumber(value: Double(bitRate) / 8.0 * 1.35), NSNumber(value: 1.0)] as CFArray)
+        } else { lastRateLimitStatus = noErr }
         try checked(lastRateLimitStatus, "data rate limits")
     }
     func setPrioritizeEncodingSpeed(_ enabled: Bool) -> Bool {

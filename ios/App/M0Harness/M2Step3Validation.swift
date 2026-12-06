@@ -243,9 +243,9 @@ extension M0Batch1Model {
         guard ready, !isRunningAction, let renderer, let selection else { return }
         busy = true; ready = false; autoSleep = false
         step3Synthetic = nil
-        let previousIdle = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
-        defer { UIApplication.shared.isIdleTimerDisabled = previousIdle; busy = false }
+        let previousIdle = IdleTimerCoordinator.validationIdleDisabled
+        IdleTimerCoordinator.validationIdleDisabled = true
+        defer { IdleTimerCoordinator.validationIdleDisabled = previousIdle; busy = false }
         status = "Step 3：生产单桶 18 项精度回归…"
         let runCommit = gitCommit
         let recordProgress: @Sendable (String) throws -> Void = { phase in

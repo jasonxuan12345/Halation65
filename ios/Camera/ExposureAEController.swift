@@ -133,6 +133,23 @@ struct AESyncGate {
     }
 }
 
+struct AEControlContext: Sendable { let epoch: UInt64; let mode: AEInputMode }
+struct AEControlAdmission {
+    var epoch: UInt64 = 0
+    var mode: AEInputMode = .bt1886
+    var active = false, recording = false, waking = false
+    var settled = false
+    var recordingToken: UInt64?
+    var committedExposure: AEExposure?
+    var context: AEControlContext? { active && !recording && !waking ? AEControlContext(epoch: epoch, mode: mode) : nil }
+    mutating func transition(recording: Bool) -> (Bool, UInt64) {
+        if self.recording == recording { return (false, recordingToken ?? epoch) }
+        epoch &+= 1; self.recording = recording; settled = false
+        recordingToken = recording ? epoch : nil
+        return (true, epoch)
+    }
+}
+
 #if os(iOS)
 import AVFoundation
 import os
@@ -140,17 +157,8 @@ import os
 // Only this queue runs AE math. The hardware sink ALWAYS hops to sessionQueue.
 final class ExposureAEController: @unchecked Sendable {
     weak var telemetry: M4TelemetryRecorder?
-    struct Context: Sendable { let epoch: UInt64; let mode: AEInputMode }
-    private struct Admission {
-        var epoch: UInt64 = 0
-        var mode: AEInputMode = .bt1886
-        var active = false, recording = false, waking = false
-        var settled = false
-        var recordingToken: UInt64?
-        var committedExposure: AEExposure?
-        var context: Context? { active && !recording && !waking ? Context(epoch: epoch, mode: mode) : nil }
-    }
-    private let controlEpoch = OSAllocatedUnfairLock(initialState: Admission())
+    typealias Context = AEControlContext
+    private let controlEpoch = OSAllocatedUnfairLock(initialState: AEControlAdmission())
     let controlQueue = DispatchQueue(label: "com.halation65.camera.control", qos: .userInitiated)
     private var meter = AEMeter(mode: .bt1886)
     private var limits: AEHardwareLimits?
@@ -201,12 +209,7 @@ final class ExposureAEController: @unchecked Sendable {
     }
     @discardableResult
     func setRecording(_ recording: Bool) -> UInt64 {
-        let transition = controlEpoch.withLock { state -> (Bool, UInt64) in
-            if state.recording == recording { return (false, state.recordingToken ?? state.epoch) }
-            state.epoch &+= 1; state.recording = recording; state.settled = false
-            state.recordingToken = recording ? state.epoch : nil
-            return (true, state.epoch)
-        }
+        let transition = controlEpoch.withLock { $0.transition(recording: recording) }
         if transition.0 {
             onRecordingChanged?(recording)
             controlQueue.async { self.resetFeedback() }

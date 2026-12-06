@@ -55,6 +55,11 @@ final class LutTextureRing {
     }
 
     func loadCubes(base: Data, look: Data) -> Int { bridge.loadCubes(base: base, look: look) }
+    #if H65_LIVE_UI
+    func loadUICubes(base: Data, baseName: String, look: Data, lookName: String) -> Int {
+        bridge.loadCubes(base: base, baseName: baseName, look: look, lookName: lookName)
+    }
+    #endif
     func clearCubes() { bridge.clearCubes() }
 
     func bake(tier: CaptureTier, recipe: H65ColorRecipe,

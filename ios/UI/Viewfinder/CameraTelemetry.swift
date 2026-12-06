@@ -60,9 +60,9 @@ struct ExposureReadout: View {
     var model: CameraUIModel
     var body: some View {
         HStack(spacing: 8) {
-            entry("1/\(model.exposure.shutter)", tab: .shutter)
+            entry("1/\(model.isDemo ? model.exposure.shutter : Int(model.telemetry.actualShutter.rounded()))", tab: .shutter)
             Rectangle().fill(CameraUITheme.outline).frame(width: 1, height: 12)
-            entry("ISO \(Int(model.exposure.iso))", tab: .iso)
+            entry("ISO \(Int(model.isDemo ? model.exposure.iso : model.telemetry.actualISO))", tab: .iso)
             Rectangle().fill(CameraUITheme.outline).frame(width: 1, height: 12)
             entry(model.grade.autoWhiteBalance ? "WB AUTO" : "\(Int(model.grade.temperature)) K", tab: .whiteBalance)
             if model.exposure.locked || !model.canAdjust {
@@ -92,7 +92,7 @@ struct RecordTrigger: View {
                 }
             }.frame(width: 68, height: 68).contentShape(Circle())
         }
-        .disabled(model.phase == .starting || model.phase == .stopping || model.isImporting || model.thermal == .critical)
+        .disabled(model.phase == .starting || model.phase == .stopping || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
         .accessibilityLabel(model.isRecording ? "停止录制" : "开始录制")
         .accessibilityHint(model.isDemo ? "演示模式，不会生成视频文件" : "")
         .accessibilityIdentifier("camera.record")

@@ -15,6 +15,9 @@ private struct UIArchive: Codable {
 /// camera root's layout dependencies. M4 publishes normalized meter/bin values.
 @Observable @MainActor
 final class CameraTelemetryState {
+    var actualShutter = 48.0
+    var actualISO = 100.0
+    var actualTemperature = 5500.0
     var leftLevel = 0.0
     var rightLevel = 0.0
     var histogram: [Double] = []
@@ -22,6 +25,11 @@ final class CameraTelemetryState {
 
 @Observable @MainActor
 final class CameraUIModel {
+    private(set) var isReady = true
+    private(set) var backendStatus = ""
+    private(set) var capabilities = CameraUICapabilities()
+    private(set) var lastMovieURL: URL?
+    var showingRecentMovie = false
     private(set) var grade = GradeSettings()
     private(set) var exposure = ExposureSettings()
     private(set) var preferences = CameraPreferences()
@@ -54,6 +62,7 @@ final class CameraUIModel {
 
     init(transport: any CameraUITransport, storageDirectory: URL? = nil) {
         self.transport = transport
+        self.isReady = transport.isDemo
         self.storageDirectory = storageDirectory ?? FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Halation65UI", isDirectory: true)
@@ -64,7 +73,7 @@ final class CameraUIModel {
         transport.submit(.setExposure(exposure))
     }
 
-    var canAdjust: Bool { phase == .idle && !isImporting }
+    var canAdjust: Bool { phase == .idle && !isImporting && isReady }
     var isRecording: Bool { phase == .recording }
     var isDemo: Bool { transport.isDemo }
     var allLUTs: [LUTEntry] { LUTEntry.builtIns + importedLUTs }
@@ -79,6 +88,9 @@ final class CameraUIModel {
         guard canAdjust else { return }
         var next = grade
         next[keyPath: keyPath] = value
+        if keyPath == \GradeSettings.autoWhiteBalance, let automatic = value as? Bool, !automatic, !isDemo {
+            next.temperature = telemetry.actualTemperature
+        }
         grade = next.sanitized
         transport.submit(.applyGrade(grade))
         scheduleSave()
@@ -132,7 +144,7 @@ final class CameraUIModel {
         if isDimmed { wake(); return }
         switch phase {
         case .idle:
-            guard !isImporting, thermal != .critical, !isLUTPickerPresented, recipeNamePrompt == nil else {
+            guard panel != .settings, !showingRecentMovie, isReady, !isImporting, thermal != .critical, !isLUTPickerPresented, recipeNamePrompt == nil else {
                 notice = thermal == .critical ? "设备过热，冷却后再开始" : "请等待导入完成"
                 return
             }
@@ -180,6 +192,20 @@ final class CameraUIModel {
         case .audioLevels(let left, let right):
             telemetry.leftLevel = GradeSettings.clamp(left, to: 0...1, fallback: 0)
             telemetry.rightLevel = GradeSettings.clamp(right, to: 0...1, fallback: 0)
+        case .availability(let available, let message):
+            isReady = available; backendStatus = message
+        case .capabilities(let value):
+            capabilities = value
+        case .preferencesApplied(let value, let effectiveLens):
+            preferences = value; lens = effectiveLens; scheduleSave()
+        case .gradeRestored(let value):
+            grade = value; scheduleSave()
+        case .hardwareReadout(let shutter, let iso, let temperature):
+            if shutter.isFinite, shutter >= 1 { telemetry.actualShutter = shutter }
+            if iso.isFinite { telemetry.actualISO = iso }
+            if temperature.isFinite { telemetry.actualTemperature = GradeSettings.clamp(temperature, to: 2000...10000, fallback: 5500) }
+        case .movieAvailable(let url): lastMovieURL = url
+        case .message(let message): notice = message
         case .histogram(let bins):
             telemetry.histogram = bins.prefix(256).map { GradeSettings.clamp($0, to: 0...1, fallback: 0) }
         }
@@ -212,6 +238,7 @@ final class CameraUIModel {
 
     func sceneActive(_ active: Bool) {
         setComparing(false)
+        transport.submit(.sceneActive(active))
         transport.submit(.setViewfinderActive(active && panel != .settings))
         if !active {
             flushSave()

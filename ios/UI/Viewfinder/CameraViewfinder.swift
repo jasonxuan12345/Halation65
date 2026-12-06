@@ -50,7 +50,7 @@ struct CameraViewfinder: View {
                                     }
                             }
                             Spacer()
-                            if model.preferences.histogram { histogram }
+                            if model.preferences.histogram && (model.isDemo || model.phase == .idle) { histogram }
                         }
                         Spacer()
                         if model.panel == .adjustments {

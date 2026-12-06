@@ -47,11 +47,11 @@ extension M0Batch1Model {
 
         busy = true
         let oldAutoSleep = autoSleep
-        let oldIdleTimer = UIApplication.shared.isIdleTimerDisabled
+        let oldIdleTimer = IdleTimerCoordinator.validationIdleDisabled
         autoSleep = false
-        UIApplication.shared.isIdleTimerDisabled = true
+        IdleTimerCoordinator.validationIdleDisabled = true
         defer {
-            UIApplication.shared.isIdleTimerDisabled = oldIdleTimer
+            IdleTimerCoordinator.validationIdleDisabled = oldIdleTimer
             if !batch3InBackground && sleepStage == "awake" { autoSleep = oldAutoSleep }
             lastActivity = Date()
             lastActivityUptime = ProcessInfo.processInfo.systemUptime

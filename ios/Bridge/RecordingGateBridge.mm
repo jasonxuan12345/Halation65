@@ -6,6 +6,7 @@ struct H65RecordingGate {
     std::atomic<uint32_t> pending{0};
     std::atomic<int32_t> simulated{-1};
     std::atomic<uint64_t> writerBytes{0};
+    std::atomic<uint64_t> idrGeneration{1};
     std::atomic<uint64_t> counts[12]{};
 };
 static_assert(std::atomic<uint32_t>::is_always_lock_free && std::atomic<uint64_t>::is_always_lock_free &&
@@ -22,8 +23,12 @@ bool H65RecordingGateMayEncode(const H65RecordingGate* g) {
     return !g->blocked.load(std::memory_order_acquire) && H65RecordingGatePending(g) < 6;
 }
 bool H65RecordingGateForceIDR(const H65RecordingGate* g) { return g->forceIDR.load(std::memory_order_acquire); }
+uint64_t H65RecordingGateIDRGeneration(const H65RecordingGate* g) { return g->idrGeneration.load(std::memory_order_acquire); }
 void H65RecordingGateReceivedIDR(H65RecordingGate* g) { g->forceIDR.store(false, std::memory_order_release); }
-void H65RecordingGateRequestIDR(H65RecordingGate* g) { g->forceIDR.store(true, std::memory_order_release); }
+void H65RecordingGateRequestIDR(H65RecordingGate* g) {
+    g->idrGeneration.fetch_add(1, std::memory_order_acq_rel);
+    g->forceIDR.store(true, std::memory_order_release);
+}
 bool H65RecordingGateReserveWriterBytes(H65RecordingGate* g, uint64_t bytes) {
     constexpr uint64_t capacity=6ULL*1024ULL*1024ULL;
     auto current=g->writerBytes.load(std::memory_order_relaxed);

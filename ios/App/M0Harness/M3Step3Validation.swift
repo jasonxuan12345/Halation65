@@ -40,11 +40,11 @@ extension M0Batch1Model {
         guard ready, !isRunningAction, !m3Step3Running, let renderer else { return }
         let oldLens = lensID, oldTier = tier, oldFPS = fps, oldMock = forceTierBMock, oldSurface = displaySurfaceMode
         let oldMode = workMode, oldDebug = debugViewMode, oldAudits = diagnosticAuditsEnabled, oldOptics = opticalParams
-        let oldSleep = autoSleep, oldIdle = UIApplication.shared.isIdleTimerDisabled
+        let oldSleep = autoSleep, oldIdle = IdleTimerCoordinator.validationIdleDisabled
         var report = M3Step3Report(gitCommit: gitCommit, test: test)
         var reportName = "m3_step3_\(test)_report.json"
         m3Step3Running = true; m3Step3StopRequested = false; busy = true
-        autoSleep = false; motion.stop(); UIApplication.shared.isIdleTimerDisabled = true
+        autoSleep = false; motion.stop(); IdleTimerCoordinator.validationIdleDisabled = true
         do {
             switch AVCaptureDevice.authorizationStatus(for: .audio) {
             case .authorized: report.permission = "authorized"
@@ -149,7 +149,7 @@ extension M0Batch1Model {
         workMode = oldMode; debugViewMode = oldDebug; diagnosticAuditsEnabled = oldAudits
         busy = false
         if !batch3InBackground { sleepStage = "awake"; await applyControls(); opticalParams = oldOptics; syncOpticalControls() }
-        autoSleep = oldSleep; UIApplication.shared.isIdleTimerDisabled = oldIdle; m3Step3Running = false
+        autoSleep = oldSleep; IdleTimerCoordinator.validationIdleDisabled = oldIdle; m3Step3Running = false
         do {
             _ = try M0ReportStore.write(report, name: reportName)
             status = "Step3 \(test) \(report.state)，自动检查\(report.automatedChecksPassed ? "通过" : "未通过")；导出 \(reportName) 和对应 MOV。听感、AirPods及 Instruments 待复核。\(report.error ?? "")"

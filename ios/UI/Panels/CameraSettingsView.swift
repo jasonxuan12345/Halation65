@@ -16,16 +16,16 @@ struct CameraSettingsView: View {
             Form {
                 Section {
                     Picker("分辨率", selection: model.preferenceBinding(\.resolution)) {
-                        Text("4K").tag("4K"); Text("1080p").tag("1080p")
+                        ForEach(model.capabilities.resolutions, id: \.self) { Text($0).tag($0) }
                     }
                     Picker("帧率", selection: model.preferenceBinding(\.frameRate)) {
-                        ForEach([24, 25, 30, 60], id: \.self) { Text("\($0) fps").tag($0) }
+                        ForEach(model.capabilities.frameRates, id: \.self) { Text("\($0) fps").tag($0) }
                     }
                     Picker("视频编码", selection: model.preferenceBinding(\.codec)) {
-                        ForEach(VideoCodec.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(model.capabilities.codecs) { Text($0.rawValue).tag($0) }
                     }
                     Picker("采集色彩", selection: model.preferenceBinding(\.captureColor)) {
-                        ForEach(CaptureColor.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(model.capabilities.captureColors) { Text($0.rawValue).tag($0) }
                     }
                 } header: { Text("视频格式") } footer: {
                     if model.isDemo { Text("当前为界面演示，视频选项不代表设备实际支持的录制能力。") }
@@ -36,13 +36,13 @@ struct CameraSettingsView: View {
                     }
                     Toggle("构图网格", isOn: model.preferenceBinding(\.grid))
                     Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
-                    Toggle("斑马纹", isOn: model.preferenceBinding(\.zebra))
-                    Toggle("峰值对焦", isOn: model.preferenceBinding(\.focusPeaking))
+                    Toggle("斑马纹", isOn: model.preferenceBinding(\.zebra)).disabled(!model.capabilities.advancedMonitoring)
+                    Toggle("峰值对焦", isOn: model.preferenceBinding(\.focusPeaking)).disabled(!model.capabilities.advancedMonitoring)
                 } header: { Text("监看辅助") } footer: { Text("XPAN 仅改变取景遮罩，不改变成片裁切。") }
                 Section("触感与音频") {
                     Toggle("刻度触觉反馈", isOn: model.preferenceBinding(\.haptics))
                     Picker("麦克风输入", selection: model.preferenceBinding(\.microphone)) {
-                        ForEach(["内置立体声", "内置单声道", "外接麦克风"], id: \.self) { Text($0).tag($0) }
+                        ForEach(model.capabilities.microphones, id: \.self) { Text($0).tag($0) }
                     }
                 }
                 Section("曝光与监看节能") {
@@ -69,7 +69,7 @@ struct CameraSettingsView: View {
                 }
             }
             .scrollContentBackground(.hidden).background(CameraUITheme.surface)
-            .tint(CameraUITheme.accent)
+            .tint(CameraUITheme.accent).disabled(!model.canAdjust)
         }
         .background(CameraUITheme.surface)
         .confirmationDialog("恢复默认拍摄设置？", isPresented: $resetting, titleVisibility: .visible) {

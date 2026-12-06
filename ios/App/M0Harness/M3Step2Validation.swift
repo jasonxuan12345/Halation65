@@ -24,11 +24,11 @@ extension M0Batch1Model {
         guard ready, !isRunningAction, !m3Step2Running, let renderer else { return }
         let oldLens=lensID, oldTier=tier, oldFPS=fps, oldMock=forceTierBMock, oldSurface=displaySurfaceMode
         let oldMode=workMode, oldDebug=debugViewMode, oldAudits=diagnosticAuditsEnabled, oldOptics=opticalParams
-        let oldSleep=autoSleep, oldIdle=UIApplication.shared.isIdleTimerDisabled
+        let oldSleep=autoSleep, oldIdle=IdleTimerCoordinator.validationIdleDisabled
         let chroma: VideoChromaLocation = m3Step2UseLeft ? .left:.center
         var report = M3Step2Report(gitCommit:gitCommit,requestedChroma:m3Step2UseLeft ? "left":"center")
         m3Step2Running = true; m3Step2CancelRequested = false; busy = true
-        autoSleep = false; motion.stop(); UIApplication.shared.isIdleTimerDisabled = true
+        autoSleep = false; motion.stop(); IdleTimerCoordinator.validationIdleDisabled = true
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
         func checkpoint(_ text: String) throws {
             guard !m3Step2CancelRequested, !batch3InBackground, !Task.isCancelled else { throw CancellationError() }
@@ -114,7 +114,7 @@ extension M0Batch1Model {
         workMode=oldMode; debugViewMode=oldDebug; diagnosticAuditsEnabled=oldAudits
         busy=false
         if !batch3InBackground { sleepStage="awake"; await applyControls(); opticalParams=oldOptics; syncOpticalControls() }
-        autoSleep=oldSleep; UIApplication.shared.isIdleTimerDisabled=oldIdle; m3Step2Running=false
+        autoSleep=oldSleep; IdleTimerCoordinator.validationIdleDisabled=oldIdle; m3Step2Running=false
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
         do {
             _ = try M0ReportStore.write(report,name:"m3_step2_report.json")

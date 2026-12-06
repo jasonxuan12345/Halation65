@@ -58,8 +58,8 @@ struct LUTSelectionSheet: View {
             } message: { Text(model.errorMessage ?? "") }
         }.tint(CameraUITheme.accent).preferredColorScheme(.dark)
             .interactiveDismissDisabled(model.isImporting)
-            .onAppear { model.isLUTPickerPresented = true }
-            .onDisappear { model.isLUTPickerPresented = false }
+            .onAppear { model.isLUTPickerPresented = true; model.transport.submit(.setViewfinderActive(false)) }
+            .onDisappear { model.isLUTPickerPresented = false; model.transport.submit(.setViewfinderActive(model.panel != .settings)) }
     }
 
     private func row(_ entry: LUTEntry) -> some View {

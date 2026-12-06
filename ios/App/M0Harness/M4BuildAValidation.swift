@@ -15,7 +15,7 @@ extension M0Batch1Model {
         else { m4Status = "加载测试 LUT 失败：\(result)" }
     }
     func startM4Recording() async {
-        guard ready, !isRunningAction, let selection, let renderer, let recorder = m3Recorder else { return }
+        guard ready, !isRunningAction, effectivePreviewPolicy.recordingAllowed, let selection, let renderer, let recorder = m3Recorder else { return }
         m4Busy = true
         defer { m4Busy = false }
         autoSleep = false; motion.stop()
@@ -43,8 +43,8 @@ extension M0Batch1Model {
             let withAudio = recordAudio && audioAudit["audioMode"] == "pureCinema"
             _ = try await recorder.start(profile: profile, orientation: .portrait, withAudio: withAudio,
                 exportDirectory: try M0ReportStore.directory())
-            m4WasIdleDisabled = UIApplication.shared.isIdleTimerDisabled
-            UIApplication.shared.isIdleTimerDisabled = true
+            m4WasIdleDisabled = IdleTimerCoordinator.validationIdleDisabled
+            IdleTimerCoordinator.validationIdleDisabled = true
             m4Recording = recorder.state != .idle
             if !m4Recording { await finishM4Recording(result: recorder.result); return }
             workMode = .recDualOut; streamPowerState = .recordingDualOut; syncOpticalControls()
@@ -69,7 +69,7 @@ extension M0Batch1Model {
     }
     private func finishM4Recording(result: VideoRecorderCoordinator.Result?) async {
         m4Recording = false
-        UIApplication.shared.isIdleTimerDisabled = m4WasIdleDisabled
+        IdleTimerCoordinator.validationIdleDisabled = m4WasIdleDisabled
         workMode = .idle1080p; syncOpticalControls()
         streamPowerState = batch3InBackground ? .deepSleepStopped : .activeIdle
         if !batch3InBackground { await renderer?.setSleeping(false) }

@@ -219,9 +219,9 @@ extension M0Batch1Model {
     func validateM2Step4() async {
         guard ready, !isRunningAction, let renderer, let selection else { return }
         busy = true; ready = false; autoSleep = false; step4Synthetic = nil; step3Synthetic = nil
-        let previousIdle = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
-        defer { UIApplication.shared.isIdleTimerDisabled = previousIdle; busy = false }
+        let previousIdle = IdleTimerCoordinator.validationIdleDisabled
+        IdleTimerCoordinator.validationIdleDisabled = true
+        defer { IdleTimerCoordinator.validationIdleDisabled = previousIdle; busy = false }
         let runCommit = gitCommit
         let progress: @Sendable (String) throws -> Void = { phase in
             _ = try M0ReportStore.write(["status":"RUNNING","phase":phase,"gitCommit":runCommit],name:"m2_step4_progress.json")
@@ -260,11 +260,11 @@ extension M0Batch1Model {
             status = "Step4 实采：请选真实 S/A/B、4K60，关闭 forceTierBMock，温控选 system，并应用采集配置。"; return
         }
         autoSleep = false
-        let previousIdle = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
+        let previousIdle = IdleTimerCoordinator.validationIdleDisabled
+        IdleTimerCoordinator.validationIdleDisabled = true
         let previousCodec = probeCodec, previousAudio = recordAudio
         defer {
-            UIApplication.shared.isIdleTimerDisabled = previousIdle
+            IdleTimerCoordinator.validationIdleDisabled = previousIdle
             probeCodec = previousCodec; recordAudio = previousAudio
             busy = false; batch3Busy = false
         }

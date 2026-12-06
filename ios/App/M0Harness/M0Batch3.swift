@@ -174,6 +174,7 @@ extension M0Batch1Model {
         renderer?.setMonitorControls(cinema: cinemaMonitor, rotation: monitorRotation, aspect: aspect)
     }
     func touchBatch3() {
+        cameraPower.touch()
         lastActivity = Date()
         lastActivityUptime = ProcessInfo.processInfo.systemUptime
         if sleepStage != "awake", !batch3Busy, !busy, !recordingActive, !batch3InBackground, !m4QuickRunning {
@@ -203,12 +204,13 @@ extension M0Batch1Model {
     }
 
     func batch3Tick() async {
+        await m4PowerTick()
         guard !batch3InBackground else { return }
         let actual = thermalStateString(ProcessInfo.processInfo.thermalState)
         let effective = simulatedThermal == "system" ? actual : simulatedThermal
         let limited = ["fair", "serious", "critical"].contains(effective)
         let serious = ["serious", "critical"].contains(effective)
-        renderer?.setDisplayPolicy(interval: limited ? 0.032 : 0, clampToSDR: limited)
+        // M4 renderer receives only the resolved policy from m4PowerTick.
         // Keep policy ownership in the model so later UI updates cannot undo it.
         if opticalParams.seriousThermal1Tap != serious {
             opticalParams.seriousThermal1Tap = serious
@@ -331,9 +333,9 @@ extension M0Batch1Model {
         autoSleep = false
         batch3Busy = true
         wakeLoopCancelled = false
-        let previousIdleTimer = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
-        defer { UIApplication.shared.isIdleTimerDisabled = previousIdleTimer }
+        let previousIdleTimer = IdleTimerCoordinator.validationIdleDisabled
+        IdleTimerCoordinator.validationIdleDisabled = true
+        defer { IdleTimerCoordinator.validationIdleDisabled = previousIdleTimer }
         for index in 0..<50 {
             if wakeLoopCancelled || batch3InBackground { break }
             await enterProbeSleep(deep: true, trigger: "accelerated_deep_cycle")
@@ -475,6 +477,9 @@ extension M0Batch1Model {
     }
 
     func batch3Background() async {
+        hardwareControls.setEnabled(false)
+        camera.setCameraControlsEnabled(false)
+        idleTimer.update(activePreview: false, recording: false, background: true, deepSleep: true)
         if m4QuickRunning { m4QuickWasBackgrounded = true; m4QuickCancel = true }
         m3Recorder?.requestStop(reason: "background")
         m3Step2Session?.block()

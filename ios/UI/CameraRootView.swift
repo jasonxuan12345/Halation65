@@ -40,8 +40,11 @@ struct CameraRootView: View {
             Button("好", role: .cancel) { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
         .sheet(item: $model.recipeNamePrompt) { prompt in RecipeNameSheet(model: model, prompt: prompt) }
-        .onChange(of: scenePhase) { _, phase in model.sceneActive(phase == .active) }
-        .onAppear { model.sceneActive(scenePhase == .active) }
+        .sheet(isPresented: $model.showingRecentMovie) {
+            if let url = model.lastMovieURL { RecentMovieSheet(url: url, model: model) }
+        }
+        .onChange(of: scenePhase) { _, phase in model.sceneActive(phase != .background) }
+        .onAppear { model.sceneActive(scenePhase != .background) }
         .onDisappear { model.sceneActive(false) }
     }
 
@@ -122,6 +125,9 @@ private struct CameraTopBar: View {
                 }
                 AudioLevelMeter(frequency: model.thermal.meterFrequency, active: model.phase != .stopping,
                                 demo: model.isDemo, telemetry: model.telemetry)
+                if model.phase == .idle, model.lastMovieURL != nil {
+                    CameraIconButton(symbol: "play.rectangle", label: "最近录像") { model.showingRecentMovie = true }
+                }
                 if model.phase == .idle && showsSettings {
                     CameraIconButton(symbol: "gearshape", label: "设置") { model.show(.settings) }
                 }
@@ -153,7 +159,7 @@ private struct ViewfinderQuickControls: View {
     var body: some View {
         HStack(spacing: 8) {
             HStack(spacing: 0) {
-                ForEach([0.5, 1.0, 2.0], id: \.self) { lens in
+                ForEach(model.capabilities.lenses, id: \.self) { lens in
                     Button { model.selectLens(lens) } label: {
                         Text(lens == 1 ? "1×" : lens == 0.5 ? "0.5" : "2")
                             .font(CameraUITheme.mono(12)).frame(width: 44, height: 44)
@@ -167,8 +173,8 @@ private struct ViewfinderQuickControls: View {
             if landscape { Spacer(minLength: 0); ExposureReadout(model: model) }
             Menu {
                 Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
-                Toggle("斑马纹", isOn: model.preferenceBinding(\.zebra))
-                Toggle("峰值对焦", isOn: model.preferenceBinding(\.focusPeaking))
+                Toggle("斑马纹", isOn: model.preferenceBinding(\.zebra)).disabled(!model.capabilities.advancedMonitoring)
+                Toggle("峰值对焦", isOn: model.preferenceBinding(\.focusPeaking)).disabled(!model.capabilities.advancedMonitoring)
                 Toggle("构图网格", isOn: model.preferenceBinding(\.grid))
             } label: {
                 Image(systemName: "chart.bar.xaxis").font(.system(size: 17)).frame(width: 44, height: 44)

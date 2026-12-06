@@ -10,6 +10,7 @@ void H65RecordingGateDestroy(H65RecordingGate* gate);
 void H65RecordingGateBlock(H65RecordingGate* gate);
 bool H65RecordingGateMayEncode(const H65RecordingGate* gate);
 bool H65RecordingGateForceIDR(const H65RecordingGate* gate);
+uint64_t H65RecordingGateIDRGeneration(const H65RecordingGate* gate);
 void H65RecordingGateReceivedIDR(H65RecordingGate* gate);
 void H65RecordingGateRequestIDR(H65RecordingGate* gate);
 bool H65RecordingGateReserveWriterBytes(H65RecordingGate* gate, uint64_t bytes);

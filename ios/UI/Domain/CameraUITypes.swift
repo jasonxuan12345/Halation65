@@ -121,12 +121,12 @@ struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
 
     static let builtIns: [Self] = [
         .init(id: "soft-neutral", name: "Soft Neutral", slot: .base),
-        .init(id: "kodak-2383", name: "Kodak 2383", slot: .base),
+        .init(id: "kodak-2383", name: "Clean Base", slot: .base),
         .init(id: "mono-base", name: "Mono Base", slot: .base),
         .init(id: "amber-fade", name: "Amber Fade", slot: .look),
         .init(id: "clean-crisp", name: "Clean Crisp", slot: .look),
         .init(id: "cool-sage", name: "Cool Sage", slot: .look),
-        .init(id: "fine-grain", name: "Fine Grain", slot: .look)
+        .init(id: "fine-grain", name: "Soft Silver", slot: .look)
     ]
 }
 
@@ -199,6 +199,7 @@ enum CameraUICommand {
     case stopRecording
     case focus(FocusPoint)
     case setViewfinderActive(Bool)
+    case sceneActive(Bool)
     case setComparing(Bool)
     case wake
     case suppressDimming
@@ -213,6 +214,13 @@ enum CameraUIEvent {
     case systemOverlay(Bool)
     case audioLevels(left: Double, right: Double)
     case histogram([Double])
+    case availability(Bool, String)
+    case capabilities(CameraUICapabilities)
+    case preferencesApplied(CameraPreferences, lens: Double)
+    case gradeRestored(GradeSettings)
+    case hardwareReadout(shutter: Double, iso: Double, temperature: Double)
+    case movieAvailable(URL)
+    case message(String)
 }
 
 /// M4 adapters must deliver events on the main actor. A completed stop is emitted
@@ -222,4 +230,14 @@ protocol CameraUITransport: AnyObject {
     var isDemo: Bool { get }
     var onEvent: ((CameraUIEvent) -> Void)? { get set }
     func submit(_ command: CameraUICommand)
+}
+
+struct CameraUICapabilities {
+    var frameRates = [24, 25, 30, 60]
+    var captureColors = CaptureColor.allCases
+    var lenses = [0.5, 1.0, 2.0]
+    var codecs = VideoCodec.allCases
+    var resolutions = ["4K", "1080p"]
+    var microphones = ["内置立体声", "内置单声道", "外接麦克风"]
+    var advancedMonitoring = true
 }

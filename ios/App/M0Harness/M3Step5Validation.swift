@@ -67,11 +67,11 @@ extension M0Batch1Model {
               !m3Step5Running, let renderer, let recorder = m3Recorder else { return }
         let oldLens = lensID, oldTier = tier, oldFPS = fps, oldMock = forceTierBMock, oldSurface = displaySurfaceMode
         let oldMode = workMode, oldDebug = debugViewMode, oldAudits = diagnosticAuditsEnabled, oldOptics = opticalParams
-        let oldSleep = autoSleep, oldIdle = UIApplication.shared.isIdleTimerDisabled
+        let oldSleep = autoSleep, oldIdle = IdleTimerCoordinator.validationIdleDisabled
         var report = M3Step5Report(gitCommit: gitCommit, test: test)
         let reportName = "m3_step5_\(test)_\(report.runID.uuidString)_report.json"
         m3Step5Running = true; m3Step5StopRequested = false; busy = true
-        autoSleep = false; motion.stop(); UIApplication.shared.isIdleTimerDisabled = true
+        autoSleep = false; motion.stop(); IdleTimerCoordinator.validationIdleDisabled = true
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
         func save(_ phase: String) throws {
             report.phase = phase; report.activeFile = recorder.activeFileName
@@ -249,7 +249,7 @@ extension M0Batch1Model {
         if !batch3InBackground && UIApplication.shared.applicationState == .active {
             sleepStage = "awake"; await applyControls(); opticalParams = oldOptics; syncOpticalControls()
         } else { await camera.suspendForDeepSleep(); ready = false; sleepStage = "deep"; wakeMaskOpacity = 1 }
-        autoSleep = oldSleep; UIApplication.shared.isIdleTimerDisabled = oldIdle
+        autoSleep = oldSleep; IdleTimerCoordinator.validationIdleDisabled = oldIdle
         m3Step5Running = false; UIDevice.current.endGeneratingDeviceOrientationNotifications()
         // Photos remains asynchronous and does not delay recorder idle. A missing
         // callback is PENDING, never evidence of a successful move.

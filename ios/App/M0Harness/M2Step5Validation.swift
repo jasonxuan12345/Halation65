@@ -214,12 +214,12 @@ extension M0Batch1Model {
         guard durationSeconds == 30 || durationSeconds == 600 else { return }
         guard controlsMatchCapture, !isRunningAction, let renderer, let selection, selection.fps == 60 else { return }
         autoSleep = false
-        let oldIdle = UIApplication.shared.isIdleTimerDisabled
+        let oldIdle = IdleTimerCoordinator.validationIdleDisabled
         let oldThermal = simulatedThermal, oldCinema = cinemaMonitor
         let oldCodec = probeCodec, oldAudio = recordAudio
-        UIApplication.shared.isIdleTimerDisabled = true
+        IdleTimerCoordinator.validationIdleDisabled = true
         defer {
-            UIApplication.shared.isIdleTimerDisabled = oldIdle
+            IdleTimerCoordinator.validationIdleDisabled = oldIdle
             simulatedThermal = oldThermal; cinemaMonitor = oldCinema; syncMonitorControls()
             probeCodec = oldCodec; recordAudio = oldAudio; busy = false
         }
@@ -324,9 +324,9 @@ extension M0Batch1Model {
     func validateM2Step5() async {
         guard ready, !isRunningAction, let renderer, let selection else { return }
         busy = true; ready = false; autoSleep = false
-        let oldIdle = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
-        defer { busy = false; UIApplication.shared.isIdleTimerDisabled = oldIdle }
+        let oldIdle = IdleTimerCoordinator.validationIdleDisabled
+        IdleTimerCoordinator.validationIdleDisabled = true
+        defer { busy = false; IdleTimerCoordinator.validationIdleDisabled = oldIdle }
         await renderer.setSleeping(true); await camera.stop(); await renderer.drain()
         do {
             let result = try await Task.detached(priority: .userInitiated) { try M2Step5Validation.run(device: renderer.device) }.value

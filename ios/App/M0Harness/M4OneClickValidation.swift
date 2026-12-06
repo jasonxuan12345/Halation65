@@ -55,7 +55,7 @@ extension M0Batch1Model {
         }
         throw M4QuickCSVReview.failure("画面一直未稳定，本轮未强行开录；请保持光线和手机稳定后重试")
     }
-    private func m4QuickResetControls() {
+    func m4QuickResetControls() {
         m4MainsHz = 50; m4Professional50Hz = false; setM4Mains()
         m4ExposureBias = 0; camera.exposureAE.setUserExposureBiasEV(0)
         preserveAmbientWarmth = false; ndCompensationStops = 0
@@ -71,8 +71,8 @@ extension M0Batch1Model {
         }
         m4QuickRunning = true; m4QuickCancel = false; m4QuickWasBackgrounded = false; m4QuickProgress = 0
         m4QuickArchiveURL = nil; m4QuickSaveStatus = "正在自动保存本轮资料…"
-        let previousIdle = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
+        let previousIdle = IdleTimerCoordinator.validationIdleDisabled
+        IdleTimerCoordinator.validationIdleDisabled = true
         let budget = UIApplication.shared.beginBackgroundTask(withName: "M4 one-click results", expirationHandler: nil)
         autoSleep = false; motion.stop(); simulatedThermal = "system"
         let id = UUID()
@@ -84,7 +84,7 @@ extension M0Batch1Model {
         let expectedPhases = Double(18 + lenses.count * 3)
         defer {
             m4QuickRunning = false
-            UIApplication.shared.isIdleTimerDisabled = previousIdle
+            IdleTimerCoordinator.validationIdleDisabled = previousIdle
             if budget != .invalid { UIApplication.shared.endBackgroundTask(budget) }
         }
         @MainActor func save() async throws {

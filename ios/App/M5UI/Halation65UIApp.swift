@@ -3,20 +3,48 @@ import SwiftUI
 @main @MainActor
 struct Halation65UIApp: App {
     @State private var model: CameraUIModel
-
+    #if H65_LIVE_UI
+    private let live: LiveCameraTransport?
+    #endif
     init() {
-        var directory: URL?
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
-            directory = FileManager.default.temporaryDirectory.appendingPathComponent("H65-tests-" + UUID().uuidString)
+        let testing = (ProcessInfo.processInfo.arguments.contains("--ui-testing") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil)
+        let directory: URL? = testing ? FileManager.default.temporaryDirectory.appendingPathComponent("H65-tests-" + UUID().uuidString) : nil
+        #else
+        #if H65_LIVE_UI
+        let testing = false
+        #endif
+        let directory: URL? = nil
+        #endif
+        #if H65_LIVE_UI
+        if !testing {
+            let transport = LiveCameraTransport()
+            let ui = CameraUIModel(transport: transport, storageDirectory: directory)
+            transport.requestShutter = { [weak ui] in ui?.toggleRecording() }
+            transport.lutResolver = { [weak ui] in
+                guard let ui else { return ([], FileManager.default.temporaryDirectory) }
+                return (ui.allLUTs, ui.lutDirectory)
+            }
+            live = transport
+            _model = State(initialValue: ui)
+            return
         }
+        live = nil
         #endif
         _model = State(initialValue: CameraUIModel(transport: MockCameraTransport(), storageDirectory: directory))
     }
-
     var body: some Scene {
         WindowGroup {
+            #if H65_LIVE_UI
+            if let live {
+                CameraRootView(model: model, preview: AnyView(LiveMetalPreview(transport: live)))
+                    .task { await live.initialize() }
+            } else {
+                CameraRootView(model: model, preview: AnyView(MockViewfinderScene()))
+            }
+            #else
             CameraRootView(model: model, preview: AnyView(MockViewfinderScene()))
+            #endif
         }
     }
 }

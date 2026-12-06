@@ -12,7 +12,7 @@ struct M4OneClickPanel: View {
                 Button("停止测试并保存已有资料") { model.cancelM4QuickValidation() }
                     .buttonStyle(.bordered).tint(.red)
             } else {
-                Button { Task { await model.runM4QuickValidation() } } label: {
+                Button { Task { await model.runM4MediaDiagnostics() } } label: {
                     Text("一键开始验证 · 自动设置并保存")
                         .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 12)
                 }.buttonStyle(.borderedProminent).disabled(!model.ready || model.isRunningAction)

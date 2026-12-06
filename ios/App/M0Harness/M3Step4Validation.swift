@@ -53,10 +53,10 @@ extension M0Batch1Model {
         guard ready, !isRunningAction, !m3Step4Running, let renderer, let recorder = m3Recorder else { return }
         let oldLens = lensID, oldTier = tier, oldFPS = fps, oldMock = forceTierBMock, oldSurface = displaySurfaceMode
         let oldMode = workMode, oldDebug = debugViewMode, oldAudits = diagnosticAuditsEnabled, oldOptics = opticalParams
-        let oldSleep = autoSleep, oldIdle = UIApplication.shared.isIdleTimerDisabled
+        let oldSleep = autoSleep, oldIdle = IdleTimerCoordinator.validationIdleDisabled
         var report = M3Step4Report(gitCommit: gitCommit, test: test)
         m3Step4Running = true; m3Step4StopRequested = false; m3Step4CrashReady = false; busy = true
-        autoSleep = false; motion.stop(); UIApplication.shared.isIdleTimerDisabled = true
+        autoSleep = false; motion.stop(); IdleTimerCoordinator.validationIdleDisabled = true
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
         let reportName = test == "recovery" ? "m3_step4_crash_progress.json" : "m3_step4_\(test)_report.json"
         func save(_ phase: String) throws {
@@ -150,7 +150,7 @@ extension M0Batch1Model {
             await camera.suspendForDeepSleep()
             ready = false; sleepStage = "deep"; wakeMaskOpacity = 1
         }
-        autoSleep = oldSleep; UIApplication.shared.isIdleTimerDisabled = oldIdle
+        autoSleep = oldSleep; IdleTimerCoordinator.validationIdleDisabled = oldIdle
         m3Step4Running = false; m3Step4CrashReady = false
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
         if let recovery = m3RecordingRecovery {

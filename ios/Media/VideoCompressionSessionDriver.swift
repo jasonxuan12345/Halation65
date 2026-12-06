@@ -5,6 +5,7 @@ import VideoToolbox
 // A session-shaped seam lets native CI exercise the production sink's recovery
 // without requiring a hardware HEVC encoder in a virtualized runner.
 protocol VideoCompressionSessionDriver: AnyObject {
+    var sourcePixelBufferPool: CVPixelBufferPool? { get }
     func create(profile: VideoEncodingProfile) -> OSStatus
     func setProperty(_ key: CFString, _ value: CFTypeRef) -> OSStatus
     func copyProperty(_ key: CFString) -> (OSStatus, CFTypeRef?)
@@ -15,8 +16,13 @@ protocol VideoCompressionSessionDriver: AnyObject {
     func invalidate()
 }
 
+extension VideoCompressionSessionDriver {
+    var sourcePixelBufferPool: CVPixelBufferPool? { nil }
+}
+
 final class VTCompressionSessionDriver: VideoCompressionSessionDriver {
     private var session: VTCompressionSession?
+    var sourcePixelBufferPool: CVPixelBufferPool? { session.flatMap { VTCompressionSessionGetPixelBufferPool($0) } }
     func create(profile: VideoEncodingProfile) -> OSStatus {
         let d = profile.dimensions
         var specification: CFDictionary?

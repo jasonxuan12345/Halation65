@@ -11,6 +11,12 @@ final class M0ProbeRenderer: @unchecked Sendable {
     let quadValidation: M0QuadValidation
     private let frameFlow = MetalRenderer()
     // Installed before the first capture frame, like the camera callbacks.
+    #if H65_LIVE_UI
+    private var uiHistogramHandler: (([UInt32]) -> Void)?
+    func installUIHistogramHandler(_ handler: @escaping ([UInt32]) -> Void) {
+        queue.async { self.uiHistogramHandler = handler }
+    }
+    #endif
     var exposureAE: ExposureAEController?
     var opticalSync: StabilizationOpticalSync?
     weak var m4Telemetry: M4TelemetryRecorder?
@@ -54,6 +60,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var presentationTraceEnabled = false
     private var presentationTrace: [DisplayPresentationEvent] = []
     private var displayPower = DisplayPowerState()
+    private var effectivePower = EffectivePreviewPowerPolicy()
+    private var powerRamp = PreviewPowerRamp()
+    private var m4PowerEnabled = false
+    func setEffectivePreviewPowerPolicy(_ policy: EffectivePreviewPowerPolicy) {
+        queue.async {
+            self.m4PowerEnabled = true
+            self.effectivePower = policy
+            self.powerRamp.update(policy, at: CACurrentMediaTime())
+        }
+    }
     private var cinema = false
     private var rotationQuadrants: UInt32 = 1
     private var cropMin = SIMD2<Float>(0, 0)
@@ -415,10 +431,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
         await withCheckedContinuation { continuation in
             queue.async {
                 var result = self.displayAudit
-                result.requestedIntervalSeconds = self.previewInterval
-                let values = self.displayPower.values(at: CACurrentMediaTime())
-                result.displayClamp = values.x
-                result.cinemaDimFactor = values.y
+                result.requestedIntervalSeconds = self.m4PowerEnabled ? self.effectivePower.minimumPresentDuration : self.previewInterval
+                let values = self.powerRamp.values(at: CACurrentMediaTime())
+                let legacy = self.displayPower.values(at: CACurrentMediaTime())
+                result.displayClamp = self.m4PowerEnabled ? values.x : legacy.x
+                result.cinemaDimFactor = self.m4PowerEnabled ? values.y : legacy.y
                 result.surfaceMode = self.surfaceMode.rawValue
                 continuation.resume(returning: result)
             }
@@ -701,10 +718,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let currentRecording = recording
         let currentMedia = mediaRecording
         let now = CACurrentMediaTime()
-        let parityCadence = displayPower.limited && captureFPS == 60 && workMode == .recDualOut
-        let divisor = parityCadence ? 2 : 1
+        let parityCadence = !m4PowerEnabled && displayPower.limited && captureFPS == 60 && workMode == .recDualOut
+        let divisor = m4PowerEnabled ? effectivePower.divisor : (parityCadence ? 2 : 1)
         if divisor != lastTelemetryDivisor { lastTelemetryDivisor = divisor; m4Telemetry?.update(["previewDivisor": String(divisor)]) }
-        let previewDue = parityCadence
+        let previewDue = m4PowerEnabled ? (seq % UInt32(max(1, divisor)) == 0) : parityCadence
             ? !displayPower.skipsRecordingPreview(sequence: seq, captureFPS: captureFPS)
             : now - lastPreviewRequest >= previewInterval
         var currentWorkMode: PipelineWorkMode = workMode == .recDualOut && !previewDue
@@ -784,8 +801,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
             focalLengthNormScale: opticalSync?.snapshot.focalScale ?? 1)
 
         let displayValues = displayPower.values(at: now)
-        uniforms.maxEdrHeadroom = displayValues.x
-        uniforms.cinemaDimFactor = displayValues.y
+        let resolvedValues = powerRamp.values(at: now)
+        uniforms.maxEdrHeadroom = m4PowerEnabled ? resolvedValues.x : displayValues.x
+        uniforms.cinemaDimFactor = m4PowerEnabled ? resolvedValues.y : displayValues.y
         let pendingScreenshot = drawable == nil ? nil : screenshot
         if drawable != nil { screenshot = nil }
         var captureTexture: MTLTexture?
@@ -813,7 +831,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         // --- Pass 1: Spatial 3-band optical pipeline + LUT + IDLE / REC DualOut / NoPreviewWrite ---
         do {
             try pass1.encode(command: command, tier: tier, mode: currentWorkMode, topLeft: topLeft,
-                serious: opticalParams.seriousThermal1Tap,
+                serious: m4PowerEnabled ? effectivePower.serious1Tap : opticalParams.seriousThermal1Tap,
                 recordingTransfer: currentMedia != nil ? currentWorkMode != .idle1080p : currentRecording != nil && tier != .b,
                 uniforms: &uniforms, textures: [mapped.luma, mapped.chroma, lease.texture,
                     pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, pyramid.texPreview1080p,
@@ -898,8 +916,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     }
                 }
             }
-            if displayPower.limited {
-                command.present(drawable, afterMinimumDuration: DisplayPowerState.minimumDuration)
+            if m4PowerEnabled ? effectivePower.divisor > 1 : displayPower.limited {
+                command.present(drawable, afterMinimumDuration: m4PowerEnabled ? effectivePower.minimumPresentDuration : DisplayPowerState.minimumDuration)
                 displayAudit.minimumDurationPresents += 1
             } else { command.present(drawable) }
         }
@@ -951,6 +969,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
         allCaptureGPU.enter()
         command.addCompletedHandler { completed in
             defer { self.allCaptureGPU.leave() }
+            let diagnostics = currentMedia?.diagnostics
+            let token = mockOut.flatMap { diagnostics?.token(surface: $0.ioSurfaceID) }
+            let releaseEarly = currentMedia?.diagnosticConfiguration?.releaseRendererEarly == true
+            let queuedLegacyOutput = releaseEarly ? nil : mockOut
+            let queuedCommand = releaseEarly ? nil : completed
+            let succeeded = completed.status == .completed
+            let completionError = completed.error?.localizedDescription
+            let gpuStart = completed.gpuStartTime, gpuEnd = completed.gpuEndTime
+            let flushInterval = currentMedia?.diagnosticConfiguration?.cacheFlushInterval ?? 60
+            defer { if releaseEarly { diagnostics?.mark(token) { $0.rendererReleaseNS = MediaDiagnosticRecorder.now } } }
             let histogramReadStart = CACurrentMediaTime()
             let histogramCounts = enableHist && completed.status == .completed
                 ? self.frameFlow.copyHistogram(self.pyramid.histRingBuffers[histSlot], pts: capturePTS,
@@ -977,8 +1005,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 }
 
                 self.queue.async {
+                    defer { if !releaseEarly { diagnostics?.mark(token) { $0.rendererReleaseNS = MediaDiagnosticRecorder.now } } }
                     self.updateGpuClockCalibrationIfNeeded()
-                    let totalCmdMS = max(0, (completed.gpuEndTime - completed.gpuStartTime) * 1000.0)
+                    let totalCmdMS = max(0, ((queuedCommand?.gpuEndTime ?? gpuEnd) - (queuedCommand?.gpuStartTime ?? gpuStart)) * 1000.0)
                     var p0MS = 0.0
                     var p1MS = 0.0
                     var p2MS = 0.0
@@ -1014,13 +1043,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         }
                     }
 
-                    self.frameFlow.wakeGate.completed(wakeToken, success: completed.status == .completed)
-                    if completed.status == .completed {
-                        if let currentRecording, let mockOut {
-                            currentRecording.submitFrame(mockOut, presentationTime: capturePTS, duration: captureDuration)
+                    self.frameFlow.wakeGate.completed(wakeToken, success: succeeded)
+                    if succeeded {
+                        if let currentRecording, let queuedLegacyOutput {
+                            currentRecording.submitFrame(queuedLegacyOutput, presentationTime: capturePTS, duration: captureDuration)
                         }
                         self.telemetry.rendered += 1
                         if let histogramCounts {
+                            #if H65_LIVE_UI
+                            self.uiHistogramHandler?(histogramCounts)
+                            #endif
                             let summary = histogramCounts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
                             let histogram = HistogramSnapshot(frameSequenceId: seq, slotIndex: histSlot,
                                 totalPixels: summary.total, yP50: summary.values[0], yP95: summary.values[1],
@@ -1090,7 +1122,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         self.telemetry.gpuErrors += 1
                         windowRef?.gpuErrors += 1
                         if self.telemetry.errors.count < 20 {
-                            self.telemetry.errors.append(completed.error?.localizedDescription ?? "GPU command failed")
+                            self.telemetry.errors.append(completionError ?? "GPU command failed")
                         }
                     }
 
@@ -1099,8 +1131,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     self.activeInFlight -= 1
                     self.frameFlow.endFrame()
 
-                    if self.telemetry.rendered % 60 == 0 {
+                    if flushInterval > 0 && self.telemetry.rendered % flushInterval == 0 {
+                        let start = MediaDiagnosticRecorder.now
                         self.mapper.flushCache()
+                        diagnostics?.cacheFlushed(ms: Double(MediaDiagnosticRecorder.now - start) / 1_000_000)
                     }
                     if let w = windowRef {
                         w.pendingSubmitted -= 1
@@ -1110,7 +1144,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         }
                     }
                     if self.freeBuffers.count == 3 && self.activeInFlight == 0 {
-                        self.mapper.flushCache()
+                        if flushInterval > 0 {
+                            let start = MediaDiagnosticRecorder.now
+                            self.mapper.flushCache()
+                            diagnostics?.cacheFlushed(ms: Double(MediaDiagnosticRecorder.now - start) / 1_000_000)
+                        }
                         self.drainWaiters.forEach { $0.resume() }
                         self.drainWaiters.removeAll()
                     }

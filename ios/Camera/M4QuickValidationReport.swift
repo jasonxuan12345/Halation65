@@ -113,14 +113,18 @@ enum M4QuickFiles {
             }
         }
     }
-    static func archive(directory: URL, to target: URL) async throws -> URL {
+    static func archive(directory: URL, to target: URL, moveSnapshot: Bool = false) async throws -> URL {
         try await withCheckedThrowingContinuation { c in
             queue.async {
                 var coordinationError: NSError?
                 var copyError: Error?
                 var copied = false
                 NSFileCoordinator().coordinate(readingItemAt: directory, options: .forUploading, error: &coordinationError) { snapshot in
-                    do { try FileManager.default.copyItem(at: snapshot, to: target); copied = true }
+                    do {
+                        if moveSnapshot { try FileManager.default.moveItem(at: snapshot, to: target) }
+                        else { try FileManager.default.copyItem(at: snapshot, to: target) }
+                        copied = true
+                    }
                     catch { copyError = error }
                 }
                 if let error = coordinationError { c.resume(throwing: error) }
