@@ -208,6 +208,15 @@ jobs:
             ios/Camera/StabilizationOpticalSync.swift ios/Camera/M4TelemetryRecorder.swift \
             ios/Camera/M4QuickValidationReport.swift tests/ios_m4_oneclick/main.swift -o "$RUNNER_TEMP/m4-oneclick-tests"
           "$RUNNER_TEMP/m4-oneclick-tests"
+      - name: Verify M4 Build B power arbitration and state machines
+        run: |
+          python3 tests/ios_m4_build_b/verify_contracts.py
+          swiftc -swift-version 5 -warnings-as-errors -O \
+            ios/Camera/PreviewPowerPolicyResolver.swift ios/Camera/ThermalPowerGovernor.swift \
+            ios/Camera/ExposureAEController.swift ios/Camera/IlluminanceCCTGate.swift ios/Camera/CameraWhiteBalanceSanitizer.swift \
+            ios/Camera/TripodCinemaDimController.swift tests/ios_m4_build_b/main.swift \
+            -o "$RUNNER_TEMP/m4-build-b-tests"
+          "$RUNNER_TEMP/m4-build-b-tests"
       - name: Build native color tests (Release + LTO)
         run: |
           cmake -S tests/native_color_unit -B "$RUNNER_TEMP/native-color" \
@@ -340,6 +349,8 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :GitCommitHash' "$app/Info.plist")" = "$(git rev-parse HEAD)"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CxxOptimizationLevel' "$app/Info.plist")" = "3"
           test "$(/usr/libexec/PlistBuddy -c 'Print :LtoMode' "$app/Info.plist")" = "YES_THIN"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$app/Info.plist")" = "AppIcon"
+          test -f "$app/Assets.car"
           test ! -e "$app/_CodeSignature"
           test ! -e "$app/embedded.mobileprovision"
           mkdir -p "$RUNNER_TEMP/halation65-package/Payload"
@@ -350,7 +361,7 @@ jobs:
       - name: Upload the unsigned IPA
         uses: actions/upload-artifact@v6
         with:
-          name: Halation65M0-unsigned.ipa
+          name: Halation65-M4-BuildB-unsigned.ipa
           path: ${{ runner.temp }}/Halation65M0-unsigned.ipa
           if-no-files-found: error
           compression-level: 0

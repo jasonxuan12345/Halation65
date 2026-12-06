@@ -19,7 +19,7 @@ final class M0Batch1Model: ObservableObject {
     @Published var strength: Float = 0
     @Published var m4Recording = false
     @Published var m4QuickRunning = false
-    @Published var m4QuickStatus = "竖着拿手机，对准有窗户或灯的场景，然后点下面的大按钮。全程约2分钟。"
+    @Published var m4QuickStatus = "Build B：保持竖屏，点一次后自动测试24/30/60fps四态热控、暗场、唤醒和20次启停，自动保存全部资料。约3分钟；无需调整设置。"
     @Published var m4QuickProgress = 0.0
     @Published var m4QuickCancel = false
     var m4QuickWasBackgrounded = false
@@ -78,6 +78,19 @@ final class M0Batch1Model: ObservableObject {
     @Published var thermalState = thermalStateString(ProcessInfo.processInfo.thermalState)
 
     let camera = CameraSessionManager()
+    lazy var cameraPower = CameraPowerController(queue: camera.exposureAE.controlQueue)
+    let idleTimer = IdleTimerCoordinator()
+    let hardwareControls = HardwareControlCoordinator()
+    @Published var effectivePreviewPolicy = EffectivePreviewPowerPolicy()
+    @Published var tripodDimmed = false
+    @Published var isSystemControlsOverlayActive = false
+    @Published var hardwareToast = ""
+    var hardwareToastUntil = 0.0
+    var lastPowerRecording = false
+    var lastEncodingSerious = false
+    var powerPolicyKey = ""
+    var hardwareActionBusy = false
+    var m4BuildBResults: [VideoRecorderCoordinator.Result] = []
     let gitCommit = Bundle.main.object(forInfoDictionaryKey: "GitCommitHash") as? String ?? "unknown"
     let cxxOptimizationLevel = Bundle.main.object(forInfoDictionaryKey: "CxxOptimizationLevel") as? String ?? "unknown"
     let ltoMode = Bundle.main.object(forInfoDictionaryKey: "LtoMode") as? String ?? "unknown"
@@ -147,6 +160,14 @@ final class M0Batch1Model: ObservableObject {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         guard !initialized else { return }
         initialized = true
+        hardwareControls.onWake = { [weak self] in self?.wakeM4Tripod(hardware: true) }
+        hardwareControls.onShutter = { [weak self] time in
+            guard let self else { return }
+            Task { await self.m4Shutter(source: "physical", at: time) }
+        }
+        camera.onSystemControlsOverlay = { [weak self] active in
+            Task { @MainActor in self?.isSystemControlsOverlayActive = active }
+        }
         do {
             // Preserve a diagnostic clone even when cold-start recovery moves
             // the original into Photos before the user opens the export UI.

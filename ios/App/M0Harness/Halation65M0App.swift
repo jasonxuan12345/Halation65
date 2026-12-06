@@ -20,7 +20,7 @@ private struct M0Batch2View: View {
                 Text("版本 \(model.gitCommit.prefix(7)) · 保持竖屏").font(.caption).foregroundStyle(.secondary)
 
                 if let renderer = model.renderer {
-                    M0MetalPreview(renderer: renderer)
+                    M0MetalPreview(renderer: renderer, hardware: model.hardwareControls)
                         .aspectRatio(9.0 / 16.0, contentMode: .fit)
                         .frame(maxHeight: 340).frame(maxWidth: .infinity)
                         .background(.black)
@@ -38,6 +38,12 @@ private struct M0Batch2View: View {
                 }
 
                 M4OneClickPanel(model: model)
+                    .opacity(Double(model.effectivePreviewPolicy.hudOpacity))
+                    .animation(.easeOut(duration: model.tripodDimmed ? 1.5 : 0.25), value: model.effectivePreviewPolicy.hudOpacity)
+                if !model.hardwareToast.isEmpty { Text(model.hardwareToast).font(.callout).accessibilityAddTraits(.updatesFrequently) }
+                Button(model.m4Recording ? "停止录制" : "录制") {
+                    Task { await model.m4Shutter(source: "screen", at: ProcessInfo.processInfo.systemUptime) }
+                }.disabled(model.m4QuickRunning || !model.ready || !model.effectivePreviewPolicy.recordingAllowed)
                 DisclosureGroup("高级调试（通常不用）") {
                 VStack(alignment: .leading, spacing: 12) {
                 Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
@@ -338,6 +344,13 @@ private struct M0Batch2View: View {
         .onChange(of: model.shortDisplayDiagnosticRunning) { _, running in
             if running { proxy.scrollTo("monitorTop", anchor: .top) }
         }
+        .overlay {
+            if model.tripodDimmed {
+                Color.black.opacity(0.001).ignoresSafeArea()
+                    .contentShape(Rectangle()).onTapGesture { model.wakeM4Tripod() }
+                    .accessibilityLabel("轻触唤醒取景，继续录制")
+            }
+        }
         .simultaneousGesture(DragGesture(minimumDistance: 0)
             .updating($touchActive) { _, active, _ in active = true }
             .onChanged { _ in model.touchBatch3() })
@@ -384,9 +397,11 @@ private struct CalibrationSlider: View {
 
 private struct M0MetalPreview: UIViewRepresentable {
     let renderer: M0ProbeRenderer
+    let hardware: HardwareControlCoordinator
     func makeUIView(context: Context) -> MetalView {
         let view = MetalView()
         renderer.attach(view.layer as! CAMetalLayer)
+        hardware.attach(to: view)
         return view
     }
     func updateUIView(_ uiView: MetalView, context: Context) {}

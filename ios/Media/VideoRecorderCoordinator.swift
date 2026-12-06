@@ -96,7 +96,10 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
 
     func start(profile: VideoEncodingProfile, orientation: RecordingOrientation, withAudio: Bool,
                exportDirectory: URL? = nil, omitVideoForValidation: Bool = false) async throws -> UUID {
-        try await withCheckedThrowingContinuation { c in
+        guard ProcessInfo.processInfo.thermalState != .critical else {
+            throw NSError(domain: "M4.ThermalCritical", code: 1, userInfo: [NSLocalizedDescriptionKey: "设备温度过高，禁止开始录制"])
+        }
+        return try await withCheckedThrowingContinuation { c in
             // Admit and invalidate AE at the trigger, before queueing any slow
             // preflight or encoder work. A rejected duplicate never gets a lease.
             self.lock.lock()

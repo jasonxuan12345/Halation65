@@ -16,9 +16,9 @@ final class DisplayRefreshController: NSObject {
         link?.add(to: .main, forMode: .common)
     }
     func update(limited: Bool, captureFPS: Int) {
-        link?.preferredFrameRateRange = limited
-            ? CAFrameRateRange(minimum: 24, maximum: 30, preferred: 30)
-            : CAFrameRateRange(minimum: Float(min(24, captureFPS)), maximum: Float(captureFPS), preferred: Float(captureFPS))
+        // GPU admission and afterMinimumDuration own M4 cadence. No display
+        // refresh range can request a cross-frequency rate from the panel.
+        link?.isPaused = true
     }
     deinit { link?.invalidate() }
 }

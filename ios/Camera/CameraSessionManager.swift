@@ -29,6 +29,28 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var frameDevice: AVCaptureDevice? // frames queue only
     private var whiteBalanceSanitizer = CameraWhiteBalanceSanitizer()
     private var colorTimer: DispatchSourceTimer?
+    private var cameraControlBridge: AnyObject?
+    var onSystemControlsOverlay: ((Bool) -> Void)?
+    func setCameraControlsEnabled(_ enabled: Bool) {
+        queue.async {
+            if #available(iOS 18.0, *) { (self.cameraControlBridge as? CameraControlSliderBridge)?.setEnabled(enabled && self.exposureAE.recordingToken == nil) }
+        }
+    }
+    private func installCameraControls() {
+        if #available(iOS 18.0, *) {
+            let bridge = (cameraControlBridge as? CameraControlSliderBridge) ?? CameraControlSliderBridge()
+            bridge.onEV = { [weak self] value in
+                guard let self, self.exposureAE.recordingToken == nil else { return }
+                self.exposureAE.setUserExposureBiasEV(Double(value))
+                self.m4Telemetry.update(["hardwareEV": String(value)])
+                self.m4Telemetry.event("hardwareEVChanged")
+            }
+            bridge.onOverlay = { [weak self] in self?.onSystemControlsOverlay?($0) }
+            let supported = bridge.install(session: session, queue: queue)
+            cameraControlBridge = bridge
+            m4Telemetry.update(["cameraControlSupported": String(supported)])
+        } else { m4Telemetry.update(["cameraControlSupported": "false"]) }
+    }
     private var recordingSavedControls: SavedControls?
     private var lockedRecordingToken: UInt64?
     private let audioCaptureQueue = DispatchQueue(label: "com.halation65.camera.audio", qos: .userInteractive)
@@ -72,6 +94,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         telemetryLifecycle = M4TelemetryLifecycle(recorder: m4Telemetry)
         colorController.onTelemetry = { [weak recorder = m4Telemetry] in recorder?.update($0) }
         exposureAE.onRecordingChanged = { [weak self] recording in
+            self?.setCameraControlsEnabled(!recording)
             self?.colorController.setRecording(recording)
             self?.m4Telemetry.update(["recording": String(recording)])
             self?.m4Telemetry.event(recording ? "recordTrigger" : "recordRelease", flush: !recording)
@@ -188,7 +211,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 "lensPosition": String(optical.lensPosition), "physicalDeviceID": optical.deviceID,
                 "autofocusSupported": String(optical.autofocusSupported), "profileSource": optical.profileSource,
                 "activeStabilizationMode": String(optical.activeStabilizationMode),
-                "thermalState": String(ProcessInfo.processInfo.thermalState.rawValue), "gyroMag": motion.map { String($0.rotationMagnitude) } ?? ""])
+                "actualThermalState": String(ProcessInfo.processInfo.thermalState.rawValue), "gyroMag": motion.map { String($0.rotationMagnitude) } ?? ""])
             self.colorController.observe(CameraIlluminanceSample(aperture: Double(d.lensAperture),
                 shutterSeconds: d.exposureDuration.seconds, iso: Double(d.iso), cctKelvin: Double(cct)))
         }
@@ -237,6 +260,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 do {
                     self.exposureAE.setActive(false)
                     let result = try self.configure(selection, audioEnabled: audioEnabled)
+                    self.installCameraControls()
                     if self.exposureAE.recordingToken == nil { self.restoreRecordingControls() }
                     if !self.session.isRunning { self.session.startRunning() }
                     self.exposureAE.setActive(true)

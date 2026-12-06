@@ -88,13 +88,13 @@ extension M0Batch1Model {
         let originalOptical = opticalParams, originalStrength = strength
         let originalThermal = simulatedThermal, originalMode = workMode, originalDebug = debugViewMode
         let originalDiagnostic = diagnosticAuditsEnabled
-        let previousIdle = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
+        let previousIdle = IdleTimerCoordinator.validationIdleDisabled
+        IdleTimerCoordinator.validationIdleDisabled = true
         step6Running = true; step6CancelRequested = false; autoSleep = false; motion.stop()
         camera.colorController.setAutomaticSuspended(true)
         step6Report = M2Step6Report(gitCommit:gitCommit)
         defer {
-            UIApplication.shared.isIdleTimerDisabled = previousIdle
+            IdleTimerCoordinator.validationIdleDisabled = previousIdle
             step6Running = false; busy = false; benchmarking = false; batch3Busy = false
             camera.colorController.setAutomaticSuspended(false)
             updateM4ColorControls()

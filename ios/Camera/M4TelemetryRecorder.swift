@@ -7,7 +7,7 @@ struct M4TelemetryRow {
         "iso", "shutter", "aperture", "EV100", "rawCCT", "d_eff", "requestedDamp", "equivalentCCT",
         "ndStops", "preserveAmbientWarmth", "baseOpacity", "lookOpacity", "wbAB", "wbGM", "wbR", "wbG", "wbB", "maxWhiteBalanceGain",
         "focalScale", "lensPosition", "physicalDeviceID", "autofocusSupported", "profileSource", "activeStabilizationMode",
-        "thermalState", "previewDivisor", "gyroMag", "buttonLatencyMs", "screenStartLatencyMs", "recording",
+        "thermalState", "actualThermalState", "previewDivisor", "previewDim", "hudOpacity", "edrCap", "tripodDimmed", "serious1Tap", "recordingAllowed", "idleTimerDisabled", "cameraControlSupported", "hardwareEV", "hardwareSource", "gyroMag", "buttonLatencyMs", "screenStartLatencyMs", "recording",
         "syncPTS", "aeSyncTimeouts", "aePreSyncDrops", "ringDroppedRows", "gitCommit"]
     static func escape(_ value: String) -> String {
         if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {

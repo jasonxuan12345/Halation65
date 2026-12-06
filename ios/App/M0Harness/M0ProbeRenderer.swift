@@ -54,6 +54,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var presentationTraceEnabled = false
     private var presentationTrace: [DisplayPresentationEvent] = []
     private var displayPower = DisplayPowerState()
+    private var effectivePower = EffectivePreviewPowerPolicy()
+    private var powerRamp = PreviewPowerRamp()
+    private var m4PowerEnabled = false
+    func setEffectivePreviewPowerPolicy(_ policy: EffectivePreviewPowerPolicy) {
+        queue.async {
+            self.m4PowerEnabled = true
+            self.effectivePower = policy
+            self.powerRamp.update(policy, at: CACurrentMediaTime())
+        }
+    }
     private var cinema = false
     private var rotationQuadrants: UInt32 = 1
     private var cropMin = SIMD2<Float>(0, 0)
@@ -415,10 +425,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
         await withCheckedContinuation { continuation in
             queue.async {
                 var result = self.displayAudit
-                result.requestedIntervalSeconds = self.previewInterval
-                let values = self.displayPower.values(at: CACurrentMediaTime())
-                result.displayClamp = values.x
-                result.cinemaDimFactor = values.y
+                result.requestedIntervalSeconds = self.m4PowerEnabled ? self.effectivePower.minimumPresentDuration : self.previewInterval
+                let values = self.powerRamp.values(at: CACurrentMediaTime())
+                let legacy = self.displayPower.values(at: CACurrentMediaTime())
+                result.displayClamp = self.m4PowerEnabled ? values.x : legacy.x
+                result.cinemaDimFactor = self.m4PowerEnabled ? values.y : legacy.y
                 result.surfaceMode = self.surfaceMode.rawValue
                 continuation.resume(returning: result)
             }
@@ -701,10 +712,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let currentRecording = recording
         let currentMedia = mediaRecording
         let now = CACurrentMediaTime()
-        let parityCadence = displayPower.limited && captureFPS == 60 && workMode == .recDualOut
-        let divisor = parityCadence ? 2 : 1
+        let parityCadence = !m4PowerEnabled && displayPower.limited && captureFPS == 60 && workMode == .recDualOut
+        let divisor = m4PowerEnabled ? effectivePower.divisor : (parityCadence ? 2 : 1)
         if divisor != lastTelemetryDivisor { lastTelemetryDivisor = divisor; m4Telemetry?.update(["previewDivisor": String(divisor)]) }
-        let previewDue = parityCadence
+        let previewDue = m4PowerEnabled ? (seq % UInt32(max(1, divisor)) == 0) : parityCadence
             ? !displayPower.skipsRecordingPreview(sequence: seq, captureFPS: captureFPS)
             : now - lastPreviewRequest >= previewInterval
         var currentWorkMode: PipelineWorkMode = workMode == .recDualOut && !previewDue
@@ -784,8 +795,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
             focalLengthNormScale: opticalSync?.snapshot.focalScale ?? 1)
 
         let displayValues = displayPower.values(at: now)
-        uniforms.maxEdrHeadroom = displayValues.x
-        uniforms.cinemaDimFactor = displayValues.y
+        let resolvedValues = powerRamp.values(at: now)
+        uniforms.maxEdrHeadroom = m4PowerEnabled ? resolvedValues.x : displayValues.x
+        uniforms.cinemaDimFactor = m4PowerEnabled ? resolvedValues.y : displayValues.y
         let pendingScreenshot = drawable == nil ? nil : screenshot
         if drawable != nil { screenshot = nil }
         var captureTexture: MTLTexture?
@@ -813,7 +825,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         // --- Pass 1: Spatial 3-band optical pipeline + LUT + IDLE / REC DualOut / NoPreviewWrite ---
         do {
             try pass1.encode(command: command, tier: tier, mode: currentWorkMode, topLeft: topLeft,
-                serious: opticalParams.seriousThermal1Tap,
+                serious: m4PowerEnabled ? effectivePower.serious1Tap : opticalParams.seriousThermal1Tap,
                 recordingTransfer: currentMedia != nil ? currentWorkMode != .idle1080p : currentRecording != nil && tier != .b,
                 uniforms: &uniforms, textures: [mapped.luma, mapped.chroma, lease.texture,
                     pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, pyramid.texPreview1080p,
@@ -898,8 +910,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     }
                 }
             }
-            if displayPower.limited {
-                command.present(drawable, afterMinimumDuration: DisplayPowerState.minimumDuration)
+            if m4PowerEnabled ? effectivePower.divisor > 1 : displayPower.limited {
+                command.present(drawable, afterMinimumDuration: m4PowerEnabled ? effectivePower.minimumPresentDuration : DisplayPowerState.minimumDuration)
                 displayAudit.minimumDurationPresents += 1
             } else { command.present(drawable) }
         }
