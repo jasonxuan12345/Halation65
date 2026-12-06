@@ -31,7 +31,7 @@ struct CameraViewfinder: View {
                     if let focus = model.focusPoint {
                         RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.accent, lineWidth: 1)
                             .frame(width: 44, height: 44)
-                            .position(x: focus.x * width, y: focus.y * height)
+                            .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
                             .allowsHitTesting(false)
                     }
                     VStack {
@@ -65,7 +65,7 @@ struct CameraViewfinder: View {
                 .contentShape(Rectangle())
                 .gesture(SpatialTapGesture().onEnded { tap in
                     guard !compareHeld, model.panel != .adjustments else { return }
-                    model.focus(at: FocusPoint(x: tap.location.x / max(1, width), y: tap.location.y / max(1, height)))
+                    model.focus(at: FocusPoint(x: Double(tap.location.x / max(1, width)), y: Double(tap.location.y / max(1, height))))
                 })
                 .simultaneousGesture(LongPressGesture(minimumDuration: 0.2)
                     .updating($compareHeld) { value, state, _ in
@@ -138,8 +138,8 @@ struct CameraViewfinder: View {
             } : model.telemetry.histogram
             for (index, value) in bins.enumerated() {
                 let stride = size.width / CGFloat(max(1, bins.count))
-                context.fill(Path(CGRect(x: CGFloat(index) * stride, y: size.height * (1 - value),
-                                         width: max(0.5, stride - 0.5), height: size.height * value)),
+                context.fill(Path(CGRect(x: CGFloat(index) * stride, y: size.height * CGFloat(1 - value),
+                                         width: max(0.5, stride - 0.5), height: size.height * CGFloat(value))),
                              with: .color(CameraUITheme.text.opacity(0.65)))
             }
         }.frame(width: 76, height: 32).padding(6).background(CameraUITheme.surface.opacity(0.8))

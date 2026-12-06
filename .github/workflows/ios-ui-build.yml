@@ -69,6 +69,13 @@ jobs:
             -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/h65-ui-simulator" \
             -resultBundlePath "$RUNNER_TEMP/h65-ui-tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/h65-ui-tests.log"
+      - name: Export UI screenshots
+        if: always() && steps.simulator.outcome == 'success'
+        run: |
+          if [ -d "$RUNNER_TEMP/h65-ui-tests.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/h65-ui-tests.xcresult" \
+              --output-path "$RUNNER_TEMP/h65-ui-screenshots"
+          fi
       - name: Package unsigned UI app
         run: |
           set -euo pipefail
@@ -84,4 +91,5 @@ jobs:
           path: |
             ${{ runner.temp }}/h65-ui-*.log
             ${{ runner.temp }}/h65-ui-tests.xcresult
+            ${{ runner.temp }}/h65-ui-screenshots
             ${{ runner.temp }}/Halation65UI-unsigned.ipa

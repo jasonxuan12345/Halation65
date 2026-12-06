@@ -14,7 +14,7 @@ struct CameraSettingsView: View {
                 Color.clear.frame(width: 44, height: 44)
             }.padding(.horizontal, 8)
             Form {
-                Section("视频格式") {
+                Section {
                     Picker("分辨率", selection: model.preferenceBinding(\.resolution)) {
                         Text("4K").tag("4K"); Text("1080p").tag("1080p")
                     }
@@ -27,10 +27,10 @@ struct CameraSettingsView: View {
                     Picker("采集色彩", selection: model.preferenceBinding(\.captureColor)) {
                         ForEach(CaptureColor.allCases) { Text($0.rawValue).tag($0) }
                     }
-                } footer: {
+                } header: { Text("视频格式") } footer: {
                     if model.isDemo { Text("当前为界面演示，视频选项不代表设备实际支持的录制能力。") }
                 }
-                Section("监看辅助") {
+                Section {
                     Picker("取景画幅", selection: model.preferenceBinding(\.aspect)) {
                         ForEach(ViewfinderAspect.allCases) { Text($0.rawValue).tag($0) }
                     }
@@ -38,7 +38,7 @@ struct CameraSettingsView: View {
                     Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
                     Toggle("斑马纹", isOn: model.preferenceBinding(\.zebra))
                     Toggle("峰值对焦", isOn: model.preferenceBinding(\.focusPeaking))
-                } footer: { Text("XPAN 仅改变取景遮罩，不改变成片裁切。") }
+                } header: { Text("监看辅助") } footer: { Text("XPAN 仅改变取景遮罩，不改变成片裁切。") }
                 Section("触感与音频") {
                     Toggle("刻度触觉反馈", isOn: model.preferenceBinding(\.haptics))
                     Picker("麦克风输入", selection: model.preferenceBinding(\.microphone)) {
@@ -52,12 +52,12 @@ struct CameraSettingsView: View {
                     Toggle("三脚架节能监看", isOn: model.preferenceBinding(\.tripodDimming))
                 }
                 if model.isDemo {
-                    Section("状态预览") {
+                    Section {
                         Picker("设备温度", selection: Binding(get: { model.thermal }, set: { model.receive(.thermal($0)) })) {
                             ForEach(MonitorThermalState.allCases) { Text($0.rawValue).tag($0) }
                         }
                         Toggle("系统控制浮层", isOn: Binding(get: { model.isSystemOverlayActive }, set: { model.receive(.systemOverlay($0)) }))
-                    } footer: { Text("这些选项用于预览温度提示和控件避让，实际拍摄时由设备状态驱动。") }
+                    } header: { Text("状态预览") } footer: { Text("这些选项用于预览温度提示和控件避让，实际拍摄时由设备状态驱动。") }
                 }
                 Section {
                     Button("恢复默认拍摄设置") { resetting = true }

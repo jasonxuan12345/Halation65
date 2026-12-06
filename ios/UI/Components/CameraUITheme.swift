@@ -132,7 +132,7 @@ struct DetentDial: View {
                         }
                     }
                     Rectangle().fill(CameraUITheme.accent).frame(width: 2, height: 32)
-                        .offset(x: 11 + max(0, geometry.size.width - 24) * fraction)
+                        .offset(x: 11 + max(0, geometry.size.width - 24) * CGFloat(fraction))
                 }
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
@@ -188,14 +188,16 @@ struct WhiteBalancePad: View {
                 }.font(CameraUITheme.mono(10)).padding(8)
                 Circle().stroke(CameraUITheme.accent, lineWidth: 1.5).frame(width: 20, height: 20)
                     .overlay { Circle().fill(CameraUITheme.accent).frame(width: 3, height: 3) }
-                    .position(x: 14 + (geometry.size.width - 28) * (temperature - 2000) / 8000,
-                              y: 14 + (geometry.size.height - 28) * (100 - tint) / 200)
+                    .position(x: 14 + (geometry.size.width - 28) * CGFloat((temperature - 2000) / 8000),
+                              y: 14 + (geometry.size.height - 28) * CGFloat((100 - tint) / 200))
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
                 guard isEnabled else { return }
-                temperature = (2000 + min(1, max(0, (drag.location.x - 14) / max(1, geometry.size.width - 28))) * 8000).rounded(to: 50)
-                tint = (100 - min(1, max(0, (drag.location.y - 14) / max(1, geometry.size.height - 28))) * 200).rounded()
+                let x = Double((drag.location.x - 14) / max(1, geometry.size.width - 28))
+                let y = Double((drag.location.y - 14) / max(1, geometry.size.height - 28))
+                temperature = (2000 + min(1, max(0, x)) * 8000).rounded(to: 50)
+                tint = (100 - min(1, max(0, y)) * 200).rounded()
             })
         }.frame(height: 124).opacity(isEnabled ? 1 : 0.45)
         .accessibilityHidden(true) // The two adjustable dials expose the same values to VoiceOver.
