@@ -24,10 +24,11 @@ final class PendingRecordingRecovery: @unchecked Sendable {
     struct Event: Codable { let file: String; let result: String }
     let registry: PendingRecordingRegistry
     private let importer: RecordingPhotoImporter
+    private let diagnosticExportDirectory: URL?
     private let queue = DispatchQueue(label: "com.halation65.photos.import", qos: .utility)
     private let lock = NSLock()
     private var events: [Event] = []
-    init(directory: URL? = nil, importer: RecordingPhotoImporter = SystemRecordingPhotoImporter()) throws {
+    init(directory: URL? = nil, exportDirectory: URL? = nil, importer: RecordingPhotoImporter = SystemRecordingPhotoImporter()) throws {
         let root: URL
         if let directory { root = directory }
         else {
@@ -35,6 +36,7 @@ final class PendingRecordingRecovery: @unchecked Sendable {
                 appropriateFor: nil, create: true).appendingPathComponent("PendingRecordings", isDirectory: true)
         }
         registry = try PendingRecordingRegistry(directory: root); self.importer = importer
+        diagnosticExportDirectory = exportDirectory
         #if os(iOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: root.path)
         #endif
@@ -52,6 +54,7 @@ final class PendingRecordingRecovery: @unchecked Sendable {
 
     func importClosed(_ url: URL, exportDirectory: URL? = nil, completion: @escaping () -> Void) {
         queue.async {
+            let exportDirectory = exportDirectory ?? self.diagnosticExportDirectory
             if let exportDirectory, FileManager.default.fileExists(atPath: url.path) {
                 // APFS clone has its own inode. Photos shouldMoveFile rejects
                 // hard links; never create one to export a pending recording.

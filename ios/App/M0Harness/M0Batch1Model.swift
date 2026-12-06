@@ -120,7 +120,9 @@ final class M0Batch1Model: ObservableObject {
         guard !initialized else { return }
         initialized = true
         do {
-            let recovery = try PendingRecordingRecovery(); m3RecordingRecovery = recovery
+            // Preserve a diagnostic clone even when cold-start recovery moves
+            // the original into Photos before the user opens the export UI.
+            let recovery = try PendingRecordingRecovery(exportDirectory: M0ReportStore.directory()); m3RecordingRecovery = recovery
             Task { _ = await recovery.scan() }
         } catch { NSLog("M3 pending recovery unavailable: %@", String(describing: error)) }
         busy = true
