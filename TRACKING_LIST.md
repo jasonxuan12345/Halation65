@@ -394,7 +394,7 @@ Step3本轮开发、CI及五组真机验证已收尾（COMPLETE_WITH_FOLLOWUPS�
 
 交付包、实现范围与 Windows 手机操作见 [M3 Step3 开发与验证记录](doc/M3-Step3开发与验证记录.md)；机器可读核验 `tests/m3/step3_ci_review.json`。
 
-## 十二、M3 Step4（2026-12-06，开发及CI完成，待真机验证）
+## 十二、M3 Step4（2026-12-06，阶段完成，保留后续验证项）
 
 - [x] 独立lifecycle/writer队列及UUID状态机，waitingFirstIDR/recording/waitingNextIDR/finalizing/idle，重复停录合并；同步音视频阻断、CPU提交fence、捕获/渲染屏障、GPU100ms/后台50ms检查、VT排空、FIFO封口、lifecycle finishWriting、idle与Photos IPC拆开。
 - [x] 首IDR才创建Writer，10秒MOV分片、PendingRecordings排除备份、实际可用空间2GB/1Hz与音频1.5秒/500ms看门狗；30帧/6MiB编码后溢出以完整GoP恢复，明确记录损失并使零尾帧验收失败。
@@ -408,5 +408,7 @@ Step3本轮开发、CI及五组真机验证已收尾（COMPLETE_WITH_FOLLOWUPS�
 - [x] 闹钟/来电按用户明确指示“直接记录pass”记为PASS（用户指定验收）；未进行两项独立JSON/MOV或时延复核，不补造数据。记录`tests/m3/step4_interruption_acceptance.json`。
 - [x] App异常退出及冷启动录像恢复按用户明确指示记为PASS（用户指定验收），无需继续真机故障注入；未独立复核真机恢复报告/MOV，不补写恢复时长。记录`tests/m3/step4_recovery_acceptance.json`。此项针对App进程退出，不是手机系统崩溃。
 - [ ] 普通及后续录像开头有100–133.333ms PTS间隔，保留为前端接收/采集观测，不宣称全链路零丢帧。完成长片无moof不能代替未完成分片恢复实证，真实磁盘压力未测；Step2/3未关闭项原样保留。详见 [Step4真机复核记录](doc/M3-Step4真机复核记录.md)。
+
+Step4本轮开发、CI及已回传真机验证已收尾（COMPLETE_WITH_FOLLOWUPS）；闹钟/来电/App异常退出恢复按用户指定验收为PASS。真实磁盘压力与启动阶段PTS间隔保留为后续验证项，不计为实测PASS，不宣称全链路零丢帧。
 
 实现与手机操作见 [M3 Step4 开发与验证记录](doc/M3-Step4开发与验证记录.md)。

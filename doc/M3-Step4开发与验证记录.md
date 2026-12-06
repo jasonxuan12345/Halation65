@@ -1,6 +1,6 @@
 # M3 Step4 开发与验证记录
 
-日期：2026-12-06。依据 M3 指导书 Step4，实现录制状态机、七步收尾、10秒分片、空间/音频看门狗和冷启动恢复。开发及CI完成，代码`79af8ba352cce9f5edb5928d548dd9c2f1fa54e9`的 [Actions #80](https://github.com/jasonxuan12345/Halation65/actions/runs/47632401123) 三Job全绿。真机极速启停/普通录制、音频停流/模拟低空间及切后台三轮已通过全量解码和400ms内安全收尾检查，相册及返回预览反馈正常；来电/闹钟按用户指示记为PASS，未做独立数据复核，详见 [本地真机复核](M3-Step4真机复核记录.md)。App异常退出及冷启动录像恢复也按用户指示记为PASS（用户指定验收），无需继续真机故障注入，未取得独立真机恢复实测；Step2/3未关闭门禁保持原状态。
+日期：2026-12-06。当前状态：阶段完成，保留后续验证项（COMPLETE_WITH_FOLLOWUPS）。本轮开发、CI及已回传真机验证收尾。依据 M3 指导书 Step4，实现录制状态机、七步收尾、10秒分片、空间/音频看门狗和冷启动恢复。开发及CI完成，代码`79af8ba352cce9f5edb5928d548dd9c2f1fa54e9`的 [Actions #80](https://github.com/jasonxuan12345/Halation65/actions/runs/47632401123) 三Job全绿。真机极速启停/普通录制、音频停流/模拟低空间及切后台三轮已通过全量解码和400ms内安全收尾检查，相册及返回预览反馈正常；来电/闹钟按用户指示记为PASS，未做独立数据复核，详见 [本地真机复核](M3-Step4真机复核记录.md)。App异常退出及冷启动录像恢复也按用户指示记为PASS（用户指定验收），无需继续真机故障注入，未取得独立真机恢复实测；Step2/3未关闭门禁保持原状态。
 
 安装包：[Halation65M0-unsigned.ipa](../.tmp/m3-step4-delivery/validated/Halation65M0-unsigned.ipa)，1,266,906字节，SHA256 `8d35e9fbd675201be781176e0738b01b976d0076305caee45f05d3304a3947a4`。已核对包内提交、iOS17.0、arm64、O3/ThinLTO、相册Add权限说明、无签名及ZIP完整性。云端备份：[IPA artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47632401123/artifacts/15979904057)。核验清单与日志哈希：`tests/m3/step4_ci_review.json`。
 
