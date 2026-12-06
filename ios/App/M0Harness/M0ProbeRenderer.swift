@@ -71,6 +71,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var profileFrame: MappedCameraFrame?
     private var liveProfileCase: M2LiveGPUCase?
     private var liveProfileTargets: [MTLTexture] = []
+    private var profilePrivateMaster: [(MTLTexture, MTLTexture)] = []
+    private var pass1Replay: M2Pass1Replay?
     private var activeWindow: ActiveWindow?
     private var nextWindowId: UInt64 = 1
     private var frameSequenceId: UInt32 = 0
@@ -719,7 +721,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let drawableWaitMS = drawableRequest.map { (CACurrentMediaTime() - $0) * 1000 }
 
         var mockOut: MappedCameraFrame?
-        if currentWorkMode != .idle1080p {
+        let usesPrivateMaster = profileCase?.privateMaster == true && currentRecording == nil
+        if currentWorkMode != .idle1080p && !usesPrivateMaster {
             let pool = (tier == .b) ? mockPool8Bit : mockPool10Bit
             do {
                 if let currentRecording { mockOut = try currentRecording.acquireFrame(mapper) }
@@ -788,7 +791,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let frameCounters = profileCase?.sampleCounters == false ? nil : counterBuffer
         let hasCounters = frameCounters != nil
         let recordingTransfer = tier != .b && (profileCase?.recordingTransfer ?? (currentRecording != nil))
-        let thermalOneTap = opticalParams.seriousThermal1Tap
+        let thermalOneTap = profileCase?.oneTap ?? opticalParams.seriousThermal1Tap
+        let inputSurfaceID = collectLiveProfile ? mapped.ioSurfaceID : nil
+        let outputSurfaceID = collectLiveProfile ? mockOut?.ioSurfaceID : nil
+        let master = usesPrivateMaster ? profilePrivateMaster[bufferIndex] : nil
 
         // Pass 0 executes on EVERY encoded frame; only histogram work is 1/4.
         do {
@@ -806,7 +812,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 serious: thermalOneTap, recordingTransfer: recordingTransfer,
                 uniforms: &uniforms, textures: [mapped.luma, mapped.chroma, lease.texture,
                     pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, pyramid.texPreview1080p,
-                    mockOut?.luma, mockOut?.chroma], counters: frameCounters, counterBase: counterBase + 2)
+                    master?.0 ?? mockOut?.luma, master?.1 ?? mockOut?.chroma],
+                counters: frameCounters, counterBase: counterBase + 2, variant: profileCase?.variant ?? .foundation)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
             return
@@ -1017,7 +1024,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                             histogram: enableHist, encodedPreview: encodedPreview, drewToScreen: hadDrawable,
                             masterOnly: masterOnly, recordingTransfer: recordingTransfer,
                             thermalOneTap: thermalOneTap, histogramSlot: histSlot, lutGeneration: lease.generation,
-                            displayHeadroom: displayValues.x, displayDimFactor: displayValues.y))
+                            displayHeadroom: displayValues.x, displayDimFactor: displayValues.y,
+                            inputSurfaceID: inputSurfaceID, outputSurfaceID: outputSurfaceID))
                     }
                     self.frameFlow.wakeGate.completed(wakeToken, success: completed.status == .completed)
                     if completed.status == .completed {
@@ -1136,6 +1144,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
     func setLiveProfileCase(_ config: M2LiveGPUCase?) async throws {
         try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, Error>) in
             queue.async {
+                do {
+                    if config?.privateMaster == true && self.profilePrivateMaster.isEmpty {
+                        self.profilePrivateMaster = try (0..<3).map { _ in
+                            try M2Pass1Replay.makePrivateMaster(self.device)
+                        }
+                    }
+                } catch {
+                    reply.resume(throwing: error)
+                    return
+                }
                 if config?.output == .offscreen && self.liveProfileTargets.isEmpty {
                     let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgr10a2Unorm,
                         width: 1080, height: 1920, mipmapped: false)
@@ -1150,7 +1168,71 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     self.liveProfileTargets = targets
                 }
                 self.liveProfileCase = config
-                if config == nil { self.liveProfileTargets.removeAll() }
+                if config == nil {
+                    self.liveProfileTargets.removeAll()
+                    self.profilePrivateMaster.removeAll()
+                }
+                reply.resume()
+            }
+        }
+    }
+
+    func preparePass1Replay() async throws {
+        try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, Error>) in
+            queue.async {
+                guard self.sleeping, self.activeInFlight == 0, self.tier == .s,
+                      let source = self.profileFrame else {
+                    reply.resume(throwing: M2Pass1Replay.failure("缺少已排空的 S 档相机帧"))
+                    return
+                }
+                self.profileFrame = nil
+                do {
+                    self.pass1Replay = try M2Pass1Replay(device: self.device, queue: self.commandQueue,
+                        mapper: self.mapper, source: source,
+                        ring: self.ring, pyramid: self.pyramid, pass0: self.pass0, pass1: self.pass1, pass2: self.pass2)
+                    reply.resume()
+                } catch {
+                    reply.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func runReplaySample(_ config: M2ReplayCase, number: Int) async throws -> M2ReplaySample {
+        try await withCheckedThrowingContinuation { reply in
+            queue.async {
+                do {
+                    guard self.sleeping, let replay = self.pass1Replay else {
+                        throw M2Pass1Replay.failure("4K 重放未准备")
+                    }
+                    reply.resume(returning: try replay.measure(config, number: number))
+                } catch {
+                    reply.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func checkPass1Output(_ config: M2LiveGPUCase) async throws -> M2Pass1OutputCheck {
+        try await withCheckedThrowingContinuation { reply in
+            queue.async {
+                do {
+                    guard self.sleeping, let replay = self.pass1Replay else {
+                        throw M2Pass1Replay.failure("输出比对未准备")
+                    }
+                    reply.resume(returning: try replay.checkOutput(config))
+                } catch {
+                    reply.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func releasePass1Replay() async {
+        await withCheckedContinuation { (reply: CheckedContinuation<Void, Never>) in
+            queue.async {
+                self.pass1Replay = nil
+                self.mapper.flushCache()
                 reply.resume()
             }
         }

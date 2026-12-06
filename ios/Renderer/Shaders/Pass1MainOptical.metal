@@ -7,6 +7,12 @@ constant bool kChromaSampleTopLeft [[function_constant(kFC_ChromaSampleTopLeft)]
 constant bool kRecordingBT1886 [[function_constant(kFC_RecordingBT1886)]];
 constant bool kSeriousThermal1Tap [[function_constant(kFC_SeriousThermal1Tap)]];
 
+// Optional specialization for the on-device differential benchmark only.
+constant uint kProfileVariant [[function_constant(9)]];
+static inline uint profileVariant() {
+    return is_function_constant_defined(kProfileVariant) ? kProfileVariant : 0u;
+}
+
 static inline half decodeLumaFull(float raw) {
     if (kBaseplateMode == 1u) {
         return saturate(half(raw * (255.0f / 219.0f) - (16.0f / 219.0f)));
@@ -98,6 +104,32 @@ static inline half applyInverseLTM(half yFull, half3 pyrB, constant FrameUniform
     return saturate(yFull + (correctedSignal - originalSignal));
 }
 
+// Same S-tier transfer and half-precision boundaries, evaluated as scalars.
+static inline half profileAppleLogEncode(half linear) {
+    float l = max(float(linear), 0.0f);
+    float code = l < 0.01f
+        ? 47.28711236f * (l + 0.05641088f) * (l + 0.05641088f)
+        : 0.08550479f * fast::log2(max(l + 0.00964052f, 1e-6f)) + 0.69336945f;
+    return saturate(half(code));
+}
+
+static inline half profileScalarInverseLTM(half yFull, half3 pyrB, constant FrameUniforms& u) {
+    float c = clamp(float(yFull), 0.0f, 1.0f);
+    float decoded = c < 0.2085553f
+        ? -0.05641088f + sqrt(max(c, 0.0f) * (1.0f / 47.28711236f))
+        : fast::exp2((c - 0.69336945f) * (1.0f / 0.08550479f)) - 0.00964052f;
+    half lin = clamp(half(clamp(decoded, 0.0f, 64.0f)), 0.0h, 16.0h);
+    half yPerc = sqrt(lin * 0.0625h);
+    half gate = smoothstep(half(u.noiseFloorY), half(u.noiseFloorY) + 0.08h, pyrB.r);
+    half detail = yPerc - pyrB.r;
+    half edge = abs(detail) / max(pyrB.g * 0.25h + 0.025h, 0.025h);
+    half edge2 = edge * edge;
+    half flatTop = 1.0h / (1.0h + edge2 * edge2);
+    half corrected = max(0.0h, yPerc - detail * half(clamp(u.invLtmStrength, 0.0f, 1.0f) * 0.25f) * gate * flatTop);
+    half original = profileAppleLogEncode(yPerc * yPerc * 16.0h);
+    return saturate(yFull + (profileAppleLogEncode(corrected * corrected * 16.0h) - original));
+}
+
 static inline void writeRecordingPixel(
     half3 rgbMaster, half3 rgbPreview, uint2 gid, bool writesPreview, bool encodeBT1886,
     texture2d<float, access::write> texOutY, texture2d<float, access::write> texOutUV,
@@ -107,9 +139,14 @@ static inline void writeRecordingPixel(
     // common SDR BT.1886 reference (gamma 2.4), tagged 1-1-1; preview stays sRGB.
     if (encodeBT1886) {
         float3 signal = saturate(float3(rgbMaster));
-        float3 linear = select(pow((signal + 0.055f) / 1.055f, float3(2.4f)),
-                               signal / 12.92f, signal <= 0.04045f);
-        rgbMaster = half3(pow(linear, float3(1.0f / 2.4f)));
+        if (profileVariant() == 5u) {
+            rgbMaster = half3(select((signal + 0.055f) / 1.055f,
+                pow(signal / 12.92f, float3(1.0f / 2.4f)), signal <= 0.04045f));
+        } else {
+            float3 linear = select(pow((signal + 0.055f) / 1.055f, float3(2.4f)),
+                                   signal / 12.92f, signal <= 0.04045f);
+            rgbMaster = half3(pow(linear, float3(1.0f / 2.4f)));
+        }
     }
     half yNorm = rgbMaster.r * 0.2126h + rgbMaster.g * 0.7152h + rgbMaster.b * 0.0722h;
     half2 uvAvg = half2(
@@ -159,6 +196,7 @@ kernel void pass1MainOptical(
     texture2d<half, access::write>   texPreview1080 [[texture(6)]],
     texture2d<float, access::write>  texOutY        [[texture(7)]],
     texture2d<float, access::write>  texOutUV       [[texture(8)]],
+    texture3d<half, access::sample> profileLut [[texture(9)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]],
     uint2                            grid           [[thread_position_in_grid]],
     uint2                            group          [[threadgroup_position_in_grid]],
@@ -167,8 +205,9 @@ kernel void pass1MainOptical(
 {
     // Give each actual hardware quad its own logical 2x2 pixels. Never assume
     // thread_position_in_grid neighbours share a quad (the M0 test disproved it).
-    uint2 gid = kPipelineWorkMode == 0u ? grid : group * 16u +
-        uint2((quad % 8u) * 2u + (lane & 1u), (quad / 8u) * 2u + (lane >> 1u));
+    uint width = profileVariant() == 2u ? 32u : (profileVariant() == 3u ? 64u : 16u);
+    uint2 gid = kPipelineWorkMode == 0u ? grid : group * uint2(width, 256u / width) +
+        uint2((quad % (width / 2u)) * 2u + (lane & 1u), (quad / (width / 2u)) * 2u + (lane >> 1u));
     if (kPipelineWorkMode == 0u && (gid.x >= 1920u || gid.y >= 1080u)) return;
     constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
     constexpr sampler noiseRepeat(coord::normalized, address::repeat, filter::nearest);
@@ -189,7 +228,7 @@ kernel void pass1MainOptical(
         uvNorm = uvY;
     }
 
-    half yFull = decodeLumaFull(texCamY.sample(linearClamp, uvY).r);
+    half yFull = decodeLumaFull(profileVariant() == 6u ? texCamY.read(gid).r : texCamY.sample(linearClamp, uvY).r);
 
     // 1. High-Frequency Radial 4-Tap Rotated-Grid Desharp
     if (!kSeriousThermal1Tap && uniforms.desharpStrength > 0.0f) {
@@ -209,7 +248,10 @@ kernel void pass1MainOptical(
     // 2. Mid-Frequency Perceptual 2nd-Order Butterworth Flat-Top Inverse LTM
     half3 pyrB = texPyr0B.sample(linearClamp, uvNorm).rgb;
     half halC  = texPyr0C.sample(linearClamp, uvNorm).r;
-    if (uniforms.invLtmStrength > 0.0f) yFull = applyInverseLTM(yFull, pyrB, uniforms);
+    if (uniforms.invLtmStrength > 0.0f) {
+        yFull = profileVariant() == 7u && kBaseplateMode == 2u
+            ? profileScalarInverseLTM(yFull, pyrB, uniforms) : applyInverseLTM(yFull, pyrB, uniforms);
+    }
 
     // 3. YCbCr -> Camera RGB
     half2 chroma = decodeChromaCentered(texCamUV.sample(linearClamp, uvC).rg);
@@ -248,7 +290,8 @@ kernel void pass1MainOptical(
     }
 
     // 5. Branchless 33^3 Tetrahedral 3D LUT Lookup
-    half3 rgbClean = sampleTetrahedral33(texLut, rgbCam);
+    half3 rgbClean = profileVariant() == 4u ? profileLut.sample(linearClamp, (float3(rgbCam) * 32.0f + 0.5f) / 33.0f).rgb
+                                         : sampleTetrahedral33(texLut, rgbCam);
 
     // 6. Gate-Anchored Blue-Noise Grain (or +/-0.5 LSB TPDF dither when grainSigma <= 0)
     float2 uvGate = (uvNorm - uniforms.cropGateMinUV) / max(uniforms.cropGateMaxUV - uniforms.cropGateMinUV, float2(1e-6f));
@@ -368,4 +411,39 @@ kernel void m2Step4ReadPreview(texture2d<half, access::read> preview [[texture(0
     if (i >= 256u) return;
     uint2 p = uint2((i & 15u) * 127u, (i >> 4u) * 71u);
     samples[i] = float4(preview.read(min(p, uint2(1919u, 1079u))));
+}
+
+// A relative arithmetic-throughput probe. The data-dependent result is consumed by the host.
+kernel void m2ProfileALU(device float *result [[buffer(0)]], constant uint &seed [[buffer(1)]],
+                         uint tid [[thread_position_in_grid]]) {
+    float4 x = float4(float(tid + seed) * 0.00001f) + float4(0.1f, 0.2f, 0.3f, 0.4f);
+    for (uint i = 0; i < 192; ++i) x = fma(x.yzwx, float4(0.99991f, 0.99987f, 0.9998f, 0.9997f), x * 0.00013f);
+    result[tid] = dot(x, float4(0.25f));
+}
+
+kernel void m2ProfileCompare(
+    texture2d<float, access::read> baseY [[texture(0)]],
+    texture2d<float, access::read> baseUV [[texture(1)]],
+    texture2d<float, access::read> basePreview [[texture(2)]],
+    texture2d<float, access::read> trialY [[texture(3)]],
+    texture2d<float, access::read> trialUV [[texture(4)]],
+    texture2d<float, access::read> trialPreview [[texture(5)]],
+    device uint4 *out [[buffer(0)]],
+    uint id [[thread_position_in_grid]])
+{
+    uint2 p = uint2((id * 997u) % 3840u, (id * 997u / 3840u + id * 53u) % 2160u);
+    // Include all four corners explicitly.
+    if (id < 4u) p = uint2((id & 1u) * 3839u, (id >> 1u) * 2159u);
+    uint2 q = p >> 1;
+    int y0 = int(round(baseY.read(p).r * 65535.0f));
+    int y1 = int(round(trialY.read(p).r * 65535.0f));
+    int2 c0 = int2(round(baseUV.read(q).rg * 65535.0f));
+    int2 c1 = int2(round(trialUV.read(q).rg * 65535.0f));
+    int3 r0 = int3(round(basePreview.read(q).rgb * 1023.0f));
+    int3 r1 = int3(round(trialPreview.read(q).rgb * 1023.0f));
+    uint3 d = uint3(abs(r0 - r1));
+    bool packed = (y1 & 63) == 0 && all((c1 & 63) == int2(0)) &&
+        y1 >= 64 * 64 && y1 <= 940 * 64 && all(c1 >= int2(64 * 64)) && all(c1 <= int2(960 * 64));
+    out[id] = uint4(abs(y0 - y1), max(abs(c0.x - c1.x), abs(c0.y - c1.y)),
+                   max(d.x, max(d.y, d.z)), packed ? 0u : 1u);
 }

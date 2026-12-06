@@ -40,7 +40,7 @@ private struct M0Batch2View: View {
                 }
 
                 Text(model.status).font(.footnote).textSelection(.enabled)
-                Button("M2：一键 GPU 完整对照") { Task { await model.runM2LiveGPUProfile() } }
+                Button("M2：一键 Pass 1 性能定位") { Task { await model.runM2LiveGPUProfile() } }
                     .buttonStyle(.borderedProminent)
                     .disabled(!model.ready || model.isRunningAction || model.liveGPUProfileRunning)
                 Button("M2：一键测 GPU 耗时") { Task { await model.runM2GPUProfile() } }
