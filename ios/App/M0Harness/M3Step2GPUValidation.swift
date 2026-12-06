@@ -29,7 +29,7 @@ enum M3Step2GPUValidation {
             for left in [false,true] {
                 let result: Case = try autoreleasepool {
                     guard let buffer = try pool.acquire() else { throw MediaEncoderError.invalidFrame }
-                    let mapped = try mapper.mapRecordingPixelBuffer(buffer,leftChroma:left)
+                    let mapped = try mapper.mapRecording(buffer,leftChroma:left)
                     let constants = MTLFunctionConstantValues()
                     var mode: UInt32 = ten ? 2:1
                     constants.setConstantValue(&mode,type:.uint,index:0)
@@ -59,8 +59,9 @@ enum M3Step2GPUValidation {
                     var yErrors=0, uvErrors=0, writeErrors=0
                     for y in 0..<2160 {
                         for x in 0..<3840 {
+                            let band=min(2,x/1280)
                             let expected = left ? (ten ? 64<<6:16) :
-                                (ten ? [64<<6,512<<6,940<<6][min(2,x/1280)] : [16,128,235][min(2,x/1280)])
+                                (ten ? (band==0 ? 64<<6:(band==1 ? 512<<6:940<<6)) : (band==0 ? 16:(band==1 ? 128:235)))
                             let actual = ten ? Int(yBase.advanced(by:y*yStride).assumingMemoryBound(to:UInt16.self)[x]) :
                                 Int(yBase.advanced(by:y*yStride).assumingMemoryBound(to:UInt8.self)[x])
                             if actual != expected { yErrors += 1 }

@@ -79,7 +79,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     func acquire(_ mapper: MetalPipelineBridge) throws -> MappedCameraFrame? {
         guard H65RecordingGateMayEncode(gate) else { count(0); return nil }
         guard let buffer = try pool.acquire() else { count(0); return nil }
-        return try mapper.mapRecordingPixelBuffer(buffer, leftChroma: outputChromaLeft)
+        return try mapper.mapRecording(buffer, leftChroma: outputChromaLeft)
     }
     // Call only once all command encoders have succeeded, immediately before
     // commit. This avoids leaking group entries through render-abort branches.
