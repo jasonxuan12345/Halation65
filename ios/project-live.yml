@@ -1,97 +1,116 @@
 name: Halation65Live
 options:
   deploymentTarget:
-    iOS: "17.0"
+    iOS: '17.0'
 settings:
   base:
-    SWIFT_VERSION: "5.0"
-    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) H65_LIVE_UI"
-    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
-    TARGETED_DEVICE_FAMILY: "1"
+    SWIFT_VERSION: '5.0'
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) H65_LIVE_UI
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: true
+    TARGETED_DEVICE_FAMILY: '1'
 targets:
   Halation65UI:
     type: application
     platform: iOS
     dependencies:
-      - sdk: AppIntents.framework
-      - sdk: IOSurface.framework
+    - sdk: AppIntents.framework
+    - sdk: IOSurface.framework
     sources:
-      - UI
-      - path: App/M5UI
-        excludes: ["*.md"]
-      - App/M5Live
-      - path: App/M0Harness
-        excludes: ["*.md", "Info.plist", "Assets.xcassets"]
-      - Camera
-      - Bridge
-      - Renderer
-      - Media
-      - path: ../core/color
-        excludes: [CMakeLists.txt]
-      - path: ../core/audio
-        excludes: [CMakeLists.txt]
+    - UI
+    - path: App/M5UI
+      excludes:
+      - '*.md'
+    - App/M5Live
+    - path: App/M0Harness
+      excludes:
+      - '*.md'
+      - Info.plist
+      - Assets.xcassets
+    - Camera
+    - Bridge
+    - Renderer
+    - Media
+    - path: ../core/color
+      excludes:
+      - CMakeLists.txt
+    - path: ../core/audio
+      excludes:
+      - CMakeLists.txt
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.halation65.ui
-        GENERATE_INFOPLIST_FILE: YES
+        GENERATE_INFOPLIST_FILE: true
         INFOPLIST_KEY_CFBundleDisplayName: Halation65
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UILaunchScreen_Generation: true
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
+        INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone: true
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+          UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_NSCameraUsageDescription: 用于实时取景、调色和拍摄视频。
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 用于录制视频的原声；拒绝后仍可静音录制。
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 将完成的录像保存到相册；拒绝后录像仍保存在本机并可导出。
         INFOPLIST_KEY_NSMotionUsageDescription: 用于识别静止与机身移动，控制节能监看。
-        INFOPLIST_KEY_UIFileSharingEnabled: YES
-        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
-        INFOPLIST_KEY_GitCommitHash: "$(GIT_COMMIT_HASH)"
+        INFOPLIST_KEY_UIFileSharingEnabled: true
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: true
+        INFOPLIST_KEY_GitCommitHash: $(GIT_COMMIT_HASH)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CLANG_CXX_LANGUAGE_STANDARD: "c++17"
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
         SWIFT_OBJC_BRIDGING_HEADER: Bridge/Halation65-Bridging-Header.h
         HEADER_SEARCH_PATHS:
-          - "$(SRCROOT)/../core/color"
-          - "$(SRCROOT)/../core/audio"
-          - "$(SRCROOT)/Renderer/Shaders"
-        MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "2"
-        SUPPORTS_MACCATALYST: NO
+        - $(SRCROOT)/../core/color
+        - $(SRCROOT)/../core/audio
+        - $(SRCROOT)/Renderer/Shaders
+        MARKETING_VERSION: '1.0'
+        CURRENT_PROJECT_VERSION: '2'
+        SUPPORTS_MACCATALYST: false
+        TARGETED_DEVICE_FAMILY: '1'
       configs:
         Debug:
-          ENABLE_TESTABILITY: YES
+          ENABLE_TESTABILITY: true
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) DEBUG H65_LIVE_UI
         Release:
-          GCC_OPTIMIZATION_LEVEL: "3"
+          GCC_OPTIMIZATION_LEVEL: '3'
           LLVM_LTO: YES_THIN
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) H65_LIVE_UI
   CameraUIModelTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - Tests/CameraUIModelTests
-      - Tests/CameraUILiveTests
+    - Tests/CameraUIModelTests
+    - Tests/CameraUILiveTests
     dependencies:
-      - target: Halation65UI
+    - target: Halation65UI
     settings:
       base:
-        GENERATE_INFOPLIST_FILE: YES
+        GENERATE_INFOPLIST_FILE: true
         PRODUCT_BUNDLE_IDENTIFIER: com.halation65.ui.modeltests
+        SWIFT_OBJC_BRIDGING_HEADER: Bridge/Halation65-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+        - $(SRCROOT)/../core/color
+        - $(SRCROOT)/../core/audio
+        - $(SRCROOT)/Renderer/Shaders
   CameraUIFlowTests:
     type: bundle.ui-testing
     platform: iOS
     sources:
-      - Tests/CameraUIFlowTests
+    - Tests/CameraUIFlowTests
     dependencies:
-      - target: Halation65UI
+    - target: Halation65UI
     settings:
       base:
-        GENERATE_INFOPLIST_FILE: YES
+        GENERATE_INFOPLIST_FILE: true
         PRODUCT_BUNDLE_IDENTIFIER: com.halation65.ui.flowtests
 schemes:
   Halation65Live:
     build:
       targets:
         Halation65UI: all
-        CameraUIModelTests: [test]
-        CameraUIFlowTests: [test]
+        CameraUIModelTests:
+        - test
+        CameraUIFlowTests:
+        - test
     test:
       config: Debug
-      targets: [CameraUIModelTests, CameraUIFlowTests]
+      targets:
+      - CameraUIModelTests
+      - CameraUIFlowTests
