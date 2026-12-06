@@ -12,7 +12,16 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     private(set) var lastSpeedStatus: OSStatus = noErr
     private(set) var lastBitRateStatus: OSStatus = noErr
     private(set) var hardwareVerified: Bool?
-    private var session: VTCompressionSession?
+    private var session: VideoCompressionSessionDriver?
+    private let sessionFactory: () -> VideoCompressionSessionDriver
+    private struct Frame {
+        let buffer: CVPixelBuffer
+        let pts: CMTime
+        let duration: CMTime
+    }
+    private let submissions = EncoderSubmissionLedger<Frame>()
+    private(set) var recoveryDiagnostics: [String] = []
+    var pendingFrameCount: Int { submissions.count }
     private var needsRebuild = false
     private var forceNextKeyFrame = true
     private var targetBitRateScale = 1.0
@@ -20,27 +29,36 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     private let chromaLocation: VideoChromaLocation
 
     init(queue: DispatchQueue = DispatchQueue(label: "com.halation65.encodeDispatchQueue"),
-         chromaLocation: VideoChromaLocation = .center) {
+         chromaLocation: VideoChromaLocation = .center,
+         sessionFactory: @escaping () -> VideoCompressionSessionDriver = { VTCompressionSessionDriver() }) {
         encodeDispatchQueue = queue
         self.chromaLocation = chromaLocation
+        self.sessionFactory = sessionFactory
     }
     deinit {
         // No callback captures self strongly. Owners must explicitly drain and
         // invalidate on encodeDispatchQueue before releasing their last reference.
-        if let session { VTCompressionSessionInvalidate(session) }
+        session?.invalidate()
     }
     private func requireQueue() { dispatchPrecondition(condition: .onQueue(encodeDispatchQueue)) }
     private func checked(_ status: OSStatus, _ operation: String) throws {
         if status != noErr { throw MediaEncoderError.videoToolbox(operation: operation, status: status) }
     }
-    private func set(_ session: VTCompressionSession, _ key: CFString, _ value: CFTypeRef) throws {
-        try checked(VTSessionSetProperty(session, key: key, value: value), key as String)
+    private func set(_ session: VideoCompressionSessionDriver, _ key: CFString, _ value: CFTypeRef) throws {
+        try checked(session.setProperty(key, value), key as String)
+    }
+    private func trace(_ value: String) {
+        recoveryDiagnostics.append(value)
+        if recoveryDiagnostics.count > 64 { recoveryDiagnostics.removeFirst() }
     }
 
     func prewarm(profile: VideoEncodingProfile) throws {
         requireQueue()
         guard profile.isValid else { throw MediaEncoderError.invalidProfile }
-        if currentProfile == profile, session != nil, !needsRebuild { return }
+        if currentProfile == profile, session != nil {
+            try repairIfNeeded()
+            return
+        }
         if session != nil { try flushPendingFrames(until: .invalid) }
         discardSession()
         currentProfile = profile
@@ -49,27 +67,9 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
 
     private func buildSession(profile: VideoEncodingProfile) throws {
         let d = profile.dimensions
-        var created: VTCompressionSession?
-        var specification: CFDictionary?
-        // This specification and its verification property were exposed on
-        // iOS only in 17.4. Older iOS uses the platform's HEVC hardware default,
-        // as the existing M0 probe does; keep the 17.0 deployment baseline.
-        if #available(iOS 17.4, *) {
-            specification = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true] as CFDictionary
-        }
-        let attributes: [CFString: Any] = [
-            kCVPixelBufferPixelFormatTypeKey: profile.pixelFormat,
-            kCVPixelBufferWidthKey: d.width, kCVPixelBufferHeightKey: d.height,
-            kCVPixelBufferMetalCompatibilityKey: true,
-            kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]
-        ]
-        try checked(VTCompressionSessionCreate(allocator: nil, width: Int32(d.width), height: Int32(d.height),
-            codecType: kCMVideoCodecType_HEVC,
-            encoderSpecification: specification,
-            imageBufferAttributes: attributes as CFDictionary, compressedDataAllocator: nil,
-            outputCallback: nil, refcon: nil, compressionSessionOut: &created), "create")
-        guard let created else { throw MediaEncoderError.notPrewarmed }
+        let created = sessionFactory()
         do {
+            try checked(created.create(profile: profile), "create")
             try set(created, kVTCompressionPropertyKey_ProfileLevel,
                 profile.is10Bit ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel)
             try set(created, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
@@ -81,28 +81,18 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
             try set(created, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
             // VT has no public ChromaLocation compression property. Set both
             // fields on source buffers; Step 2 must inspect the encoded VUI.
-            lastSpeedStatus = VTSessionSetProperty(created,
-                key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality,
-                value: prioritizeSpeed ? kCFBooleanTrue : kCFBooleanFalse)
+            lastSpeedStatus = created.setProperty(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality,
+                prioritizeSpeed ? kCFBooleanTrue : kCFBooleanFalse)
             if lastSpeedStatus != noErr && lastSpeedStatus != kVTPropertyNotSupportedErr {
                 try checked(lastSpeedStatus, "initial encoding speed")
             }
             let scale = lastSpeedStatus == kVTPropertyNotSupportedErr && prioritizeSpeed
                 ? min(targetBitRateScale, 0.75) : targetBitRateScale
             try applyBitRate(created, profile: profile, scale: scale)
-            try checked(VTCompressionSessionPrepareToEncodeFrames(created), "prepare")
+            try checked(created.prepare(), "prepare")
             hardwareVerified = nil
             if #available(iOS 17.4, *) {
-                // VT's untyped out-pointer transfers a retained CF object. Use
-                // Unmanaged storage and adopt it explicitly, avoiding both ARC
-                // aliasing and Swift's raw-pointer-to-object-reference warning.
-                var hardware: Unmanaged<CFTypeRef>?
-                let status = withUnsafeMutablePointer(to: &hardware) { pointer in
-                    VTSessionCopyProperty(created,
-                        key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
-                        allocator: nil, valueOut: UnsafeMutableRawPointer(pointer))
-                }
-                let value = hardware?.takeRetainedValue()
+                let (status, value) = created.copyProperty(kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder)
                 try checked(status, "hardware query")
                 hardwareVerified = (value as? Bool) == true
                 guard hardwareVerified == true else {
@@ -110,13 +100,14 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
                 }
             }
         } catch {
-            VTCompressionSessionInvalidate(created)
+            created.invalidate()
             throw error
         }
         session = created
         sessionGeneration += 1
         needsRebuild = false
         forceNextKeyFrame = true
+        trace("prepared generation=\(sessionGeneration)")
     }
 
     func encode(pixelBuffer: CVPixelBuffer, pts: CMTime, duration: CMTime, forceKeyFrame: Bool) throws {
@@ -129,63 +120,111 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
         guard pts.isNumeric, duration.isNumeric, CMTimeCompare(duration, .zero) > 0 else {
             throw MediaEncoderError.invalidTiming
         }
-        if needsRebuild {
-            discardSession()
-            try buildSession(profile: profile)
-        }
-        guard let session else { throw MediaEncoderError.notPrewarmed }
+        try repairIfNeeded()
+        guard session != nil else { throw MediaEncoderError.notPrewarmed }
         VideoSDRAttachments.apply(to: pixelBuffer, chroma: chromaLocation)
-        let status = submit(session, pixelBuffer, pts, duration, forceKeyFrame || forceNextKeyFrame)
-        if status == kVTInvalidSessionErr {
-            discardSession()
-            try buildSession(profile: profile)
-            guard let rebuilt = self.session else { throw MediaEncoderError.notPrewarmed }
-            // Exactly one retry, same IOSurface and PTS, forced IDR. A second
-            // failure propagates; it must never recurse or spin indefinitely.
-            let retry = submit(rebuilt, pixelBuffer, pts, duration, true)
-            if retry == kVTInvalidSessionErr { needsRebuild = true }
-            try checked(retry, "encode retry")
-        } else {
-            try checked(status, "encode")
-        }
+        try submit(Frame(buffer: pixelBuffer, pts: pts, duration: duration),
+            keyFrame: forceKeyFrame || forceNextKeyFrame, attempt: 0)
         forceNextKeyFrame = false
+        try repairIfNeeded()
     }
 
-    private func submit(_ session: VTCompressionSession, _ buffer: CVPixelBuffer,
-                        _ pts: CMTime, _ duration: CMTime, _ keyFrame: Bool) -> OSStatus {
+    private func submit(_ frame: Frame, keyFrame: Bool, attempt: Int) throws {
+        guard let session else { throw MediaEncoderError.notPrewarmed }
+        guard let ticket = submissions.register(frame, generation: sessionGeneration, attempt: attempt) else {
+            throw MediaEncoderError.tooManyPendingFrames
+        }
         let deliver = onEncodedSampleBuffer
         let report = onEncodingError
-        let generation = sessionGeneration
-        return VTCompressionSessionEncodeFrame(session, imageBuffer: buffer, presentationTimeStamp: pts,
-            duration: duration,
-            frameProperties: keyFrame ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil,
-            infoFlagsOut: nil) { [weak self] status, flags, sample in
+        let ledger = submissions
+        let status = session.encode(frame.buffer, pts: frame.pts, duration: frame.duration,
+            keyFrame: keyFrame) { [weak self] status, flags, sample in
                 if status != noErr {
                     if status == kVTInvalidSessionErr {
-                        self?.markInvalidSession(generation: generation)
+                        // Publish before returning, even when encodeDispatchQueue
+                        // is inside CompleteFrames. Only the repair is enqueued.
+                        ledger.markInvalid(ticket)
+                        self?.scheduleRepair(generation: ticket.generation)
                         return
                     }
-                    report?(MediaEncoderError.videoToolbox(operation: "output", status: status))
+                    if ledger.finish(ticket) {
+                        report?(MediaEncoderError.videoToolbox(operation: "output", status: status))
+                    }
                     return
                 }
-                guard !flags.contains(.frameDropped), let sample, CMSampleBufferDataIsReady(sample) else { return }
+                guard !flags.contains(.frameDropped), let sample, CMSampleBufferDataIsReady(sample) else {
+                    // A dropped/nil output alone does not prove invalidation.
+                    // Preserve the source until the control queue checks health.
+                    ledger.markNoOutput(ticket)
+                    self?.scheduleNoOutputCheck(generation: ticket.generation)
+                    return
+                }
+                guard ledger.finish(ticket) else { return }
                 let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
                     as? [[CFString: Any]]
                 let notSync = attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool ?? false
                 deliver?(sample, !notSync)
             }
-    }
-    private func markInvalidSession(generation: Int) {
-        encodeDispatchQueue.async { [weak self] in
-            guard let self, self.sessionGeneration == generation, self.session != nil else { return }
-            self.needsRebuild = true
+        trace("submit generation=\(ticket.generation) attempt=\(attempt) status=\(status)")
+        if status == kVTInvalidSessionErr {
+            ledger.markInvalid(ticket)
+            if attempt > 0 { throw MediaEncoderError.videoToolbox(operation: "encode retry", status: status) }
+        } else if status != noErr {
+            ledger.finish(ticket)
+            try checked(status, "encode")
         }
     }
 
-    private func applyBitRate(_ session: VTCompressionSession, profile: VideoEncodingProfile, scale: Double) throws {
+    private func scheduleRepair(generation: Int) {
+        encodeDispatchQueue.async { [weak self] in
+            guard let self, self.sessionGeneration == generation, self.session != nil else { return }
+            do { try self.repairIfNeeded() }
+            catch { self.onEncodingError?(error) }
+        }
+    }
+
+    private func reconcileNoOutput() {
+        guard submissions.hasNoOutput(generation: sessionGeneration), let session else { return }
+        let (status, _) = session.copyProperty(kVTCompressionPropertyKey_RealTime)
+        trace("no-output health generation=\(sessionGeneration) status=\(status)")
+        if status == kVTInvalidSessionErr { submissions.markInvalid(generation: sessionGeneration) }
+        else {
+            submissions.finishNoOutput(generation: sessionGeneration)
+            forceNextKeyFrame = true
+        }
+    }
+    private func scheduleNoOutputCheck(generation: Int) {
+        encodeDispatchQueue.async { [weak self] in
+            guard let self, self.sessionGeneration == generation, self.session != nil else { return }
+            self.reconcileNoOutput()
+            do { try self.repairIfNeeded() } catch { self.onEncodingError?(error) }
+        }
+    }
+
+    private func repairIfNeeded() throws {
+        guard needsRebuild || submissions.isInvalid(generation: sessionGeneration) else { return }
+        guard let profile = currentProfile else { throw MediaEncoderError.notPrewarmed }
+        let oldGeneration = sessionGeneration
+        // Finish callbacks before retiring tickets; this never waits on a block
+        // dispatched to encodeDispatchQueue, and never waits on writerQueue.
+        if let session { _ = session.complete(until: .invalid) }
+        discardSession()
+        let pending = submissions.takePending(generation: oldGeneration)
+        needsRebuild = true
+        trace("recover generation=\(oldGeneration) pending=\(pending.count)")
+        guard pending.allSatisfy({ $0.0.attempt == 0 }) else {
+            throw MediaEncoderError.videoToolbox(operation: "retry exhausted", status: kVTInvalidSessionErr)
+        }
+        try buildSession(profile: profile)
+        // Retry original IOSurfaces in submission/PTS order, exactly once. The
+        // ledger retains no completed frame; this stays within the six-slot pool.
+        for (_, frame) in pending { try submit(frame, keyFrame: true, attempt: 1) }
+        if !pending.isEmpty { forceNextKeyFrame = false }
+    }
+
+    private func applyBitRate(_ session: VideoCompressionSessionDriver, profile: VideoEncodingProfile, scale: Double) throws {
         let bitRate = max(1, Int(Double(profile.baseBitRate) * scale))
-        lastBitRateStatus = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate,
-            value: NSNumber(value: bitRate))
+        lastBitRateStatus = session.setProperty(kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: bitRate))
         try checked(lastBitRateStatus, "average bit rate")
         try set(session, kVTCompressionPropertyKey_DataRateLimits,
             [NSNumber(value: Double(bitRate) / 8.0 * 1.35), NSNumber(value: 1.0)] as CFArray)
@@ -193,10 +232,10 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     func setPrioritizeEncodingSpeed(_ enabled: Bool) -> Bool {
         requireQueue()
         prioritizeSpeed = enabled
+        do { try repairIfNeeded() } catch { onEncodingError?(error); return false }
         guard let session, let profile = currentProfile else { return false }
-        lastSpeedStatus = VTSessionSetProperty(session,
-            key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality,
-            value: enabled ? kCFBooleanTrue : kCFBooleanFalse)
+        lastSpeedStatus = session.setProperty(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality,
+            enabled ? kCFBooleanTrue : kCFBooleanFalse)
         if lastSpeedStatus == kVTPropertyNotSupportedErr {
             do { try applyBitRate(session, profile: profile, scale: enabled ? min(targetBitRateScale, 0.75) : targetBitRateScale) }
             catch { onEncodingError?(error) }
@@ -209,6 +248,7 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
         requireQueue()
         guard scale.isFinite, scale > 0, scale <= 2 else { return }
         targetBitRateScale = scale
+        do { try repairIfNeeded() } catch { onEncodingError?(error); return }
         guard let session, let profile = currentProfile else { return }
         let effective = prioritizeSpeed && lastSpeedStatus == kVTPropertyNotSupportedErr ? min(scale, 0.75) : scale
         do { try applyBitRate(session, profile: profile, scale: effective) }
@@ -217,19 +257,38 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     func flushPendingFrames(until pts: CMTime) throws {
         requireQueue()
         guard let session else { return }
-        let status = VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: pts)
-        // A background-invalid session has no usable tail. Remember it so the
-        // next preview/record frame gets a new session and fresh IDR.
-        if status == kVTInvalidSessionErr { needsRebuild = true; return }
-        try checked(status, "complete frames")
+        let generation = sessionGeneration
+        let status = session.complete(until: pts)
+        trace("flush generation=\(generation) status=\(status)")
+        if status == kVTInvalidSessionErr { submissions.markInvalid(generation: generation) }
+        else { try checked(status, "complete frames") }
+        reconcileNoOutput()
+        try repairIfNeeded()
+        if sessionGeneration != generation, let rebuilt = self.session {
+            let retryStatus = rebuilt.complete(until: pts)
+            trace("retry flush generation=\(sessionGeneration) status=\(retryStatus)")
+            if retryStatus == kVTInvalidSessionErr { submissions.markInvalid(generation: sessionGeneration) }
+            reconcileNoOutput()
+            if submissions.isInvalid(generation: sessionGeneration) {
+                // Retire failed retries without recursively rebuilding/replaying.
+                // The next new input can start a fresh generation; this input
+                // has exhausted its one retry and must be reported as a failure.
+                discardSession()
+                _ = submissions.takePending(generation: sessionGeneration)
+                needsRebuild = true
+                throw MediaEncoderError.videoToolbox(operation: "retry flush exhausted", status: kVTInvalidSessionErr)
+            }
+            try checked(retryStatus, "complete retry frames")
+        }
     }
     private func discardSession() {
-        if let session { VTCompressionSessionInvalidate(session) }
+        session?.invalidate()
         session = nil
     }
     func invalidate() {
         requireQueue()
         discardSession()
+        submissions.removeAll()
         currentProfile = nil
         needsRebuild = false
         forceNextKeyFrame = true
@@ -240,6 +299,6 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
     // Call only after flush, on this queue; no renderer/pool reference is touched.
     func invalidateSessionForValidation() {
         requireQueue()
-        if let session { VTCompressionSessionInvalidate(session) }
+        session?.invalidate()
     }
 }

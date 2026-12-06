@@ -45,7 +45,7 @@ protocol VideoEncoderSinkProtocol: AnyObject {
 }
 
 enum MediaEncoderError: Error {
-    case invalidProfile, notPrewarmed, invalidFrame, invalidTiming
+    case invalidProfile, notPrewarmed, invalidFrame, invalidTiming, tooManyPendingFrames
     case coreVideo(CVReturn)
     case videoToolbox(operation: String, status: OSStatus)
 }

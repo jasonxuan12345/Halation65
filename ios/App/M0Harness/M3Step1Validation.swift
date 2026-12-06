@@ -32,15 +32,19 @@ enum M3Step1Validation {
         let speedStatus: Int32
         let bitRateStatus: Int32
         let hardwareVerified: Bool?
+        let pendingFramesAfterFlush: Int
+        let recoveryDiagnostics: [String]
+        let encodedPTS: [Double]
         let errors: [String]
         var passed: Bool {
             encodedSamples == 2 && firstWasIDR && recoveryWasIDR &&
                 generationAfter == generationBefore + 1 && rec709Attachments && decodeOrderValid &&
-                hardwareVerified != false && errors.isEmpty
+                hardwareVerified != false && pendingFramesAfterFlush == 0 && encodedPTS.count == 2 &&
+                abs(encodedPTS[0]) < 1e-6 && abs(encodedPTS[1] - 1.0 / Double(fps)) < 1e-6 && errors.isEmpty
         }
     }
     struct Report: Encodable {
-        let schemaVersion = 1
+        let schemaVersion = 2
         let timestamp = Date()
         let gitCommit: String
         let device = hardwareModel()
@@ -125,6 +129,7 @@ enum M3Step1Validation {
         let lock = NSLock()
         var samples = 0
         var idrs: [Bool] = []
+        var presentationTimes: [Double] = []
         var colors = true
         var timing = true
         var errors: [String] = []
@@ -132,6 +137,8 @@ enum M3Step1Validation {
             lock.lock(); defer { lock.unlock() }
             samples += 1; idrs.append(idr)
             let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+            let seconds = CMTimeGetSeconds(pts)
+            presentationTimes.append(seconds.isFinite ? seconds : -1)
             let dts = CMSampleBufferGetDecodeTimeStamp(sample)
             timing = timing && (!dts.isValid || CMTimeCompare(dts, pts) == 0)
             guard let format = CMSampleBufferGetFormatDescription(sample) else { colors = false; return }
@@ -176,10 +183,11 @@ enum M3Step1Validation {
             output.lock.lock(); defer { output.lock.unlock() }
             return EncoderResult(bitDepth: profile.is10Bit ? 10 : 8, fps: profile.dimensions.fps,
                 encodedSamples: output.samples, firstWasIDR: output.idrs.first ?? false,
-                recoveryWasIDR: output.idrs.last ?? false, generationBefore: before,
+                recoveryWasIDR: output.idrs.count == 2 && output.idrs.last == true, generationBefore: before,
                 generationAfter: sink.sessionGeneration, rec709Attachments: output.colors,
                 decodeOrderValid: output.timing, speedStatus: speedStatus, bitRateStatus: bitRateStatus,
-                hardwareVerified: sink.hardwareVerified, errors: output.errors)
+                hardwareVerified: sink.hardwareVerified, pendingFramesAfterFlush: sink.pendingFrameCount,
+                recoveryDiagnostics: sink.recoveryDiagnostics, encodedPTS: output.presentationTimes, errors: output.errors)
         }
     }
 
@@ -224,7 +232,7 @@ extension M0Batch1Model {
         switch result {
         case let .success(probe):
             m3BackgroundPoolProbe = probe
-            status = "M3 后台池已就绪：切到桌面，等待约 2 秒后返回；导出 m3_step1_background_pool.json。返回后轻触唤醒取景。"
+            status = "M3 后台池已就绪：切到桌面约 2 秒后返回；取景可自动唤醒。导出 m3_step1_background_pool.json 核验回收结果。"
         case let .failure(error): status = "M3 后台池准备失败：\(error.localizedDescription)"
         }
     }

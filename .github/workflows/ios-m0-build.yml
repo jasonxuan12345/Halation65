@@ -7,6 +7,7 @@ on:
       - core/color/**
       - core/audio/**
       - tests/native_audio_unit/**
+      - tests/ios_m3_step1/**
       - tests/native_color_unit/**
       - tests/ios_m0_ring/**
       - tests/ios_m2_step2/**
@@ -23,6 +24,7 @@ on:
       - core/color/**
       - core/audio/**
       - tests/native_audio_unit/**
+      - tests/ios_m3_step1/**
       - tests/native_color_unit/**
       - tests/ios_m0_ring/**
       - tests/ios_m2_step2/**
@@ -62,6 +64,15 @@ jobs:
             ASAN_OPTIONS=halt_on_error=1 \
               ctest --test-dir "$build" --verbose --no-tests=error 2>&1 | tee "$RUNNER_TEMP/m3-audio-$mode.log"
           done
+      - name: Verify M3 recovery on the production sink with deterministic VT faults
+        shell: bash
+        run: |
+          set -euo pipefail
+          swiftc -swift-version 5 -warnings-as-errors -O \
+            ios/Media/VideoEncoderSinkProtocol.swift ios/Media/EncoderSubmissionLedger.swift \
+            ios/Media/VideoCompressionSessionDriver.swift ios/Media/VTPrewarmEncoderSink.swift \
+            tests/ios_m3_step1/main.swift -o "$RUNNER_TEMP/m3-recovery-tests"
+          "$RUNNER_TEMP/m3-recovery-tests" 2>&1 | tee "$RUNNER_TEMP/m3-audio-recovery.log"
       - name: Upload M3 audio test logs
         if: always()
         uses: actions/upload-artifact@v6

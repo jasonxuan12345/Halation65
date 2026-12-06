@@ -1,0 +1,199 @@
+import Foundation
+import CoreMedia
+import CoreVideo
+import VideoToolbox
+
+var checks = 0
+func check(_ condition: @autoclosure () -> Bool, _ message: String) {
+    checks += 1
+    guard condition() else { fatalError("FAIL: \(message)") }
+}
+func checked(_ status: OSStatus) { check(status == noErr, "fixture status \(status)") }
+
+let profile = VideoEncodingProfile.hevc8BitSDR_1_1_1(width: 320, height: 240, fps: 30)
+let duration = CMTime(value: 1, timescale: 30)
+var createdBuffer: CVPixelBuffer?
+checked(CVPixelBufferCreate(nil, 320, 240, profile.pixelFormat,
+    [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]] as CFDictionary, &createdBuffer))
+let buffer = createdBuffer!
+check(CVPixelBufferGetIOSurface(buffer) != nil, "real fixture IOSurface")
+
+func sample(pts: CMTime) -> CMSampleBuffer {
+    var format: CMVideoFormatDescription?
+    checked(CMVideoFormatDescriptionCreate(allocator: nil, codecType: kCMVideoCodecType_HEVC,
+        width: 320, height: 240, extensions: nil, formatDescriptionOut: &format))
+    var block: CMBlockBuffer?
+    checked(CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: 4,
+        blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: 4, flags: 0, blockBufferOut: &block))
+    var timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: pts, decodeTimeStamp: pts)
+    var size = 4
+    var result: CMSampleBuffer?
+    checked(CMSampleBufferCreateReady(allocator: nil, dataBuffer: block, formatDescription: format!,
+        sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+        sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &result))
+    return result!
+}
+
+enum FailureMode: CaseIterable { case synchronous, callbackDuringFlush, silentUntilFlush, droppedWithoutError }
+final class FakeDriver: VideoCompressionSessionDriver {
+    let mode: FailureMode
+    let failHealthyEncode: Bool
+    let unsupportedSpeed: Bool
+    var invalidated = false
+    var submissions: [(UnsafeMutableRawPointer, CMTime, Bool)] = []
+    var callbacks: [VTCompressionOutputHandler] = []
+    var bitRate = 0
+    init(mode: FailureMode, failHealthyEncode: Bool = false, unsupportedSpeed: Bool = false) {
+        self.mode = mode; self.failHealthyEncode = failHealthyEncode; self.unsupportedSpeed = unsupportedSpeed
+    }
+    func create(profile: VideoEncodingProfile) -> OSStatus { noErr }
+    func setProperty(_ key: CFString, _ value: CFTypeRef) -> OSStatus {
+        if invalidated { return kVTInvalidSessionErr }
+        if key == kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality && unsupportedSpeed {
+            return kVTPropertyNotSupportedErr
+        }
+        if key == kVTCompressionPropertyKey_AverageBitRate { bitRate = (value as! NSNumber).intValue }
+        return noErr
+    }
+    func copyProperty(_ key: CFString) -> (OSStatus, CFTypeRef?) {
+        invalidated ? (kVTInvalidSessionErr, nil) : (noErr, kCFBooleanTrue)
+    }
+    func prepare() -> OSStatus { noErr }
+    func encode(_ buffer: CVPixelBuffer, pts: CMTime, duration: CMTime,
+                keyFrame: Bool, output: @escaping VTCompressionOutputHandler) -> OSStatus {
+        submissions.append((Unmanaged.passUnretained(buffer).toOpaque(), pts, keyFrame))
+        if failHealthyEncode { return kVTInvalidSessionErr }
+        if !invalidated { output(noErr, [], sample(pts: pts)); return noErr }
+        switch mode {
+        case .synchronous: return kVTInvalidSessionErr
+        case .callbackDuringFlush: callbacks.append(output); return noErr
+        case .silentUntilFlush: return noErr
+        case .droppedWithoutError: output(noErr, .frameDropped, nil); return noErr
+        }
+    }
+    func complete(until pts: CMTime) -> OSStatus {
+        guard invalidated else { return noErr }
+        if mode == .callbackDuringFlush {
+            let pending = callbacks; callbacks.removeAll()
+            // The encode queue remains occupied by CompleteFrames while VT's
+            // worker returns a callback. Dispatching only a failure flag back
+            // to the occupied queue cannot make the current flush see it.
+            for output in pending {
+                let done = DispatchSemaphore(value: 0)
+                DispatchQueue.global().async { output(kVTInvalidSessionErr, [], nil); done.signal() }
+                check(done.wait(timeout: .now() + 3) == .success, "callback never synchronously locks encode queue")
+            }
+            return noErr // The callback is the ONLY invalid-session signal.
+        }
+        return kVTInvalidSessionErr
+    }
+    func invalidate() { invalidated = true }
+}
+
+for mode in FailureMode.allCases {
+    let queue = DispatchQueue(label: "test.recovery.\(mode)")
+    var drivers: [FakeDriver] = []
+    let sink = VTPrewarmEncoderSink(queue: queue, sessionFactory: {
+        let driver = FakeDriver(mode: mode); drivers.append(driver); return driver
+    })
+    var delivered: [(CMTime, Bool)] = [], errors: [Error] = []
+    try queue.sync {
+        sink.onEncodedSampleBuffer = { delivered.append((CMSampleBufferGetPresentationTimeStamp($0), $1)) }
+        sink.onEncodingError = { errors.append($0) }
+        try sink.prewarm(profile: profile)
+        try sink.encode(pixelBuffer: buffer, pts: .zero, duration: duration, forceKeyFrame: false)
+        try sink.flushPendingFrames(until: .invalid)
+        check(delivered.count == 1 && sink.pendingFrameCount == 0, "first output releases its source")
+        sink.invalidateSessionForValidation()
+        try sink.encode(pixelBuffer: buffer, pts: duration, duration: duration, forceKeyFrame: false)
+        try sink.flushPendingFrames(until: .invalid)
+        check(sink.sessionGeneration == 2 && drivers.count == 2, "one rebuild for \(mode)")
+        check(delivered.count == 2 && errors.isEmpty, "no lost recovery frame for \(mode)")
+        check(CMTimeCompare(delivered[1].0, duration) == 0 && delivered[1].1, "original PTS and forced IDR")
+        check(drivers[1].submissions.count == 1 && drivers[1].submissions[0].2, "exactly one IDR retry")
+        check(drivers[1].submissions[0].0 == Unmanaged.passUnretained(buffer).toOpaque(), "same buffer, no pixel copy")
+        check(sink.pendingFrameCount == 0, "no retained pool slot after recovery")
+        check(sink.setPrioritizeEncodingSpeed(true), "thermal setter uses rebuilt session")
+        check(sink.lastSpeedStatus == noErr && sink.lastBitRateStatus == noErr, "no stale -12903 in properties")
+    }
+    queue.sync {} // Stale repair blocks must not rebuild or deliver again.
+    queue.sync {
+        check(sink.sessionGeneration == 2 && delivered.count == 2 && errors.isEmpty, "stale callback ignored")
+        sink.invalidate()
+    }
+}
+
+// A second invalid session must fail within one retry, not recurse forever.
+do {
+    let queue = DispatchQueue(label: "test.retry.exhausted")
+    var drivers: [FakeDriver] = []
+    let sink = VTPrewarmEncoderSink(queue: queue, sessionFactory: {
+        let driver = FakeDriver(mode: .synchronous, failHealthyEncode: !drivers.isEmpty)
+        drivers.append(driver); return driver
+    })
+    queue.sync {
+        do {
+            try sink.prewarm(profile: profile)
+            try sink.encode(pixelBuffer: buffer, pts: .zero, duration: duration, forceKeyFrame: false)
+            sink.invalidateSessionForValidation()
+            try sink.encode(pixelBuffer: buffer, pts: duration, duration: duration, forceKeyFrame: false)
+            check(false, "second invalid must throw")
+        } catch { check(drivers.count == 2, "retry bounded to one rebuild") }
+        sink.invalidate()
+        check(sink.pendingFrameCount == 0, "terminal failure releases retained source")
+    }
+}
+
+// Healthy output must free leases immediately; waiting for the next encode to
+// release them would deadlock once the independent pool's six slots are full.
+do {
+    let queue = DispatchQueue(label: "test.ownership")
+    let sink = VTPrewarmEncoderSink(queue: queue, sessionFactory: { FakeDriver(mode: .synchronous) })
+    try queue.sync {
+        try sink.prewarm(profile: profile)
+        for n in 0..<100 {
+            try sink.encode(pixelBuffer: buffer, pts: CMTime(value: Int64(n), timescale: 30),
+                duration: duration, forceKeyFrame: false)
+            check(sink.pendingFrameCount == 0, "completed frame releases lease immediately")
+        }
+        sink.invalidate()
+    }
+}
+
+// Ledger capacity and stale callbacks are independently checked with ordinary
+// reference-counted frames, including the lifetime after callbacks complete.
+final class OwnedFrame {}
+do {
+    let ledger = EncoderSubmissionLedger<OwnedFrame>()
+    weak var weakFrame: OwnedFrame?
+    var tickets: [EncoderSubmissionLedger<OwnedFrame>.Ticket] = []
+    for _ in 0..<6 {
+        let frame = OwnedFrame(); weakFrame = frame
+        tickets.append(ledger.register(frame, generation: 1, attempt: 0)!)
+    }
+    check(ledger.register(OwnedFrame(), generation: 1, attempt: 0) == nil, "hard six-entry bound")
+    check(weakFrame != nil, "in-flight frame retained")
+    ledger.finish(tickets.last!)
+    check(weakFrame == nil, "successful completion releases frame")
+    ledger.markInvalid(tickets.last!)
+    check(!ledger.isInvalid(generation: 1), "finished ticket cannot invalidate session")
+    ledger.markInvalid(tickets.first!)
+    let replay = ledger.takePending(generation: 1)
+    check(replay.count == 5 && replay.map { $0.0.id } == replay.map { $0.0.id }.sorted(), "pending order preserved")
+    check(!ledger.finish(tickets.first!), "retired callback cannot duplicate output")
+    check(ledger.count == 0, "all old tickets retired")
+}
+
+do {
+    let queue = DispatchQueue(label: "test.speed.fallback")
+    let driver = FakeDriver(mode: .synchronous, unsupportedSpeed: true)
+    let sink = VTPrewarmEncoderSink(queue: queue, sessionFactory: { driver })
+    try queue.sync {
+        try sink.prewarm(profile: profile)
+        check(!sink.setPrioritizeEncodingSpeed(true), "unsupported hint returns false")
+        check(driver.bitRate == Int(Double(profile.baseBitRate) * 0.75), "thermal 0.75 bitrate fallback")
+        check(sink.lastSpeedStatus == kVTPropertyNotSupportedErr && sink.lastBitRateStatus == noErr, "fallback status")
+        sink.invalidate()
+    }
+}
+print("M3 recovery PASS \(checks) checks: synchronous, callback-during-flush, flush-only, dropped-output, bounded retry, source ownership, stale callbacks, thermal fallback")
