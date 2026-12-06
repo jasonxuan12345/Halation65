@@ -238,7 +238,7 @@ do {
     let sink = VTPrewarmEncoderSink(queue: queue, sessionFactory: { driver })
     var delivered: [CMTime] = [], errors: [Error] = []
     try queue.sync {
-        sink.onEncodedSampleBuffer = { delivered.append(CMSampleBufferGetPresentationTimeStamp($0)) }
+        sink.onEncodedSampleBuffer = { sample, _ in delivered.append(CMSampleBufferGetPresentationTimeStamp(sample)) }
         sink.onEncodingError = { errors.append($0) }
         try sink.prewarm(profile: profile)
         for round in 0..<100 {
