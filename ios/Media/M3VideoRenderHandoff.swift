@@ -59,6 +59,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     private let url: URL
     private let orientation: RecordingOrientation
     private let lock = NSLock()
+    private let callbackAdmission = NSLock()
     private var errors: [String] = []
     private var attachments: [String: String] = [:]
     private var firstIDR = false
@@ -136,6 +137,9 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         }
     }
     private func received(_ sample: CMSampleBuffer, idr: Bool) {
+        // Preserve callback admission/dispatch order; never release a GoP/IDR
+        // admission decision before its writerQueue block has been enqueued.
+        callbackAdmission.lock(); defer { callbackAdmission.unlock() }
         count(4)
         lock.lock()
         if waitingNextIDR && !idr { lock.unlock(); count(8); return }

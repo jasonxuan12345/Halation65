@@ -10,6 +10,13 @@ func wait(_ condition: () -> Bool, seconds: Double = 10) {
     while !condition() && Date() < end { Thread.sleep(forTimeInterval: 0.002) }
     require(condition(), "bounded wait")
 }
+func waitSemaphore(_ value: DispatchSemaphore, _ seconds: Int) -> Bool { value.wait(timeout: .now() + .seconds(seconds)) == .success }
+func waitGroup(_ value: DispatchGroup, _ seconds: Int) -> Bool { value.wait(timeout: .now() + .seconds(seconds)) == .success }
+func finishEmpty(_ movie: M3MovieProbeBridge) {
+    let done = DispatchSemaphore(value: 0)
+    movie.finish { result in require(result["result"] as? String == "NO_IDR", "fast no-IDR finish"); done.signal() }
+    require(waitSemaphore(done, 2), "no-IDR nonblocking")
+}
 func frames(_ url: URL) async throws -> [CMSampleBuffer] {
     let asset = AVURLAsset(url: url)
     let tracks = try await asset.loadTracks(withMediaType: .video)
@@ -74,9 +81,9 @@ for _ in 0..<1000 {
         producers.leave()
     }
 }
-require(began.wait(timeout: .now()+2) == .success, "producer entered")
+require(waitSemaphore(began, 2), "producer entered")
 fence.block(); let atStop = count.value
-require(producers.wait(timeout: .now()+10) == .success && count.value == atStop, "zero CPU submissions after stop returns")
+require(waitGroup(producers, 10) && count.value == atStop, "zero CPU submissions after stop returns")
 require(!fence.beginSubmission(), "queued callback blocked")
 fence.resume(); require(fence.beginSubmission(), "next recording resumes"); fence.endSubmission()
 require(LocalStorageWatchdog.classify(1_999_999_999) == .insufficient(1_999_999_999), "actual storage threshold below2GB")
@@ -97,9 +104,7 @@ let emptyURL = root.appendingPathComponent("noIDR.mov")
 let empty = try M3MovieProbeBridge(url: emptyURL, transform: .identity, audioSettings: nil, fragmented: true)
 require(!FileManager.default.fileExists(atPath: emptyURL.path) && !empty.hasStarted(), "writer lazy until IDR")
 empty.seal()
-let emptyDone = DispatchSemaphore(value: 0)
-empty.finish { result in require(result["result"] as? String == "NO_IDR", "fast no-IDR finish"); emptyDone.signal() }
-require(emptyDone.wait(timeout: .now()+2) == .success, "no-IDR nonblocking")
+finishEmpty(empty)
 print("PASS actual fragmented AVAssetWriter 30x0.3s, 270/270 passthrough tail frames, no-IDR lazy file")
 
 // Abrupt process death, not a clean finish or a hand-truncated mock file.
