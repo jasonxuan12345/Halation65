@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-06",
+  "stage": "M3 Step 2",
+  "status": "DEVELOPMENT_AND_CI_PASSED_DEVICE_GATES_PENDING",
+  "implementationCommit": "60ab6216da00b7c427013471c21a9ed360f38d87",
+  "branch": "codex/ios-m3-step2",
+  "baseline": "86c9ae0",
+  "ci": {
+    "run": 65,
+    "id": 47619101698,
+    "url": "https://github.com/jasonxuan12345/Halation65/actions/runs/47619101698",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "iOS M0 unsigned IPA",
+        "conclusion": "success"
+      },
+      {
+        "name": "M1 ARM64 regression",
+        "conclusion": "success"
+      },
+      {
+        "name": "M3 audio Debug Release ASan",
+        "conclusion": "success"
+      }
+    ],
+    "iosRelease": "arm64, zero warnings",
+    "deviceXCTest": "compiled; physical execution not measured",
+    "shader": "Metal compilation passed; physical PSO specialization/GPU execution pending",
+    "policyChecks": 32522,
+    "recordingGate": "pending8, threshold6, capacity30, sticky IDR, 80000 concurrent writer leases",
+    "movieInspectorTests": 7,
+    "step1RecoveryChecks": 482,
+    "audioConfigurations": "Debug/Release/ASan each 3/3",
+    "previousRun64": "iOS failed on imported Swift mapping selector; corrected; original failure retained"
+  },
+  "local": {
+    "windowsGate": "Release 1/1",
+    "movieInspector": "7/7",
+    "frozenColorAndAudio": "unchanged"
+  },
+  "ipa": {
+    "path": "D:\\Dev_App\\Halation65\\.tmp\\m3-step2-delivery\\Halation65M0-unsigned.ipa",
+    "bytes": 1072807,
+    "sha256": "fe3e06bd938ac00a5143182df2f94b9243194d0f8ce3e7a0c6868fd09fc011b3",
+    "gitCommit": "60ab6216da00b7c427013471c21a9ed360f38d87",
+    "minimumOS": "17.0",
+    "optimization": "3",
+    "lto": "YES_THIN",
+    "arm64": true,
+    "unsigned": true,
+    "zipIntegrityPassed": true,
+    "logsVerified": 6
+  },
+  "deviceValidation": {
+    "gpuFixtures": 4,
+    "expectedYUVCrossChecks": 49766400,
+    "expectedLeftSharedBytes": 1024,
+    "mainReport": "m3_step2_report.json",
+    "requestedChroma": "Center provisional, toggle Left only after evidence",
+    "expectedMovies": 2,
+    "bitDepths": [
+      10,
+      8
+    ],
+    "secondsPerClip": 6,
+    "injectedGPUFailuresPerClip": 1,
+    "injectedWriterPending": 8,
+    "backpressureSeconds": 1
+  },
+  "pending": [
+    "Physical GPU 64/512/940 readback and full-plane 6-tap seam checks",
+    "Physical capture-to-independent-pool-to-VT movies and sticky IDR/backpressure",
+    "ffprobe HEVC VUI 1-1-1, chroma, native UHD and locked tkhd; full decode",
+    "Instruments no implicit VTPixelTransferSession or buffer copies; visual playback"
+  ]
+}

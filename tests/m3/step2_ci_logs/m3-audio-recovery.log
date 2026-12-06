@@ -1,0 +1,1 @@
+M3 recovery PASS 482 checks: synchronous, callback-during-flush, flush-only, dropped-output, bounded retry, source ownership, stale callbacks, thermal fallback

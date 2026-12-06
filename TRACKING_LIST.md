@@ -364,3 +364,13 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [ ] 后续 M3 门禁：Step 2 GPU→VT 零拷贝/色度 VUI 实证，设备 XCTest/Instruments 归属，Step 3–5 音频/Writer/长录同步和混沌验证仍按原计划执行。
 
 实现、API 差异与真机操作见 [M3 Step1 开发与验证记录](doc/M3-Step1开发与验证记录.md)。
+
+## 十、M3 Step 2（2026-12-06，开发与CI完成，待真机门禁）
+
+- [x] 实采 Pass0/Pass1 直写 Step1 独立六帧池；原子 writerPending>=6 / 池满降为预览；GPU完成只派发编码队列，持续IDR在成功回调后清零；双队列异步排空和诊断Passthrough MOV已接入。
+- [x] 末端编码传递/矩阵/Center归约/量化float化，8-bit量化TPDF；Function Constant 9提供32×8 / 30×8有效输出、1KiB半精度色度共享内存的Left六抽头，含Apron写保护、边界钳位与真实2×2预览quad映射。四向物理朝向tkhd开录锁定，SDR层查询itur_709。
+- [x] `60ab621` [Actions #65](https://github.com/jasonxuan12345/Halation65/actions/runs/47619101698) 三Job全绿：新增32,522项策略、原子门控与80,000并发租约、MOV核验7项，Step1 482项及DSP三配置、M1/M2回归通过；iOS/Metal/XCTest零告警编译与IPA通过，本地包标识/架构/优化/ZIP已核验。
+- [x] 一键生成四个全UHD GPU验证case及10/8-bit两段4K60实录，每段注入一次首GPU失败与1秒pending=8背压；提供Center/Left选择及ffprobe/tkhd/包PTS/全量解码核验工具。
+- [ ] 物理GPU回读64/512/940及Left边界，实录首IDR/背压恢复，MOV VUI/色度与实际tkhd，Instruments零隐式转换/额外复制和回放观感待真机。Center目前待实证，Step2尚未验收。
+
+实现范围、验证命令与手机操作见 [M3 Step2 开发与验证记录](doc/M3-Step2开发与验证记录.md)。

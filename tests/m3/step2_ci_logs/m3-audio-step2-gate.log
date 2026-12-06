@@ -1,0 +1,20 @@
+UpdateCTestConfiguration  from :/Users/runner/work/_temp/m3-step2-gate/DartConfiguration.tcl
+Test project /Users/runner/work/_temp/m3-step2-gate
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+    Start 1: recording_gate_atomic_backpressure
+
+1: Test command: /Users/runner/work/_temp/m3-step2-gate/test_recording_gate
+1: Working Directory: /Users/runner/work/_temp/m3-step2-gate
+1: Test timeout computed to be: 10000000
+1: PASS atomic admission, pending8, threshold6, capacity30, sticky IDR and 80000 concurrent writer leases
+1/1 Test #1: recording_gate_atomic_backpressure ...   Passed    0.01 sec
+
+100% tests passed out of 1
+
+Total Test time (real) =   0.01 sec
