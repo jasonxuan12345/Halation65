@@ -160,6 +160,13 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             defer { d.unlockForConfiguration() }
             if d.isWhiteBalanceModeSupported(saved.whiteBalanceMode) { d.whiteBalanceMode = saved.whiteBalanceMode }
             if d.isFocusModeSupported(saved.focusMode) { d.focusMode = saved.focusMode }
+            // Background sleep may have snapshotted the recording lock. Carry
+            // the pre-recording WB/AF modes into that snapshot before wake.
+            if let sleep = savedControls {
+                savedControls = SavedControls(iso: sleep.iso, duration: sleep.duration, lensPosition: sleep.lensPosition,
+                    gains: sleep.gains, exposureMode: sleep.exposureMode,
+                    whiteBalanceMode: saved.whiteBalanceMode, focusMode: saved.focusMode)
+            }
             recordingSavedControls = nil; lockedRecordingToken = nil
         } catch { NSLog("Recording controls restore failed: %@", String(describing: error)) }
     }

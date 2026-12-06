@@ -51,11 +51,13 @@ let result = Box<URL>()
 let directory = FileManager.default.temporaryDirectory.appendingPathComponent("m4-oneclick-\(UUID().uuidString)")
 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 let recorder = M4TelemetryRecorder(directory: directory.appendingPathComponent("raw"))
-recorder.update(["scenario": "old_run"]); recorder.sampleHardware(rows[0])
+var oldRunSample = rows[0]; oldRunSample["scenario"] = "old_run"
+recorder.sampleHardware(oldRunSample)
 Task.detached {
     do {
         try await recorder.beginScope(id: UUID())
-        recorder.update(["scenario": "new_run"]); recorder.sampleHardware(rows[1])
+        var newRunSample = rows[1]; newRunSample["scenario"] = "new_run"
+        recorder.sampleHardware(newRunSample)
         let payload = directory.appendingPathComponent("results")
         let exported = try await recorder.export(to: payload)
         let data = try String(contentsOf: exported, encoding: .utf8)

@@ -22,6 +22,7 @@ final class M0Batch1Model: ObservableObject {
     @Published var m4QuickStatus = "竖着拿手机，对准有窗户或灯的场景，然后点下面的大按钮。全程约2分钟。"
     @Published var m4QuickProgress = 0.0
     @Published var m4QuickCancel = false
+    var m4QuickWasBackgrounded = false
     @Published var m4QuickArchiveURL: URL?
     @Published var m4QuickPresentShare = false
     @Published var m4QuickSaveStatus = "结束后自动保存并生成一个结果包，不用手动应用设置或保存。"

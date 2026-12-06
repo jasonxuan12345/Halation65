@@ -176,7 +176,7 @@ extension M0Batch1Model {
     func touchBatch3() {
         lastActivity = Date()
         lastActivityUptime = ProcessInfo.processInfo.systemUptime
-        if sleepStage != "awake", !batch3Busy, !busy, !recordingActive, !batch3InBackground {
+        if sleepStage != "awake", !batch3Busy, !busy, !recordingActive, !batch3InBackground, !m4QuickRunning {
             if sleepStage == "light" { activateLightPreview() }
             else { Task { await wakeBatch3() } }
         }
@@ -264,7 +264,7 @@ extension M0Batch1Model {
     }
 
     func wakeBatch3() async {
-        guard !batch3Busy, !busy, !sweeping, !benchmarking, !recordingActive, sleepStage != "awake" else { return }
+        guard !batch3Busy, !busy, !sweeping, !benchmarking, !recordingActive, !m4QuickRunning, sleepStage != "awake" else { return }
         batch3Busy = true
         await performProbeWake()
         batch3Busy = false
@@ -475,6 +475,7 @@ extension M0Batch1Model {
     }
 
     func batch3Background() async {
+        if m4QuickRunning { m4QuickWasBackgrounded = true; m4QuickCancel = true }
         m3Recorder?.requestStop(reason: "background")
         m3Step2Session?.block()
         m3Step3Session?.block()

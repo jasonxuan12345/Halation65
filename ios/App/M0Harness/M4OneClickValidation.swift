@@ -64,12 +64,12 @@ extension M0Batch1Model {
     }
     func runM4QuickValidation() async {
         guard !m4QuickRunning else { return }
-        guard ready, !isRunningAction, let capability, let renderer, let recorder = m3Recorder,
+        guard ready, !isRunningAction, let capability, renderer != nil, let recorder = m3Recorder,
               let primary = capability.lenses.first(where: { $0.position == "back" && $0.type == AVCaptureDevice.DeviceType.builtInWideAngleCamera.rawValue }),
               let main = DeviceTierPolicy.select(lens: primary, fps: 30) else {
             m4QuickStatus = "相机尚未准备好，请等预览出现后再点开始。"; return
         }
-        m4QuickRunning = true; m4QuickCancel = false; m4QuickProgress = 0
+        m4QuickRunning = true; m4QuickCancel = false; m4QuickWasBackgrounded = false; m4QuickProgress = 0
         m4QuickArchiveURL = nil; m4QuickSaveStatus = "正在自动保存本轮资料…"
         let previousIdle = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = true
@@ -195,15 +195,16 @@ extension M0Batch1Model {
         }
         await camera.useBreathingValidationProfile(false)
         m4QuickResetControls()
-        if !batch3InBackground {
+        if !batch3InBackground, !m4QuickWasBackgrounded {
             do { try await camera.setFocusPositionForValidation(nil) } catch { /* Retain the original run failure. */ }
         }
         workMode = .idle1080p; syncOpticalControls()
-        if !batch3InBackground, !m4QuickCancel {
+        if !batch3InBackground, !m4QuickCancel, !m4QuickWasBackgrounded {
             do { try await applyM4QuickSelection(main) }
             catch { report.checks.append(.measured("预览恢复", false, error.localizedDescription)) }
         }
-        streamPowerState = batch3InBackground ? .deepSleepStopped : .activeIdle
+        streamPowerState = batch3InBackground || m4QuickWasBackgrounded ? .deepSleepStopped : .activeIdle
+        if m4QuickWasBackgrounded { report.state = "INTERRUPTED" }
         report.finishedAt = Date()
         guard let folder else { m4QuickStatus = "无法创建结果目录：\(report.error ?? "未知错误")"; return }
         m4QuickStatus = "测试已结束，正在自动整理、检查和打包，请稍候…"; m4QuickProgress = 0.93
