@@ -377,3 +377,15 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 - [ ] Instruments零VTPixelTransferSession/额外像素复制受环境限制待补：用户确认只有Windows，没有Mac；本轮手机测试和回放反馈已完成。当前仅证明Center VUI保留，未取得零转换实证或门禁豁免，Step2尚未整体验收。见 [Step2真机复核记录](doc/M3-Step2真机复核记录.md)。
 
 实现范围、验证命令与手机操作见 [M3 Step2 开发与验证记录](doc/M3-Step2开发与验证记录.md)。
+
+## 十一、M3 Step 3（2026-12-06，开发与 CI 完成，待真机验收）
+
+- [x] 关闭采集会话自动音频配置，预览期挂载已授权的内置单麦；measurement/A2DP/48kHz/10ms请求，实际 ASBD 原子快照及冷启动兜底；无权限显示静音录制并跳过 AAC/心跳。
+- [x] 原生独立采集队列借用系统只读 PCM，单次限幅/规范化写入32×32KiB块池；CMBlockBuffer强引用保活/创建失败回滚/池满及超大包回退；SPSC32和严格小于100KiB的首帧微队列、ceil样本裁剪、Mono160kbps动态 AAC 与显式布局。
+- [x] 每次开录重置心跳，独立500ms健康检查处理1.5s停流；输出变化保留内置麦不断录，真实输入丢失/中断开始/媒体服务重置请求封包。手机提供标准/PAD/停流/静音测试入口，4K30诊断MOV无Step2的人为pending=8停顿。
+- [x] Windows Debug/Release/ASan各3/3，DSP2,602项、四种PCM规范化零分配、80,000并发租约；MOV核验工具4项反例测试通过。
+- [x] `50da78b` 的 [Actions #71](https://github.com/jasonxuan12345/Halation65/actions/runs/47625053033) 三Job全绿：ARM64音频三配置、1,978项真实CoreMedia/原生PCM/ASan及50轮owner生命周期、真实AAC-LC Mono48kHz160kbps封装通过，M1/M2回归及iOS/Metal/XCTest编译零告警通过；本地IPA提交/架构/优化/ZIP校验通过。
+- [ ] 真机安静/高声压标准与PAD听感、AirPods戴摘、真实拒绝麦克风权限冷启动、实际裁剪遥测/音视频全解码尚未回传；50次完整管线生命周期的Instruments Leaks/UAF依然待测，CI不能替代。
+- [ ] 快速离线AAC突发测试出现47次池回退，保留为背压遥测，不签署真机实时零回退；Step2 Instruments零转换门禁仍待补。正式分片/后台预算/SIGKILL恢复及长录同步属于Step4/5，当前诊断MOV不代替这些验收。
+
+交付包、实现范围与 Windows 手机操作见 [M3 Step3 开发与验证记录](doc/M3-Step3开发与验证记录.md)；机器可读核验 `tests/m3/step3_ci_review.json`。
