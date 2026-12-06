@@ -43,7 +43,7 @@ final class M4TelemetryRecorder: @unchecked Sendable {
     private var file: FileHandle?
     private var lastError: String?
     private var timer: DispatchSourceTimer?
-    let url: URL
+    private(set) var url: URL // mutated only by queue; callers use returned scope/export URLs
     init(directory: URL? = nil) {
         let root = directory ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("M4Telemetry")
         url = root.appendingPathComponent("m4_buildA_\(UUID().uuidString).csv")
@@ -58,6 +58,22 @@ final class M4TelemetryRecorder: @unchecked Sendable {
         }
     }
     deinit { timer?.cancel(); try? file?.close() }
+    func beginScope(id: UUID) async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            queue.async {
+                self.flushNow()
+                if let error = self.lastError {
+                    c.resume(throwing: NSError(domain: "M4.Telemetry", code: 1, userInfo: [NSLocalizedDescriptionKey: error])); return
+                }
+                do {
+                    try self.file?.close(); self.file = nil
+                    self.url = self.url.deletingLastPathComponent().appendingPathComponent("m4_oneclick_\(id.uuidString).csv")
+                    self.ring = M4TelemetryRing(capacity: 256)
+                    c.resume()
+                } catch { c.resume(throwing: error) }
+            }
+        }
+    }
     func update(_ values: [String: String]) { queue.async { self.latest.merge(values) { _, new in new } } }
     func sampleHardware(_ values: [String: String]) {
         queue.async {

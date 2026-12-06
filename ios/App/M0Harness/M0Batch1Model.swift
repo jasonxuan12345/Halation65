@@ -18,6 +18,13 @@ final class M0Batch1Model: ObservableObject {
     @Published var opticalParams = OpticalControlParams.defaults(for: .s)
     @Published var strength: Float = 0
     @Published var m4Recording = false
+    @Published var m4QuickRunning = false
+    @Published var m4QuickStatus = "竖着拿手机，对准有窗户或灯的场景，然后点下面的大按钮。全程约2分钟。"
+    @Published var m4QuickProgress = 0.0
+    @Published var m4QuickCancel = false
+    @Published var m4QuickArchiveURL: URL?
+    @Published var m4QuickPresentShare = false
+    @Published var m4QuickSaveStatus = "结束后自动保存并生成一个结果包，不用手动应用设置或保存。"
     @Published var m4Busy = false
     @Published var m4Status = "Build A：先验证预览 AE / 暖光门控，再录制核对锁参。"
     @Published var m4ExportName = ""
@@ -90,7 +97,7 @@ final class M0Batch1Model: ObservableObject {
     }
     var controlsMatchCapture: Bool { selection == candidate && ready }
     var colorControlsAvailable: Bool { ready && !busy && !sweeping && !benchmarking && !batch3Busy && !step6Running && sleepStage == "awake" }
-    var isRunningAction: Bool { busy || sweeping || benchmarking || batch3Busy || recordingActive || m4Recording || m4Busy || sleepStage != "awake" }
+    var isRunningAction: Bool { busy || sweeping || benchmarking || batch3Busy || recordingActive || m4Recording || m4Busy || m4QuickRunning || sleepStage != "awake" }
 
     @Published var batch3Busy = false
     @Published var recordingActive = false
@@ -209,6 +216,13 @@ final class M0Batch1Model: ObservableObject {
         defer { busy = false }
         opticalParams = OpticalControlParams.defaults(for: candidate.tier)
         do { try await apply(candidate) } catch { status = error.localizedDescription }
+    }
+    // Automated validation owns the run and supplies the full capture selection.
+    // This deliberately bypasses the manual UI's isRunningAction admission guard.
+    func applyM4QuickSelection(_ next: CaptureSelection) async throws {
+        lensID = next.deviceID; fps = next.fps; tier = next.tier; forceTierBMock = next.forceTierBMock
+        opticalParams = .defaults(for: next.tier)
+        try await apply(next)
     }
 
     private func apply(_ next: CaptureSelection) async throws {

@@ -485,7 +485,7 @@ WB范围及设备锁依据：[Apple setWhiteBalanceModeLocked](https://developer
 - [x] 首轮#86因计时器闭包的隐式strong/weak self捕获编译失败，已显式指定外层捕获；#87应用及设备测试包编译通过，但Step3测试中的整数`exp`重载歧义失败，已指定Double。最终#88全部通过，不交付失败轮次的包。另补齐Build A录制态与旧热控/休眠UI的同步，录制期间关闭旧自动休眠；完整四态仲裁和IdleTimerCoordinator仍属于后续Step4/5。
 - [ ] Step1–3正式真机场景、实测镜头曲线、红蓝霓虹单通道高光余量仍需用户回传；不把CI通过标为门禁1–3真机PASS。原始数据建议回传至已建立的`tests/m4/build_a/`。
 
-### Build A真机操作
+### Build A真机操作（旧版高级调试流程留档；新版优先使用一键验证）
 
 1. 用Sideloadly安装本轮IPA并允许相机/运动权限；麦克风/相册按需授权。应用标题为“M4 · Build A相机控制集中验证”，核对界面Git提交与本轮包一致。选择物理镜头、底片档、24/30/60fps并应用；保持竖屏。
 2. 在预览分别标记`window`、`night`、`neon`、`warm`、`sunset_ND`等场景，每段保持10–20秒；窗景观察高光收敛，夜间路灯/红蓝霓虹观察是否拉风箱及单色高光剪切。分别核对50Hz/60Hz与24/30/60fps快门，急摇时观察拖影保护；强光ISO触底时检查连续缩短及ND提示。电网频率按实际灯光选择，不把切换设置等同于已验证两种电网。
@@ -495,3 +495,16 @@ WB范围及设备锁依据：[Apple setWhiteBalanceModeLocked](https://developer
 6. 点“导出当前M4 CSV”，通过原文件共享方式拷出`M0Reports/`中的CSV及对应MOV，放到`tests/m4/build_a/`后告知回传位置。原始持续文件位于`M4Telemetry/`；界面导出的是已刷盘独立快照。返回CSV后再做Windows/Python曲线与锁参复核，不提前签字门禁1–3。
 
 镜头位置API依据：[Apple lensPosition](https://developer.apple.com/documentation/avfoundation/avcapturedevice/lensposition)。本轮尚未包含Step4/5完整四态热控、三脚架暗场或硬件按键入口。
+
+## 十八、M4一键验证入口（2026-12-06）
+
+- [x] 默认界面只展示取景、运行提示和“一键开始验证 · 自动设置并保存”；全部原设置折叠到“高级调试（通常不用）”。用户无需逐项选镜头、帧率、曝光、ND、LUT或点应用/保存。
+- [x] 自动选择能力探测支持的后置主摄和底片档，应用真实采集配置；依次采集曝光偏移、24/30/60fps及50/60Hz设置、专业快门、暖光/ND输入/手动色彩、各可用后置物理镜头、近远端对焦和EIS回读。测试倍率使用瞬时`validation_fixture`，退出恢复原配置且不覆盖设备标定。
+- [x] 自动等待预览稳定，再复用M3生产协调器录制竖屏10秒；结束、异常或手动中止均尝试封包及保存已有资料。自动休眠停用，运行期保屏；后台/取消/critical中断不能标成完整成功。
+- [x] 每轮创建独立CSV作用域和结果目录，保存阶段配置/采集时长/错误、实际CSV采样检查、短片信息与未实测项目；导出时只分析本轮数据。JSON、CSV和成功导出的MOV自动生成一个ZIP，结束弹出系统分享面板，之后也可点“分享刚才的结果包”。打包通过系统NSFileCoordinator.forUploading完成，及时复制临时归档；失败时保留原始目录并明确提示。
+- [x] 自动检查包括硬件曝光/WB范围、倍率/定焦短路、实际standard防抖、CSV溢出、AE步进、实际d_eff范围及录中4Hz锁参采样。没有录像采样时记NOT_MEASURED；真实电网、夜景霓虹、外置ND与设备实测镜头标定不由自动切换设置冒充PASS。
+- [ ] 新版Swift反例、作用域隔离、真实ZIP完整性及iOS/设备测试包编译待本轮Actions；成功后补充最终IPA清单。原Actions #88为手动版历史包。
+
+新版用户操作：安装本轮新版IPA，打开后保持竖屏，点一次“一键开始验证 · 自动设置并保存”。按屏幕提示拿稳或缓慢移动手机，等结束自动弹出结果包分享；无需查找设置、应用配置或手动保存。将结果包回传即可。
+
+归档API依据：[Apple NSFileCoordinator.forUploading](https://developer.apple.com/documentation/foundation/nsfilecoordinator/readingoptions/foruploading)。

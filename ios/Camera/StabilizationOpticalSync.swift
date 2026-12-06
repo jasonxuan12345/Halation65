@@ -80,6 +80,17 @@ final class StabilizationOpticalSync: @unchecked Sendable {
         state.withLock { $0.profile = profile; $0.snapshot.profileSource = profile.source; $0.snapshot.nearScale = profile.scale(at: 0) }
         if let data = try? JSONEncoder().encode(profiles) { UserDefaults.standard.set(data, forKey: "M4LensBreathingProfiles") }
     }
+    // Transient fixture for the automated test; never overwrite user calibration.
+    func useValidationProfile(_ enabled: Bool) {
+        let id = snapshot.deviceID
+        let profile = enabled ? LensBreathingProfile(points: [.init(position: 0, scale: 1.04)], source: "validation_fixture")
+            : (profiles[id] ?? LensBreathingProfile())
+        state.withLock {
+            $0.profile = profile; $0.filter.reset()
+            $0.snapshot.profileSource = $0.snapshot.autofocusSupported ? profile.source : "fixed_focus_identity"
+            $0.snapshot.nearScale = profile.scale(at: 0)
+        }
+    }
     func readBackStabilization(_ rawValue: Int) { state.withLock { $0.snapshot.activeStabilizationMode = rawValue } }
     func sample(position: Float, uptime: Double) {
         state.withLock {

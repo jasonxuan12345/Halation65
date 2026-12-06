@@ -15,6 +15,7 @@ on:
       - tests/ios_m4_step1/**
       - tests/ios_m4_step2/**
       - tests/ios_m4_step3/**
+      - tests/ios_m4_oneclick/**
       - tests/m3/verify_step5_movies.py
       - tests/m3/test_verify_step5_movies.py
       - tests/m3/verify_step2_movies.py
@@ -47,6 +48,7 @@ on:
       - tests/ios_m4_step1/**
       - tests/ios_m4_step2/**
       - tests/ios_m4_step3/**
+      - tests/ios_m4_oneclick/**
       - tests/m3/verify_step5_movies.py
       - tests/m3/test_verify_step5_movies.py
       - tests/m3/verify_step2_movies.py
@@ -198,6 +200,14 @@ jobs:
             ios/Camera/StabilizationOpticalSync.swift ios/Camera/M4TelemetryRecorder.swift \
             tests/ios_m4_step3/main.swift -o "$RUNNER_TEMP/m4-step3-tests"
           "$RUNNER_TEMP/m4-step3-tests"
+      - name: Verify M4 one-click reports and real ZIP export
+        run: |
+          python3 tests/ios_m4_oneclick/verify_contracts.py
+          swiftc -target arm64-apple-macosx14.0 -swift-version 5 -warnings-as-errors -O \
+            ios/Camera/ExposureAEController.swift ios/Camera/IlluminanceCCTGate.swift \
+            ios/Camera/StabilizationOpticalSync.swift ios/Camera/M4TelemetryRecorder.swift \
+            ios/Camera/M4QuickValidationReport.swift tests/ios_m4_oneclick/main.swift -o "$RUNNER_TEMP/m4-oneclick-tests"
+          "$RUNNER_TEMP/m4-oneclick-tests"
       - name: Build native color tests (Release + LTO)
         run: |
           cmake -S tests/native_color_unit -B "$RUNNER_TEMP/native-color" \

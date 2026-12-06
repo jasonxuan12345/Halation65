@@ -224,7 +224,7 @@ extension M0Batch1Model {
         if effective == "critical", recordingActive, !batch3Busy {
             await stopBatch3Recording(reason: "thermal_critical_\(simulatedThermal == "system" ? "actual" : "simulated")")
         }
-        guard autoSleep, !busy, !sweeping, !benchmarking, !batch3Busy, !recordingActive else { return }
+        guard autoSleep, !busy, !sweeping, !benchmarking, !batch3Busy, !recordingActive, !m4QuickRunning else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let desired = StreamPowerPolicy.desiredState(current: streamPowerState, fps: selection?.fps ?? fps,
             idleSeconds: now - lastActivityUptime, stationarySeconds: motion.stationarySeconds(at: now),

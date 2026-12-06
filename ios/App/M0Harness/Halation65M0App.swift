@@ -15,11 +15,9 @@ private struct M0Batch2View: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("M4 · Build A 相机控制集中验证").font(.title2.bold())
+                Text("M4 · 一键真机验证").font(.title2.bold())
                     .id("monitorTop")
-                Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
-                    .font(.caption)
-                Text("Git \(model.gitCommit)").font(.caption2.monospaced()).textSelection(.enabled)
+                Text("版本 \(model.gitCommit.prefix(7)) · 保持竖屏").font(.caption).foregroundStyle(.secondary)
 
                 if let renderer = model.renderer {
                     M0MetalPreview(renderer: renderer)
@@ -39,6 +37,11 @@ private struct M0Batch2View: View {
                         }
                 }
 
+                M4OneClickPanel(model: model)
+                DisclosureGroup("高级调试（通常不用）") {
+                VStack(alignment: .leading, spacing: 12) {
+                Text("\(hardwareModel()) · iOS \(UIDevice.current.systemVersion) · C++ -O\(model.cxxOptimizationLevel) · LTO \(model.ltoMode) · Thermal \(model.thermalState)")
+                    .font(.caption)
                 Text(model.status).font(.footnote).textSelection(.enabled)
                 if model.exposureNDRecommended {
                     Text("建议加装外置 ND").font(.footnote).foregroundStyle(.orange)
@@ -309,6 +312,8 @@ private struct M0Batch2View: View {
                     Text("文件 App → 我的 iPhone → Halation65 M0 → M0Reports")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                }
+                }.disabled(model.m4QuickRunning)
             }
             .padding()
         }

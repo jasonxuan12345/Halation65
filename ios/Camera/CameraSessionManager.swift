@@ -87,6 +87,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         await withCheckedContinuation { c in queue.async { self.forceVideoOnly = enabled; c.resume() } }
     }
     func setBreathingNearScale(_ scale: Float) { queue.async { self.opticalSync.setNearFocusScale(scale) } }
+    func useBreathingValidationProfile(_ enabled: Bool) async {
+        await withCheckedContinuation { c in queue.async { self.opticalSync.useValidationProfile(enabled); c.resume() } }
+    }
     func setFocusPositionForValidation(_ position: Float?) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             queue.async {
