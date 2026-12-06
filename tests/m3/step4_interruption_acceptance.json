@@ -1,0 +1,22 @@
+{
+  "date": "2026-12-06",
+  "scope": "Step4 alarm and incoming-call interruption cases",
+  "userInstruction": "直接记录pass",
+  "cases": [
+    {
+      "scenario": "alarm",
+      "result": "PASS",
+      "basis": "USER_DIRECTED_ACCEPTANCE",
+      "independentReportAndMovieReview": "NOT_PERFORMED",
+      "measuredStopToIdleMS": null
+    },
+    {
+      "scenario": "incoming_call",
+      "result": "PASS",
+      "basis": "USER_DIRECTED_ACCEPTANCE",
+      "independentReportAndMovieReview": "NOT_PERFORMED",
+      "measuredStopToIdleMS": null
+    }
+  ],
+  "note": "Recorded as PASS at the user's explicit direction. No timing, frame count, decoding result or media evidence is invented. Other pending gates are unchanged."
+}

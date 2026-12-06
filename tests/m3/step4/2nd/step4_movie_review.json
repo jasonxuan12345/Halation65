@@ -1,0 +1,332 @@
+[
+  {
+    "report": "m3_step4_stall_report.json",
+    "testedCommit": "79af8ba352cce9f5edb5928d548dd9c2f1fa54e9",
+    "clips": [
+      {
+        "movie": "recording_3482A666-691E-41C8-BDA9-E936CCC20F55.mov",
+        "errors": [],
+        "stopToIdleMS": 151.554833,
+        "maxVideoPTSGapSeconds": 0.1,
+        "atoms": [
+          {
+            "type": "ftyp",
+            "bytes": 20
+          },
+          {
+            "type": "wide",
+            "bytes": 8
+          },
+          {
+            "type": "mdat",
+            "bytes": 58552022
+          },
+          {
+            "type": "moov",
+            "bytes": 5230
+          }
+        ],
+        "sha256": "e7fbe105eeaea92e066f94455d3b97d6d97c20b641c4bd4b089d796ad2f72d32",
+        "videoStreams": [
+          {
+            "index": 0,
+            "codec_name": "hevc",
+            "codec_long_name": "H.265 / HEVC (High Efficiency Video Coding)",
+            "profile": "Main",
+            "level": 156,
+            "codec_type": "video",
+            "codec_tag_string": "hvc1",
+            "codec_tag": "0x31637668",
+            "width": 3840,
+            "height": 2160,
+            "coded_width": 3840,
+            "coded_height": 2160,
+            "has_b_frames": 0,
+            "pix_fmt": "yuv420p",
+            "color_range": "tv",
+            "color_space": "bt709",
+            "color_transfer": "bt709",
+            "color_primaries": "bt709",
+            "chroma_location": "center",
+            "view_ids_available": "",
+            "view_pos_available": "",
+            "id": "0x1",
+            "r_frame_rate": "30/1",
+            "avg_frame_rate": "2410/81",
+            "time_base": "1/600",
+            "start_pts": 0,
+            "start_time": "0.000000",
+            "duration_ts": 4860,
+            "duration": "8.100000",
+            "bit_rate": "57696160",
+            "nb_frames": "241",
+            "nb_read_packets": "241",
+            "extradata_size": 109,
+            "disposition": {
+              "default": 1,
+              "dub": 0,
+              "original": 0,
+              "comment": 0,
+              "lyrics": 0,
+              "karaoke": 0,
+              "forced": 0,
+              "hearing_impaired": 0,
+              "visual_impaired": 0,
+              "clean_effects": 0,
+              "attached_pic": 0,
+              "timed_thumbnails": 0,
+              "non_diegetic": 0,
+              "captions": 0,
+              "descriptions": 0,
+              "metadata": 0,
+              "dependent": 0,
+              "still_image": 0,
+              "multilayer": 0
+            },
+            "tags": {
+              "creation_time": "2026-12-06T09:39:36.000000Z",
+              "language": "und",
+              "handler_name": "Core Media Video",
+              "vendor_id": "[0][0][0][0]",
+              "encoder": "HEVC"
+            },
+            "side_data_list": [
+              {
+                "side_data_type": "Display Matrix",
+                "displaymatrix": "\n00000000:            0       65536           0\n00000001:       -65536           0           0\n00000002:    141557760           0  1073741824\n",
+                "rotation": -90
+              }
+            ]
+          }
+        ],
+        "audioStreams": [
+          {
+            "index": 1,
+            "codec_name": "aac",
+            "codec_long_name": "AAC (Advanced Audio Coding)",
+            "profile": "LC",
+            "codec_type": "audio",
+            "codec_tag_string": "mp4a",
+            "codec_tag": "0x6134706d",
+            "mime_codec_string": "mp4a.40.2",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "channels": 1,
+            "channel_layout": "mono",
+            "bits_per_sample": 0,
+            "initial_padding": 2112,
+            "seek_preroll": 1024,
+            "id": "0x2",
+            "r_frame_rate": "0/0",
+            "avg_frame_rate": "0/0",
+            "time_base": "1/48000",
+            "start_pts": 953,
+            "start_time": "0.019854",
+            "duration_ts": 299033,
+            "duration": "6.229854",
+            "bit_rate": "164987",
+            "nb_frames": "294",
+            "nb_read_packets": "294",
+            "extradata_size": 2,
+            "disposition": {
+              "default": 1,
+              "dub": 0,
+              "original": 0,
+              "comment": 0,
+              "lyrics": 0,
+              "karaoke": 0,
+              "forced": 0,
+              "hearing_impaired": 0,
+              "visual_impaired": 0,
+              "clean_effects": 0,
+              "attached_pic": 0,
+              "timed_thumbnails": 0,
+              "non_diegetic": 0,
+              "captions": 0,
+              "descriptions": 0,
+              "metadata": 0,
+              "dependent": 0,
+              "still_image": 0,
+              "multilayer": 0
+            },
+            "tags": {
+              "creation_time": "2026-12-06T09:39:36.000000Z",
+              "language": "und",
+              "handler_name": "Core Media Audio",
+              "vendor_id": "[0][0][0][0]"
+            }
+          }
+        ],
+        "decode": "PASS"
+      }
+    ],
+    "errors": [],
+    "passed": true,
+    "pending": "Actual Photos move, device interruption timing and abrupt crash recovery require separate evidence"
+  },
+  {
+    "report": "m3_step4_storage_report.json",
+    "testedCommit": "79af8ba352cce9f5edb5928d548dd9c2f1fa54e9",
+    "clips": [
+      {
+        "movie": "recording_A455DBC9-F8B8-4841-89E4-D04F146EE7F2.mov",
+        "errors": [],
+        "stopToIdleMS": 184.417584,
+        "maxVideoPTSGapSeconds": 0.1,
+        "atoms": [
+          {
+            "type": "ftyp",
+            "bytes": 20
+          },
+          {
+            "type": "wide",
+            "bytes": 8
+          },
+          {
+            "type": "mdat",
+            "bytes": 51563214
+          },
+          {
+            "type": "moov",
+            "bytes": 5085
+          }
+        ],
+        "sha256": "3a4bc693e45764033c67c57525f942db1b0dd2bbbb137cd5de63f9e28fe82ea5",
+        "videoStreams": [
+          {
+            "index": 0,
+            "codec_name": "hevc",
+            "codec_long_name": "H.265 / HEVC (High Efficiency Video Coding)",
+            "profile": "Main",
+            "level": 156,
+            "codec_type": "video",
+            "codec_tag_string": "hvc1",
+            "codec_tag": "0x31637668",
+            "width": 3840,
+            "height": 2160,
+            "coded_width": 3840,
+            "coded_height": 2160,
+            "has_b_frames": 0,
+            "pix_fmt": "yuv420p",
+            "color_range": "tv",
+            "color_space": "bt709",
+            "color_transfer": "bt709",
+            "color_primaries": "bt709",
+            "chroma_location": "center",
+            "view_ids_available": "",
+            "view_pos_available": "",
+            "id": "0x1",
+            "r_frame_rate": "30/1",
+            "avg_frame_rate": "208/7",
+            "time_base": "1/600",
+            "start_pts": 0,
+            "start_time": "0.000000",
+            "duration_ts": 4200,
+            "duration": "7.000000",
+            "bit_rate": "58758750",
+            "nb_frames": "208",
+            "nb_read_packets": "208",
+            "extradata_size": 109,
+            "disposition": {
+              "default": 1,
+              "dub": 0,
+              "original": 0,
+              "comment": 0,
+              "lyrics": 0,
+              "karaoke": 0,
+              "forced": 0,
+              "hearing_impaired": 0,
+              "visual_impaired": 0,
+              "clean_effects": 0,
+              "attached_pic": 0,
+              "timed_thumbnails": 0,
+              "non_diegetic": 0,
+              "captions": 0,
+              "descriptions": 0,
+              "metadata": 0,
+              "dependent": 0,
+              "still_image": 0,
+              "multilayer": 0
+            },
+            "tags": {
+              "creation_time": "2026-12-06T09:39:47.000000Z",
+              "language": "und",
+              "handler_name": "Core Media Video",
+              "vendor_id": "[0][0][0][0]",
+              "encoder": "HEVC"
+            },
+            "side_data_list": [
+              {
+                "side_data_type": "Display Matrix",
+                "displaymatrix": "\n00000000:            0       65536           0\n00000001:       -65536           0           0\n00000002:    141557760           0  1073741824\n",
+                "rotation": -90
+              }
+            ]
+          }
+        ],
+        "audioStreams": [
+          {
+            "index": 1,
+            "codec_name": "aac",
+            "codec_long_name": "AAC (Advanced Audio Coding)",
+            "profile": "LC",
+            "codec_type": "audio",
+            "codec_tag_string": "mp4a",
+            "codec_tag": "0x6134706d",
+            "mime_codec_string": "mp4a.40.2",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "channels": 1,
+            "channel_layout": "mono",
+            "bits_per_sample": 0,
+            "initial_padding": 2112,
+            "seek_preroll": 1024,
+            "id": "0x2",
+            "r_frame_rate": "0/0",
+            "avg_frame_rate": "0/0",
+            "time_base": "1/48000",
+            "start_pts": 1907,
+            "start_time": "0.039729",
+            "duration_ts": 337907,
+            "duration": "7.039729",
+            "bit_rate": "163302",
+            "nb_frames": "331",
+            "nb_read_packets": "331",
+            "extradata_size": 2,
+            "disposition": {
+              "default": 1,
+              "dub": 0,
+              "original": 0,
+              "comment": 0,
+              "lyrics": 0,
+              "karaoke": 0,
+              "forced": 0,
+              "hearing_impaired": 0,
+              "visual_impaired": 0,
+              "clean_effects": 0,
+              "attached_pic": 0,
+              "timed_thumbnails": 0,
+              "non_diegetic": 0,
+              "captions": 0,
+              "descriptions": 0,
+              "metadata": 0,
+              "dependent": 0,
+              "still_image": 0,
+              "multilayer": 0
+            },
+            "tags": {
+              "creation_time": "2026-12-06T09:39:47.000000Z",
+              "language": "und",
+              "handler_name": "Core Media Audio",
+              "vendor_id": "[0][0][0][0]"
+            }
+          }
+        ],
+        "decode": "PASS"
+      }
+    ],
+    "errors": [],
+    "passed": true,
+    "pending": "Actual Photos move, device interruption timing and abrupt crash recovery require separate evidence"
+  }
+]

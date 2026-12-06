@@ -2,7 +2,7 @@
 
 日期：2026-12-06。依据《节点 M3 开发指导书》第三步。
 
-当前状态：开发及 CI 完成，待真机验收。代码 `50da78bb81ebebdbb95102c534eb4fbc65e86108` 的 [Actions #71](https://github.com/jasonxuan12345/Halation65/actions/runs/47625053033) 三 Job 全绿；真机听感、AirPods、真实拒绝权限与 Instruments 尚未验收。Step2 的 Instruments 零 VTPixelTransferSession 门禁原样保留，Windows 环境限制不构成豁免。
+当前状态：阶段完成，保留后续验证项（COMPLETE_WITH_FOLLOWUPS）。本轮开发、CI及五组真机测试收尾，无需用户重录；真机五组回传及全量解码通过，独立标准档拒绝麦权限后的自动静音降级补测通过；用户确认听感正常、录制中戴摘AirPods。代码 `50da78bb81ebebdbb95102c534eb4fbc65e86108` 的 [Actions #71](https://github.com/jasonxuan12345/Halation65/actions/runs/47625053033) 三 Job 全绿。真实跨界裁剪及Instruments仍待补，详见 [真机复核记录](M3-Step3真机复核记录.md)。Step2 的 Instruments 零 VTPixelTransferSession 门禁原样保留，Windows 环境限制不构成豁免。
 
 安装包：[Halation65M0-unsigned.ipa](../.tmp/m3-step3-delivery/Halation65M0-unsigned.ipa)，1,155,419字节，SHA256 `ac03a2cf2e88e28fa93ba6cde5ff1106d0c747de203017f6d03eb42d714f46d5`。沿用之前 Windows 重新签名安装方式。已核对包内提交、iOS17.0、arm64、O3/ThinLTO、无签名及 ZIP 完整性。云端备份：[IPA artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47625053033/artifacts/15977371970)。
 

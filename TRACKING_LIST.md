@@ -378,14 +378,35 @@ Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约
 
 实现范围、验证命令与手机操作见 [M3 Step2 开发与验证记录](doc/M3-Step2开发与验证记录.md)。
 
-## 十一、M3 Step 3（2026-12-06，开发与 CI 完成，待真机验收）
+## 十一、M3 Step 3（2026-12-06，阶段完成，保留后续验证项）
 
 - [x] 关闭采集会话自动音频配置，预览期挂载已授权的内置单麦；measurement/A2DP/48kHz/10ms请求，实际 ASBD 原子快照及冷启动兜底；无权限显示静音录制并跳过 AAC/心跳。
 - [x] 原生独立采集队列借用系统只读 PCM，单次限幅/规范化写入32×32KiB块池；CMBlockBuffer强引用保活/创建失败回滚/池满及超大包回退；SPSC32和严格小于100KiB的首帧微队列、ceil样本裁剪、Mono160kbps动态 AAC 与显式布局。
 - [x] 每次开录重置心跳，独立500ms健康检查处理1.5s停流；输出变化保留内置麦不断录，真实输入丢失/中断开始/媒体服务重置请求封包。手机提供标准/PAD/停流/静音测试入口，4K30诊断MOV无Step2的人为pending=8停顿。
 - [x] Windows Debug/Release/ASan各3/3，DSP2,602项、四种PCM规范化零分配、80,000并发租约；MOV核验工具4项反例测试通过。
 - [x] `50da78b` 的 [Actions #71](https://github.com/jasonxuan12345/Halation65/actions/runs/47625053033) 三Job全绿：ARM64音频三配置、1,978项真实CoreMedia/原生PCM/ASan及50轮owner生命周期、真实AAC-LC Mono48kHz160kbps封装通过，M1/M2回归及iOS/Metal/XCTest编译零告警通过；本地IPA提交/架构/优化/ZIP校验通过。
-- [ ] 真机安静/高声压标准与PAD听感、AirPods戴摘、真实拒绝麦克风权限冷启动、实际裁剪遥测/音视频全解码尚未回传；50次完整管线生命周期的Instruments Leaks/UAF依然待测，CI不能替代。
-- [ ] 快速离线AAC突发测试出现47次池回退，保留为背压遥测，不签署真机实时零回退；Step2 Instruments零转换门禁仍待补。正式分片/后台预算/SIGKILL恢复及长录同步属于Step4/5，当前诊断MOV不代替这些验收。
+- [x] 真机四组JSON/MOV配对齐全、手机检查及外部全音视频解码通过，共3,019视频帧。标准/PAD三段音轨为AAC-LC/48kHz/Mono，实时invalid/overflow/fallback增量均0，排空全32槽；50次完整管线生命周期liveOwnerDelta=0。用户确认本次听感无破音/抽吸/中断、录制中戴摘AirPods，标准片输出Speaker→A2DP但内置后麦保持、不停录。
+- [x] 停流片7.7秒以audioHeartbeat1.5s结束并可播；真实permission=denied时静音片31.1秒、无音轨/回调且正常封包。用户确认关闭麦权限，但该片test=videoOnly同时强制静音，尚未隔离自动降级。
+- [x] 补回独立标准档denied报告及MOV：forceVideoOnly=false时仍自动静音，929帧/30.966667秒，无音轨/回调/AAC设置，配置次数不变且正常按时长结束；完整解码通过。五组共3,948视频帧全部通过，无需为当前五组再重录。
+- [ ] 三段trimmedPackets=0，真实跨界裁剪未触发，保留合成通过与实际未测的区别。Instruments Leaks/UAF、Step2零转换门禁仍待补，独立街头高声压标定未单独确认。正式分片/后台预算/SIGKILL恢复及长录同步属于Step4/5。详见 [Step3真机复核记录](doc/M3-Step3真机复核记录.md)。
+
+Step3本轮开发、CI及五组真机验证已收尾（COMPLETE_WITH_FOLLOWUPS），无需用户重录；上述未测项保留跟踪，不计为实测PASS。
 
 交付包、实现范围与 Windows 手机操作见 [M3 Step3 开发与验证记录](doc/M3-Step3开发与验证记录.md)；机器可读核验 `tests/m3/step3_ci_review.json`。
+
+## 十二、M3 Step4（2026-12-06，开发及CI完成，待真机验证）
+
+- [x] 独立lifecycle/writer队列及UUID状态机，waitingFirstIDR/recording/waitingNextIDR/finalizing/idle，重复停录合并；同步音视频阻断、CPU提交fence、捕获/渲染屏障、GPU100ms/后台50ms检查、VT排空、FIFO封口、lifecycle finishWriting、idle与Photos IPC拆开。
+- [x] 首IDR才创建Writer，10秒MOV分片、PendingRecordings排除备份、实际可用空间2GB/1Hz与音频1.5秒/500ms看门狗；30帧/6MiB编码后溢出以完整GoP恢复，明确记录损失并使零尾帧验收失败。
+- [x] 活跃/检查/入库文件强互斥；Photos shouldMoveFile成功才清理，拒绝/失败保留，0字节孤片清理而非零坏片保留。诊断导出使用独立inode的APFS克隆，避免硬链接被Photos拒绝；后台预算到期不回锁收尾队列。
+- [x] macOS共享后端ASan：10,000状态/幂等轮次、1,000提交竞争、真实磁盘容量/边界、30×0.3秒真实Writer/270尾帧、NO_IDR惰性文件、真实SIGKILL恢复20秒分片、互斥扫描/保留/克隆/成功后清理通过。Windows门控1/1及MOV核验15项通过。
+- [x] 手机提供30次极速启停（每轮8个重复停录）+NO_IDR、25秒实录、音频停流、模拟低空间、25秒后显式崩溃及扫描导出入口；inactive阶段不提前恢复Metal，音频健康快照按录制代次隔离。
+- [x] `79af8ba` [Actions #80](https://github.com/jasonxuan12345/Halation65/actions/runs/47632401123) 三Job全绿；iOS/Metal/设备XCTest编译零告警、原音频三配置与M1/M2回归通过。IPA包内提交/arm64/O3/ThinLTO/相册权限说明/无签名/ZIP已核验，清单见`tests/m3/step4_ci_review.json`。
+- [x] 真机基础：30轮有声极速启停+NO_IDR，每轮8个重复停录检查通过；极速收尾最大67.181875ms、NO_IDR2.609958ms、普通录制202.012333ms，全部<400ms，GPU100ms内排空、七步齐全、编码/封装尾帧一致且0GoP丢弃/Writer错误。31个MOV共1,051视频帧全音视频解码通过，用户确认无闪退、相册及回放正常；30个短片imported事件齐全，长片完成事件晚于报告快照但用户确认可见。
+- [x] 第二轮看门狗：停流241帧/8.1秒以audioHeartbeat1.5s终止，收尾151.554833ms；模拟低空间208帧/7秒以insufficientStorage终止，收尾184.417584ms。两片全音视频449帧解码通过、GPU100ms内排空、七步完整、尾帧计数一致及0Writer错误/GoP丢弃；用户确认两片自动入相册且回放正常。模拟输入不等同真实磁盘填满。派生数据`tests/m3/step4_second_review.json`。
+- [x] 第三轮切后台：UIApplicationWillResignActiveNotification触发，154.247167ms安全收尾、GPU100ms内排空、七步完整；179帧尾帧计数一致，全音视频解码通过，目标片imported事件及空pending列表成立，用户确认返回后的保存/相册回放/预览恢复正常。派生数据`tests/m3/step4_background_review.json`。
+- [x] 闹钟/来电按用户明确指示“直接记录pass”记为PASS（用户指定验收）；未进行两项独立JSON/MOV或时延复核，不补造数据。记录`tests/m3/step4_interruption_acceptance.json`。
+- [x] App异常退出及冷启动录像恢复按用户明确指示记为PASS（用户指定验收），无需继续真机故障注入；未独立复核真机恢复报告/MOV，不补写恢复时长。记录`tests/m3/step4_recovery_acceptance.json`。此项针对App进程退出，不是手机系统崩溃。
+- [ ] 普通及后续录像开头有100–133.333ms PTS间隔，保留为前端接收/采集观测，不宣称全链路零丢帧。完成长片无moof不能代替未完成分片恢复实证，真实磁盘压力未测；Step2/3未关闭项原样保留。详见 [Step4真机复核记录](doc/M3-Step4真机复核记录.md)。
+
+实现与手机操作见 [M3 Step4 开发与验证记录](doc/M3-Step4开发与验证记录.md)。
