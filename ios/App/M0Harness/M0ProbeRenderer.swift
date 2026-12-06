@@ -886,6 +886,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     capEnc.endEncoding()
                 }
             }
+            #if targetEnvironment(simulator)
+            // Simulator Metal omits physical display timing callbacks.
+            command.present(drawable)
+            #else
             displayAudit.pendingPresentations += 1
             let sourcePTS = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
             let traceThisFrame = presentationTraceEnabled
@@ -920,6 +924,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 command.present(drawable, afterMinimumDuration: m4PowerEnabled ? effectivePower.minimumPresentDuration : DisplayPowerState.minimumDuration)
                 displayAudit.minimumDurationPresents += 1
             } else { command.present(drawable) }
+            #endif
         }
 
         // --- Optional Diagnostic Audits (excluded during pure PoC 4 GPU benchmarking) ---
