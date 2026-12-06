@@ -6,13 +6,15 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
     let pool: AudioBlockPoolBox
     let tap: H65AudioCaptureTap
     private let queue = DispatchQueue(label: "com.halation65.audio.consume", qos: .userInitiated)
+    private let control = DispatchQueue(label: "com.halation65.audio.health", qos: .userInitiated)
+    private let stateLock = NSLock() // control/consumer only; NEVER capture callback
     private var timer: DispatchSourceTimer?
+    private var watchdog: DispatchSourceTimer?
     private var observers: [NSObjectProtocol] = []
     private var failure: ((String) -> Void)?
     private var recordingPCM: ((CMSampleBuffer) -> Void)?
     private var reason: String?
     private var armed = false
-    private var poll = 0
     private var baselineInvalid: UInt64 = 0
     private var baselineOverflow: UInt64 = 0
     private var routeEvents = 0
@@ -26,13 +28,19 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
             factory: audioPoolFactory, releaseOwner: audioPoolReleaseOwner)
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now(), repeating: .milliseconds(10), leeway: .milliseconds(2))
-        t.setEventHandler { [weak self] in self?.tick() }
+        t.setEventHandler { [weak self] in self?.drain() }
         timer = t; t.resume()
+        let health = DispatchSource.makeTimerSource(queue: control)
+        health.schedule(deadline: .now() + .milliseconds(500), repeating: .milliseconds(500))
+        health.setEventHandler { [weak self] in self?.checkHealth() }
+        watchdog = health; health.resume()
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] _ in
             guard let self else { return }
-            self.queue.asyncAfter(deadline: .now() + .milliseconds(50)) {
+            self.control.asyncAfter(deadline: .now() + .milliseconds(50)) {
+                self.stateLock.lock()
                 self.routeEvents += 1
+                self.stateLock.unlock()
                 // Output-only A2DP transitions do not stop a built-in mic recording.
                 if !AVAudioSession.sharedInstance().currentRoute.inputs.contains(where: { $0.portType == .builtInMic }) {
                     self.stopForFailure("builtInMicrophoneLost")
@@ -41,21 +49,24 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
         })
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] n in
             guard (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue == AVAudioSession.InterruptionType.began.rawValue else { return }
-            self?.queue.async { [weak self] in self?.stopForFailure("interruptionBegan") }
+            self?.control.async { [weak self] in self?.stopForFailure("interruptionBegan") }
         })
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in
-            self?.queue.async { [weak self] in self?.stopForFailure("mediaServicesReset") }
+            self?.control.async { [weak self] in self?.stopForFailure("mediaServicesReset") }
         })
     }
     deinit {
         timer?.setEventHandler {}; timer?.cancel()
+        watchdog?.setEventHandler {}; watchdog?.cancel()
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
     // Deterministic teardown for the 50-cycle test: wait for any timer handler
     // which temporarily promoted weak self before checking live owner counts.
     func shutdownForValidation() {
         timer?.setEventHandler {}; timer?.cancel()
+        watchdog?.setEventHandler {}; watchdog?.cancel()
         queue.sync { drain() }
+        control.sync {}
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
     }
@@ -100,38 +111,49 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
     func beginRecording(pad: Bool, onPCM: @escaping (CMSampleBuffer) -> Void, onFailure: @escaping (String) -> Void) {
         queue.sync {
             drain() // preview samples never leak into a new recording's lifetime
-            reason = nil; failure = onFailure; recordingPCM = onPCM; armed = true; poll = 0
+            recordingPCM = onPCM
             let stats = tap.statistics()
+            stateLock.lock()
+            reason = nil; failure = onFailure; armed = true
             baselineInvalid = stats["invalid"]?.uint64Value ?? 0
             baselineOverflow = stats["overflow"]?.uint64Value ?? 0
             tap.setPad(pad)
             tap.beginRecording(atUptimeNS: DispatchTime.now().uptimeNanoseconds)
+            stateLock.unlock()
         }
     }
     // Caller first stops capture and crosses audioCaptureQueue's barrier.
-    func endRecording() { queue.sync { drain(); tap.endRecording(); armed = false; failure = nil; recordingPCM = nil } }
+    func endRecording() {
+        queue.sync {
+            drain(); tap.endRecording(); recordingPCM = nil
+            stateLock.lock(); armed = false; failure = nil; stateLock.unlock()
+        }
+    }
     func setSimulateStall(_ value: Bool) { tap.setSimulateStall(value) }
-    func stopReason() -> String? { queue.sync { reason } }
+    func stopReason() -> String? { stateLock.lock(); defer { stateLock.unlock() }; return reason }
     private func drain() {
-        while let sample = tap.copyNextSample() {
-            if armed { recordingPCM?(sample) } else { onPCM?(sample) }
+        for _ in 0..<32 {
+            guard let sample = tap.copyNextSample() else { return }
+            if let recordingPCM { recordingPCM(sample) } else { onPCM?(sample) }
         }
     }
     private func stopForFailure(_ text: String) {
-        guard armed, reason == nil else { return }
-        reason = text; failure?(text)
+        stateLock.lock()
+        guard armed, reason == nil else { stateLock.unlock(); return }
+        reason = text; let callback = failure
+        stateLock.unlock(); callback?(text)
     }
-    private func tick() {
-        drain(); poll += 1
-        if armed {
-            let stats = tap.statistics()
-            if (stats["invalid"]?.uint64Value ?? 0) > baselineInvalid { stopForFailure("invalidPCM") }
-            if (stats["overflow"]?.uint64Value ?? 0) > baselineOverflow { stopForFailure("audioConsumerOverflow") }
-        }
-        if poll >= 50 {
-            poll = 0
-            if tap.heartbeatExpired(atUptimeNS: DispatchTime.now().uptimeNanoseconds) { stopForFailure("audioHeartbeat1.5s") }
-        }
+    private func checkHealth() {
+        // Independent of PCM consumption/writer latency. A stalled consumer
+        // cannot starve either the heartbeat or queue-overflow stop request.
+        stateLock.lock()
+        let active = armed, invalid = baselineInvalid, overflow = baselineOverflow
+        stateLock.unlock()
+        guard active else { return }
+        let stats = tap.statistics()
+        if (stats["invalid"]?.uint64Value ?? 0) > invalid { stopForFailure("invalidPCM") }
+        if (stats["overflow"]?.uint64Value ?? 0) > overflow { stopForFailure("audioConsumerOverflow") }
+        if tap.heartbeatExpired(atUptimeNS: DispatchTime.now().uptimeNanoseconds) { stopForFailure("audioHeartbeat1.5s") }
     }
     func audit() -> [String: String] {
         queue.sync {
@@ -146,7 +168,9 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
             result["actualDataSourceOrientation"] = session.currentRoute.inputs.first?.selectedDataSource?.orientation?.rawValue ?? "none"
             result["sessionSampleRate"] = String(session.sampleRate)
             result["sessionInputChannels"] = String(session.inputNumberOfChannels)
+            stateLock.lock()
             result["routeEvents"] = String(routeEvents); result["stopReason"] = reason ?? "none"
+            stateLock.unlock()
             var asbd = AudioStreamBasicDescription()
             if tap.copyLatestASBD(&asbd) {
                 result["actualSampleRate"] = String(asbd.mSampleRate)

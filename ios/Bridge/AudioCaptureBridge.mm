@@ -53,13 +53,27 @@ static void consumeAudioSample(AudioCaptureState& s, CMSampleBufferRef sample) {
        !(asbd->mFormatFlags&kAudioFormatFlagIsPacked) || asbd->mBytesPerFrame!=(integer?2:4)*(planar?1:ch)) { ++s.invalid; return; }
     s.stage.store(2);
     struct { UInt32 count; AudioBuffer buffers[2]; } storage{};
-    storage.count=2;
+    storage.count=planar?ch:1;
     static_assert(offsetof(decltype(storage),buffers)==offsetof(AudioBufferList,mBuffers),"ABL ABI");
     auto *abl=reinterpret_cast<AudioBufferList *>(&storage);
     CMBlockBufferRef sourceBlock=nullptr;
     size_t needed=0;
-    const auto status=CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(sample,&needed,abl,sizeof(storage),
-        kCFAllocatorDefault,kCFAllocatorNull,0,&sourceBlock);
+    OSStatus status=noErr;
+    // The ordinary interleaved/mono capture case can borrow the existing CM
+    // block directly. No ABL wrapper or implicit consolidation is necessary.
+    const auto original=CMSampleBufferGetDataBuffer(sample);
+    char *direct=nullptr; size_t contiguous=0,total=0;
+    if((!planar || ch==1) && original &&
+       CMBlockBufferGetDataPointer(original,0,&contiguous,&total,&direct)==noErr &&
+       contiguous>=size_t(count)*asbd->mBytesPerFrame) {
+        sourceBlock=original; CFRetain(sourceBlock);
+        abl->mNumberBuffers=1;
+        abl->mBuffers[0]={ch,uint32_t(size_t(count)*asbd->mBytesPerFrame),direct};
+    } else {
+        const size_t capacity=offsetof(AudioBufferList,mBuffers)+(planar?ch:1)*sizeof(AudioBuffer);
+        status=CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(sample,&needed,abl,capacity,
+            kCFAllocatorDefault,kCFAllocatorNull,0,&sourceBlock);
+    }
     s.requiredABLBytes.store(needed);
     if(status!=noErr || !sourceBlock || abl->mNumberBuffers!=(planar?ch:1)) {
         s.lastError.store(status);
