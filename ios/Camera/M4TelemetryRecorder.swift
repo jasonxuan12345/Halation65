@@ -50,7 +50,7 @@ final class M4TelemetryRecorder: @unchecked Sendable {
         latest["gitCommit"] = Bundle.main.object(forInfoDictionaryKey: "GitCommitHash") as? String ?? "unknown"
         latest["scenario"] = "unlabelled"
         latest["recording"] = "false"
-        queue.async {
+        queue.async { [self] in
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
             timer.schedule(deadline: .now() + 5, repeating: 5, leeway: .milliseconds(100))
             timer.setEventHandler { [weak self] in self?.flushNow() }
