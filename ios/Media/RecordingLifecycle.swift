@@ -3,7 +3,7 @@ import Foundation
 // Epoch prevents late VT/import/stop completions from mutating the next take.
 // The coordinator calls these value transitions under its short control lock.
 struct RecordingLifecycle {
-    enum State: String, Codable { case idle, waitingFirstIDR, recording, finalizing }
+    enum State: String, Codable { case idle, waitingFirstIDR, recording, waitingNextIDR, finalizing }
     private(set) var state: State = .idle
     private(set) var epoch: UUID?
     private(set) var stopReason: String?
@@ -12,10 +12,13 @@ struct RecordingLifecycle {
         let id = UUID(); epoch = id; stopReason = nil; state = .waitingFirstIDR; return id
     }
     mutating func firstIDR(_ id: UUID) {
-        if epoch == id, state == .waitingFirstIDR { state = .recording }
+        if epoch == id, state == .waitingFirstIDR || state == .waitingNextIDR { state = .recording }
+    }
+    mutating func encodedGap(_ id: UUID) {
+        if epoch == id, state == .recording { state = .waitingNextIDR }
     }
     mutating func stop(_ reason: String) -> UUID? {
-        guard state == .waitingFirstIDR || state == .recording else { return nil }
+        guard state == .waitingFirstIDR || state == .recording || state == .waitingNextIDR else { return nil }
         state = .finalizing; stopReason = reason; return epoch
     }
     mutating func finish(_ id: UUID) -> Bool {

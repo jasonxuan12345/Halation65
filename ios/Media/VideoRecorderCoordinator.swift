@@ -95,10 +95,16 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
                     do {
                         let transport = try M3VideoRenderHandoff(profile: profile, chroma: .center, url: run.url,
                             orientation: orientation, audioSettings: withAudio ? self.camera.audioPipeline?.outputSettings() : nil, fragmented: true)
-                        transport.onFirstVideo = { [weak self] in
+                        transport.onAcceptedIDR = { [weak self] in
                             self?.lifecycleQueue.async { [weak self] in
                                 guard let self else { return }
                                 self.lock.lock(); self.lifecycle.firstIDR(id); self.lock.unlock()
+                            }
+                        }
+                        transport.onEncodedGap = { [weak self] in
+                            self?.lifecycleQueue.async { [weak self] in
+                                guard let self else { return }
+                                self.lock.lock(); self.lifecycle.encodedGap(id); self.lock.unlock()
                             }
                         }
                         transport.onFailure = { [weak self] _ in self?.requestStop(reason: "mediaError", epoch: id) }
@@ -158,7 +164,8 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
     }
     private func finalize(_ run: Run) {
         run.steps.append("1:blockVideoAudio+backgroundBudget")
-        run.storage?.cancel(); camera.recordingCaptureBarrier(); renderer.recordingQueueBarrier()
+        run.storage?.cancel(); run.storage = nil
+        camera.recordingCaptureBarrier(); renderer.recordingQueueBarrier()
         run.steps.append("2:captureAudioRenderBarriers")
         let fast = renderer.waitCaptureGPU(until: .now() + .milliseconds(100))
         run.steps.append(fast ? "3:GPUDrainedWithin100ms" : "3:GPUTimeoutRetainUntilCompletion")
@@ -186,12 +193,14 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
                 steps: run.steps + ["7:IdleBeforeAsyncPhotosImport"])
             let claimed = self.recovery.claimClosed(run.url)
             self.lock.lock()
+            run.transport = nil
             _ = self.lifecycle.finish(run.id); self.current = nil; self.lastResult = result
             let callbacks = run.callbacks; self.lock.unlock()
             callbacks.forEach { $0(result) } // New take can start immediately.
+            let budget = run.budget // Photos must not retain a whole GPU/VT run.
             if claimed {
                 if hasVideo {
-                    self.recovery.importClosed(run.url, exportDirectory: run.exportDirectory) { run.budget?.end() }
+                    self.recovery.importClosed(run.url, exportDirectory: run.exportDirectory) { budget?.end() }
                 } else {
                     // NO_IDR path creates no production writer/file. A positive
                     // failed fragment is retained, not blindly removed.

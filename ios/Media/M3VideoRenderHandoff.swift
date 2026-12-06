@@ -72,6 +72,8 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     private var waitingNextIDR = false // lock: VT callback may be off encode queue
     private let fragmented: Bool
     var onFirstVideo: (() -> Void)? // installed once before rendering
+    var onAcceptedIDR: (() -> Void)?
+    var onEncodedGap: (() -> Void)?
     var onFailure: ((String) -> Void)?
 
     init(profile: VideoEncodingProfile, chroma: VideoChromaLocation, url: URL,
@@ -147,8 +149,11 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         let reserved = fragmented ? H65RecordingGateReserveWriterBytes(gate, bytes) : H65RecordingGateReserveWriter(gate)
         guard reserved else {
             if fragmented {
+                let wasWaiting = waitingNextIDR
                 waitingNextIDR = true; H65RecordingGateRequestIDR(gate)
-                lock.unlock(); count(8); return
+                lock.unlock(); count(8)
+                if !wasWaiting { onEncodedGap?() }
+                return
             }
             lock.unlock(); fail(NSError(domain:"M3.Step2.WriterOverflow",code:30)); return
         }
@@ -173,6 +178,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
             }
             do {
                 try self.movie.append(sample, isIDR: idr); self.count(5)
+                if idr { self.onAcceptedIDR?() }
                 if self.firstVideoPTS == nil {
                     self.firstVideoPTS = CMSampleBufferGetPresentationTimeStamp(sample)
                     self.onFirstVideo?()

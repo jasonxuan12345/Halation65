@@ -57,6 +57,7 @@ extension M0Batch1Model {
         var report = M3Step4Report(gitCommit: gitCommit, test: test)
         m3Step4Running = true; m3Step4StopRequested = false; m3Step4CrashReady = false; busy = true
         autoSleep = false; motion.stop(); UIApplication.shared.isIdleTimerDisabled = true
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
         let reportName = "m3_step4_\(test)_report.json"
         func save(_ phase: String) throws {
             report.phase = phase; report.activeFile = recorder.activeFileName
@@ -78,8 +79,15 @@ extension M0Batch1Model {
                 try save("preparing \(round+1)/\(rounds)")
                 status = "Step4 \(test) · \(round+1)/\(rounds) 准备编码器…"
                 let noIDR = test == "rapid" && round == 30
+                let orientation: RecordingOrientation
+                switch UIDevice.current.orientation {
+                case .portraitUpsideDown: orientation = .portraitUpsideDown
+                case .landscapeLeft: orientation = .landscapeLeft
+                case .landscapeRight: orientation = .landscapeRight
+                default: orientation = .portrait
+                }
                 let id = try await recorder.start(profile: .hevc8BitSDR_1_1_1(width: 3840, height: 2160, fps: 30),
-                    orientation: .portrait, withAudio: report.withAudio, exportDirectory: folder, omitVideoForValidation: noIDR)
+                    orientation: orientation, withAudio: report.withAudio, exportDirectory: folder, omitVideoForValidation: noIDR)
                 workMode = .recDualOut
                 try save(noIDR ? "waitingFirstIDR fast stop" : "recording \(round+1)/\(rounds)")
                 let ticks = test == "rapid" ? 3 : (test == "recovery" ? 6000 : 250)
@@ -119,6 +127,7 @@ extension M0Batch1Model {
         if !batch3InBackground { sleepStage = "awake"; await applyControls(); opticalParams = oldOptics; syncOpticalControls() }
         autoSleep = oldSleep; UIApplication.shared.isIdleTimerDisabled = oldIdle
         m3Step4Running = false; m3Step4CrashReady = false
+        UIDevice.current.endGeneratingDeviceOrientationNotifications()
         if let recovery = m3RecordingRecovery {
             report.pendingFiles = recovery.registry.pendingFiles().map(\.lastPathComponent)
             report.importEvents = recovery.audit()

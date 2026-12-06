@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import Darwin
+setbuf(stdout, nil)
 
 func require(_ ok: Bool, _ message: String) {
     guard ok else { fatalError("FAIL Step4 \(message)") }
@@ -24,7 +25,20 @@ func frames(_ url: URL) async throws -> [CMSampleBuffer] {
     let output = AVAssetReaderTrackOutput(track: tracks[0], outputSettings: nil)
     reader.add(output); require(reader.startReading(), "read fixture")
     var samples: [CMSampleBuffer] = []
-    while let sample = output.copyNextSampleBuffer() { samples.append(sample) }
+    while let sample = output.copyNextSampleBuffer() {
+        // Passthrough AVAssetReader may batch several compressed frames in one
+        // CMSampleBuffer. VT production callbacks carry exactly one frame.
+        let count = CMSampleBufferGetNumSamples(sample)
+        if count == 1 { samples.append(sample) }
+        else {
+            for index in 0..<count {
+                var single: CMSampleBuffer?
+                require(CMSampleBufferCopySampleBufferForRange(allocator: kCFAllocatorDefault, sampleBuffer: sample,
+                    sampleRange: CFRange(location: index, length: 1), sampleBufferOut: &single) == noErr, "split reader batch")
+                samples.append(single!)
+            }
+        }
+    }
     require(reader.status == .completed && !samples.isEmpty, "complete passthrough read")
     return samples
 }
@@ -67,6 +81,8 @@ for _ in 0..<10_000 {
     require(lifecycle.start() == nil, "reject overlapping start")
     lifecycle.firstIDR(UUID()); require(lifecycle.state == .waitingFirstIDR, "stale first IDR ignored")
     lifecycle.firstIDR(id); require(lifecycle.state == .recording, "first actual IDR")
+    lifecycle.encodedGap(id); require(lifecycle.state == .waitingNextIDR, "overflow waits for complete next GoP")
+    lifecycle.firstIDR(id); require(lifecycle.state == .recording, "accepted next IDR resumes")
     require(lifecycle.stop("user") == id && lifecycle.stop("duplicate") == nil, "stop idempotent")
     lifecycle.firstIDR(id); require(lifecycle.state == .finalizing, "late IDR cannot resurrect")
     require(!lifecycle.finish(UUID()) && lifecycle.finish(id), "epoch ownership")
@@ -98,7 +114,7 @@ for round in 0..<30 {
     let url = root.appendingPathComponent("rapid_\(round).mov")
     try write(samples, to: url, count: 9, finish: true)
     let recovered = try await frames(url)
-    require(recovered.count == 9, "all nine tail frames preserved")
+    require(recovered.count == 9, "all nine tail frames preserved; actual=\(recovered.count), fixture=\(samples.count), path=\(url.path)")
 }
 let emptyURL = root.appendingPathComponent("noIDR.mov")
 let empty = try M3MovieProbeBridge(url: emptyURL, transform: .identity, audioSettings: nil, fragmented: true)
