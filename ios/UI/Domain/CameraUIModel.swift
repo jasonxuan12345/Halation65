@@ -1,0 +1,454 @@
+import Foundation
+import Observation
+
+private struct UIArchive: Codable {
+    var version = 1
+    var grade: GradeSettings
+    var exposure: ExposureSettings
+    var preferences: CameraPreferences
+    var importedLUTs: [LUTEntry]
+    var recipes: [CameraRecipe]
+    var selectedRecipeID: UUID?
+}
+
+/// High-frequency observations live in a separate leaf model, never in the
+/// camera root's layout dependencies. M4 publishes normalized meter/bin values.
+@Observable @MainActor
+final class CameraTelemetryState {
+    var leftLevel = 0.0
+    var rightLevel = 0.0
+    var histogram: [Double] = []
+}
+
+@Observable @MainActor
+final class CameraUIModel {
+    private(set) var grade = GradeSettings()
+    private(set) var exposure = ExposureSettings()
+    private(set) var preferences = CameraPreferences()
+    private(set) var importedLUTs: [LUTEntry] = []
+    private(set) var recipes = CameraRecipe.builtIns
+    private(set) var selectedRecipeID: UUID? = CameraRecipe.builtIns.first?.id
+    private(set) var phase = RecordingPhase.idle
+    private(set) var recordingStartedAt: Date?
+    private(set) var lens = 1.0
+    private(set) var thermal = MonitorThermalState.nominal
+    private(set) var isDimmed = false
+    private(set) var isSystemOverlayActive = false
+    private(set) var isImporting = false
+    private(set) var isComparing = false
+    private(set) var isDimmingSuppressed = false
+    private(set) var focusPoint: FocusPoint?
+    var panel: CameraPanel?
+    var adjustmentTab = AdjustmentTab.color
+    var exposureTab = ExposureTab.shutter
+    var isLUTPickerPresented = false
+    var notice: String?
+    var errorMessage: String?
+
+    @ObservationIgnored let transport: any CameraUITransport
+    @ObservationIgnored let telemetry = CameraTelemetryState()
+    @ObservationIgnored let storageDirectory: URL
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var focusTask: Task<Void, Never>?
+
+    init(transport: any CameraUITransport, storageDirectory: URL? = nil) {
+        self.transport = transport
+        self.storageDirectory = storageDirectory ?? FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Halation65UI", isDirectory: true)
+        restore()
+        transport.onEvent = { [weak self] event in self?.receive(event) }
+        transport.submit(.configure(preferences))
+        transport.submit(.applyGrade(grade))
+        transport.submit(.setExposure(exposure))
+    }
+
+    var canAdjust: Bool { phase == .idle && !isImporting }
+    var isRecording: Bool { phase == .recording }
+    var isDemo: Bool { transport.isDemo }
+    var allLUTs: [LUTEntry] { LUTEntry.builtIns + importedLUTs }
+    var selectedRecipe: CameraRecipe? { recipes.first { $0.id == selectedRecipeID } }
+    var recipeName: String { selectedRecipe?.name ?? "自定配方" }
+    var isRecipeModified: Bool { selectedRecipe.map { $0.grade != grade } ?? true }
+    var lutDirectory: URL { storageDirectory.appendingPathComponent("LUTs", isDirectory: true) }
+
+    func lutName(_ id: String) -> String { allLUTs.first { $0.id == id }?.name ?? "未找到 LUT" }
+
+    func setGrade<Value>(_ keyPath: WritableKeyPath<GradeSettings, Value>, _ value: Value) {
+        guard canAdjust else { return }
+        var next = grade
+        next[keyPath: keyPath] = value
+        grade = next.sanitized
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
+    func setExposure<Value>(_ keyPath: WritableKeyPath<ExposureSettings, Value>, _ value: Value) {
+        guard canAdjust else { return }
+        guard !exposure.locked || keyPath == \ExposureSettings.locked else { return }
+        var next = exposure
+        next[keyPath: keyPath] = value
+        exposure = next.sanitized
+        if exposure.shutter < preferences.frameRate {
+            exposure.shutter = ExposureSettings.shutters.first { $0 >= preferences.frameRate } ?? 120
+        }
+        transport.submit(.setExposure(exposure))
+        scheduleSave()
+    }
+
+    func setPreference<Value>(_ keyPath: WritableKeyPath<CameraPreferences, Value>, _ value: Value) {
+        guard canAdjust else { return }
+        var next = preferences
+        next[keyPath: keyPath] = value
+        preferences = next.sanitized
+        if exposure.shutter < preferences.frameRate {
+            exposure.shutter = ExposureSettings.shutters.first { $0 >= preferences.frameRate * 2 } ?? 120
+            transport.submit(.setExposure(exposure))
+        }
+        transport.submit(.configure(preferences))
+        scheduleSave()
+    }
+
+    func selectLUT(_ entry: LUTEntry, for slot: LUTSlot) {
+        guard canAdjust, entry.slot == slot else { return }
+        if slot == .base { setGrade(\.baseID, entry.id) } else { setGrade(\.lookID, entry.id) }
+    }
+
+    func selectLens(_ value: Double) {
+        guard canAdjust, [0.5, 1, 2].contains(value) else { return }
+        lens = value
+        transport.submit(.selectLens(value))
+    }
+
+    func show(_ destination: CameraPanel?) {
+        guard phase == .idle, !isImporting else { return }
+        setComparing(false)
+        panel = destination
+        transport.submit(.setViewfinderActive(destination != .settings))
+    }
+
+    func toggleRecording() {
+        if isDimmed { wake(); return }
+        switch phase {
+        case .idle:
+            guard !isImporting, thermal != .critical else {
+                notice = thermal == .critical ? "设备过热，冷却后再开始" : "请等待导入完成"
+                return
+            }
+            panel = nil
+            isDimmingSuppressed = false
+            setComparing(false)
+            phase = .starting
+            transport.submit(.setViewfinderActive(true))
+            transport.submit(.startRecording)
+        case .recording:
+            phase = .stopping
+            transport.submit(.stopRecording)
+        case .starting, .stopping:
+            break
+        }
+    }
+
+    func receive(_ event: CameraUIEvent) {
+        switch event {
+        case .recordingStarted(let date):
+            guard phase == .starting else { return }
+            recordingStartedAt = date
+            phase = .recording
+        case .recordingStopped(let message):
+            phase = .idle
+            recordingStartedAt = nil
+            isDimmed = false
+            notice = message
+        case .failure(let message):
+            phase = .idle
+            recordingStartedAt = nil
+            isDimmed = false
+            errorMessage = message
+        case .thermal(let state):
+            thermal = state
+            if state == .critical && (phase == .recording || phase == .starting) {
+                phase = .stopping
+                transport.submit(.stopRecording)
+            }
+        case .dimmed(let value):
+            isDimmed = value && phase == .recording && preferences.tripodDimming && !isDimmingSuppressed
+            if isDimmed { setComparing(false) }
+        case .systemOverlay(let active):
+            isSystemOverlayActive = active
+        case .audioLevels(let left, let right):
+            telemetry.leftLevel = GradeSettings.clamp(left, to: 0...1, fallback: 0)
+            telemetry.rightLevel = GradeSettings.clamp(right, to: 0...1, fallback: 0)
+        case .histogram(let bins):
+            telemetry.histogram = bins.prefix(256).map { GradeSettings.clamp($0, to: 0...1, fallback: 0) }
+        }
+    }
+
+    func setComparing(_ value: Bool) {
+        let allowed = value && phase == .idle && !isDimmed && panel != .settings
+        guard allowed != isComparing else { return }
+        isComparing = allowed
+        transport.submit(.setComparing(allowed))
+    }
+
+    func focus(at point: FocusPoint) {
+        guard !isDimmed, phase == .idle, panel != .settings else { return }
+        let point = FocusPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
+        focusPoint = point
+        transport.submit(.focus(point))
+        focusTask?.cancel()
+        focusTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            self?.focusPoint = nil
+        }
+    }
+
+    func wake(suppress: Bool = false) {
+        isDimmed = false
+        if suppress { isDimmingSuppressed = true }
+        transport.submit(suppress ? .suppressDimming : .wake)
+    }
+
+    func sceneActive(_ active: Bool) {
+        setComparing(false)
+        transport.submit(.setViewfinderActive(active && panel != .settings))
+        if !active {
+            flushSave()
+            if phase == .recording || phase == .starting {
+                phase = .stopping
+                transport.submit(.stopRecording)
+            }
+        }
+    }
+
+    func applyRecipe(_ recipe: CameraRecipe) {
+        guard canAdjust, hasLUTs(for: recipe.grade) else { return }
+        grade = recipe.grade.sanitized
+        selectedRecipeID = recipe.id
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
+    func cycleRecipe() {
+        guard canAdjust, !recipes.isEmpty else { return }
+        let index = recipes.firstIndex { $0.id == selectedRecipeID } ?? -1
+        applyRecipe(recipes[(index + 1) % recipes.count])
+    }
+
+    func newRecipe() {
+        guard canAdjust else { return }
+        grade = GradeSettings()
+        selectedRecipeID = nil
+        adjustmentTab = .color
+        show(.adjustments)
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
+    func saveRecipe(named name: String) {
+        guard canAdjust else { return }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { errorMessage = "请输入配方名称。"; return }
+        let recipe = CameraRecipe(name: uniqueName(String(clean.prefix(40))), grade: grade)
+        recipes.append(recipe)
+        selectedRecipeID = recipe.id
+        flushSave()
+        notice = "已保存「\(recipe.name)」"
+    }
+
+    func renameRecipe(_ recipe: CameraRecipe, to name: String) {
+        guard canAdjust, !recipe.isBuiltIn, let index = recipes.firstIndex(where: { $0.id == recipe.id }) else { return }
+        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        guard !name.isEmpty else { errorMessage = "请输入配方名称。"; return }
+        guard !recipes.contains(where: { $0.id != recipe.id && $0.name == name }) else {
+            errorMessage = "已有同名配方，请使用其他名称。"; return
+        }
+        recipes[index].name = name
+        flushSave()
+    }
+
+    func updateRecipe(_ recipe: CameraRecipe) {
+        guard canAdjust, !recipe.isBuiltIn, let index = recipes.firstIndex(where: { $0.id == recipe.id }) else { return }
+        recipes[index].grade = grade
+        selectedRecipeID = recipe.id
+        flushSave()
+        notice = "已更新配方"
+    }
+
+    func deleteRecipe(_ recipe: CameraRecipe) {
+        guard canAdjust, !recipe.isBuiltIn else { return }
+        recipes.removeAll { $0.id == recipe.id }
+        if selectedRecipeID == recipe.id { selectedRecipeID = nil }
+        flushSave()
+    }
+
+    func resetAdjustment() {
+        guard canAdjust else { return }
+        let defaults = selectedRecipe?.grade ?? GradeSettings()
+        switch adjustmentTab {
+        case .color:
+            grade.baseID = defaults.baseID; grade.lookID = defaults.lookID
+            grade.baseStrength = defaults.baseStrength; grade.lookStrength = defaults.lookStrength
+        case .texture:
+            grade.deSharpen = defaults.deSharpen; grade.microContrast = defaults.microContrast
+            grade.vignette = defaults.vignette; grade.halation = defaults.halation; grade.grain = defaults.grain
+        case .whiteBalance:
+            grade.temperature = defaults.temperature; grade.tint = defaults.tint
+            grade.autoWhiteBalance = defaults.autoWhiteBalance
+        }
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+        notice = "已重置\(adjustmentTab.rawValue)"
+    }
+
+    func resetPreferences() {
+        guard canAdjust else { return }
+        preferences = CameraPreferences()
+        exposure = ExposureSettings()
+        transport.submit(.configure(preferences))
+        transport.submit(.setExposure(exposure))
+        flushSave()
+        notice = "已恢复拍摄设置"
+    }
+
+    func importLUT(_ url: URL, slot: LUTSlot) async {
+        guard canAdjust else { return }
+        isImporting = true
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            isImporting = false
+        }
+        let directory = lutDirectory
+        do {
+            let entry = try await Task.detached(priority: .userInitiated) {
+                try CubeLUTImporter.importFile(url, slot: slot, directory: directory)
+            }.value
+            importedLUTs.append(entry)
+            // Use direct mutation while the import guard still owns the operation.
+            if slot == .base { grade.baseID = entry.id } else { grade.lookID = entry.id }
+            transport.submit(.applyGrade(grade))
+            flushSave()
+            notice = "已导入「\(entry.name)」"
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func deleteLUT(_ entry: LUTEntry) {
+        guard canAdjust, entry.isImported else { return }
+        let referenced = grade.baseID == entry.id || grade.lookID == entry.id || recipes.contains {
+            $0.grade.baseID == entry.id || $0.grade.lookID == entry.id
+        }
+        guard !referenced else { errorMessage = "该 LUT 正被当前配置或已保存配方使用，暂不能删除。"; return }
+        guard let name = entry.fileName, name == URL(fileURLWithPath: name).lastPathComponent else { return }
+        do {
+            try FileManager.default.removeItem(at: lutDirectory.appendingPathComponent(name))
+            importedLUTs.removeAll { $0.id == entry.id }
+            flushSave()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func importRecipe(_ url: URL) {
+        guard canAdjust else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            guard ((attributes[.size] as? NSNumber)?.intValue ?? Int.max) <= 65536 else {
+                throw UIDataError.invalid("配方文件不能大于 64 KB。")
+            }
+            let value = try JSONDecoder().decode(RecipeTransfer.self, from: Data(contentsOf: url))
+            guard value.version == 1, !value.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw UIDataError.invalid("配方版本或名称无效。")
+            }
+            var grade = value.grade
+            if !allLUTs.contains(where: { $0.id == grade.baseID && $0.slot == .base }), let name = value.baseName {
+                let matches = allLUTs.filter { $0.name == name && $0.slot == .base }
+                if matches.count == 1 { grade.baseID = matches[0].id }
+            }
+            if !allLUTs.contains(where: { $0.id == grade.lookID && $0.slot == .look }), let name = value.lookName {
+                let matches = allLUTs.filter { $0.name == name && $0.slot == .look }
+                if matches.count == 1 { grade.lookID = matches[0].id }
+            }
+            guard hasLUTs(for: grade) else { return }
+            let recipe = CameraRecipe(name: uniqueName(String(value.name.prefix(40))), grade: grade.sanitized)
+            recipes.append(recipe)
+            applyRecipe(recipe)
+            flushSave()
+            notice = "已导入「\(recipe.name)」"
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func exportRecipe(_ recipe: CameraRecipe) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(RecipeTransfer(name: recipe.name, grade: recipe.grade,
+                                                baseName: lutName(recipe.grade.baseID), lookName: lutName(recipe.grade.lookID)))
+    }
+
+    func flushSave() {
+        saveTask?.cancel()
+        do {
+            try FileManager.default.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
+            let archive = UIArchive(grade: grade, exposure: exposure, preferences: preferences,
+                                    importedLUTs: importedLUTs, recipes: recipes.filter { !$0.isBuiltIn },
+                                    selectedRecipeID: selectedRecipeID)
+            try JSONEncoder().encode(archive).write(to: storageDirectory.appendingPathComponent("ui-state.json"), options: .atomic)
+        } catch { errorMessage = "未能保存配置：\(error.localizedDescription)" }
+    }
+
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            self?.flushSave()
+        }
+    }
+
+    private func restore() {
+        let url = storageDirectory.appendingPathComponent("ui-state.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            let archive = try JSONDecoder().decode(UIArchive.self, from: Data(contentsOf: url))
+            guard archive.version == 1 else { throw UIDataError.invalid("配置版本不受支持。") }
+            importedLUTs = archive.importedLUTs.filter { entry in
+                guard let name = entry.fileName, name == URL(fileURLWithPath: name).lastPathComponent else { return false }
+                return FileManager.default.fileExists(atPath: lutDirectory.appendingPathComponent(name).path)
+            }
+            var identifiers = Set(recipes.map(\.id))
+            for var recipe in archive.recipes where identifiers.insert(recipe.id).inserted {
+                recipe.isBuiltIn = false
+                recipe.grade = recipe.grade.sanitized
+                recipes.append(recipe)
+            }
+            grade = archive.grade.sanitized
+            let bases = Set(allLUTs.filter { $0.slot == .base }.map(\.id))
+            let looks = Set(allLUTs.filter { $0.slot == .look }.map(\.id))
+            var missingLUT = false
+            if !bases.contains(grade.baseID) { grade.baseID = "soft-neutral"; missingLUT = true }
+            if !looks.contains(grade.lookID) { grade.lookID = "amber-fade"; missingLUT = true }
+            exposure = archive.exposure.sanitized
+            preferences = archive.preferences.sanitized
+            if exposure.shutter < preferences.frameRate {
+                exposure.shutter = ExposureSettings.shutters.first { $0 >= preferences.frameRate * 2 } ?? 120
+            }
+            selectedRecipeID = archive.selectedRecipeID
+            if missingLUT { notice = "部分 LUT 文件缺失，当前配置已恢复内置 LUT" }
+        } catch { errorMessage = "无法读取上次配置，已使用默认值：\(error.localizedDescription)" }
+    }
+
+    private func hasLUTs(for value: GradeSettings) -> Bool {
+        guard allLUTs.contains(where: { $0.id == value.baseID && $0.slot == .base }),
+              allLUTs.contains(where: { $0.id == value.lookID && $0.slot == .look }) else {
+            errorMessage = "请先导入这份配方使用的 BASE 和 LOOK LUT。"
+            return false
+        }
+        return true
+    }
+
+    private func uniqueName(_ name: String) -> String {
+        var value = name
+        var suffix = 2
+        while recipes.contains(where: { $0.name == value }) { value = "\(name) \(suffix)"; suffix += 1 }
+        return value
+    }
+}

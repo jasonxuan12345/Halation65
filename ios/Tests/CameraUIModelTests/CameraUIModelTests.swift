@@ -1,0 +1,178 @@
+import XCTest
+@testable import Halation65UI
+
+@MainActor
+private final class TestCameraTransport: CameraUITransport {
+    let isDemo = true
+    var onEvent: ((CameraUIEvent) -> Void)?
+    var starts = 0
+    var stops = 0
+    var focused = 0
+    func submit(_ command: CameraUICommand) {
+        switch command {
+        case .startRecording: starts += 1
+        case .stopRecording: stops += 1
+        case .focus: focused += 1
+        default: break
+        }
+    }
+}
+
+final class CameraUIModelTests: XCTestCase {
+    private func directory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("H65-test-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    @MainActor func testStartStopWaitForWriterEventsAndRejectDoubleTaps() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.toggleRecording()
+        model.toggleRecording()
+        XCTAssertEqual(transport.starts, 1)
+        XCTAssertEqual(model.phase, .starting)
+        transport.onEvent?(.recordingStarted(Date()))
+        XCTAssertEqual(model.phase, .recording)
+        let original = model.grade
+        model.setGrade(\.lookStrength, 0.1)
+        model.setPreference(\.frameRate, 60)
+        model.applyRecipe(model.recipes[1])
+        model.show(.settings)
+        XCTAssertEqual(model.grade, original)
+        XCTAssertEqual(model.preferences.frameRate, 24)
+        XCTAssertNil(model.panel)
+        model.toggleRecording()
+        model.toggleRecording()
+        XCTAssertEqual(transport.stops, 1)
+        XCTAssertEqual(model.phase, .stopping)
+        XCTAssertFalse(model.canAdjust)
+        transport.onEvent?(.recordingStopped(message: "finished"))
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertTrue(model.canAdjust)
+    }
+
+    @MainActor func testBackgroundWhileStartingRejectsLateStart() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.toggleRecording()
+        model.sceneActive(false)
+        transport.onEvent?(.recordingStarted(Date()))
+        XCTAssertEqual(model.phase, .stopping)
+        XCTAssertEqual(transport.stops, 1)
+        XCTAssertNil(model.recordingStartedAt)
+        transport.onEvent?(.recordingStopped(message: "interrupted"))
+        XCTAssertEqual(model.phase, .idle)
+    }
+
+    @MainActor func testCriticalThermalStopsAndBlocksRestart() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.toggleRecording()
+        transport.onEvent?(.recordingStarted(Date()))
+        transport.onEvent?(.thermal(.critical))
+        XCTAssertEqual(model.phase, .stopping)
+        XCTAssertEqual(transport.stops, 1)
+        transport.onEvent?(.recordingStopped(message: "hot"))
+        model.toggleRecording()
+        XCTAssertEqual(transport.starts, 1)
+        XCTAssertEqual(model.phase, .idle)
+    }
+
+    @MainActor func testFirstDimmedPressOnlyWakesAndDoesNotFocusOrStop() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.toggleRecording()
+        transport.onEvent?(.recordingStarted(Date()))
+        transport.onEvent?(.dimmed(true))
+        model.focus(at: .init(x: 0.5, y: 0.5))
+        model.toggleRecording()
+        XCTAssertFalse(model.isDimmed)
+        XCTAssertEqual(model.phase, .recording)
+        XCTAssertEqual(transport.focused, 0)
+        XCTAssertEqual(transport.stops, 0)
+    }
+
+    @MainActor func testRecipesPersistAndBuiltInsCannotBeDeleted() throws {
+        let storage = try directory()
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        model.setGrade(\.grain, 0.73)
+        model.saveRecipe(named: "自己的配方")
+        model.deleteRecipe(model.recipes[0])
+        XCTAssertEqual(model.recipes.count, 5)
+        let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertEqual(restored.recipeName, "自己的配方")
+        XCTAssertEqual(restored.grade.grain, 0.73)
+        XCTAssertEqual(restored.recipes.count, 5)
+        let data = try restored.exportRecipe(restored.recipes.last!)
+        let transfer = try JSONDecoder().decode(RecipeTransfer.self, from: data)
+        XCTAssertEqual(transfer.grade.grain, 0.73)
+        XCTAssertEqual(transfer.baseName, "Soft Neutral")
+    }
+
+    @MainActor func testLockAndFrameRateCannotProduceImpossibleShutter() throws {
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: try directory())
+        model.setExposure(\.locked, true)
+        model.setExposure(\.iso, 800)
+        XCTAssertEqual(model.exposure.iso, 100)
+        model.setExposure(\.locked, false)
+        model.setPreference(\.frameRate, 60)
+        model.setExposure(\.shutter, 24)
+        XCTAssertGreaterThanOrEqual(model.exposure.shutter, 60)
+    }
+
+    func testCubeParserRejectsTruncationNonFiniteAndOneDimensionalData() throws {
+        XCTAssertThrowsError(try CubeLUTImporter.validate("LUT_3D_SIZE 17\n0 0 0\n"))
+        XCTAssertThrowsError(try CubeLUTImporter.validate("LUT_1D_SIZE 17\n"))
+        XCTAssertThrowsError(try CubeLUTImporter.validate("LUT_3D_SIZE 17\nnan 0 0\n"))
+        XCTAssertThrowsError(try CubeLUTImporter.validate("LUT_3D_SIZE 1\n0 0 0\n"))
+        let valid = "TITLE \"Test\"\nLUT_3D_SIZE 17\n" + String(repeating: "0.5 0.5 0.5\n", count: 17 * 17 * 17)
+        let parsed = try CubeLUTImporter.validate(valid)
+        XCTAssertEqual(parsed.size, 17)
+        XCTAssertEqual(parsed.title, "Test")
+        XCTAssertThrowsError(try CubeLUTImporter.validate(valid + "0 0 0\n"))
+        XCTAssertThrowsError(try CubeLUTImporter.validate("DOMAIN_MIN 1 1 1\nDOMAIN_MAX 0 0 0\n" + valid))
+    }
+
+    func testInvalidLUTNeverCreatesLibraryEntryOrFile() throws {
+        let storage = try directory()
+        let source = storage.appendingPathComponent("broken.cube")
+        try "LUT_3D_SIZE 17\n0 0 0\n".write(to: source, atomically: true, encoding: .utf8)
+        let destination = storage.appendingPathComponent("LUTs")
+        XCTAssertThrowsError(try CubeLUTImporter.importFile(source, slot: .base, directory: destination))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    @MainActor func testImportCopiesLUTAndMissingFileFallsBackOnRelaunch() async throws {
+        let storage = try directory()
+        let source = storage.appendingPathComponent("identity.cube")
+        let cube = "TITLE \"Identity\"\nLUT_3D_SIZE 17\n" + String(repeating: "0 0 0\n", count: 4913)
+        try cube.write(to: source, atomically: true, encoding: .utf8)
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        await model.importLUT(source, slot: .base)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.importedLUTs.count, 1)
+        let entry = try XCTUnwrap(model.importedLUTs.first)
+        XCTAssertEqual(model.grade.baseID, entry.id)
+        let file = model.lutDirectory.appendingPathComponent(try XCTUnwrap(entry.fileName))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        try FileManager.default.removeItem(at: file)
+        let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertEqual(restored.grade.baseID, "soft-neutral")
+        XCTAssertTrue(restored.importedLUTs.isEmpty)
+    }
+
+    @MainActor func testCompareIsClearedOnNavigationAndSceneInterruption() throws {
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: try directory())
+        model.show(.adjustments)
+        model.setComparing(true)
+        XCTAssertTrue(model.isComparing)
+        model.show(.settings)
+        XCTAssertFalse(model.isComparing)
+        model.show(.adjustments)
+        model.setComparing(true)
+        model.sceneActive(false)
+        XCTAssertFalse(model.isComparing)
+    }
+}

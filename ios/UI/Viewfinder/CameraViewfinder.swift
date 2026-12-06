@@ -1,0 +1,148 @@
+import SwiftUI
+
+struct CameraViewfinder: View {
+    var model: CameraUIModel
+    var landscape: Bool
+    var preview: AnyView
+    @GestureState private var compareHeld = false
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        GeometryReader { geometry in
+            let aspect: CGFloat = model.preferences.aspect == .xpan ? 2.39 : (landscape ? 16 / 9 : 9 / 16)
+            let width = min(geometry.size.width, geometry.size.height * aspect)
+            let height = width / aspect
+            ZStack {
+                CameraUITheme.surface
+                ZStack {
+                    preview
+                        .saturation(!model.isDemo || model.isComparing ? 1 : (model.grade.baseID == "mono-base" ? 0 : 0.85 + model.grade.lookStrength * 0.15))
+                        .contrast(!model.isDemo || model.isComparing ? 1 : 1 + model.grade.baseStrength * 0.06 + model.grade.microContrast * 0.1)
+                        .overlay {
+                            if !model.isComparing && model.isDemo {
+                                let warm = model.grade.lookID != "cool-sage"
+                                (warm ? Color.orange : Color.cyan).opacity(model.grade.lookStrength * 0.07).allowsHitTesting(false)
+                            }
+                        }
+                        .scaleEffect(model.isDemo ? (model.lens == 2 ? 1.25 : model.lens == 0.5 ? 1 : 1.05) : 1)
+                    if model.preferences.grid { grid }
+                    if model.isDemo && model.preferences.zebra { zebra }
+                    if model.isDemo && model.preferences.focusPeaking { peaking }
+                    if let focus = model.focusPoint {
+                        RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.accent, lineWidth: 1)
+                            .frame(width: 44, height: 44)
+                            .position(x: focus.x * width, y: focus.y * height)
+                            .allowsHitTesting(false)
+                    }
+                    VStack {
+                        HStack {
+                            if model.isDemo {
+                                Text("演示").font(.system(size: 10)).padding(.horizontal, 8).padding(.vertical, 5)
+                                    .background(CameraUITheme.surface.opacity(0.85), in: Capsule())
+                                    .contextMenu {
+                                        ForEach(MonitorThermalState.allCases) { state in
+                                            Button(state.rawValue) { model.receive(.thermal(state)) }
+                                        }
+                                        if model.isRecording {
+                                            Button("预览节能监看") { model.receive(.dimmed(true)) }
+                                            Button("预览异常停录") { model.receive(.failure("录制已中断，请检查设备状态后重试。")) }
+                                        }
+                                    }
+                            }
+                            Spacer()
+                            if model.preferences.histogram { histogram }
+                        }
+                        Spacer()
+                        if model.panel == .adjustments {
+                            HStack {
+                                Spacer()
+                                compareControl
+                            }
+                        }
+                    }.padding(12)
+                }
+                .frame(width: width, height: height).clipped()
+                .contentShape(Rectangle())
+                .gesture(SpatialTapGesture().onEnded { tap in
+                    guard !compareHeld, model.panel != .adjustments else { return }
+                    model.focus(at: FocusPoint(x: tap.location.x / max(1, width), y: tap.location.y / max(1, height)))
+                })
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.2)
+                    .updating($compareHeld) { value, state, _ in
+                        state = value && model.panel == .adjustments
+                    })
+                .onChange(of: compareHeld) { _, value in model.setComparing(value) }
+            }.frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        .onChange(of: scenePhase) { _, value in if value != .active { model.setComparing(false) } }
+        .onDisappear { model.setComparing(false) }
+        .accessibilityIdentifier("camera.viewfinder")
+    }
+
+    private var compareControl: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "square.lefthalf.filled")
+            Text(model.isComparing ? "原始画面" : "按住对比")
+        }.font(.system(size: 12)).padding(.horizontal, 12).frame(minHeight: 44)
+            .background(CameraUITheme.panel, in: Capsule())
+            .overlay { Capsule().stroke(model.isComparing ? CameraUITheme.accent : CameraUITheme.outline, lineWidth: 1) }
+            .foregroundStyle(model.isComparing ? CameraUITheme.accent : CameraUITheme.text)
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($compareHeld) { _, state, _ in state = true })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(model.isComparing ? "显示调色画面" : "显示原始画面")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { model.setComparing(!model.isComparing) }
+    }
+
+    private var grid: some View {
+        Canvas { context, size in
+            var path = Path()
+            for index in 1...2 {
+                let fraction = CGFloat(index) / 3
+                path.move(to: CGPoint(x: size.width * fraction, y: 0))
+                path.addLine(to: CGPoint(x: size.width * fraction, y: size.height))
+                path.move(to: CGPoint(x: 0, y: size.height * fraction))
+                path.addLine(to: CGPoint(x: size.width, y: size.height * fraction))
+            }
+            context.stroke(path, with: .color(.white.opacity(0.35)), lineWidth: 0.5)
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private var zebra: some View {
+        Canvas { context, size in
+            let zone = CGRect(x: size.width * 0.38, y: size.height * 0.55, width: size.width * 0.09, height: size.height * 0.18)
+            context.clip(to: Path(zone))
+            var stripes = Path()
+            for offset in stride(from: -size.height, to: size.width + size.height, by: 10) {
+                stripes.move(to: CGPoint(x: offset, y: 0))
+                stripes.addLine(to: CGPoint(x: offset + size.height, y: size.height))
+            }
+            context.stroke(stripes, with: .color(.white.opacity(0.6)), lineWidth: 3)
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private var peaking: some View {
+        GeometryReader { geometry in
+            Rectangle().stroke(CameraUITheme.accent.opacity(0.7), lineWidth: 1)
+                .frame(width: geometry.size.width * 0.30, height: geometry.size.height * 0.22)
+                .position(x: geometry.size.width * 0.51, y: geometry.size.height * 0.64)
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private var histogram: some View {
+        Canvas { context, size in
+            let bins = model.isDemo ? (0..<32).map { index -> Double in
+                let x = Double(index) / 31
+                return 0.12 + 0.7 * exp(-pow((x - 0.4) * 5, 2)) + 0.25 * exp(-pow((x - 0.8) * 12, 2))
+            } : model.telemetry.histogram
+            for (index, value) in bins.enumerated() {
+                let stride = size.width / CGFloat(max(1, bins.count))
+                context.fill(Path(CGRect(x: CGFloat(index) * stride, y: size.height * (1 - value),
+                                         width: max(0.5, stride - 0.5), height: size.height * value)),
+                             with: .color(CameraUITheme.text.opacity(0.65)))
+            }
+        }.frame(width: 76, height: 32).padding(6).background(CameraUITheme.surface.opacity(0.8))
+            .accessibilityLabel(model.isDemo ? "演示亮度直方图" : "亮度直方图")
+    }
+}
