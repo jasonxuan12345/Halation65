@@ -58,7 +58,7 @@ extension M0Batch1Model {
         m3Step4Running = true; m3Step4StopRequested = false; m3Step4CrashReady = false; busy = true
         autoSleep = false; motion.stop(); UIApplication.shared.isIdleTimerDisabled = true
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-        let reportName = "m3_step4_\(test)_report.json"
+        let reportName = test == "recovery" ? "m3_step4_crash_progress.json" : "m3_step4_\(test)_report.json"
         func save(_ phase: String) throws {
             report.phase = phase; report.activeFile = recorder.activeFileName
             _ = try M0ReportStore.write(report, name: reportName)
@@ -130,6 +130,11 @@ extension M0Batch1Model {
             if test == "stall" { report.automatedChecksPassed = report.automatedChecksPassed && report.clips.first?.reason == "audioHeartbeat1.5s" }
             if test == "storage" { report.automatedChecksPassed = report.automatedChecksPassed && report.clips.first?.reason == "insufficientStorage" }
             report.state = "COMPLETED"
+            if test == "recovery" {
+                report.state = "STOPPED_WITHOUT_CRASH"
+                report.automatedChecksPassed = false
+                report.error = "本次正常停止，未执行崩溃；不能作为崩溃恢复通过证据。"
+            }
         } catch { report.state = "FAILED"; report.error = String(describing: error) }
         if recorder.state != .idle, let leftover = await recorder.stop(reason: "cleanup") { report.clips.append(leftover) }
         await camera.stop(); await renderer.setSleeping(true); await renderer.drain()
