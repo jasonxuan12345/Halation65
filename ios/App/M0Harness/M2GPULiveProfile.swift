@@ -1,4 +1,5 @@
 import AVFoundation
+import QuartzCore
 import UIKit
 
 enum M2LiveGPUOutput: String, Codable, Sendable {
@@ -10,6 +11,9 @@ struct M2LiveGPUCase: Codable, Sendable {
     let output: M2LiveGPUOutput
     let sampleCounters: Bool
     let recordingTransfer: Bool
+    var variant: M2Pass1Variant? = nil
+    var oneTap: Bool? = nil
+    var privateMaster: Bool? = nil
 }
 
 struct M2LiveGPUFrame: Codable, Sendable {
@@ -38,6 +42,8 @@ struct M2LiveGPUFrame: Codable, Sendable {
     let lutGeneration: UInt32
     let displayHeadroom: Float
     let displayDimFactor: Float
+    var inputSurfaceID: UInt32? = nil
+    var outputSurfaceID: UInt32? = nil
 
     var gpuMS: Double? {
         guard completed, let gpuStart, let gpuEnd else { return nil }
@@ -62,6 +68,7 @@ private struct M2LiveGPUWindow: Encodable {
     let window: WindowTelemetry
     let fullFrameGPU: TimingDistribution
     let fullFramesAtOrAbove5MS: Int
+    let pass1ToFragmentEndMS: TimingDistribution
     let missingFrameRecords: Int
     let presentation: [DisplayPresentationEvent]
     let visibilityStart: DisplayVisibilitySample
@@ -69,9 +76,10 @@ private struct M2LiveGPUWindow: Encodable {
 }
 
 private struct M2LiveGPUReport: Encodable {
-    let schemaVersion = 1
+    let schemaVersion = 2
     let timestamp = Date()
     let scope = "Live UHD60 S Apple Log. Warmed production render queue. Mock windows run forward and reverse. HEVC uses a temporary video-only writer. GPU command timestamps are measured independently of optional stage counters. Partial windows and thermal policy changes must be checked before comparing."
+    let replayScope = "Same captured pixels copied to six source IOSurfaces and six separate destinations. Replay keeps effect parameters and recording transfer fixed. ALU-only windows measure relative throughput in separate commands rather than GPU clock frequency. Output comparisons sample 8192 positions per variant."
     let gitCommit: String
     let deviceModel = hardwareModel()
     let iOSVersion: String
@@ -87,6 +95,8 @@ private struct M2LiveGPUReport: Encodable {
     var windows: [M2LiveGPUWindow] = []
     var hevcAudit: [String: String]?
     var hevcMovie: [String: String]?
+    var replay: [M2ReplayWindow] = []
+    var outputChecks: [M2Pass1OutputCheck] = []
     var error: String?
     var restorationError: String?
 }
@@ -101,7 +111,7 @@ extension M0Batch1Model {
             return
         }
 
-        let name = "m2_gpu_live_profile.json"
+        let name = "m2_pass1_diagnosis.json"
         let originalControls = (lensID, fps, tier, forceTierBMock)
         let originalRender = (workMode, debugViewMode, diagnosticAuditsEnabled, opticalParams)
         let originalThermal = simulatedThermal
@@ -141,10 +151,23 @@ extension M0Batch1Model {
             sampleCounters: false, recordingTransfer: true)
         let edrCase = M2LiveGPUCase(name: "edr_screen_recording_transfer", output: .screen,
             sampleCounters: false, recordingTransfer: true)
+        let isolated: [M2LiveGPUCase] = [
+            .init(name: "pass1_original", output: .offscreen, sampleCounters: true, recordingTransfer: true),
+            .init(name: "pass1_private_master", output: .offscreen, sampleCounters: true, recordingTransfer: true, privateMaster: true),
+            .init(name: "pass1_32x8", output: .offscreen, sampleCounters: true, recordingTransfer: true, variant: .wide32),
+            .init(name: "pass1_64x4", output: .offscreen, sampleCounters: true, recordingTransfer: true, variant: .wide64),
+            .init(name: "pass1_one_tap", output: .offscreen, sampleCounters: true, recordingTransfer: true, oneTap: true),
+            .init(name: "pass1_center_read", output: .offscreen, sampleCounters: true, recordingTransfer: true, variant: .centerRead),
+            .init(name: "pass1_trilinear", output: .offscreen, sampleCounters: true, recordingTransfer: true, variant: .trilinear),
+            .init(name: "pass1_transfer_simplified", output: .offscreen, sampleCounters: true, recordingTransfer: true, variant: .reducedTransfer),
+            .init(name: "pass1_scalar_ltm", output: .offscreen, sampleCounters: true, recordingTransfer: true, variant: .scalarLTM),
+            .init(name: "pass1_transfer_disabled", output: .offscreen, sampleCounters: true, recordingTransfer: false)
+        ]
+        let windowCount = mockCases.count * 2 + isolated.count * 2 + 2
 
         func run(_ config: M2LiveGPUCase, round: Int, seconds: Double) async throws {
             report.phase = config.name
-            status = "GPU 对照 \(report.windows.count + 1)/14 · \(config.name)"
+            status = "实时 GPU 对照 \(report.windows.count + 1)/\(windowCount) · \(config.name)"
             try save()
             let window = try await measureLiveGPUWindow(renderer, config: config, round: round, seconds: seconds)
             report.windows.append(window)
@@ -168,15 +191,60 @@ extension M0Batch1Model {
             report.appliedSelection = active
             await camera.setPowerState(.recordingDualOut)
             report.cameraConfiguration = await camera.powerAudit()
+
+            report.phase = "capture_replay_source"
+            status = "正在准备 4K 重放基准"
+            guard await renderer.captureProfileFrame() else { throw liveGPUFailure("无法取得重放用的 4K 帧") }
+            await renderer.setSleeping(true)
+            await camera.stop()
+            await renderer.drain()
+            try liveGPUCheckpoint()
+            try await renderer.preparePass1Replay()
+            let offlineCases = M2ReplayCase.offline
+            for round in 1...2 {
+                for config in round == 1 ? offlineCases : Array(offlineCases.reversed()) {
+                    report.phase = config.name
+                    status = "GPU 重放 · \(config.name) · 第 \(round) 轮"
+                    try save()
+                    report.replay.append(try await measurePass1Replay(renderer, config: config, round: round))
+                    try save()
+                }
+            }
+            _ = try await camera.start(selection: active)
+            await camera.setPowerState(.recordingDualOut)
+            try await liveGPUWait(seconds: 1)
+            for config in M2ReplayCase.withCamera {
+                report.phase = config.name
+                status = "GPU 重放 · \(config.name)"
+                report.replay.append(try await measurePass1Replay(renderer, config: config, round: 1))
+                try save()
+            }
+            await camera.stop()
+            await renderer.drain()
+            for config in isolated.dropFirst() {
+                try liveGPUCheckpoint()
+                report.phase = "check_\(config.name)"
+                report.outputChecks.append(try await renderer.checkPass1Output(config))
+                try save()
+            }
+            await renderer.releasePass1Replay()
+            _ = try await camera.start(selection: active)
+            await camera.setPowerState(.recordingDualOut)
+            await renderer.setSleeping(false)
             for config in mockCases {
                 try await run(config, round: 1, seconds: 5)
             }
             for config in mockCases.reversed() {
                 try await run(config, round: 2, seconds: 5)
             }
+            for round in 1...2 {
+                for config in round == 1 ? isolated : Array(isolated.reversed()) {
+                    try await run(config, round: round, seconds: 4)
+                }
+            }
 
             report.phase = hevcCase.name
-            status = "GPU 对照 13/14 · HEVC"
+            status = "GPU 对照 \(windowCount - 1)/\(windowCount) · HEVC"
             try save()
             let movie = URL.temporaryDirectory.appendingPathComponent("Halation65-m2-\(UUID().uuidString).mov")
             do {
@@ -202,7 +270,7 @@ extension M0Batch1Model {
             await camera.setPowerState(.recordingDualOut)
             await renderer.setSleeping(false)
             try await run(edrCase, round: 1, seconds: 8)
-            let allWindows = report.windows.count == 14 && report.windows.allSatisfy { $0.window.completed > 0 }
+            let allWindows = report.windows.count == windowCount && report.windows.allSatisfy { $0.window.completed > 0 }
             report.status = allWindows && report.hevcMovie?["firstFrameDecoded"] == "true" ? "COMPLETED" : "PARTIAL"
         } catch {
             report.status = liveGPUProfileCancelRequested || batch3InBackground ? "INTERRUPTED" : "FAILED"
@@ -213,6 +281,8 @@ extension M0Batch1Model {
             await renderer.setSleeping(true)
             await camera.stop()
             await renderer.drain()
+            await renderer.releasePass1Replay()
+            await renderer.discardProfileFrame()
             await renderer.setRecording(nil)
             try? await renderer.setLiveProfileCase(nil)
             _ = await renderer.setPresentationTrace(false)
@@ -231,7 +301,7 @@ extension M0Batch1Model {
         }
         do {
             try save()
-            status = "GPU 对照 \(report.status) · \(report.windows.count)/14 组 · 已保存 \(name)"
+            status = "GPU 对照 \(report.status) · 已保存 \(name)"
         } catch {
             status = "GPU 对照报告保存失败，\(error.localizedDescription)"
         }
@@ -258,15 +328,49 @@ extension M0Batch1Model {
         let frames = window.liveProfileFrames ?? []
         let sequences = Set(frames.filter(\.drewToScreen).map(\.sequence))
         let fullGPU = frames.filter { $0.encodedPreview && !$0.masterOnly }.compactMap(\.gpuMS)
+        let residual = frames.compactMap { frame -> Double? in
+            guard frame.completed, frame.encodedPreview, let ticks = frame.stageTicks, ticks.count == 6,
+                  let endPass1 = UInt64(ticks[3]), let endFragment = UInt64(ticks[5]),
+                  let ratio = frame.gpuSecondsPerTick, endFragment >= endPass1, endFragment < UInt64.max else { return nil }
+            return Double(endFragment - endPass1) * ratio * 1000
+        }
         let measurement = M2LiveGPUWindow(config: config, round: round,
             surface: displaySurfaceMode == .sdr ? "SDR" : "EDR",
             actualThermalStart: thermalStart, actualThermalEnd: thermalEnd, opticalControls: controlsStart, window: window,
             fullFrameGPU: TimingDistribution(fullGPU), fullFramesAtOrAbove5MS: fullGPU.filter { $0 >= 5 }.count,
+            pass1ToFragmentEndMS: TimingDistribution(residual),
             missingFrameRecords: max(0, window.submitted - frames.count),
             presentation: screen ? trace.filter { sequences.contains($0.frameSequence) && $0.sourcePTS.isFinite } : [],
             visibilityStart: visibilityStart, visibilityEnd: await renderer.displayVisibility())
         if interruption != nil { status = "GPU 对照已中断，正在保存已测数据" }
         return measurement
+    }
+
+    private func measurePass1Replay(_ renderer: M0ProbeRenderer, config: M2ReplayCase,
+                                    round: Int) async throws -> M2ReplayWindow {
+        let startThermal = thermalStateString(ProcessInfo.processInfo.thermalState)
+        let cameraBefore = Int((await camera.powerAudit())["captureReceived"] ?? "")
+        var samples: [M2ReplaySample] = []
+        var deadline = CACurrentMediaTime()
+        for i in 0..<144 {
+            if i % 12 == 0 { try liveGPUCheckpoint() }
+            if config.paced {
+                let delay = deadline - CACurrentMediaTime()
+                if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
+                // Missed deadlines slip rather than causing an artificial burst.
+                deadline = max(deadline, CACurrentMediaTime()) + 1.0 / 60.0
+            }
+            let sample = try await renderer.runReplaySample(config, number: i)
+            if i >= 24 { samples.append(sample) }
+        }
+        let cameraAfter = Int((await camera.powerAudit())["captureReceived"] ?? "")
+        let captureDelta = cameraBefore.flatMap { before in cameraAfter.map { $0 - before } }
+        let intervals = zip(samples.dropFirst(), samples).map { ($0.commit - $1.commit) * 1000 }
+        let gpu = samples.map(\.gpuMS)
+        return M2ReplayWindow(config: config, round: round, thermalStart: startThermal,
+            thermalEnd: thermalStateString(ProcessInfo.processInfo.thermalState), gpuMS: TimingDistribution(gpu),
+            commitIntervalMS: TimingDistribution(intervals), framesAtOrAbove5MS: gpu.filter { $0 >= 5 }.count,
+            captureReceivedDelta: captureDelta, samples: samples)
     }
 
     private func measureLiveHEVC(_ renderer: M0ProbeRenderer, config: M2LiveGPUCase, url: URL)
