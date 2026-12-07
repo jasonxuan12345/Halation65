@@ -1,8 +1,94 @@
 import XCTest
 import CoreMedia
+import AVFoundation
 @testable import Halation65UI
 
 final class LiveIntegrationTests: XCTestCase {
+    func testFocalLengthConversionAndInvalidFieldOfView() {
+        XCTAssertEqual(LiveFocalLengthPolicy.equivalentFocalLengthMM(fieldOfView: 90), 18)
+        for mm in [13, 24, 26, 48, 77, 120] {
+            let fov = Float(2 * atan(18.0 / Double(mm)) * 180 / .pi)
+            XCTAssertEqual(LiveFocalLengthPolicy.equivalentFocalLengthMM(fieldOfView: fov), mm)
+        }
+        for fov in [Float.zero, -1, 180, 181, .nan, .infinity, .leastNonzeroMagnitude] {
+            XCTAssertNil(LiveFocalLengthPolicy.equivalentFocalLengthMM(fieldOfView: fov))
+        }
+    }
+
+    func testPhysicalTelephotoRouteAndMainCameraCropZoom() throws {
+        let lenses = [Self.physicalLens("ultra", type: .builtInUltraWideCamera, mm: 13),
+                      Self.physicalLens("wide", type: .builtInWideAngleCamera, mm: 24),
+                      Self.physicalLens("tele", type: .builtInTelephotoCamera, mm: 120)]
+        let options = LiveFocalLengthPolicy.options(lenses: lenses, fps: 24, tier: .a, resolution: .uhd4k)
+        XCTAssertEqual(options.map(\.focalLengthMM), [13, 24, 28, 35, 48, 120])
+        let tele = try XCTUnwrap(options.first { $0.kind == .telephoto })
+        XCTAssertEqual(tele.zoomFactor, 1)
+        let route = try XCTUnwrap(LiveFocalLengthPolicy.route(kind: tele.kind, lenses: lenses,
+                                                            fps: 24, tier: .a, resolution: .uhd4k))
+        XCTAssertEqual(route.deviceID, "tele")
+        XCTAssertEqual(route.tier, .a)
+        for mm in [28, 35, 48] {
+            let crop = try XCTUnwrap(options.first { $0.focalLengthMM == mm })
+            XCTAssertEqual(crop.kind, .wide)
+            XCTAssertEqual(crop.zoomFactor, Double(mm) / 24, accuracy: 1e-8)
+            XCTAssertEqual(LiveFocalLengthPolicy.route(kind: crop.kind, lenses: lenses,
+                fps: 24, tier: .a, resolution: .uhd4k)?.deviceID, "wide")
+        }
+        XCTAssertEqual(FocalLengthOption.defaultOption(in: options)?.focalLengthMM, 24)
+        XCTAssertNil(LiveFocalLengthPolicy.route(kind: .telephoto, lenses: Array(lenses.prefix(2)),
+                                                fps: 24, tier: .a, resolution: .uhd4k))
+    }
+
+    func testFocalOptionsFilterFormatTierFrontVirtualAndZoomLimits() {
+        let wide = Self.physicalLens("wide", type: .builtInWideAngleCamera, mm: 26, maxZoom: 1.5)
+        let tele = Self.physicalLens("tele", type: .builtInTelephotoCamera, mm: 77, tier: .b)
+        let front = Self.physicalLens("front", type: .builtInWideAngleCamera, mm: 24, position: "front")
+        let virtual = Self.physicalLens("virtual", type: .builtInTelephotoCamera, mm: 120, virtual: true)
+        let lenses = [wide, tele, front, virtual]
+        XCTAssertEqual(LiveFocalLengthPolicy.options(lenses: lenses, fps: 24, tier: .a,
+                                                    resolution: .uhd4k).map(\.focalLengthMM), [26, 35])
+        XCTAssertEqual(LiveFocalLengthPolicy.options(lenses: lenses, fps: 24, tier: .b,
+                                                    resolution: .uhd4k).map(\.focalLengthMM), [77])
+        XCTAssertTrue(LiveFocalLengthPolicy.options(lenses: lenses, fps: 60, tier: .a, resolution: .uhd4k).isEmpty)
+        XCTAssertTrue(LiveFocalLengthPolicy.options(lenses: lenses, fps: 24, tier: .a, resolution: .fhd1080p).isEmpty)
+    }
+
+    func testCropNearPhysicalTelephotoIsDeduplicated() {
+        let lenses = [Self.physicalLens("wide", type: .builtInWideAngleCamera, mm: 24),
+                      Self.physicalLens("tele", type: .builtInTelephotoCamera, mm: 51)]
+        let options = LiveFocalLengthPolicy.options(lenses: lenses, fps: 24, tier: .a, resolution: .uhd4k)
+        XCTAssertEqual(options.map(\.focalLengthMM), [24, 28, 35, 51])
+        XCTAssertEqual(options.last?.kind, .telephoto)
+    }
+
+    func testOptionsUseSelectedFormatFieldOfViewAndZoomLimit() throws {
+        let wide4K = Self.physicalLens("wide", type: .builtInWideAngleCamera, mm: 24)
+        var wide = wide4K
+        var fullHD = Self.row(1, 1920, 1080, 24, .a)
+        fullHD.videoFieldOfView = Float(2 * atan(18.0 / 26) * 180 / .pi)
+        fullHD.maxZoomFactor = 1.5
+        wide = LensCapability(id: wide.id, name: wide.name, type: wide.type, position: wide.position,
+                              isVirtual: false, formats: wide.formats + [fullHD],
+                              supportsCameraControl: false, error: nil)
+        let options = LiveFocalLengthPolicy.options(lenses: [wide], fps: 24, tier: .a, resolution: .fhd1080p)
+        XCTAssertEqual(options.map(\.focalLengthMM), [26, 35])
+        XCTAssertEqual(try XCTUnwrap(options.last).zoomFactor, 35.0 / 26, accuracy: 1e-8)
+        fullHD.videoFieldOfView = .nan
+        let invalid = LensCapability(id: "invalid", name: "invalid", type: wide.type, position: "back",
+                                     isVirtual: false, formats: [fullHD], supportsCameraControl: false, error: nil)
+        XCTAssertTrue(LiveFocalLengthPolicy.options(lenses: [invalid], fps: 24, tier: .a, resolution: .fhd1080p).isEmpty)
+    }
+
+    private static func physicalLens(_ id: String, type: AVCaptureDevice.DeviceType, mm: Int,
+                                     maxZoom: Double = 4, tier: CaptureTier = .a,
+                                     position: String = "back", virtual: Bool = false) -> LensCapability {
+        var format = row(0, 3840, 2160, 24, tier)
+        format.videoFieldOfView = Float(2 * atan(18.0 / Double(mm)) * 180 / .pi)
+        format.maxZoomFactor = maxZoom
+        return LensCapability(id: id, name: id, type: type.rawValue, position: position, isVirtual: virtual,
+                              formats: [format], supportsCameraControl: false, error: nil)
+    }
+
     func testManualAndPriorityExposureRespectHardwareLimits() {
         let hw = AEHardwareLimits(minISO: 100, maxISO: 3200, minSeconds: 0.0001, maxSeconds: 1 / 24)
         let current = AEExposure(seconds: 1 / 50, iso: 200)

@@ -25,7 +25,7 @@ struct CameraViewfinder: View {
                                 (warm ? Color.orange : Color.cyan).opacity(model.grade.lookStrength * 0.07).allowsHitTesting(false)
                             }
                         }
-                        .scaleEffect(model.isDemo ? (model.lens == 2 ? 1.25 : model.lens == 0.5 ? 1 : 1.05) : 1)
+                        .scaleEffect(model.isDemo ? min(2.5, max(0.75, CGFloat(model.lens.focalLengthMM) / 24.0)) : 1)
                     if model.preferences.grid { grid }
                     if model.isDemo && model.preferences.zebra { zebra }
                     if model.isDemo && model.preferences.focusPeaking { peaking }

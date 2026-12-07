@@ -80,23 +80,27 @@ struct ExposureReadout: View {
 
 struct RecordTrigger: View {
     var model: CameraUIModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var photo: Bool { model.captureMode == .photo }
+    private var busy: Bool { model.phase == .starting || model.phase == .stopping }
+    private var coreSize: CGFloat { photo ? 52 : model.isRecording ? 25 : 56 }
+    private var coreRadius: CGFloat { photo ? 26 : model.isRecording ? 4 : 28 }
     var body: some View {
         Button { model.triggerShutter() } label: {
             ZStack {
-                if model.captureMode == .photo {
-                    Circle().stroke(Color.white, lineWidth: 4)
-                    Circle().fill(Color.white).frame(width: 52, height: 52)
-                } else {
-                    Circle().stroke(model.phase == .idle ? CameraUITheme.outline : CameraUITheme.record, lineWidth: 1)
-                    if model.phase == .starting || model.phase == .stopping {
-                        ProgressView().tint(CameraUITheme.record)
-                    } else {
-                        RoundedRectangle(cornerRadius: model.isRecording ? 4 : 28)
-                            .fill(CameraUITheme.record).frame(width: model.isRecording ? 25 : 56, height: model.isRecording ? 25 : 56)
-                    }
-                }
+                Circle().stroke(photo ? Color.white : (model.phase == .idle ? CameraUITheme.outline : CameraUITheme.record),
+                                lineWidth: photo ? 4 : 1)
+                RoundedRectangle(cornerRadius: coreRadius)
+                    .fill(photo ? Color.white : CameraUITheme.record)
+                    .frame(width: coreSize, height: coreSize)
+                    .scaleEffect(busy ? 0.7 : 1)
+                    .opacity(busy ? 0 : 1)
+                ProgressView().tint(CameraUITheme.record).opacity(busy ? 1 : 0)
             }.frame(width: 68, height: 68).contentShape(Circle())
                 .scaleEffect(model.isCapturingPhoto ? 0.92 : 1)
+                .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.70), value: model.captureMode)
+                .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.70), value: model.phase)
+                .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.70), value: model.isCapturingPhoto)
         }
         .disabled(model.isCapturingPhoto || model.phase == .starting || model.phase == .stopping || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
         .accessibilityLabel(model.captureMode == .photo ? "拍照" : (model.isRecording ? "停止录制" : "开始录制"))

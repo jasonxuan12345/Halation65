@@ -12,6 +12,9 @@ struct FormatCapability: Codable {
     let outputPixelFormatNames: [String]
     let standardStabilization: Bool
     let error: String?
+    // Defaults keep existing synthetic format fixtures source compatible.
+    var videoFieldOfView: Float = 0
+    var maxZoomFactor: Double = 1
 }
 
 struct LensCapability: Codable, Identifiable {
@@ -132,7 +135,9 @@ enum CapabilityProbe {
                             width: size.width, height: size.height, fps: fps, colorSpace: tier.rawValue,
                             outputPixelFormats: pixels, outputPixelFormatNames: pixels.map(fourCC),
                             standardStabilization: format.isVideoStabilizationModeSupported(.standard),
-                            error: supported ? nil : "colorSpace unsupported"))
+                            error: supported ? nil : "colorSpace unsupported",
+                            videoFieldOfView: format.videoFieldOfView,
+                            maxZoomFactor: Double(format.videoMaxZoomFactor)))
                     }
                 }
             }

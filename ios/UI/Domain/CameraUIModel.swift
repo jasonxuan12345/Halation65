@@ -42,7 +42,7 @@ final class CameraUIModel {
     private(set) var selectedRecipeID: UUID? = CameraRecipe.builtIns.first?.id
     private(set) var phase = RecordingPhase.idle
     private(set) var recordingStartedAt: Date?
-    private(set) var lens = 1.0
+    private(set) var lens = FocalLengthOption.demoWide
     private(set) var thermal = MonitorThermalState.nominal
     private(set) var isDimmed = false
     private(set) var isSystemOverlayActive = false
@@ -181,8 +181,8 @@ final class CameraUIModel {
         if slot == .base { setGrade(\.baseID, LUTEntry.noneID) } else { setGrade(\.lookID, LUTEntry.noneID) }
     }
 
-    func selectLens(_ value: Double) {
-        guard canAdjust, [0.5, 1, 2].contains(value) else { return }
+    func selectLens(_ value: FocalLengthOption) {
+        guard canAdjust, capabilities.lenses.contains(value), lens != value else { return }
         lens = value
         transport.submit(.selectLens(value))
     }
@@ -305,6 +305,11 @@ final class CameraUIModel {
             isReady = available; backendStatus = message
         case .capabilities(let value):
             capabilities = value
+            if !value.lenses.contains(lens), let fallback = FocalLengthOption.defaultOption(in: value.lenses) {
+                // Capability events describe the backend's available routes. Do not
+                // submit another configuration while it is already publishing one.
+                lens = fallback
+            }
         case .preferencesApplied(let value, let effectiveLens):
             preferences = value; lens = effectiveLens; scheduleSave()
         case .gradeRestored(let value):
@@ -368,12 +373,6 @@ final class CameraUIModel {
         selectedRecipeID = recipe.id
         transport.submit(.applyGrade(grade))
         scheduleSave()
-    }
-
-    func cycleRecipe() {
-        guard canAdjust, !recipes.isEmpty else { return }
-        let index = recipes.firstIndex { $0.id == selectedRecipeID } ?? -1
-        applyRecipe(recipes[(index + 1) % recipes.count])
     }
 
     func newRecipe() {

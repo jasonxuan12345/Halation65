@@ -11,6 +11,7 @@ private final class TestCameraTransport: CameraUITransport {
     var configures = 0
     var photos = 0
     var captureModes: [CaptureMode] = []
+    var selectedLenses: [FocalLengthOption] = []
     func submit(_ command: CameraUICommand) {
         switch command {
         case .startRecording: starts += 1
@@ -19,12 +20,66 @@ private final class TestCameraTransport: CameraUITransport {
         case .configure(_): configures += 1
         case .capturePhoto: photos += 1
         case .setCaptureMode(let mode): captureModes.append(mode)
+        case .selectLens(let lens): selectedLenses.append(lens)
         default: break
         }
     }
 }
 
 final class CameraUIModelTests: XCTestCase {
+    @MainActor func testLensSelectionRejectsUnknownOrTamperedOptionsAndRecordingChanges() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        let valid = try XCTUnwrap(model.capabilities.lenses.last)
+        model.selectLens(valid)
+        XCTAssertEqual(model.lens, valid)
+        XCTAssertEqual(transport.selectedLenses, [valid])
+        model.selectLens(valid)
+        var forged = valid
+        forged.zoomFactor = 100
+        model.selectLens(forged)
+        forged = valid; forged.id = "unknown"
+        model.selectLens(forged)
+        model.toggleRecording()
+        model.selectLens(.demoWide)
+        XCTAssertEqual(model.lens, valid)
+        XCTAssertEqual(transport.selectedLenses, [valid])
+    }
+
+    @MainActor func testCapabilityUpdatesPreserveSupportedLensAndFallBackToNativeWide() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        let crop = try XCTUnwrap(model.capabilities.lenses.last)
+        model.selectLens(crop)
+        var capabilities = CameraUICapabilities()
+        model.receive(.capabilities(capabilities))
+        XCTAssertEqual(model.lens, crop)
+        let native = FocalLengthOption(id: "device-wide", focalLengthMM: 26, kind: .wide, zoomFactor: 1)
+        let ultra = FocalLengthOption(id: "device-ultra", focalLengthMM: 13, kind: .ultraWide, zoomFactor: 1)
+        capabilities.lenses = [ultra, native]
+        model.receive(.capabilities(capabilities))
+        XCTAssertEqual(model.lens, native)
+        XCTAssertEqual(transport.selectedLenses, [crop], "Capability publication must not enqueue reconfiguration")
+        capabilities.lenses = [ultra]
+        model.receive(.capabilities(capabilities))
+        XCTAssertEqual(model.lens, ultra)
+        capabilities.lenses = []
+        model.receive(.capabilities(capabilities))
+        model.selectLens(native)
+        XCTAssertEqual(model.lens, ultra)
+        XCTAssertTrue(model.capabilities.lenses.isEmpty)
+    }
+
+    @MainActor func testPreferencesAppliedUsesAcceptedPhysicalLens() throws {
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: try directory())
+        let tele = FocalLengthOption(id: "tele", focalLengthMM: 120, kind: .telephoto, zoomFactor: 1)
+        var capabilities = CameraUICapabilities()
+        capabilities.lenses = [.demoWide, tele]
+        model.receive(.capabilities(capabilities))
+        model.receive(.preferencesApplied(CameraPreferences(), lens: tele))
+        XCTAssertEqual(model.lens, tele)
+    }
+
     private func directory() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("H65-test-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

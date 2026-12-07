@@ -343,11 +343,35 @@ struct FocusPoint: Equatable, Sendable {
     var y: Double
 }
 
+enum LensKind: String, Codable, Sendable {
+    case ultraWide, wide, telephoto
+}
+
+struct FocalLengthOption: Codable, Equatable, Hashable, Identifiable, Sendable {
+    var id: String
+    var focalLengthMM: Int
+    var kind: LensKind
+    var zoomFactor: Double
+
+    static let demoWide = Self(id: "demo-wide", focalLengthMM: 24, kind: .wide, zoomFactor: 1)
+    static let demoOptions: [Self] = [
+        .init(id: "demo-ultra", focalLengthMM: 13, kind: .ultraWide, zoomFactor: 1),
+        demoWide,
+        .init(id: "demo-28", focalLengthMM: 28, kind: .wide, zoomFactor: 28.0 / 24),
+        .init(id: "demo-35", focalLengthMM: 35, kind: .wide, zoomFactor: 35.0 / 24),
+        .init(id: "demo-48", focalLengthMM: 48, kind: .wide, zoomFactor: 2)
+    ]
+
+    static func defaultOption(in options: [Self]) -> Self? {
+        options.first { $0.kind == .wide && $0.zoomFactor == 1 } ?? options.first
+    }
+}
+
 enum CameraUICommand {
     case applyGrade(GradeSettings)
     case setExposure(ExposureSettings)
     case configure(CameraPreferences)
-    case selectLens(Double)
+    case selectLens(FocalLengthOption)
     case startRecording
     case stopRecording
     case focus(FocusPoint)
@@ -371,7 +395,7 @@ enum CameraUIEvent {
     case histogram([Double])
     case availability(Bool, String)
     case capabilities(CameraUICapabilities)
-    case preferencesApplied(CameraPreferences, lens: Double)
+    case preferencesApplied(CameraPreferences, lens: FocalLengthOption)
     case gradeRestored(GradeSettings)
     case hardwareReadout(shutter: Double, iso: Double, temperature: Double)
     case movieAvailable(URL)
@@ -391,7 +415,7 @@ protocol CameraUITransport: AnyObject {
 struct CameraUICapabilities {
     var frameRates = [24, 25, 30, 60]
     var captureColors = CaptureColor.allCases
-    var lenses = [0.5, 1.0, 2.0]
+    var lenses = FocalLengthOption.demoOptions
     var codecs = VideoCodec.allCases
     var resolutions = ["4K", "1080p"]
     var microphones = ["内置立体声", "内置单声道", "外接麦克风"]

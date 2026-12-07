@@ -31,7 +31,9 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var loadedLUTPair = ""
     @ObservationIgnored private var lastGradeError: String?
     @ObservationIgnored private var currentOptical = OpticalControlParams.defaults(for: .s)
-    @ObservationIgnored private var desiredLens = 1.0
+    @ObservationIgnored private var desiredLens = FocalLengthOption.demoWide
+    @ObservationIgnored private var acceptedLens = FocalLengthOption.demoWide
+    @ObservationIgnored private var configurationRevision = 0
     @ObservationIgnored private var orientation = RecordingOrientation.portrait
     @ObservationIgnored private var recordingOrientation = RecordingOrientation.portrait
     @ObservationIgnored private var active = true
@@ -208,30 +210,34 @@ final class LiveCameraTransport: CameraUITransport {
         if !recording && !starting { updateMonitor() }
     }
 
-    private func selectedRoute() throws -> CaptureSelection {
+    private func selectedRoute() throws -> (route: CaptureSelection, lens: FocalLengthOption) {
         guard let capability else { throw UIDataError.invalid("相机尚未准备完成。") }
-        let type = desiredLens == 0.5 ? AVCaptureDevice.DeviceType.builtInUltraWideCamera : .builtInWideAngleCamera
-        guard let lens = capability.lenses.first(where: { $0.position == "back" && $0.type == type.rawValue }) else {
-            throw UIDataError.invalid("当前设备没有这个镜头。")
-        }
         let tier: CaptureTier = preferences.captureColor == .appleLog ? .s : preferences.captureColor == .hlg ? .a : .b
         let resolution: CaptureResolution = preferences.resolution == "1080p" ? .fhd1080p : .uhd4k
         let other: CaptureResolution = resolution == .fhd1080p ? .uhd4k : .fhd1080p
-        func pick(_ fps: Int, _ res: CaptureResolution, requested: CaptureTier? = nil) -> CaptureSelection? {
-            DeviceTierPolicy.select(lens: lens, fps: fps, requested: requested, resolution: res)
+        let requests: [(Int, CaptureResolution, CaptureTier?)] = [
+            (preferences.frameRate, resolution, tier), (preferences.frameRate, resolution, nil),
+            (24, resolution, tier), (24, resolution, nil),
+            (preferences.frameRate, other, tier), (preferences.frameRate, other, nil), (24, other, nil)
+        ]
+        let kinds: [LensKind] = desiredLens.kind == .wide ? [.wide] : [desiredLens.kind, .wide]
+        for (fps, res, requested) in requests {
+            for kind in kinds {
+                guard let route = LiveFocalLengthPolicy.route(kind: kind, lenses: capability.lenses,
+                    fps: fps, tier: requested, resolution: res) else { continue }
+                let options = LiveFocalLengthPolicy.options(lenses: capability.lenses, fps: route.fps,
+                                                            tier: route.tier, resolution: route.resolution)
+                let selected = options.first { $0.id == desiredLens.id && $0.kind == kind }
+                    ?? options.first { $0.kind == kind && $0.zoomFactor == 1 }
+                if let selected { return (route, selected) }
+            }
         }
-        if let route = pick(preferences.frameRate, resolution, requested: tier) { return route }
-        if let route = pick(preferences.frameRate, resolution) { return route }
-        if let route = pick(24, resolution, requested: tier) { return route }
-        if let route = pick(24, resolution) { return route }
-        if let route = pick(preferences.frameRate, other, requested: tier) { return route }
-        if let route = pick(preferences.frameRate, other) { return route }
-        if let route = pick(24, other) { return route }
         throw UIDataError.invalid("该镜头没有可用的拍摄档位。")
     }
 
     private func enqueueConfiguration() {
         guard !recording, !starting, capability != nil else { return }
+        configurationRevision += 1
         ready = false; preparing = true; status = "正在配置相机…"; onEvent?(.availability(false, status))
         syncLivePhotoState()
         let previous = configurationTask
@@ -244,8 +250,9 @@ final class LiveCameraTransport: CameraUITransport {
 
     private func configure() async {
         guard let renderer, let worker, active else { return }
+        let revision = configurationRevision
         do {
-            let route = try selectedRoute()
+            let (route, selectedLens) = try selectedRoute()
             let changed = route != selection
             if changed {
                 await renderer.setSleeping(true)
@@ -261,8 +268,11 @@ final class LiveCameraTransport: CameraUITransport {
                 _ = try await camera.start(selection: route,
                     audioEnabled: preferences.microphone != "静音" && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
             }
-            try await camera.zoomUI(desiredLens == 2 ? 2 : 1)
+            try await camera.zoomUI(selectedLens.zoomFactor)
             selection = route
+            acceptedLens = selectedLens
+            guard revision == configurationRevision else { return }
+            desiredLens = selectedLens
             preferences.frameRate = route.fps
             preferences.captureColor = route.tier == .s ? .appleLog : route.tier == .a ? .hlg : .standard
             preferences.resolution = route.resolution.rawValue
@@ -277,13 +287,15 @@ final class LiveCameraTransport: CameraUITransport {
             camera.exposureAE.setMainsFrequency(preferences.mainsFrequency == 50 ? .hz50 : .hz60)
             ready = true; preparing = false; status = "相机已就绪"
             publishCapabilities(route)
-            onEvent?(.preferencesApplied(preferences, lens: desiredLens))
+            onEvent?(.preferencesApplied(preferences, lens: selectedLens))
             onEvent?(.availability(true, status))
             enqueueGrade()
             syncLivePhotoState()
         } catch {
+            guard revision == configurationRevision else { return }
             if selection != nil { preferences = acceptedPreferences }
-            onEvent?(.preferencesApplied(preferences, lens: desiredLens))
+            desiredLens = acceptedLens
+            onEvent?(.preferencesApplied(preferences, lens: acceptedLens))
             status = error.localizedDescription; preparing = false
             ready = false; onEvent?(.availability(false, status)); onEvent?(.failure(status))
             syncLivePhotoState()
@@ -303,9 +315,8 @@ final class LiveCameraTransport: CameraUITransport {
             guard DeviceTierPolicy.select(lens: lens, fps: route.fps, requested: tier, resolution: route.resolution) != nil else { return nil }
             return tier == .s ? .appleLog : tier == .a ? .hlg : .standard
         }
-        values.lenses = [1, 2]
-        if let ultra = capability.lenses.first(where: { $0.position == "back" && $0.type == AVCaptureDevice.DeviceType.builtInUltraWideCamera.rawValue }),
-           DeviceTierPolicy.select(lens: ultra, fps: route.fps, resolution: route.resolution) != nil { values.lenses.insert(0.5, at: 0) }
+        values.lenses = LiveFocalLengthPolicy.options(lenses: capability.lenses, fps: route.fps,
+                                                     tier: route.tier, resolution: route.resolution)
         values.codecs = route.tier == .b ? [.hevc8] : [.hevc10, .hevc8]
         values.microphones = ["内置单声道", "静音"]
         values.advancedMonitoring = false

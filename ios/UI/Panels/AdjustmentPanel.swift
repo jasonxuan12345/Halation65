@@ -16,15 +16,18 @@ struct AdjustmentPanel: View {
                     case .texture: textureControls
                     case .whiteBalance: WhiteBalanceControls(model: model)
                     }
-                }.padding(.vertical, 14)
+                }.padding(.top, 14).padding(.bottom, landscape ? 24 : 32)
             }.scrollIndicators(.hidden)
+                .accessibilityIdentifier("adjustments.scroll")
             HStack {
                 CameraTextButton(title: "重置") { model.resetAdjustment() }
                 Spacer()
                 CameraTextButton(title: "保存配方", prominent: true) {
                     model.recipeNamePrompt = .save
                 }
-            }.padding(.bottom, landscape ? 4 : 12)
+            }.padding(.top, 8).padding(.bottom, landscape ? 4 : 12)
+                .background(CameraUITheme.panel)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, landscape ? 12 : 16)
         .background(CameraUITheme.panel)

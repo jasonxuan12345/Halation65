@@ -105,6 +105,7 @@ struct DetentDial: View {
     var formatted: (Double) -> String = { "\(Int(($0 * 100).rounded()))%" }
     var haptics = true
     @Environment(\.isEnabled) private var isEnabled
+    @GestureState private var horizontalDrag: Bool?
 
     private var fraction: Double {
         min(1, max(0, (value - range.lowerBound) / (range.upperBound - range.lowerBound)))
@@ -135,16 +136,23 @@ struct DetentDial: View {
                         .offset(x: 11 + max(0, geometry.size.width - 24) * CGFloat(fraction))
                 }
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                    guard isEnabled else { return }
-                    let width = max(1, geometry.size.width - 24)
-                    let progress = min(1, max(0, (drag.location.x - 12) / width))
-                    let next = range.lowerBound + Double(progress) * (range.upperBound - range.lowerBound)
-                    value = min(range.upperBound, max(range.lowerBound, (next / step).rounded() * step))
+                .gesture(SpatialTapGesture().onEnded { tap in
+                    updateValue(at: tap.location.x, width: geometry.size.width)
                 })
+                .simultaneousGesture(DragGesture(minimumDistance: 10)
+                    .updating($horizontalDrag) { drag, state, _ in
+                        if state == nil {
+                            state = abs(drag.translation.width) > abs(drag.translation.height)
+                        }
+                    }
+                    .onChanged { drag in
+                        guard horizontalDrag == true else { return }
+                        updateValue(at: drag.location.x, width: geometry.size.width)
+                    })
             }.frame(height: 44)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
+            .accessibilityIdentifier("dial.\(title)")
             .accessibilityValue(formatted(value))
             .accessibilityAdjustableAction { direction in
                 guard isEnabled else { return }
@@ -157,6 +165,13 @@ struct DetentDial: View {
             .sensoryFeedback(.selection, trigger: Int((value / max(step, 0.05)).rounded())) { _, _ in haptics }
         }.opacity(isEnabled ? 1 : 0.45)
     }
+
+    private func updateValue(at x: CGFloat, width: CGFloat) {
+        guard isEnabled else { return }
+        let progress = min(1, max(0, (x - 12) / max(1, width - 24)))
+        let next = range.lowerBound + Double(progress) * (range.upperBound - range.lowerBound)
+        value = min(range.upperBound, max(range.lowerBound, (next / step).rounded() * step))
+    }
 }
 
 struct WhiteBalancePad: View {
@@ -164,6 +179,7 @@ struct WhiteBalancePad: View {
     @Binding var tint: Double
     var haptics: Bool
     @Environment(\.isEnabled) private var isEnabled
+    @GestureState private var horizontalDrag: Bool?
     var body: some View {
         GeometryReader { geometry in
             ZStack {
@@ -192,15 +208,31 @@ struct WhiteBalancePad: View {
                               y: 14 + (geometry.size.height - 28) * CGFloat((100 - tint) / 200))
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                guard isEnabled else { return }
-                let x = Double((drag.location.x - 14) / max(1, geometry.size.width - 28))
-                let y = Double((drag.location.y - 14) / max(1, geometry.size.height - 28))
-                temperature = (2000 + min(1, max(0, x)) * 8000).rounded(to: 50)
-                tint = (100 - min(1, max(0, y)) * 200).rounded()
+            .gesture(SpatialTapGesture().onEnded { tap in
+                updateValues(at: tap.location, size: geometry.size)
             })
+            // Enter a two-axis adjustment horizontally; vertical entry scrolls
+            // the panel. GestureState also resets if scrolling cancels the drag.
+            .simultaneousGesture(DragGesture(minimumDistance: 10)
+                .updating($horizontalDrag) { drag, state, _ in
+                    if state == nil {
+                        state = abs(drag.translation.width) > abs(drag.translation.height)
+                    }
+                }
+                .onChanged { drag in
+                    guard horizontalDrag == true else { return }
+                    updateValues(at: drag.location, size: geometry.size)
+                })
         }.frame(height: 124).opacity(isEnabled ? 1 : 0.45)
         .accessibilityHidden(true) // The two adjustable dials expose the same values to VoiceOver.
+    }
+
+    private func updateValues(at point: CGPoint, size: CGSize) {
+        guard isEnabled else { return }
+        let x = Double((point.x - 14) / max(1, size.width - 28))
+        let y = Double((point.y - 14) / max(1, size.height - 28))
+        temperature = (2000 + min(1, max(0, x)) * 8000).rounded(to: 50)
+        tint = (100 - min(1, max(0, y)) * 200).rounded()
     }
 }
 

@@ -28,6 +28,71 @@ final class CameraUIFlowTests: XCTestCase {
         add(attachment)
     }
 
+    func testHomeRecipeMenuSelectsRecipeAndOpensLibrary() {
+        let app = launch()
+        let menu = app.buttons["camera.recipeMenu"]
+        menu.tap()
+        let daylight = app.buttons["camera.recipe.65000000-0000-0000-0000-000000000002"]
+        XCTAssertTrue(daylight.waitForExistence(timeout: 3))
+        capture("13-portrait-recipe-menu", app: app)
+        daylight.tap()
+        let selected = NSPredicate(format: "label CONTAINS %@", "电影日常")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: menu)], timeout: 3), .completed)
+        menu.tap()
+        app.buttons["打开配方库…"].tap()
+        XCTAssertTrue(app.staticTexts["配方库"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["管理 LUT"].exists)
+    }
+
+    func testTextureScrollFromDialRevealsHalationAndGrainInBothOrientations() {
+        let app = launch()
+        for landscape in [false, true] {
+            XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
+            assertOrientation(landscape: landscape, app: app)
+            app.buttons["camera.deck.调节"].tap()
+            app.buttons["质感"].tap()
+            let scroll = app.scrollViews["adjustments.scroll"]
+            XCTAssertTrue(scroll.waitForExistence(timeout: 3))
+            let firstDial = app.descendants(matching: .any).matching(identifier: "dial.细节柔化").firstMatch
+            // Bring the top into view when reopening a panel in the other orientation.
+            scroll.swipeDown()
+            XCTAssertTrue(firstDial.isHittable)
+            let previous = firstDial.value as? String
+            let start = firstDial.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let end = start.withOffset(CGVector(dx: 0, dy: -110))
+            start.press(forDuration: 0.05, thenDragTo: end)
+            XCTAssertEqual(firstDial.value as? String, previous, "Vertical scrolling must not change the dial")
+            let grain = app.descendants(matching: .any).matching(identifier: "dial.颗粒").firstMatch
+            for _ in 0..<4 where !grain.isHittable || grain.frame.maxY > scroll.frame.maxY {
+                scroll.swipeUp()
+            }
+            let halation = app.descendants(matching: .any).matching(identifier: "dial.光晕").firstMatch
+            XCTAssertTrue(halation.isHittable)
+            XCTAssertTrue(grain.isHittable)
+            XCTAssertLessThanOrEqual(grain.frame.maxY, scroll.frame.maxY + 1)
+            XCTAssertLessThanOrEqual(grain.frame.maxY, app.buttons["保存配方"].frame.minY)
+            capture(landscape ? "15-landscape-texture-bottom" : "14-portrait-texture-bottom", app: app)
+            app.buttons["收起面板"].tap()
+        }
+    }
+
+    func testTextureDialTapAndHorizontalDragAdjustValue() {
+        let app = launch()
+        app.buttons["camera.deck.调节"].tap()
+        app.buttons["质感"].tap()
+        let dial = app.descendants(matching: .any).matching(identifier: "dial.细节柔化").firstMatch
+        XCTAssertTrue(dial.waitForExistence(timeout: 3))
+        let left = dial.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+        let right = dial.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
+        left.tap()
+        let tappedValue = dial.value as? String
+        left.press(forDuration: 0.05, thenDragTo: right)
+        XCTAssertNotEqual(dial.value as? String, tappedValue)
+        let draggedValue = dial.value as? String
+        dial.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
+        XCTAssertNotEqual(dial.value as? String, draggedValue)
+    }
+
     func testSaveRecipeAndFindItInLibrary() {
         let app = launch()
         capture("01-portrait-home", app: app)

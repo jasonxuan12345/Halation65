@@ -157,7 +157,20 @@ private struct CameraTopBar: View {
 private struct RecipeQuickSwitch: View {
     var model: CameraUIModel
     var body: some View {
-        Button { model.cycleRecipe() } label: {
+        Menu {
+            ForEach(model.recipes) { recipe in
+                Button { model.applyRecipe(recipe) } label: {
+                    if model.selectedRecipeID == recipe.id {
+                        Label(recipe.name, systemImage: "checkmark")
+                    } else {
+                        Text(recipe.name)
+                    }
+                }.accessibilityIdentifier("camera.recipe.\(recipe.id.uuidString)")
+                    .accessibilityAddTraits(model.selectedRecipeID == recipe.id ? [.isSelected] : [])
+            }
+            Divider()
+            Button("打开配方库…") { model.show(.recipes) }
+        } label: {
             HStack(spacing: 5) {
                 Text(model.recipeName + (model.isRecipeModified ? " ·" : ""))
                     .font(.system(size: 13, weight: .medium)).lineLimit(1)
@@ -165,7 +178,8 @@ private struct RecipeQuickSwitch: View {
                 else { Image(systemName: "lock.fill").font(.system(size: 9)) }
             }.frame(minHeight: 44).padding(.horizontal, 10)
                 .background(CameraUITheme.surface.opacity(0.85), in: Capsule())
-        }.disabled(!model.canAdjust).accessibilityLabel("当前配方，\(model.recipeName)，轻触切换")
+        }.disabled(!model.canAdjust).accessibilityLabel("当前配方，\(model.recipeName)，轻触选择")
+            .accessibilityIdentifier("camera.recipeMenu")
     }
 }
 
@@ -174,18 +188,33 @@ private struct ViewfinderQuickControls: View {
     var landscape: Bool
     var body: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 0) {
-                ForEach(model.capabilities.lenses, id: \.self) { lens in
-                    Button { model.selectLens(lens) } label: {
-                        Text(lens == 1 ? "1×" : lens == 0.5 ? "0.5" : "2")
-                            .font(CameraUITheme.mono(12)).frame(width: 44, height: 44)
-                            .foregroundStyle(model.lens == lens ? CameraUITheme.accent : CameraUITheme.muted)
-                            .background(model.lens == lens ? CameraUITheme.panel : .clear, in: Circle())
-                    }.disabled(!model.canAdjust)
-                        .accessibilityLabel("\(lens.formatted()) 倍焦段")
-                        .accessibilityAddTraits(model.lens == lens ? [.isSelected] : [])
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(model.capabilities.lenses) { lens in
+                        Button { model.selectLens(lens) } label: {
+                            Text("\(lens.focalLengthMM)mm")
+                                .font(.system(size: 13, weight: model.lens == lens ? .bold : .medium, design: .monospaced))
+                                .frame(minWidth: 52, minHeight: 48)
+                                .foregroundStyle(model.lens == lens ? CameraUITheme.accent : CameraUITheme.muted)
+                                .background(model.lens == lens ? CameraUITheme.panel : .clear, in: Capsule())
+                                .contentShape(Capsule())
+                        }.disabled(!model.canAdjust)
+                            .accessibilityLabel("\(lens.focalLengthMM) 毫米焦段")
+                            .accessibilityIdentifier("camera.lens.\(lens.id)")
+                            .accessibilityAddTraits(model.lens == lens ? [.isSelected] : [])
+                    }
                 }
-            }.padding(.horizontal, 4).background(CameraUITheme.surface.opacity(0.9), in: Capsule())
+                .padding(4)
+                .contentShape(Rectangle())
+                .onTapGesture {} // Consume gaps before the viewfinder's focus gesture.
+            }
+            .frame(maxWidth: CGFloat(model.capabilities.lenses.count * 56 + 4))
+            .frame(height: 56)
+            .background(CameraUITheme.surface.opacity(0.9), in: Capsule())
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+            .onTapGesture {}
+            .accessibilityIdentifier("camera.lenses")
             if landscape { Spacer(minLength: 0); ExposureReadout(model: model) }
             Menu {
                 Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
@@ -249,14 +278,25 @@ private struct LandscapeControlDeck: View {
 
 private struct CaptureModeSwitch: View {
     var model: CameraUIModel
+    @Namespace private var modeSwitchNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         HStack(spacing: 0) {
             ForEach(CaptureMode.allCases) { mode in
-                Button { model.setCaptureMode(mode) } label: {
+                Button {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.72)) {
+                        model.setCaptureMode(mode)
+                    }
+                } label: {
                     Text(mode.rawValue).font(.system(size: 11, weight: .medium))
                         .foregroundStyle(model.captureMode == mode ? CameraUITheme.text : CameraUITheme.muted)
                         .frame(minWidth: 36, minHeight: 28).padding(.horizontal, 6)
-                        .background(model.captureMode == mode ? CameraUITheme.panel : .clear, in: Capsule())
+                        .background {
+                            if model.captureMode == mode {
+                                Capsule().fill(CameraUITheme.panel)
+                                    .matchedGeometryEffect(id: "captureModePill", in: modeSwitchNamespace)
+                            }
+                        }
                 }.accessibilityAddTraits(model.captureMode == mode ? [.isSelected] : [])
             }
         }.padding(3).background(CameraUITheme.surface.opacity(0.9), in: Capsule())
