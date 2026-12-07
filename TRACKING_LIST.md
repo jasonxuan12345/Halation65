@@ -510,3 +510,20 @@ WB范围及设备锁依据：[Apple setWhiteBalanceModeLocked](https://developer
 新版用户操作：安装本轮新版IPA，打开后保持竖屏，点一次“一键开始验证 · 自动设置并保存”。按屏幕提示拿稳或缓慢移动手机，等结束自动弹出结果包分享；无需查找设置、应用配置或手动保存。将结果包回传即可。
 
 归档API依据：[Apple NSFileCoordinator.forUploading](https://developer.apple.com/documentation/foundation/nsfilecoordinator/readingoptions/foruploading)。
+
+### 首轮一键真机回传复核（2026-12-06）
+
+- [x] 用户回传`tests/m4/1/`中的JSON、CSV和MOV，受测提交为`ce25cf1bddce8b59ed15d355b3997384e5feaeda`，runID为`702B3DE5-AD64-4D10-B23E-8BE1C3881681`。本地时间21:44:10至21:45:32，共82秒，26个阶段全部CAPTURED，手机报告10项检查全部PASS。一键运行、实际采集、生产录像封包及结果文件导出已有真机证据；原始ZIP未回传，不追加声称手机归档完整性已独立核验。
+- [x] 独立解析356行CSV，其中312条硬件采样：实际EIS全部standard，环形缓冲丢行0，AE绝对步进不超过0.25EV，WB增益均在设备范围，实际d_eff为0–0.0709401。41条录制采样剔除首秒后剩37条，ISO=56.742188、快门=0.019994秒、WB=(1.7971191,1,2.7548828)、d_eff=0及焦点均保持不变；只签署4Hz采样锁定，不代替逐帧结论。
+- [x] 三个后置AF镜头均实际执行近端/远端/恢复，临时倍率分别到达约1.03996–1.03997，远端回落至约1.000020，恢复后均为1.0。远端衰减拟合tau分别0.25118/0.25105/0.24836秒，符合0.25秒滤波设计。该结果验证临时测试表响应，不是实测光学标定；本机本轮没有固定焦点镜头样本。
+- [x] MOV为3840×2160 HEVC Main10、10.196667秒/306帧、竖屏旋转-90度，含48kHz单声道AAC。FFmpeg对全部视频帧及音轨严格解码退出0、无错误；不由此声称主观画质或编码前零丢帧。首音频时间戳晚41.021ms，保留为同步证据边界，不记为严格音画相位通过。
+- [x] 复核摘要及三份原始文件SHA256已保存至`tests/m4/oneclick_first_device_review.json`，14项独立核验均通过。本轮未发现需要重新出包的问题；后续沿用一键设置、自动采集和自动保存方式。
+- [ ] 门禁1–3的真实两种电网照明、夜景霓虹、实体ND、实测镜头曲线及逐帧锁定仍按原证据边界保留。AE同步超时计数最大值2会随配置重置，不能当作全轮独立超时总数；唯一willResignActive发生在baseline之前，不能冒充录中切后台测试。Step4/5热控、暗场与硬件按键仍为后续范围。
+
+## 十九、M4 Build B 六帧池修复与第四轮复核（2026-12-07）
+
+- [x] Step4–6代码和一键Build B入口已提交至`codex/ios-m4-build-b`。生产初始化不写DataRateLimits及速度false，正常开录不额外probe(false)；serious提示按录像UUID去重。分类丢帧保留，默认关闭逐帧大日志，六帧输出池和账本不变。M4专用母片门禁校验零编码前/晚到丢帧、平均帧率和最大间隔<=1.5帧周期，不改变M3通用clip.passed。
+- [x] 受测提交`8c7230f5f2d4600955b06e93f6f15f467026edd0`，[Actions #103](https://github.com/jasonxuan12345/Halation65/actions/runs/47674617036)三个任务全绿，原生回归、Release App及设备XCTest编译通过；IPA提交号、arm64、ZIP完整性和PNG AppIcon已核验。
+- [x] 第四轮13段MOV全部完整音视频解码与封包/时序核验通过，手机159项PASS、2项FAIL。4K30/24及十次30fps启停通过；4K60平均约59.8795fps，编码前/晚到及poolExhausted均为0，编码峰值4/6，持续约45fps的问题本轮未重现。
+- [ ] 4K60仍有3次三票渲染门控拒绝，形成50ms与33.334ms两个缺口，严格母片门禁失败。下一步区分GPU/预览/完成队列释放延迟；当前没有扩编码池的耗尽证据。不将此短片当作长录、主观画质或实体硬件验收。
+- [x] 复核证据与边界见`tests/m4/4/device_review.json`和`doc/record/M4-BuildB第四轮真机复核.md`；前三轮复核JSON同步留档，原始MOV、结果ZIP和临时编译包保留本地。

@@ -10,4 +10,4 @@
 
 真实音量键/Camera Control、音量释放、触觉、拿起机身、屏幕黑闪与现场光学效果需要实体操作或观察，自动报告保留 PENDING，不用注入证据冒充通过。critical 小于 400ms 的标准按实测计时判定，不提前承诺。
 
-应用图标使用用户提供的 doc/icon/icon.jpg，保持设计不变，生成不透明 sRGB PNG 与 iPhone AppIcon 资源。CI 封包核对 AppIcon 元数据与 Assets.car。
+应用图标使用用户最终指定的 doc/icon/icon.png，保持设计不变，生成不透明 sRGB PNG 与 iPhone AppIcon 资源。CI 封包核对 AppIcon 元数据与 Assets.car。

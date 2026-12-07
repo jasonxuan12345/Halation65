@@ -1,0 +1,864 @@
+{
+  "sourceDirectory": "D:\\Dev_App\\Halation65\\tests\\m4\\4\\M4_BuildB_CB600FDD-B29F-497D-8B1C-940B80BB4FC5",
+  "gitCommit": "8c7230f5f2d4600955b06e93f6f15f467026edd0",
+  "runState": "COMPLETED_WITH_FAILURES",
+  "checks": {
+    "PASS": 159,
+    "FAIL": 2
+  },
+  "failedChecks": [
+    {
+      "detail": "maxGapMS=50.004040997009724,limitMS=25.0",
+      "name": "母片最大帧间隔 1",
+      "status": "FAIL"
+    },
+    {
+      "detail": "缺失时序证据也判为FAIL",
+      "name": "母片吞吐与零丢帧 1",
+      "status": "FAIL"
+    }
+  ],
+  "configuration": {
+    "dataRateLimits": "unset",
+    "frameTrace": "disabled",
+    "initialSpeed": "unset",
+    "ledgerCapacity": "6",
+    "poolCapacity": "6",
+    "sixSlotRetest": "true"
+  },
+  "clips": [
+    {
+      "index": 1,
+      "movie": "recording_427857F8-1C70-41BD-A4C6-DC58311C93E9.mov",
+      "fpsTarget": 60,
+      "movieFrames": 1466,
+      "movieSpanSeconds": 24.483334000000003,
+      "movieAverageFPS": 59.87746603465034,
+      "rawAverageFPS": 59.87950013022025,
+      "maxMovieGapMS": 50.0,
+      "maxRawGapMS": 50.004040997009724,
+      "gaps": [
+        {
+          "packetIndex": 5,
+          "fromSeconds": 0.066667,
+          "toSeconds": 0.116667,
+          "gapMS": 50.0,
+          "approximateSourcePTS": 117907.32867434599,
+          "nearestTelemetry": {
+            "pts": "117907.328666014",
+            "hostUptime": "117907.38339766668",
+            "event": "sample",
+            "scenario": "buildB/CB600FDD-B29F-497D-8B1C-940B80BB4FC5/60/nominal",
+            "actualThermalState": "0",
+            "thermalState": "0",
+            "serious1Tap": "false",
+            "previewDivisor": "1"
+          },
+          "telemetryDistanceMS": -0.008331990102306008
+        },
+        {
+          "packetIndex": 1411,
+          "fromSeconds": 23.533333,
+          "toSeconds": 23.566667,
+          "gapMS": 33.333999999999975,
+          "approximateSourcePTS": 117930.778674346,
+          "nearestTelemetry": {
+            "pts": "117930.811205034",
+            "hostUptime": "117930.87522145834",
+            "event": "sample",
+            "scenario": "buildB/CB600FDD-B29F-497D-8B1C-940B80BB4FC5/60/nominal_hysteresis",
+            "actualThermalState": "0",
+            "thermalState": "0",
+            "serious1Tap": "false",
+            "previewDivisor": "1"
+          },
+          "telemetryDistanceMS": 32.53068799676839
+        }
+      ],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 4,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 3,
+        "received": 1469,
+        "rendered": 1466,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143bd8180>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [
+        {
+          "baseBitRate": 90000000,
+          "bitRateStatus": 0,
+          "enabled": true,
+          "encodedFrames": 489,
+          "generation": 1,
+          "observedBitRate": 90000000,
+          "queryStatus": 0,
+          "rateLimitStatus": 0,
+          "setterAccepted": true,
+          "speedStatus": 0
+        }
+      ],
+      "stopToIdleMS": 79.323625,
+      "audioPackets": [
+        {
+          "count": 1150,
+          "firstPTS": -0.008896,
+          "lastPTS": 24.503104,
+          "endPTS": 24.524437,
+          "maxGapSeconds": 0.021334000000001296,
+          "durationSumSeconds": 24.532949999999534,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "b02b2ef2637a2545e102d5075d73039a0d822ebde737841eae821dd0c6c3f1ba",
+      "m4ThroughputPassed": false
+    },
+    {
+      "index": 2,
+      "movie": "recording_3FF1E252-0827-4BCD-8535-4D27CB5C489A.mov",
+      "fpsTarget": 30,
+      "movieFrames": 737,
+      "movieSpanSeconds": 24.558332999999998,
+      "movieAverageFPS": 30.010180251240996,
+      "rawAverageFPS": 30.01093327821879,
+      "maxMovieGapMS": 33.33400000000353,
+      "maxRawGapMS": 33.34055498999078,
+      "gaps": [],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 2,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "received": 737,
+        "rendered": 737,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143b6ee80>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [
+        {
+          "baseBitRate": 60000000,
+          "bitRateStatus": 0,
+          "enabled": true,
+          "encodedFrames": 245,
+          "generation": 1,
+          "observedBitRate": 60000000,
+          "queryStatus": 0,
+          "rateLimitStatus": 0,
+          "setterAccepted": true,
+          "speedStatus": 0
+        }
+      ],
+      "stopToIdleMS": 65.411958,
+      "audioPackets": [
+        {
+          "count": 1154,
+          "firstPTS": -0.002521,
+          "lastPTS": 24.594812,
+          "endPTS": 24.616145,
+          "maxGapSeconds": 0.021334000000001296,
+          "durationSumSeconds": 24.618281999999528,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "4f3fa928fc99bca6fd23bbf1d4ad76bfcc183a537f47b2a51ff47dd45ae5ba23",
+      "m4ThroughputPassed": true
+    },
+    {
+      "index": 3,
+      "movie": "recording_05768B69-72AC-4B2B-9111-42638252FC68.mov",
+      "fpsTarget": 24,
+      "movieFrames": 591,
+      "movieSpanSeconds": 24.62,
+      "movieAverageFPS": 24.004874086108853,
+      "rawAverageFPS": 24.00498056929968,
+      "maxMovieGapMS": 43.33300000000051,
+      "maxRawGapMS": 41.678156005218625,
+      "gaps": [],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 2,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "received": 591,
+        "rendered": 591,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143b6dad0>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [
+        {
+          "baseBitRate": 60000000,
+          "bitRateStatus": 0,
+          "enabled": true,
+          "encodedFrames": 197,
+          "generation": 1,
+          "observedBitRate": 60000000,
+          "queryStatus": 0,
+          "rateLimitStatus": 0,
+          "setterAccepted": true,
+          "speedStatus": 0
+        }
+      ],
+      "stopToIdleMS": 72.697666,
+      "audioPackets": [
+        {
+          "count": 1155,
+          "firstPTS": 0.023396,
+          "lastPTS": 24.642062,
+          "endPTS": 24.663394999999998,
+          "maxGapSeconds": 0.021334000000001296,
+          "durationSumSeconds": 24.639614999999527,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "6ec8b48c3c77b87129968a2e3fa63bb5669dffbf9366a1c3c50ed6e7e2825b31",
+      "m4ThroughputPassed": true
+    },
+    {
+      "index": 4,
+      "movie": "recording_51FC8970-CA2D-4926-84D7-F54E329C671E.mov",
+      "fpsTarget": 30,
+      "movieFrames": 37,
+      "movieSpanSeconds": 1.233333,
+      "movieAverageFPS": 30.0000081081103,
+      "rawAverageFPS": 30.010868468563032,
+      "maxMovieGapMS": 33.33400000000009,
+      "maxRawGapMS": 33.334959007333964,
+      "gaps": [],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 2,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "received": 37,
+        "rendered": 37,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143b6e160>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [],
+      "stopToIdleMS": 36.186375,
+      "audioPackets": [
+        {
+          "count": 61,
+          "firstPTS": -0.002896,
+          "lastPTS": 1.277104,
+          "endPTS": 1.298437,
+          "maxGapSeconds": 0.021334000000000186,
+          "durationSumSeconds": 1.3013130000000015,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "3d24cf67085fd615a74941cc4c39473ae60a9ee950678ad9349496525b9a70a4",
+      "m4ThroughputPassed": true
+    },
+    {
+      "index": 5,
+      "movie": "recording_21DE908F-5826-47B9-9D0E-6F98518138BC.mov",
+      "fpsTarget": 30,
+      "movieFrames": 38,
+      "movieSpanSeconds": 1.266666,
+      "movieAverageFPS": 30.000015789481992,
+      "rawAverageFPS": 30.01090083557935,
+      "maxMovieGapMS": 33.33400000000009,
+      "maxRawGapMS": 33.3379780058749,
+      "gaps": [],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 2,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "received": 38,
+        "rendered": 38,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143b6e2e0>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [],
+      "stopToIdleMS": 53.277583,
+      "audioPackets": [
+        {
+          "count": 61,
+          "firstPTS": 0.017562,
+          "lastPTS": 1.297562,
+          "endPTS": 1.3188950000000002,
+          "maxGapSeconds": 0.021334000000000075,
+          "durationSumSeconds": 1.3013130000000015,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "7e5ff4265fd0716ee9d909e61e13d33317f04d4a18372406912d3a51bfc2e3df",
+      "m4ThroughputPassed": true
+    },
+    {
+      "index": 6,
+      "movie": "recording_524425BD-17B0-4BBE-B732-9683C655BFC6.mov",
+      "fpsTarget": 30,
+      "movieFrames": 38,
+      "movieSpanSeconds": 1.266666,
+      "movieAverageFPS": 30.000015789481992,
+      "rawAverageFPS": 30.010610543379933,
+      "maxMovieGapMS": 33.33400000000009,
+      "maxRawGapMS": 33.33756199572235,
+      "gaps": [],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 2,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "received": 38,
+        "rendered": 38,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143b6dfb0>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [],
+      "stopToIdleMS": 48.311709,
+      "audioPackets": [
+        {
+          "count": 61,
+          "firstPTS": 0.024729,
+          "lastPTS": 1.304729,
+          "endPTS": 1.326062,
+          "maxGapSeconds": 0.021334000000000186,
+          "durationSumSeconds": 1.3013130000000015,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "377678b6a363af34284e234b553ed55c679e791ac0326223d9e09157e6bea17e",
+      "m4ThroughputPassed": true
+    },
+    {
+      "index": 7,
+      "movie": "recording_88CE60A5-457B-4656-A23C-00A32063C859.mov",
+      "fpsTarget": 30,
+      "movieFrames": 37,
+      "movieSpanSeconds": 1.233333,
+      "movieAverageFPS": 30.0000081081103,
+      "rawAverageFPS": 30.01039891955039,
+      "maxMovieGapMS": 33.33400000000009,
+      "maxRawGapMS": 33.33514599944465,
+      "gaps": [],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 2,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "received": 37,
+        "rendered": 37,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143b6d530>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [],
+      "stopToIdleMS": 52.4365,
+      "audioPackets": [
+        {
+          "count": 61,
+          "firstPTS": -0.011437,
+          "lastPTS": 1.268563,
+          "endPTS": 1.2898960000000002,
+          "maxGapSeconds": 0.021334000000000186,
+          "durationSumSeconds": 1.3013130000000015,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "755d6b000c15e4b93ba10c3411502698eebfa94d1d5d1adee4480b3fef3b74ab",
+      "m4ThroughputPassed": true
+    },
+    {
+      "index": 8,
+      "movie": "recording_8616DB69-0C02-434B-97FB-3AB142C7F3B7.mov",
+      "fpsTarget": 30,
+      "movieFrames": 37,
+      "movieSpanSeconds": 1.233333,
+      "movieAverageFPS": 30.0000081081103,
+      "rawAverageFPS": 30.01060677055192,
+      "maxMovieGapMS": 33.33400000000009,
+      "maxRawGapMS": 33.33818800456356,
+      "gaps": [],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 2,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "received": 37,
+        "rendered": 37,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143b6d530>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [],
+      "stopToIdleMS": 60.698208,
+      "audioPackets": [
+        {
+          "count": 61,
+          "firstPTS": -0.014292,
+          "lastPTS": 1.265708,
+          "endPTS": 1.287041,
+          "maxGapSeconds": 0.02133400000000002,
+          "durationSumSeconds": 1.3013130000000015,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "8879146bb966a10e6cb34e3f4702d0d171780070b368217842de05e2df623708",
+      "m4ThroughputPassed": true
+    },
+    {
+      "index": 9,
+      "movie": "recording_B250A8C6-C421-443F-9977-312C77544E55.mov",
+      "fpsTarget": 30,
+      "movieFrames": 36,
+      "movieSpanSeconds": 1.2,
+      "movieAverageFPS": 30.0,
+      "rawAverageFPS": 30.010304804720043,
+      "maxMovieGapMS": 33.33400000000009,
+      "maxRawGapMS": 33.33797900995705,
+      "gaps": [],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 2,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "received": 36,
+        "rendered": 36,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143b6cb40>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [],
+      "stopToIdleMS": 30.581667,
+      "audioPackets": [
+        {
+          "count": 60,
+          "firstPTS": -0.007125,
+          "lastPTS": 1.251542,
+          "endPTS": 1.272875,
+          "maxGapSeconds": 0.021334000000000186,
+          "durationSumSeconds": 1.2799800000000014,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "2d76f6eff16e9b9ec2198cd90c643982496b99d1c3b3613b166ebd5c0cbeb099",
+      "m4ThroughputPassed": true
+    },
+    {
+      "index": 10,
+      "movie": "recording_9067A177-6E10-4EDF-908D-BA3B289DFABF.mov",
+      "fpsTarget": 30,
+      "movieFrames": 37,
+      "movieSpanSeconds": 1.233333,
+      "movieAverageFPS": 30.0000081081103,
+      "rawAverageFPS": 30.01050134743133,
+      "maxMovieGapMS": 33.33400000000009,
+      "maxRawGapMS": 33.339519999572076,
+      "gaps": [],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 2,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "received": 37,
+        "rendered": 37,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143b6cfc0>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [],
+      "stopToIdleMS": 51.372458,
+      "audioPackets": [
+        {
+          "count": 61,
+          "firstPTS": -0.006646,
+          "lastPTS": 1.273354,
+          "endPTS": 1.2946870000000001,
+          "maxGapSeconds": 0.021334000000000186,
+          "durationSumSeconds": 1.3013130000000015,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "91b6785d43db9e4626b0d55d885f3a134f51ee06ea0b533f29a946c1bd2f9ffb",
+      "m4ThroughputPassed": true
+    },
+    {
+      "index": 11,
+      "movie": "recording_B0BFB351-8176-4F52-A024-54C926C42843.mov",
+      "fpsTarget": 30,
+      "movieFrames": 37,
+      "movieSpanSeconds": 1.233333,
+      "movieAverageFPS": 30.0000081081103,
+      "rawAverageFPS": 30.010820758120396,
+      "maxMovieGapMS": 33.33400000000009,
+      "maxRawGapMS": 33.335896994685754,
+      "gaps": [],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 2,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "received": 37,
+        "rendered": 37,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143b6d950>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [],
+      "stopToIdleMS": 28.240458,
+      "audioPackets": [
+        {
+          "count": 60,
+          "firstPTS": 0.023813,
+          "lastPTS": 1.282479,
+          "endPTS": 1.303812,
+          "maxGapSeconds": 0.021334000000000186,
+          "durationSumSeconds": 1.2799800000000014,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "805e4bf8308e8c126a56578ed6f3f7771b92b70032ed7f1f9ca93d812de64798",
+      "m4ThroughputPassed": true
+    },
+    {
+      "index": 12,
+      "movie": "recording_AA612071-4783-40DE-94F1-0C59752FD650.mov",
+      "fpsTarget": 30,
+      "movieFrames": 37,
+      "movieSpanSeconds": 1.233333,
+      "movieAverageFPS": 30.0000081081103,
+      "rawAverageFPS": 30.010650414612325,
+      "maxMovieGapMS": 33.33400000000009,
+      "maxRawGapMS": 33.33445900352672,
+      "gaps": [],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 2,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "received": 37,
+        "rendered": 37,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143b6d080>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [],
+      "stopToIdleMS": 56.561791,
+      "audioPackets": [
+        {
+          "count": 61,
+          "firstPTS": -0.009042,
+          "lastPTS": 1.270958,
+          "endPTS": 1.292291,
+          "maxGapSeconds": 0.021334000000000186,
+          "durationSumSeconds": 1.3013130000000015,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "c54286ba799b0e50decc75db92b6146bba991196be4a1438245efae3f27db9ed",
+      "m4ThroughputPassed": true
+    },
+    {
+      "index": 13,
+      "movie": "recording_BF84090A-F9BD-4308-B2C9-D5A33BCEE2E6.mov",
+      "fpsTarget": 30,
+      "movieFrames": 37,
+      "movieSpanSeconds": 1.233333,
+      "movieAverageFPS": 30.0000081081103,
+      "rawAverageFPS": 30.010432339743883,
+      "maxMovieGapMS": 33.33400000000009,
+      "maxRawGapMS": 33.34097799961455,
+      "gaps": [],
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "classifiedDrops": {},
+      "encoderPendingHighWaterMark": 2,
+      "renderCounterDelta": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "received": 37,
+        "rendered": 37,
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "histogramErrors": 0,
+        "noDrawableDrops": 0
+      },
+      "initialProperties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x143b6db60>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "dataRateLimitWasSet": "false",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "frameTracingEnabled": false,
+      "speedProbes": [],
+      "stopToIdleMS": 50.026083,
+      "audioPackets": [
+        {
+          "count": 61,
+          "firstPTS": -0.001875,
+          "lastPTS": 1.278125,
+          "endPTS": 1.299458,
+          "maxGapSeconds": 0.02133400000000002,
+          "durationSumSeconds": 1.3013130000000015,
+          "errors": []
+        }
+      ],
+      "decode": "PASS",
+      "integrityErrors": [],
+      "sha256": "dc27e893e3e1aef804cf519c3df309f129b318fb7ae037b98f8cb95a07ea2f52",
+      "m4ThroughputPassed": true
+    }
+  ],
+  "allMoviesIntegrityPassed": true,
+  "allM4ThroughputPassed": false,
+  "actualThermalStates": {
+    "0": 547
+  },
+  "csvRows": 547,
+  "csvRingDroppedRowsMax": 0,
+  "physicalAcceptance": "PENDING",
+  "sourceReportSHA256": "ce2fdbd2ff4865bda0e1ce0616e4b3f69771fd15158f36ae8d2e5a283991f8a6",
+  "confirmedFindings": [
+    "All 13 MOVs passed complete audio/video decoding, packet count, timestamps, orientation and Rec.709 container/stream checks.",
+    "159 application checks passed; the two failed checks describe the same 4K60 maximum-gap violation.",
+    "4K60: 1466 encoded/appended frames from 1469 received in the per-recording snapshot scope; 3 renderer in-flight rejections, no capture, pre-encode or late-admission drops.",
+    "Two MOV gaps: 50ms near 0.067s (two absent frame intervals), 33.334ms near 23.533s (one absent interval); nearest telemetry places both in nominal preview phases.",
+    "4K30, 4K24 and all ten 30fps start/stop clips satisfy throughput gates.",
+    "The encoder ledger peaks at four in 4K60, below the unchanged six-ticket limit; no classified gate, ledgerFull or poolExhausted event occurred.",
+    "The configured rate and initial speed setters remain absent; serious speed=true was accepted once per long clip."
+  ],
+  "interpretation": [
+    "The original sustained encoder throughput regression is absent in this approximately 24.5-second 4K60 recording, but strict zero-missing-frame acceptance still fails.",
+    "The remaining rejection happens before encoding at the independent three-permit MetalRenderer gate. Increasing the six-frame output pool does not increase that gate.",
+    "The gate permit is released on the renderer serial queue after GPU completion bookkeeping. Actual GPU execution/queueing, drawable wait and completion-queue delay cannot be separated with this compact data.",
+    "Next diagnosis should record bounded metrics/events for gate occupancy, GPU completion-to-permit-release, render queue wait and drawable acquisition around recording start and nominal preview restoration."
+  ],
+  "remainingLimits": [
+    "No long-duration recording acceptance.",
+    "No frame-level trace in this compact production run; exact per-rejection latency attribution remains unmeasured.",
+    "Hardware button/physical pickup, display appearance and image quality remain physical follow-ups."
+  ]
+}

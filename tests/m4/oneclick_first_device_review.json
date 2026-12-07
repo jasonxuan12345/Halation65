@@ -1,0 +1,520 @@
+{
+  "review_date_local": "2026-12-06",
+  "result": "PASS_FOR_EXERCISED_ONECLICK_SCOPE",
+  "formal_physical_acceptance": "PENDING_FOR_UNMEASURED_SCENARIOS",
+  "source_git_commit": "ce25cf1bddce8b59ed15d355b3997384e5feaeda",
+  "run_id": "702B3DE5-AD64-4D10-B23E-8BE1C3881681",
+  "started_at_utc": "2026-12-06T13:44:10Z",
+  "finished_at_utc": "2026-12-06T13:45:32Z",
+  "wall_seconds": 82.0,
+  "files": [
+    {
+      "path": "tests/m4/1/report.json",
+      "bytes": 11186,
+      "sha256": "fd6836e3b0680d40ff171750b4448a1878f0a6e1d7ec59d61ba8c575ceedae43"
+    },
+    {
+      "path": "tests/m4/1/m4_buildA_export_585CF4B0-9F62-49C5-9652-2F9D68C5BDCB.csv",
+      "bytes": 209461,
+      "sha256": "3a0a1964958583709856d69dc1958eed9550ba91042a95aecdf1f2484423add6"
+    },
+    {
+      "path": "tests/m4/1/recording_1A7053F0-59B3-4741-B670-57C71D2D6BC5.mov",
+      "bytes": 18873087,
+      "sha256": "edff143a72c49ec38b181fb88d1b7ee16ba7fa1864fe6195c1d59426ab87f497"
+    }
+  ],
+  "independent_checks": {
+    "source_matches_delivered_build": true,
+    "all_26_phases_captured": true,
+    "device_10_checks_pass": true,
+    "positive_exposure_and_valid_pts": true,
+    "wb_in_hardware_bounds": true,
+    "actual_eis_standard": true,
+    "ring_zero_dropped_rows": true,
+    "ae_step_at_most_quarter_ev": true,
+    "damp_within_bounds": true,
+    "optical_scale_within_bounds": true,
+    "recording_lock_sampled_after_one_second": true,
+    "full_video_and_audio_decode": true,
+    "video_4k_10bit_306_frames": true,
+    "three_af_lens_fixture_responses": true
+  },
+  "csv": {
+    "total_rows": 356,
+    "sample_rows": 312,
+    "event_counts": {
+      "willResignActive": 1,
+      "captureStart": 13,
+      "sample": 312,
+      "phaseStart": 26,
+      "recordTrigger": 1,
+      "recordRelease": 1,
+      "oneClickFinished": 1,
+      "export": 1
+    },
+    "recording_samples": 41,
+    "settled_recording_samples": 37,
+    "settled_hardware_values": {
+      "iso": 56.742188,
+      "shutter": 0.019994,
+      "wbR": 1.7971191,
+      "wbG": 1.0,
+      "wbB": 2.7548828,
+      "d_eff": 0.0,
+      "lensPosition": 0.7921569
+    },
+    "max_abs_step_ev": 0.25,
+    "max_d_eff": 0.07094013281293826,
+    "max_ae_sync_timeouts_counter": 2,
+    "ae_sync_timeout_note": "Counter resets across configurations; maximum 2 is not a count of distinct timeouts for the whole run.",
+    "lenses": [
+      {
+        "phase_index": 0,
+        "device_id": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "autofocus_supported": true,
+        "near_last_scale": 1.0399617,
+        "near_last_lens_position": 0.0,
+        "far_last_scale": 1.0000201,
+        "far_last_lens_position": 1.0,
+        "restore_last_scale": 1.0,
+        "fitted_tau_seconds": 0.25118290402925697,
+        "profile_source": "validation_fixture"
+      },
+      {
+        "phase_index": 1,
+        "device_id": "com.apple.avfoundation.avcapturedevice.built-in_video:5",
+        "autofocus_supported": true,
+        "near_last_scale": 1.0399711,
+        "near_last_lens_position": 0.0,
+        "far_last_scale": 1.0000203,
+        "far_last_lens_position": 1.0,
+        "restore_last_scale": 1.0,
+        "fitted_tau_seconds": 0.25105288690310795,
+        "profile_source": "validation_fixture"
+      },
+      {
+        "phase_index": 2,
+        "device_id": "com.apple.avfoundation.avcapturedevice.built-in_video:2",
+        "autofocus_supported": true,
+        "near_last_scale": 1.039973,
+        "near_last_lens_position": 0.0,
+        "far_last_scale": 1.0000201,
+        "far_last_lens_position": 1.0,
+        "restore_last_scale": 1.0,
+        "fitted_tau_seconds": 0.24836355845162902,
+        "profile_source": "validation_fixture"
+      }
+    ]
+  },
+  "media": {
+    "video": {
+      "codec_name": "hevc",
+      "profile": "Main 10",
+      "pix_fmt": "yuv420p10le",
+      "width": 3840,
+      "height": 2160,
+      "r_frame_rate": "30/1",
+      "avg_frame_rate": "91800/3059",
+      "duration": "10.196667",
+      "nb_frames": "306",
+      "color_space": "bt709",
+      "color_transfer": "bt709",
+      "color_primaries": "bt709"
+    },
+    "rotation_degrees": -90,
+    "audio": {
+      "codec_name": "aac",
+      "sample_rate": "48000",
+      "channels": 1,
+      "start_time": "0.041021",
+      "duration": "10.231021",
+      "nb_frames": "480"
+    },
+    "audio_minus_video_start_ms": 41.021,
+    "decode": {
+      "tool": "ffmpeg -v error -xerror -map 0:v:0 -map 0:a:0 -f null -",
+      "exit_code": 0,
+      "decoded_video_frames": 306,
+      "stderr": "",
+      "completed": true,
+      "note": "Successful decoding does not establish subjective visual quality or zero frame loss at the encoder input."
+    }
+  },
+  "device_checks": [
+    {
+      "detail": "user, 306帧, stopToIdle=143.431125ms",
+      "name": "实际录像封包",
+      "status": "PASS"
+    },
+    {
+      "detail": "312条4Hz硬件采样；不等同逐帧分析",
+      "name": "真实曝光采样",
+      "status": "PASS"
+    },
+    {
+      "detail": "清洗后的RGB增益均为有限数且位于设备范围",
+      "name": "白平衡合法范围",
+      "status": "PASS"
+    },
+    {
+      "detail": "AF倍率范围0.92–1.10；遇到定焦镜头时必须为1",
+      "name": "镜头倍率与定焦短路",
+      "status": "PASS"
+    },
+    {
+      "detail": "检查activeVideoStabilizationMode为standard",
+      "name": "防抖实际回读",
+      "status": "PASS"
+    },
+    {
+      "detail": "环形缓冲丢行计数",
+      "name": "CSV零溢出",
+      "status": "PASS"
+    },
+    {
+      "detail": "只检查实际记录的步进；自然场景收敛仍需曲线复核",
+      "name": "AE步进保护",
+      "status": "PASS"
+    },
+    {
+      "detail": "实际发布的d_eff位于0–0.30；自动切换ND设置不是物理ND测量",
+      "name": "暖光门控范围",
+      "status": "PASS"
+    },
+    {
+      "detail": "剔除首秒后的4Hz采样：ISO变化0.0EV，快门变化0.0EV，WB相对变化0.0；不代替逐帧零漂移结论",
+      "name": "录中锁参采样",
+      "status": "PASS"
+    },
+    {
+      "detail": "recording_1A7053F0-59B3-4741-B670-57C71D2D6BC5.mov",
+      "name": "录像已进入结果包",
+      "status": "PASS"
+    }
+  ],
+  "phase_results": [
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "baseline",
+      "seconds": 6.137592125000083,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "bias_1.0",
+      "seconds": 3.069381291672471,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "bias_-1.0",
+      "seconds": 3.0426409999927273,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "bias_0.0",
+      "seconds": 3.0533142916683573,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "24",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "cadence_24_50",
+      "seconds": 3.37159208333469,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "24",
+        "mainsHz": "60",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "cadence_24_60",
+      "seconds": 3.353084749993286,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "cadence_30_50",
+      "seconds": 3.3940630833385512,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "60",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "cadence_30_60",
+      "seconds": 3.3928527499956544,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "60",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "cadence_60_50",
+      "seconds": 3.3818937083269702,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "60",
+        "mainsHz": "60",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "cadence_60_60",
+      "seconds": 3.3640556250029476,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "true",
+        "tier": "S AppleLog"
+      },
+      "id": "professional_shutter",
+      "seconds": 3.3602443749987287,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "manual_color_0",
+      "seconds": 2.038092874994618,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "manual_color_1",
+      "seconds": 2.042178458345006,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "manual_color_2",
+      "seconds": 2.0228961250104476,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "manual_color_3",
+      "seconds": 2.03319349999947,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "manual_color_4",
+      "seconds": 2.0358571666729404,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "manual_color_5",
+      "seconds": 2.0363406666583614,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "lens_0_near",
+      "seconds": 2.341690083339927,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "lens_0_far",
+      "seconds": 2.0526082916621817,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "lens_0_restore",
+      "seconds": 1.0323838333424646,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:5",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "lens_1_near",
+      "seconds": 2.3245923333306564,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:5",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "lens_1_far",
+      "seconds": 2.0525464999955148,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:5",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "lens_1_restore",
+      "seconds": 1.0334225000115111,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:2",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "lens_2_near",
+      "seconds": 2.353016708337236,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:2",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "lens_2_far",
+      "seconds": 2.028645291662542,
+      "status": "CAPTURED"
+    },
+    {
+      "configuration": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:2",
+        "fps": "30",
+        "mainsHz": "50",
+        "professional50Hz": "false",
+        "tier": "S AppleLog"
+      },
+      "id": "lens_2_restore",
+      "seconds": 1.0146589583309833,
+      "status": "CAPTURED"
+    }
+  ],
+  "unmeasured_or_limited": [
+    "Real 50/60Hz lighting flicker, night/neon highlight behavior, actual external ND and measured optical calibration remain unverified.",
+    "All returned lenses support autofocus; the physical fixed-focus branch was not exercised.",
+    "The 1.04 scale is a temporary validation fixture, not a physical optical measurement.",
+    "Recording locks were checked at 4Hz after excluding the first second, not on every video frame.",
+    "The single willResignActive event precedes baseline; it does not prove a recording-background interruption test.",
+    "Returned JSON/CSV/MOV are complete; the original device ZIP was not supplied, so device ZIP archive integrity was not independently checked.",
+    "First audio timestamp is 41.021ms after first video; this short run does not establish strict A/V phase or long-term synchronization.",
+    "Thermal four-state arbitration, tripod dark-scene behavior and physical camera controls belong to later steps."
+  ]
+}
