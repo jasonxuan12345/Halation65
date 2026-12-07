@@ -21,16 +21,22 @@ enum CubeLUTImporter {
             throw UIDataError.invalid("LUT 文件不能大于 32 MB。")
         }
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
-        guard data.count <= maximumBytes, let text = String(data: data, encoding: .utf8) else {
+        guard data.count <= maximumBytes else {
+            throw UIDataError.invalid("LUT 文件不能大于 32 MB。")
+        }
+        guard var text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16) else {
             throw UIDataError.invalid("LUT 文件需使用 UTF-8 文本编码。")
         }
+        if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
         let parsed = try validate(text)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let id = UUID().uuidString
         let fileName = id + ".cube"
         try data.write(to: directory.appendingPathComponent(fileName), options: .atomic)
-        return LUTEntry(id: id, name: parsed.title ?? url.deletingPathExtension().lastPathComponent,
-                        slot: slot, fileName: fileName, cubeSize: parsed.size)
+        let fileStem = url.deletingPathExtension().lastPathComponent
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayName = String((fileStem.isEmpty ? (parsed.title ?? "未命名 LUT") : fileStem).prefix(80))
+        return LUTEntry(id: id, name: displayName, slot: slot, fileName: fileName, cubeSize: parsed.size)
     }
 
     static func validate(_ text: String) throws -> (size: Int, title: String?) {

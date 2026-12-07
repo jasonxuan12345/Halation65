@@ -351,9 +351,10 @@ final class CameraUIModel {
         }
         let directory = lutDirectory
         do {
-            let entry = try await Task.detached(priority: .userInitiated) {
+            var entry = try await Task.detached(priority: .userInitiated) {
                 try CubeLUTImporter.importFile(url, slot: slot, directory: directory)
             }.value
+            entry.name = uniqueLUTName(entry.name, slot: slot)
             importedLUTs.append(entry)
             // Use direct mutation while the import guard still owns the operation.
             if slot == .base { grade.baseID = entry.id } else { grade.lookID = entry.id }
@@ -363,18 +364,35 @@ final class CameraUIModel {
         } catch { errorMessage = error.localizedDescription }
     }
 
+    func lutUsage(_ entry: LUTEntry) -> (inCurrentGrade: Bool, recipeCount: Int) {
+        let inCurrent = grade.baseID == entry.id || grade.lookID == entry.id
+        let count = recipes.filter {
+            !$0.isBuiltIn && ($0.grade.baseID == entry.id || $0.grade.lookID == entry.id)
+        }.count
+        return (inCurrent, count)
+    }
+
     func deleteLUT(_ entry: LUTEntry) {
         guard canAdjust, entry.isImported else { return }
-        let referenced = grade.baseID == entry.id || grade.lookID == entry.id || recipes.contains {
-            $0.grade.baseID == entry.id || $0.grade.lookID == entry.id
-        }
-        guard !referenced else { errorMessage = "该 LUT 正被当前配置或已保存配方使用，暂不能删除。"; return }
         guard let name = entry.fileName, name == URL(fileURLWithPath: name).lastPathComponent else { return }
-        do {
-            try FileManager.default.removeItem(at: lutDirectory.appendingPathComponent(name))
-            importedLUTs.removeAll { $0.id == entry.id }
-            flushSave()
-        } catch { errorMessage = error.localizedDescription }
+        let fileURL = lutDirectory.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            do { try FileManager.default.removeItem(at: fileURL) } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+        }
+        importedLUTs.removeAll { $0.id == entry.id }
+        var gradeChanged = false
+        if grade.baseID == entry.id { grade.baseID = "soft-neutral"; gradeChanged = true }
+        if grade.lookID == entry.id { grade.lookID = "amber-fade"; gradeChanged = true }
+        for index in recipes.indices where !recipes[index].isBuiltIn {
+            if recipes[index].grade.baseID == entry.id { recipes[index].grade.baseID = "soft-neutral" }
+            if recipes[index].grade.lookID == entry.id { recipes[index].grade.lookID = "amber-fade" }
+        }
+        if gradeChanged { transport.submit(.applyGrade(grade)) }
+        flushSave()
+        notice = "已删除「\(entry.name)」"
     }
 
     func importRecipe(_ url: URL) {
@@ -479,6 +497,16 @@ final class CameraUIModel {
         var value = name
         var suffix = 2
         while recipes.contains(where: { $0.name == value }) { value = "\(name) \(suffix)"; suffix += 1 }
+        return value
+    }
+
+    func uniqueLUTName(_ name: String, slot: LUTSlot) -> String {
+        var value = name
+        var suffix = 2
+        while allLUTs.contains(where: { $0.slot == slot && $0.name == value }) {
+            value = "\(name) \(suffix)"
+            suffix += 1
+        }
         return value
     }
 }

@@ -20,9 +20,10 @@ struct LUTSelectionSheet: View {
                 if !imported.isEmpty {
                     Section("已导入") {
                         ForEach(imported) { entry in
-                            row(entry).swipeActions {
-                                Button("删除", role: .destructive) { deleting = entry }
-                            }
+                            row(entry)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button("删除", role: .destructive) { deleting = entry }
+                                }
                         }
                     }
                 }
@@ -32,7 +33,8 @@ struct LUTSelectionSheet: View {
                     }.disabled(model.isImporting)
                     if model.isImporting { ProgressView("正在校验并导入…") }
                 } footer: {
-                    Text("支持 17³、33³、65³ 的 3D LUT，最大 32 MB。演示模式仅模拟画面变化。")
+                    Text("支持 17³、33³、65³ 的 3D LUT，最大 32 MB。"
+                         + (model.isDemo ? "演示模式仅模拟画面变化。" : ""))
                 }
             }
             .scrollContentBackground(.hidden).background(CameraUITheme.surface)
@@ -50,6 +52,13 @@ struct LUTSelectionSheet: View {
                 get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
                 if let entry = deleting {
                     Button("删除「\(entry.name)」", role: .destructive) { model.deleteLUT(entry); deleting = nil }
+                }
+            } message: {
+                if let entry = deleting {
+                    let usage = model.lutUsage(entry)
+                    if usage.inCurrentGrade || usage.recipeCount > 0 {
+                        Text("删除后，当前画面或相关配方将自动切回默认内置 LUT。")
+                    }
                 }
             }
             .alert("无法完成操作", isPresented: Binding(
@@ -77,6 +86,9 @@ struct LUTSelectionSheet: View {
                 Spacer()
                 if entry.id == selectedID { Image(systemName: "checkmark").foregroundStyle(CameraUITheme.accent) }
             }.frame(minHeight: 44).foregroundStyle(CameraUITheme.text)
-        }.listRowBackground(CameraUITheme.panel).disabled(!model.canAdjust)
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(CameraUITheme.panel)
+        .disabled(!model.canAdjust)
     }
 }
