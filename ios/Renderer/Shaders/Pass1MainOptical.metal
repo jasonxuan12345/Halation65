@@ -31,7 +31,8 @@ static inline uint2 m3LeftLocal(uint quad, uint lane) {
                  (quad / 16u) * 2u + (lane >> 1u));
 }
 static inline uint2 m3LeftGid(uint2 group, uint2 local, uint2 outSize) {
-    return uint2(clamp(int2(group * uint2(30u,8u)) + int2(local) - int2(1,0), int2(0), int2(outSize) - int2(1, 1)));
+    int2 maxCoord = int2(int(outSize.x) - 1, int(outSize.y) - 1);
+    return uint2(clamp(int2(group * uint2(30u,8u)) + int2(local) - int2(1,0), int2(0), maxCoord));
 }
 static inline float2 m3LeftAverage(threadgroup half2* values, uint2 local) {
     uint a = (local.y & ~1u) * 32u + local.x, b = a + 32u;
@@ -205,8 +206,12 @@ kernel void pass1MainOptical(
     // pixels, despite the 30-pixel output stride.
     uint camW = texCamY.get_width();
     uint camH = texCamY.get_height();
-    uint2 outSize = kPipelineWorkMode == 0u ? uint2(1920u, 1080u)
-        : uint2(texOutY.get_width(), texOutY.get_height());
+    uint2 outSize;
+    if (kPipelineWorkMode == 0u) {
+        outSize = uint2(1920u, 1080u);
+    } else {
+        outSize = uint2(texOutY.get_width(), texOutY.get_height());
+    }
     uint2 local = m3LeftLocal(quad, lane);
     uint2 gid = kPipelineWorkMode == 0u ? grid : (kOutputChromaLeft ?
         m3LeftGid(group, local, outSize) :
