@@ -1,0 +1,1525 @@
+{
+  "reviewedAtUTC": "2026-12-05T10:43:29.199174+00:00",
+  "gitCommit": "c12d2c896ff5cbea3d2c56e6bfbfd4eae0d1e1f6",
+  "deviceModel": "iPhone18,2",
+  "synthetic": {
+    "cases": [
+      {
+        "finite": true,
+        "flatFieldMaxError": 0.00024414062,
+        "idleRecordingMaxError": 0.0009765625,
+        "lutMaxError": 0.00024414062,
+        "masterPlanesUnchanged": true,
+        "masterRangeAndPackingPassed": true,
+        "neutralMaxError": 0.00048828125,
+        "noPreviewUntouched": true,
+        "passed": true,
+        "tier": "S AppleLog"
+      },
+      {
+        "finite": true,
+        "flatFieldMaxError": 0.00048828125,
+        "idleRecordingMaxError": 0.0009765625,
+        "lutMaxError": 0.00024414062,
+        "masterPlanesUnchanged": true,
+        "masterRangeAndPackingPassed": true,
+        "neutralMaxError": 0.00048828125,
+        "noPreviewUntouched": true,
+        "passed": true,
+        "tier": "A HLG"
+      },
+      {
+        "finite": true,
+        "flatFieldMaxError": 0.00048828125,
+        "idleRecordingMaxError": 0.001953125,
+        "lutMaxError": 0.00024414062,
+        "masterPlanesUnchanged": true,
+        "masterRangeAndPackingPassed": true,
+        "neutralMaxError": 0.0017948151,
+        "noPreviewUntouched": true,
+        "passed": true,
+        "tier": "B Mock 8-bit"
+      }
+    ],
+    "passed": true,
+    "scope": "3 tiers; 256 nonlinear-LUT/flat-field probes each; full-4K three-mode shared production encoder, constant-field preview comparison, full-surface SHA-256 for NoPreviewWrite and master equality; not a camera, SLC hit-rate or performance certification."
+  },
+  "pass0CasesPassed": 18,
+  "pass0MaxP99Error": 0.0016115904,
+  "quadOutputs": [
+    {
+      "blocksChecked": 256,
+      "format": "S x420",
+      "lsbAlignmentViolations": 0,
+      "maxPreviewErrorLSB": 0,
+      "maxUVErrorLSB": 1,
+      "passed": true
+    },
+    {
+      "blocksChecked": 256,
+      "format": "B 420v",
+      "lsbAlignmentViolations": 0,
+      "maxPreviewErrorLSB": 0,
+      "maxUVErrorLSB": 0,
+      "passed": true
+    }
+  ],
+  "oldUnsafeQuadReferenceExpectedFailure": {
+    "maxError": 7,
+    "passed": false,
+    "quadsChecked": 64
+  },
+  "snapshots": [
+    {
+      "file": "tests\\m2\\step4\\02_live_A\\m2_step4_report.json",
+      "cumulativeRuns": 12,
+      "cumulativeRecordings": 4
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_B\\m2_step4_report.json",
+      "cumulativeRuns": 15,
+      "cumulativeRecordings": 5
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_S\\m2_step4_report.json",
+      "cumulativeRuns": 9,
+      "cumulativeRecordings": 3
+    }
+  ],
+  "uniqueWindows": [
+    {
+      "id": 1,
+      "tier": "S AppleLog",
+      "label": "M2Step4_IDLE_4K60",
+      "start": "2026-12-05T09:58:22Z",
+      "completed": 601,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.7269999999999994,
+          "mean": 1.7602233128119789,
+          "p50": 1.661333,
+          "p95": 2.4343749999999993,
+          "p99": 2.6087499999999997,
+          "samples": 601
+        },
+        "pass1MS": {
+          "max": 2.6717079999999997,
+          "mean": 2.362433509151413,
+          "p50": 2.3452499999999996,
+          "p95": 2.5472499999999996,
+          "p99": 2.6269579999999997,
+          "samples": 601
+        },
+        "pass2MS": {
+          "max": 5.6150839999999995,
+          "mean": 4.537124590682199,
+          "p50": 4.419791999999999,
+          "p95": 5.334166999999999,
+          "p99": 5.531040999999999,
+          "samples": 601
+        },
+        "totalGpuMS": {
+          "max": 5.615125002805144,
+          "mean": 4.537280782081048,
+          "p50": 4.4197916649864055,
+          "p95": 5.334166664397344,
+          "p99": 5.53099999888218,
+          "samples": 601
+        }
+      },
+      "sumOfPassMeans": 8.65978141264559,
+      "sumToCommandMeanRatio": 1.9085839798245272,
+      "pass2ToCommandMeanRatio": 0.9999655759900365
+    },
+    {
+      "id": 3,
+      "tier": "S AppleLog",
+      "label": "M2Step4_HEVC_Performance",
+      "start": "2026-12-05T09:58:33Z",
+      "completed": 602,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.7378749999999994,
+          "mean": 1.6192481827242526,
+          "p50": 1.6019159999999997,
+          "p95": 2.0676249999999996,
+          "p99": 2.2845419999999996,
+          "samples": 602
+        },
+        "pass1MS": {
+          "max": 9.753624999999998,
+          "mean": 5.316854151162791,
+          "p50": 5.065874999999999,
+          "p95": 7.446541999999999,
+          "p99": 8.599957999999999,
+          "samples": 602
+        },
+        "pass2MS": {
+          "max": 12.236332999999998,
+          "mean": 7.267334310631222,
+          "p50": 6.969624999999999,
+          "p95": 9.867833999999998,
+          "p99": 11.197791999999998,
+          "samples": 602
+        },
+        "totalGpuMS": {
+          "max": 12.236291666340549,
+          "mean": 7.277837901469156,
+          "p50": 6.978833334869705,
+          "p95": 9.867875000054482,
+          "p99": 11.197833333426388,
+          "samples": 602
+        }
+      },
+      "sumOfPassMeans": 14.203436644518266,
+      "sumToCommandMeanRatio": 1.9516011261601554,
+      "pass2ToCommandMeanRatio": 0.9985567704337281
+    },
+    {
+      "id": 4,
+      "tier": "S AppleLog",
+      "label": "M2Step4_HEVC_Audit",
+      "start": "2026-12-05T09:58:43Z",
+      "completed": 600,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": true,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.6296249999999994,
+          "mean": 1.3831559683333332,
+          "p50": 1.333708,
+          "p95": 1.9579579999999996,
+          "p99": 2.3985419999999995,
+          "samples": 600
+        },
+        "pass1MS": {
+          "max": 9.592958999999999,
+          "mean": 4.976982441666666,
+          "p50": 4.438707999999999,
+          "p95": 7.972083,
+          "p99": 8.521291999999997,
+          "samples": 600
+        },
+        "pass2MS": {
+          "max": 11.773207999999999,
+          "mean": 6.712901734999991,
+          "p50": 6.080749999999999,
+          "p95": 10.304874999999997,
+          "p99": 10.821166999999997,
+          "samples": 600
+        },
+        "totalGpuMS": {
+          "max": 13.514041667804122,
+          "mean": 7.598296874991017,
+          "p50": 6.893374997162027,
+          "p95": 11.618000000453321,
+          "p99": 12.478166663640877,
+          "samples": 600
+        }
+      },
+      "sumOfPassMeans": 13.073040144999991,
+      "sumToCommandMeanRatio": 1.7205224223376303,
+      "pass2ToCommandMeanRatio": 0.8834745266527807
+    },
+    {
+      "id": 5,
+      "tier": "A HLG",
+      "label": "M2Step4_IDLE_4K60",
+      "start": "2026-12-05T10:00:02Z",
+      "completed": 602,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.4974579999999995,
+          "mean": 1.6198556262458472,
+          "p50": 1.5593749999999997,
+          "p95": 2.3602919999999994,
+          "p99": 2.4346669999999997,
+          "samples": 602
+        },
+        "pass1MS": {
+          "max": 2.603417,
+          "mean": 2.345380549833887,
+          "p50": 2.3279159999999997,
+          "p95": 2.4869169999999996,
+          "p99": 2.563792,
+          "samples": 602
+        },
+        "pass2MS": {
+          "max": 5.368084,
+          "mean": 4.375973980066444,
+          "p50": 4.31175,
+          "p95": 5.166167,
+          "p99": 5.270332999999999,
+          "samples": 602
+        },
+        "totalGpuMS": {
+          "max": 5.368124999222346,
+          "mean": 4.375974598533684,
+          "p50": 4.311749999033054,
+          "p95": 5.1662083315022755,
+          "p99": 5.270333334919997,
+          "samples": 602
+        }
+      },
+      "sumOfPassMeans": 8.341210156146179,
+      "sumToCommandMeanRatio": 1.9061376999174489,
+      "pass2ToCommandMeanRatio": 0.9999998586675434
+    },
+    {
+      "id": 7,
+      "tier": "A HLG",
+      "label": "M2Step4_HEVC_Performance",
+      "start": "2026-12-05T10:00:13Z",
+      "completed": 601,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.8598749999999997,
+          "mean": 1.629170029950084,
+          "p50": 1.5946669999999996,
+          "p95": 2.1606669999999997,
+          "p99": 2.6667079999999994,
+          "samples": 601
+        },
+        "pass1MS": {
+          "max": 9.772457999999999,
+          "mean": 5.459447312811976,
+          "p50": 5.102541999999999,
+          "p95": 8.176166999999998,
+          "p99": 9.326915999999999,
+          "samples": 601
+        },
+        "pass2MS": {
+          "max": 13.132749999999998,
+          "mean": 7.452969713810305,
+          "p50": 6.991540999999999,
+          "p95": 10.951374999999997,
+          "p99": 11.874749999999999,
+          "samples": 601
+        },
+        "totalGpuMS": {
+          "max": 13.132749998476356,
+          "mean": 7.463639489814373,
+          "p50": 6.994791667239042,
+          "p95": 10.951375003060093,
+          "p99": 11.874749998241896,
+          "samples": 601
+        }
+      },
+      "sumOfPassMeans": 14.541587056572364,
+      "sumToCommandMeanRatio": 1.9483238809185874,
+      "pass2ToCommandMeanRatio": 0.9985704325592589
+    },
+    {
+      "id": 8,
+      "tier": "A HLG",
+      "label": "M2Step4_HEVC_Audit",
+      "start": "2026-12-05T10:00:23Z",
+      "completed": 602,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": true,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.8535839999999997,
+          "mean": 1.3468222607973417,
+          "p50": 1.3210409999999997,
+          "p95": 1.8454579999999996,
+          "p99": 2.3950419999999997,
+          "samples": 602
+        },
+        "pass1MS": {
+          "max": 9.500832999999998,
+          "mean": 5.035462061461794,
+          "p50": 4.603667,
+          "p95": 7.767167,
+          "p99": 8.471416999999999,
+          "samples": 602
+        },
+        "pass2MS": {
+          "max": 12.681499999999998,
+          "mean": 6.735576033222584,
+          "p50": 6.231415999999999,
+          "p95": 9.884374999999999,
+          "p99": 11.478499999999999,
+          "samples": 602
+        },
+        "totalGpuMS": {
+          "max": 14.244833335396834,
+          "mean": 7.616340185465207,
+          "p50": 6.98499999998603,
+          "p95": 11.119791666715173,
+          "p99": 12.663499997870531,
+          "samples": 602
+        }
+      },
+      "sumOfPassMeans": 13.117860355481719,
+      "sumToCommandMeanRatio": 1.7223312031827893,
+      "pass2ToCommandMeanRatio": 0.8843586117747936
+    },
+    {
+      "id": 9,
+      "tier": "S AppleLog",
+      "label": "M2Step4_IDLE_4K60",
+      "start": "2026-12-05T10:21:35Z",
+      "completed": 591,
+      "inFlightDrops": 12,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 3.8586669999999996,
+          "mean": 1.358425240270728,
+          "p50": 1.163916,
+          "p95": 2.191458,
+          "p99": 2.9584159999999997,
+          "samples": 591
+        },
+        "pass1MS": {
+          "max": 3.948457999999999,
+          "mean": 2.3322052368866326,
+          "p50": 2.2759169999999997,
+          "p95": 2.4529999999999994,
+          "p99": 3.8900829999999993,
+          "samples": 591
+        },
+        "pass2MS": {
+          "max": 6.699916999999999,
+          "mean": 4.091002208121827,
+          "p50": 3.8803749999999995,
+          "p95": 5.094041,
+          "p99": 5.807665999999999,
+          "samples": 591
+        },
+        "totalGpuMS": {
+          "max": 6.6999166665482335,
+          "mean": 4.095130005696562,
+          "p50": 3.8868749979883432,
+          "p95": 5.098541667393874,
+          "p99": 5.807624998851679,
+          "samples": 591
+        }
+      },
+      "sumOfPassMeans": 7.781632685279187,
+      "sumToCommandMeanRatio": 1.9002162750521934,
+      "pass2ToCommandMeanRatio": 0.9989920228249182
+    },
+    {
+      "id": 11,
+      "tier": "S AppleLog",
+      "label": "M2Step4_HEVC_Performance",
+      "start": "2026-12-05T10:21:47Z",
+      "completed": 601,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.3007909999999994,
+          "mean": 1.1015099284525773,
+          "p50": 1.0682499999999997,
+          "p95": 1.4194579999999997,
+          "p99": 1.6428749999999999,
+          "samples": 601
+        },
+        "pass1MS": {
+          "max": 9.458749999999998,
+          "mean": 5.820275908485858,
+          "p50": 5.387374999999999,
+          "p95": 8.370415999999999,
+          "p99": 9.325833999999999,
+          "samples": 601
+        },
+        "pass2MS": {
+          "max": 11.674707999999999,
+          "mean": 7.481168307820308,
+          "p50": 7.096332999999999,
+          "p95": 10.031291999999999,
+          "p99": 10.982249999999999,
+          "samples": 601
+        },
+        "totalGpuMS": {
+          "max": 11.674708333885064,
+          "mean": 7.485306572474196,
+          "p50": 7.09633333462989,
+          "p95": 10.031333335064119,
+          "p99": 11.01770833338378,
+          "samples": 601
+        }
+      },
+      "sumOfPassMeans": 14.402954144758743,
+      "sumToCommandMeanRatio": 1.9241635603440603,
+      "pass2ToCommandMeanRatio": 0.9994471482745804
+    },
+    {
+      "id": 12,
+      "tier": "S AppleLog",
+      "label": "M2Step4_HEVC_Audit",
+      "start": "2026-12-05T10:21:57Z",
+      "completed": 601,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": true,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.497541,
+          "mean": 1.307325447587355,
+          "p50": 1.2139999999999997,
+          "p95": 2.141917,
+          "p99": 2.3762909999999997,
+          "samples": 601
+        },
+        "pass1MS": {
+          "max": 9.595416999999998,
+          "mean": 6.264796261231279,
+          "p50": 5.265832999999999,
+          "p95": 9.477208999999998,
+          "p99": 9.521083999999998,
+          "samples": 601
+        },
+        "pass2MS": {
+          "max": 12.463790999999999,
+          "mean": 8.017386093178038,
+          "p50": 6.990874999999999,
+          "p95": 12.006665999999997,
+          "p99": 12.283499999999998,
+          "samples": 601
+        },
+        "totalGpuMS": {
+          "max": 14.168000001518521,
+          "mean": 9.163783208526194,
+          "p50": 7.949750000989297,
+          "p95": 13.807000002998393,
+          "p99": 14.008708334586117,
+          "samples": 601
+        }
+      },
+      "sumOfPassMeans": 15.589507801996671,
+      "sumToCommandMeanRatio": 1.7012087090288033,
+      "pass2ToCommandMeanRatio": 0.8748991448988533
+    },
+    {
+      "id": 13,
+      "tier": "A HLG",
+      "label": "M2Step4_IDLE_4K60",
+      "start": "2026-12-05T10:23:07Z",
+      "completed": 594,
+      "inFlightDrops": 8,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 3.9559589999999996,
+          "mean": 1.7571593720538727,
+          "p50": 1.5218329999999998,
+          "p95": 3.0382079999999996,
+          "p99": 3.544707999999999,
+          "samples": 594
+        },
+        "pass1MS": {
+          "max": 4.973999999999999,
+          "mean": 2.67169184006734,
+          "p50": 2.3907499999999997,
+          "p95": 3.9033329999999995,
+          "p99": 4.808624999999999,
+          "samples": 594
+        },
+        "pass2MS": {
+          "max": 7.585124999999999,
+          "mean": 4.852566020202023,
+          "p50": 4.770833,
+          "p95": 6.403958999999999,
+          "p99": 7.057999999999999,
+          "samples": 594
+        },
+        "totalGpuMS": {
+          "max": 7.585125000332482,
+          "mean": 4.8623855920828545,
+          "p50": 4.795416669367114,
+          "p95": 6.43070833029924,
+          "p99": 7.07233333014301,
+          "samples": 594
+        }
+      },
+      "sumOfPassMeans": 9.281417232323236,
+      "sumToCommandMeanRatio": 1.9088196640422015,
+      "pass2ToCommandMeanRatio": 0.9979805032540363
+    },
+    {
+      "id": 15,
+      "tier": "A HLG",
+      "label": "M2Step4_HEVC_Performance",
+      "start": "2026-12-05T10:23:19Z",
+      "completed": 601,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.0337499999999995,
+          "mean": 1.1362461564059891,
+          "p50": 1.1185409999999998,
+          "p95": 1.7022079999999997,
+          "p99": 1.8453749999999998,
+          "samples": 601
+        },
+        "pass1MS": {
+          "max": 9.420249999999998,
+          "mean": 5.5140185224625595,
+          "p50": 5.401833999999999,
+          "p95": 7.032499999999999,
+          "p99": 8.374875,
+          "samples": 601
+        },
+        "pass2MS": {
+          "max": 11.832749999999997,
+          "mean": 7.139184399334437,
+          "p50": 7.119083999999998,
+          "p95": 8.793082999999998,
+          "p99": 10.113415999999999,
+          "samples": 601
+        },
+        "totalGpuMS": {
+          "max": 11.83274999857531,
+          "mean": 7.140744176351181,
+          "p50": 7.121624999854248,
+          "p95": 8.793041666649515,
+          "p99": 10.113374999491498,
+          "samples": 601
+        }
+      },
+      "sumOfPassMeans": 13.789449078202985,
+      "sumToCommandMeanRatio": 1.9310941181552308,
+      "pass2ToCommandMeanRatio": 0.9997815666017121
+    },
+    {
+      "id": 16,
+      "tier": "A HLG",
+      "label": "M2Step4_HEVC_Audit",
+      "start": "2026-12-05T10:23:29Z",
+      "completed": 598,
+      "inFlightDrops": 3,
+      "thermal": "nominal",
+      "audit": true,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.9911669999999995,
+          "mean": 1.21605454180602,
+          "p50": 1.1732919999999998,
+          "p95": 1.9008329999999998,
+          "p99": 2.7100829999999996,
+          "samples": 598
+        },
+        "pass1MS": {
+          "max": 10.391832999999998,
+          "mean": 6.159212026755854,
+          "p50": 5.098375,
+          "p95": 9.522082999999999,
+          "p99": 9.645415999999999,
+          "samples": 598
+        },
+        "pass2MS": {
+          "max": 13.005624999999998,
+          "mean": 7.870570720735787,
+          "p50": 6.756208999999999,
+          "p95": 11.885374999999998,
+          "p99": 12.373333999999998,
+          "samples": 598
+        },
+        "totalGpuMS": {
+          "max": 14.898166667990154,
+          "mean": 9.001938266509109,
+          "p50": 7.642624997970415,
+          "p95": 13.668249997863313,
+          "p99": 14.13075000164099,
+          "samples": 598
+        }
+      },
+      "sumOfPassMeans": 15.245837289297661,
+      "sumToCommandMeanRatio": 1.6936171786490037,
+      "pass2ToCommandMeanRatio": 0.8743195618234273
+    },
+    {
+      "id": 17,
+      "tier": "B Mock 8-bit",
+      "label": "M2Step4_IDLE_4K60",
+      "start": "2026-12-05T10:24:40Z",
+      "completed": 591,
+      "inFlightDrops": 9,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 3.5717919999999994,
+          "mean": 1.1169791049069373,
+          "p50": 0.9964579999999997,
+          "p95": 1.8532499999999996,
+          "p99": 2.9070409999999995,
+          "samples": 591
+        },
+        "pass1MS": {
+          "max": 4.731749999999999,
+          "mean": 2.3852515346869696,
+          "p50": 2.2653329999999996,
+          "p95": 3.5799159999999994,
+          "p99": 4.448499999999999,
+          "samples": 591
+        },
+        "pass2MS": {
+          "max": 6.650874999999999,
+          "mean": 3.922794214890014,
+          "p50": 3.717749999999999,
+          "p95": 5.270791999999999,
+          "p99": 6.069082999999999,
+          "samples": 591
+        },
+        "totalGpuMS": {
+          "max": 6.650874998740619,
+          "mean": 3.929770727642225,
+          "p50": 3.729541665961733,
+          "p95": 5.270999998174375,
+          "p99": 6.06908333429601,
+          "samples": 591
+        }
+      },
+      "sumOfPassMeans": 7.425024854483921,
+      "sumToCommandMeanRatio": 1.8894295288668839,
+      "pass2ToCommandMeanRatio": 0.9982247023463384
+    },
+    {
+      "id": 19,
+      "tier": "B Mock 8-bit",
+      "label": "M2Step4_HEVC_Performance",
+      "start": "2026-12-05T10:24:52Z",
+      "completed": 601,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 1.9202499999999996,
+          "mean": 1.0920739051580706,
+          "p50": 1.0362919999999998,
+          "p95": 1.5640409999999998,
+          "p99": 1.8421659999999997,
+          "samples": 601
+        },
+        "pass1MS": {
+          "max": 8.774333999999998,
+          "mean": 5.677816985024957,
+          "p50": 5.466791999999999,
+          "p95": 8.040833,
+          "p99": 8.688499999999998,
+          "samples": 601
+        },
+        "pass2MS": {
+          "max": 11.093041999999999,
+          "mean": 7.1748210332778815,
+          "p50": 6.888332999999999,
+          "p95": 9.812458999999999,
+          "p99": 10.444332999999999,
+          "samples": 601
+        },
+        "totalGpuMS": {
+          "max": 11.093083332525566,
+          "mean": 7.175160635031447,
+          "p50": 6.890208336699288,
+          "p95": 9.812500000407454,
+          "p99": 10.444291667226935,
+          "samples": 601
+        }
+      },
+      "sumOfPassMeans": 13.94471192346091,
+      "sumToCommandMeanRatio": 1.9434703462077672,
+      "pass2ToCommandMeanRatio": 0.9999526698047836
+    },
+    {
+      "id": 20,
+      "tier": "B Mock 8-bit",
+      "label": "M2Step4_HEVC_Audit",
+      "start": "2026-12-05T10:25:02Z",
+      "completed": 602,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": true,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.021042,
+          "mean": 1.0597987441860464,
+          "p50": 1.005916,
+          "p95": 1.595208,
+          "p99": 1.7976659999999998,
+          "samples": 602
+        },
+        "pass1MS": {
+          "max": 9.129332999999999,
+          "mean": 6.143534013289032,
+          "p50": 5.2295419999999995,
+          "p95": 8.700416999999998,
+          "p99": 8.790707999999999,
+          "samples": 602
+        },
+        "pass2MS": {
+          "max": 11.556708999999998,
+          "mean": 7.7360284551495,
+          "p50": 6.705582999999999,
+          "p95": 11.159291999999997,
+          "p99": 11.341833,
+          "samples": 602
+        },
+        "totalGpuMS": {
+          "max": 13.41024999783258,
+          "mean": 8.950826896438096,
+          "p50": 7.721250000031432,
+          "p95": 12.966750000487082,
+          "p99": 13.23637500172481,
+          "samples": 602
+        }
+      },
+      "sumOfPassMeans": 14.93936121262458,
+      "sumToCommandMeanRatio": 1.6690481656582554,
+      "pass2ToCommandMeanRatio": 0.8642808697627686
+    }
+  ],
+  "latestWindows": [
+    {
+      "id": 9,
+      "tier": "S AppleLog",
+      "label": "M2Step4_IDLE_4K60",
+      "start": "2026-12-05T10:21:35Z",
+      "completed": 591,
+      "inFlightDrops": 12,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 3.8586669999999996,
+          "mean": 1.358425240270728,
+          "p50": 1.163916,
+          "p95": 2.191458,
+          "p99": 2.9584159999999997,
+          "samples": 591
+        },
+        "pass1MS": {
+          "max": 3.948457999999999,
+          "mean": 2.3322052368866326,
+          "p50": 2.2759169999999997,
+          "p95": 2.4529999999999994,
+          "p99": 3.8900829999999993,
+          "samples": 591
+        },
+        "pass2MS": {
+          "max": 6.699916999999999,
+          "mean": 4.091002208121827,
+          "p50": 3.8803749999999995,
+          "p95": 5.094041,
+          "p99": 5.807665999999999,
+          "samples": 591
+        },
+        "totalGpuMS": {
+          "max": 6.6999166665482335,
+          "mean": 4.095130005696562,
+          "p50": 3.8868749979883432,
+          "p95": 5.098541667393874,
+          "p99": 5.807624998851679,
+          "samples": 591
+        }
+      },
+      "sumOfPassMeans": 7.781632685279187,
+      "sumToCommandMeanRatio": 1.9002162750521934,
+      "pass2ToCommandMeanRatio": 0.9989920228249182
+    },
+    {
+      "id": 11,
+      "tier": "S AppleLog",
+      "label": "M2Step4_HEVC_Performance",
+      "start": "2026-12-05T10:21:47Z",
+      "completed": 601,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.3007909999999994,
+          "mean": 1.1015099284525773,
+          "p50": 1.0682499999999997,
+          "p95": 1.4194579999999997,
+          "p99": 1.6428749999999999,
+          "samples": 601
+        },
+        "pass1MS": {
+          "max": 9.458749999999998,
+          "mean": 5.820275908485858,
+          "p50": 5.387374999999999,
+          "p95": 8.370415999999999,
+          "p99": 9.325833999999999,
+          "samples": 601
+        },
+        "pass2MS": {
+          "max": 11.674707999999999,
+          "mean": 7.481168307820308,
+          "p50": 7.096332999999999,
+          "p95": 10.031291999999999,
+          "p99": 10.982249999999999,
+          "samples": 601
+        },
+        "totalGpuMS": {
+          "max": 11.674708333885064,
+          "mean": 7.485306572474196,
+          "p50": 7.09633333462989,
+          "p95": 10.031333335064119,
+          "p99": 11.01770833338378,
+          "samples": 601
+        }
+      },
+      "sumOfPassMeans": 14.402954144758743,
+      "sumToCommandMeanRatio": 1.9241635603440603,
+      "pass2ToCommandMeanRatio": 0.9994471482745804
+    },
+    {
+      "id": 12,
+      "tier": "S AppleLog",
+      "label": "M2Step4_HEVC_Audit",
+      "start": "2026-12-05T10:21:57Z",
+      "completed": 601,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": true,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.497541,
+          "mean": 1.307325447587355,
+          "p50": 1.2139999999999997,
+          "p95": 2.141917,
+          "p99": 2.3762909999999997,
+          "samples": 601
+        },
+        "pass1MS": {
+          "max": 9.595416999999998,
+          "mean": 6.264796261231279,
+          "p50": 5.265832999999999,
+          "p95": 9.477208999999998,
+          "p99": 9.521083999999998,
+          "samples": 601
+        },
+        "pass2MS": {
+          "max": 12.463790999999999,
+          "mean": 8.017386093178038,
+          "p50": 6.990874999999999,
+          "p95": 12.006665999999997,
+          "p99": 12.283499999999998,
+          "samples": 601
+        },
+        "totalGpuMS": {
+          "max": 14.168000001518521,
+          "mean": 9.163783208526194,
+          "p50": 7.949750000989297,
+          "p95": 13.807000002998393,
+          "p99": 14.008708334586117,
+          "samples": 601
+        }
+      },
+      "sumOfPassMeans": 15.589507801996671,
+      "sumToCommandMeanRatio": 1.7012087090288033,
+      "pass2ToCommandMeanRatio": 0.8748991448988533
+    },
+    {
+      "id": 13,
+      "tier": "A HLG",
+      "label": "M2Step4_IDLE_4K60",
+      "start": "2026-12-05T10:23:07Z",
+      "completed": 594,
+      "inFlightDrops": 8,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 3.9559589999999996,
+          "mean": 1.7571593720538727,
+          "p50": 1.5218329999999998,
+          "p95": 3.0382079999999996,
+          "p99": 3.544707999999999,
+          "samples": 594
+        },
+        "pass1MS": {
+          "max": 4.973999999999999,
+          "mean": 2.67169184006734,
+          "p50": 2.3907499999999997,
+          "p95": 3.9033329999999995,
+          "p99": 4.808624999999999,
+          "samples": 594
+        },
+        "pass2MS": {
+          "max": 7.585124999999999,
+          "mean": 4.852566020202023,
+          "p50": 4.770833,
+          "p95": 6.403958999999999,
+          "p99": 7.057999999999999,
+          "samples": 594
+        },
+        "totalGpuMS": {
+          "max": 7.585125000332482,
+          "mean": 4.8623855920828545,
+          "p50": 4.795416669367114,
+          "p95": 6.43070833029924,
+          "p99": 7.07233333014301,
+          "samples": 594
+        }
+      },
+      "sumOfPassMeans": 9.281417232323236,
+      "sumToCommandMeanRatio": 1.9088196640422015,
+      "pass2ToCommandMeanRatio": 0.9979805032540363
+    },
+    {
+      "id": 15,
+      "tier": "A HLG",
+      "label": "M2Step4_HEVC_Performance",
+      "start": "2026-12-05T10:23:19Z",
+      "completed": 601,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.0337499999999995,
+          "mean": 1.1362461564059891,
+          "p50": 1.1185409999999998,
+          "p95": 1.7022079999999997,
+          "p99": 1.8453749999999998,
+          "samples": 601
+        },
+        "pass1MS": {
+          "max": 9.420249999999998,
+          "mean": 5.5140185224625595,
+          "p50": 5.401833999999999,
+          "p95": 7.032499999999999,
+          "p99": 8.374875,
+          "samples": 601
+        },
+        "pass2MS": {
+          "max": 11.832749999999997,
+          "mean": 7.139184399334437,
+          "p50": 7.119083999999998,
+          "p95": 8.793082999999998,
+          "p99": 10.113415999999999,
+          "samples": 601
+        },
+        "totalGpuMS": {
+          "max": 11.83274999857531,
+          "mean": 7.140744176351181,
+          "p50": 7.121624999854248,
+          "p95": 8.793041666649515,
+          "p99": 10.113374999491498,
+          "samples": 601
+        }
+      },
+      "sumOfPassMeans": 13.789449078202985,
+      "sumToCommandMeanRatio": 1.9310941181552308,
+      "pass2ToCommandMeanRatio": 0.9997815666017121
+    },
+    {
+      "id": 16,
+      "tier": "A HLG",
+      "label": "M2Step4_HEVC_Audit",
+      "start": "2026-12-05T10:23:29Z",
+      "completed": 598,
+      "inFlightDrops": 3,
+      "thermal": "nominal",
+      "audit": true,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.9911669999999995,
+          "mean": 1.21605454180602,
+          "p50": 1.1732919999999998,
+          "p95": 1.9008329999999998,
+          "p99": 2.7100829999999996,
+          "samples": 598
+        },
+        "pass1MS": {
+          "max": 10.391832999999998,
+          "mean": 6.159212026755854,
+          "p50": 5.098375,
+          "p95": 9.522082999999999,
+          "p99": 9.645415999999999,
+          "samples": 598
+        },
+        "pass2MS": {
+          "max": 13.005624999999998,
+          "mean": 7.870570720735787,
+          "p50": 6.756208999999999,
+          "p95": 11.885374999999998,
+          "p99": 12.373333999999998,
+          "samples": 598
+        },
+        "totalGpuMS": {
+          "max": 14.898166667990154,
+          "mean": 9.001938266509109,
+          "p50": 7.642624997970415,
+          "p95": 13.668249997863313,
+          "p99": 14.13075000164099,
+          "samples": 598
+        }
+      },
+      "sumOfPassMeans": 15.245837289297661,
+      "sumToCommandMeanRatio": 1.6936171786490037,
+      "pass2ToCommandMeanRatio": 0.8743195618234273
+    },
+    {
+      "id": 17,
+      "tier": "B Mock 8-bit",
+      "label": "M2Step4_IDLE_4K60",
+      "start": "2026-12-05T10:24:40Z",
+      "completed": 591,
+      "inFlightDrops": 9,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 3.5717919999999994,
+          "mean": 1.1169791049069373,
+          "p50": 0.9964579999999997,
+          "p95": 1.8532499999999996,
+          "p99": 2.9070409999999995,
+          "samples": 591
+        },
+        "pass1MS": {
+          "max": 4.731749999999999,
+          "mean": 2.3852515346869696,
+          "p50": 2.2653329999999996,
+          "p95": 3.5799159999999994,
+          "p99": 4.448499999999999,
+          "samples": 591
+        },
+        "pass2MS": {
+          "max": 6.650874999999999,
+          "mean": 3.922794214890014,
+          "p50": 3.717749999999999,
+          "p95": 5.270791999999999,
+          "p99": 6.069082999999999,
+          "samples": 591
+        },
+        "totalGpuMS": {
+          "max": 6.650874998740619,
+          "mean": 3.929770727642225,
+          "p50": 3.729541665961733,
+          "p95": 5.270999998174375,
+          "p99": 6.06908333429601,
+          "samples": 591
+        }
+      },
+      "sumOfPassMeans": 7.425024854483921,
+      "sumToCommandMeanRatio": 1.8894295288668839,
+      "pass2ToCommandMeanRatio": 0.9982247023463384
+    },
+    {
+      "id": 19,
+      "tier": "B Mock 8-bit",
+      "label": "M2Step4_HEVC_Performance",
+      "start": "2026-12-05T10:24:52Z",
+      "completed": 601,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": false,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 1.9202499999999996,
+          "mean": 1.0920739051580706,
+          "p50": 1.0362919999999998,
+          "p95": 1.5640409999999998,
+          "p99": 1.8421659999999997,
+          "samples": 601
+        },
+        "pass1MS": {
+          "max": 8.774333999999998,
+          "mean": 5.677816985024957,
+          "p50": 5.466791999999999,
+          "p95": 8.040833,
+          "p99": 8.688499999999998,
+          "samples": 601
+        },
+        "pass2MS": {
+          "max": 11.093041999999999,
+          "mean": 7.1748210332778815,
+          "p50": 6.888332999999999,
+          "p95": 9.812458999999999,
+          "p99": 10.444332999999999,
+          "samples": 601
+        },
+        "totalGpuMS": {
+          "max": 11.093083332525566,
+          "mean": 7.175160635031447,
+          "p50": 6.890208336699288,
+          "p95": 9.812500000407454,
+          "p99": 10.444291667226935,
+          "samples": 601
+        }
+      },
+      "sumOfPassMeans": 13.94471192346091,
+      "sumToCommandMeanRatio": 1.9434703462077672,
+      "pass2ToCommandMeanRatio": 0.9999526698047836
+    },
+    {
+      "id": 20,
+      "tier": "B Mock 8-bit",
+      "label": "M2Step4_HEVC_Audit",
+      "start": "2026-12-05T10:25:02Z",
+      "completed": 602,
+      "inFlightDrops": 0,
+      "thermal": "nominal",
+      "audit": true,
+      "timings": {
+        "counterSamplingSupported": true,
+        "pass0MS": {
+          "max": 2.021042,
+          "mean": 1.0597987441860464,
+          "p50": 1.005916,
+          "p95": 1.595208,
+          "p99": 1.7976659999999998,
+          "samples": 602
+        },
+        "pass1MS": {
+          "max": 9.129332999999999,
+          "mean": 6.143534013289032,
+          "p50": 5.2295419999999995,
+          "p95": 8.700416999999998,
+          "p99": 8.790707999999999,
+          "samples": 602
+        },
+        "pass2MS": {
+          "max": 11.556708999999998,
+          "mean": 7.7360284551495,
+          "p50": 6.705582999999999,
+          "p95": 11.159291999999997,
+          "p99": 11.341833,
+          "samples": 602
+        },
+        "totalGpuMS": {
+          "max": 13.41024999783258,
+          "mean": 8.950826896438096,
+          "p50": 7.721250000031432,
+          "p95": 12.966750000487082,
+          "p99": 13.23637500172481,
+          "samples": 602
+        }
+      },
+      "sumOfPassMeans": 14.93936121262458,
+      "sumToCommandMeanRatio": 1.6690481656582554,
+      "pass2ToCommandMeanRatio": 0.8642808697627686
+    }
+  ],
+  "uniqueWindowCount": 15,
+  "historicalRecordingCount": 5,
+  "providedMovieCount": 3,
+  "auditedFrames": 3003,
+  "inFlightDropTotal": 32,
+  "allProvidedMoviesFullDecodePassed": true,
+  "movies": [
+    {
+      "file": "tests\\m2\\step4\\02_live_A\\m0_batch3_HEVC_10bit_9A585C60-7DA1-4905-97E1-ABDEFFC86EF7.mov",
+      "sha256": "f46ee8921b89080a6c4541b5cf034331a7bd1541583041f061c363428939fa4d",
+      "bytes": 159025669,
+      "tier": "A HLG",
+      "atomsPassed": true,
+      "track": {
+        "colr": [
+          {
+            "type": "nclc",
+            "primaries": 1,
+            "transfer": 1,
+            "matrix": 1
+          }
+        ],
+        "matrixRaw": [
+          0,
+          65536,
+          0,
+          -65536,
+          0,
+          0,
+          141557760,
+          0,
+          1073741824
+        ],
+        "trackSize": [
+          3840.0,
+          2160.0
+        ],
+        "handler": "vide",
+        "codec": "hvc1"
+      },
+      "ffmpegStream": "Stream #0:0[0x1](und): Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le(tv, bt709), 3840x2160, 60247 kb/s, 59.53 fps, 60 tbr, 600 tbn (default)",
+      "expectedBitDepth": 10,
+      "fullDecodePassed": true,
+      "decodedFrames": 1257,
+      "encoderWrittenFrames": 1257,
+      "decodeReturnCode": 0,
+      "decodeErrors": "",
+      "firstKeyframeFromRequestMS": 221.202,
+      "deviceInspection": {
+        "audioTracks": "0",
+        "bytes": "159025669",
+        "codecFourCC": "hvc1",
+        "codedSize": "3840.0x2160.0",
+        "durationSeconds": "21.115",
+        "firstFrameDecoded": "true",
+        "formatExtensions": "Optional({\n    BitsPerComponent = 10;\n    CVFieldCount = 1;\n    CVImageBufferChromaLocationBottomField = Center;\n    CVImageBufferChromaLocationTopField = Center;\n    CVImageBufferColorPrimaries = \"ITU_R_709_2\";\n    CVImageBufferTransferFunction = \"ITU_R_709_2\";\n    CVImageBufferYCbCrMatrix = \"ITU_R_709_2\";\n    Depth = 24;\n    FormatName = HEVC;\n    FullRangeVideo = 0;\n    RevisionLevel = 0;\n    SampleDescriptionExtensionAtoms =     {\n        hvcC = {length = 109, bytes = 0x01222000 0000b000 00000000 99f000fc ... 074401c0 764c14c9 };\n    };\n    SpatialQuality = 512;\n    TemporalQuality = 512;\n    VerbatimSampleDescription = {length = 225, bytes = 0x000000e1 68766331 00000000 00000001 ... 00010001 00000000 };\n    Version = 0;\n})",
+        "preferredTransform": "CGAffineTransform(a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 2160.0, ty: 0.0)",
+        "result": "INSPECTED_REQUIRES_EXTERNAL_PLAYBACK",
+        "videoTracks": "1"
+      }
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_B\\m0_batch3_HEVC_8bit_007DEAA5-D5AA-4254-86FA-8CAD8D101A2D.mov",
+      "sha256": "5394aae5cea05f0c2d74af127068ab64e2f55fa7017239af3b20a053f7d4310e",
+      "bytes": 159721320,
+      "tier": "B Mock 8-bit",
+      "atomsPassed": true,
+      "track": {
+        "colr": [
+          {
+            "type": "nclc",
+            "primaries": 1,
+            "transfer": 13,
+            "matrix": 1
+          }
+        ],
+        "matrixRaw": [
+          0,
+          65536,
+          0,
+          -65536,
+          0,
+          0,
+          141557760,
+          0,
+          1073741824
+        ],
+        "trackSize": [
+          3840.0,
+          2160.0
+        ],
+        "handler": "vide",
+        "codec": "hvc1"
+      },
+      "ffmpegStream": "Stream #0:0[0x1](und): Video: hevc (Main) (hvc1 / 0x31637668), yuv420p(tv, bt709/bt709/iec61966-2-1), 3840x2160, 60463 kb/s, 59.67 fps, 60 tbr, 600 tbn (default)",
+      "expectedBitDepth": 8,
+      "fullDecodePassed": true,
+      "decodedFrames": 1261,
+      "encoderWrittenFrames": 1261,
+      "decodeReturnCode": 0,
+      "decodeErrors": "",
+      "firstKeyframeFromRequestMS": 213.858,
+      "deviceInspection": {
+        "audioTracks": "0",
+        "bytes": "159721320",
+        "codecFourCC": "hvc1",
+        "codedSize": "3840.0x2160.0",
+        "durationSeconds": "21.131666666666668",
+        "firstFrameDecoded": "true",
+        "formatExtensions": "Optional({\n    BitsPerComponent = 8;\n    CVFieldCount = 1;\n    CVImageBufferChromaLocationBottomField = Center;\n    CVImageBufferChromaLocationTopField = Center;\n    CVImageBufferColorPrimaries = \"ITU_R_709_2\";\n    CVImageBufferTransferFunction = \"IEC_sRGB\";\n    CVImageBufferYCbCrMatrix = \"ITU_R_709_2\";\n    Depth = 24;\n    FormatName = HEVC;\n    FullRangeVideo = 0;\n    RevisionLevel = 0;\n    SampleDescriptionExtensionAtoms =     {\n        hvcC = {length = 109, bytes = 0x01216000 0000b000 00000000 99f000fc ... 074401c0 764c14c9 };\n    };\n    SpatialQuality = 512;\n    TemporalQuality = 512;\n    VerbatimSampleDescription = {length = 225, bytes = 0x000000e1 68766331 00000000 00000001 ... 000d0001 00000000 };\n    Version = 0;\n})",
+        "preferredTransform": "CGAffineTransform(a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 2160.0, ty: 0.0)",
+        "result": "INSPECTED_REQUIRES_EXTERNAL_PLAYBACK",
+        "videoTracks": "1"
+      }
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_S\\m0_batch3_HEVC_10bit_0FEE10A4-BD45-408B-A26D-C9E95142DF29.mov",
+      "sha256": "ef80482665539067f8c78d3f355506b77e603c86e0bc656913d5d06d49b40fc7",
+      "bytes": 158665944,
+      "tier": "S AppleLog",
+      "atomsPassed": true,
+      "track": {
+        "colr": [
+          {
+            "type": "nclc",
+            "primaries": 1,
+            "transfer": 1,
+            "matrix": 1
+          }
+        ],
+        "matrixRaw": [
+          0,
+          65536,
+          0,
+          -65536,
+          0,
+          0,
+          141557760,
+          0,
+          1073741824
+        ],
+        "trackSize": [
+          3840.0,
+          2160.0
+        ],
+        "handler": "vide",
+        "codec": "hvc1"
+      },
+      "ffmpegStream": "Stream #0:0[0x1](und): Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le(tv, bt709), 3840x2160, 60206 kb/s, 59.67 fps, 60 tbr, 600 tbn (default)",
+      "expectedBitDepth": 10,
+      "fullDecodePassed": true,
+      "decodedFrames": 1258,
+      "encoderWrittenFrames": 1258,
+      "decodeReturnCode": 0,
+      "decodeErrors": "",
+      "firstKeyframeFromRequestMS": 228.193,
+      "deviceInspection": {
+        "audioTracks": "0",
+        "bytes": "158665944",
+        "codecFourCC": "hvc1",
+        "codedSize": "3840.0x2160.0",
+        "durationSeconds": "21.081666666666667",
+        "firstFrameDecoded": "true",
+        "formatExtensions": "Optional({\n    BitsPerComponent = 10;\n    CVFieldCount = 1;\n    CVImageBufferChromaLocationBottomField = Center;\n    CVImageBufferChromaLocationTopField = Center;\n    CVImageBufferColorPrimaries = \"ITU_R_709_2\";\n    CVImageBufferTransferFunction = \"ITU_R_709_2\";\n    CVImageBufferYCbCrMatrix = \"ITU_R_709_2\";\n    Depth = 24;\n    FormatName = HEVC;\n    FullRangeVideo = 0;\n    RevisionLevel = 0;\n    SampleDescriptionExtensionAtoms =     {\n        hvcC = {length = 109, bytes = 0x01222000 0000b000 00000000 99f000fc ... 074401c0 764c14c9 };\n    };\n    SpatialQuality = 512;\n    TemporalQuality = 512;\n    VerbatimSampleDescription = {length = 225, bytes = 0x000000e1 68766331 00000000 00000001 ... 00010001 00000000 };\n    Version = 0;\n})",
+        "preferredTransform": "CGAffineTransform(a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 2160.0, ty: 0.0)",
+        "result": "INSPECTED_REQUIRES_EXTERNAL_PLAYBACK",
+        "videoTracks": "1"
+      }
+    }
+  ],
+  "inputManifest": [
+    {
+      "file": "tests\\m2\\step4\\01_synthetic\\m2_step3_report.json",
+      "bytes": 153808,
+      "sha256": "b28e3c42739cbae0030b81ea5fce543a797caf8754a8bf0a4ed3765614368842"
+    },
+    {
+      "file": "tests\\m2\\step4\\01_synthetic\\m2_step4_progress.json",
+      "bytes": 88,
+      "sha256": "20a1869f86a7077aee60b809b58ab81f943c7079d2219145ba189aa677eb0d14"
+    },
+    {
+      "file": "tests\\m2\\step4\\01_synthetic\\m2_step4_report.json",
+      "bytes": 269475,
+      "sha256": "b25d2eec707e79319ce048435786fc1456ab9e6e5b7125f9c83ae7d20cbe8971"
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_A\\m0_batch3_HEVC_10bit_9A585C60-7DA1-4905-97E1-ABDEFFC86EF7.mov",
+      "bytes": 159025669,
+      "sha256": "f46ee8921b89080a6c4541b5cf034331a7bd1541583041f061c363428939fa4d"
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_A\\m0_batch3_report.json",
+      "bytes": 125995,
+      "sha256": "3cfbfa239b51c8516d046c620717e553f65cca7810f86c5a8be7db4d21aba015"
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_A\\m2_step2_report.json",
+      "bytes": 12867,
+      "sha256": "5e1221a2d37361ea31ba49859a7d893974c5b280d45e8feded78545531e218ce"
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_A\\m2_step4_report.json",
+      "bytes": 345437,
+      "sha256": "ea6a3f4da434cd5afda99bd093c99328cf6aaa00934c92705acf724667081fa1"
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_B\\m0_batch3_HEVC_8bit_007DEAA5-D5AA-4254-86FA-8CAD8D101A2D.mov",
+      "bytes": 159721320,
+      "sha256": "5394aae5cea05f0c2d74af127068ab64e2f55fa7017239af3b20a053f7d4310e"
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_B\\m0_batch3_report.json",
+      "bytes": 132006,
+      "sha256": "016ac694fc39a98122fea548a80efd14a1dfac7197e1095e25d894b910387299"
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_B\\m2_step2_report.json",
+      "bytes": 14159,
+      "sha256": "93b14d6f2083d2d021d27320184fa8faea67b12490d55a0fbd3a5b7bf3cd158c"
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_B\\m2_step4_report.json",
+      "bytes": 382378,
+      "sha256": "d9099cf779a7e23d0a513d0f5ed56a79e2ef3d5acb381b551f796708694abac0"
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_S\\m0_batch3_HEVC_10bit_0FEE10A4-BD45-408B-A26D-C9E95142DF29.mov",
+      "bytes": 158665944,
+      "sha256": "ef80482665539067f8c78d3f355506b77e603c86e0bc656913d5d06d49b40fc7"
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_S\\m0_batch3_report.json",
+      "bytes": 119416,
+      "sha256": "602a01bfd8818c1078051e598a91bdd2c3a009a5f32370c4d79d5aca70db6fab"
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_S\\m2_step2_report.json",
+      "bytes": 11404,
+      "sha256": "84ecbcd59bf01c1b0a7aae1f34401e06d21c32e92aa51dd74d4c863cdc9b8a18"
+    },
+    {
+      "file": "tests\\m2\\step4\\02_live_S\\m2_step4_report.json",
+      "bytes": 306793,
+      "sha256": "f617622c472e1894c8c2996d9f368c6717de4f1aceb08f46adbee6750d84705d"
+    },
+    {
+      "file": "tests\\m2\\step4\\03_PIC\\S_IDLE.png",
+      "bytes": 3526486,
+      "sha256": "9a7ca98fb472755cfd5361bf8465d4068405700886edbd14b8532fd61f753bd6"
+    },
+    {
+      "file": "tests\\m2\\step4\\03_PIC\\S_REC.png",
+      "bytes": 4367848,
+      "sha256": "6af37bcb594527cf66dd017dacfba599001b9c0456d7f7d4540c31e4262279c1"
+    }
+  ],
+  "verifierSourceSHA256": "e31f1ca9844e879442746b2640787ab90d2047425e977b1de87ef75457b17fad",
+  "ffmpeg": "C:\\Users\\Jackson\\anaconda3\\Lib\\site-packages\\imageio_ffmpeg\\binaries\\ffmpeg-win-x86_64-v7.1.exe",
+  "rawInputsModified": false,
+  "userObservation": {
+    "noVisibleSwitchJumpReported": true,
+    "preference": "IDLE seems better; subjective; no automatic image-quality conclusion",
+    "providedScreenshots": [
+      "03_PIC/S_IDLE.png",
+      "03_PIC/S_REC.png"
+    ],
+    "limitations": "Only S-mode PNG pair supplied. Camera framing differs substantially; display pixel sampling introduces moire. These PNGs are saved from Pass2 preview before any HEVC compression, so visible moire cannot be attributed to the MOV encoder. No objective IDLE-versus-REC quality winner or moire defect is established. No A/B PNG or separate 30-round counter was supplied; user reports no visible switching jump.",
+    "userFollowup": "Moire is from photographing a display; user is unsure whether it indicates a recording problem."
+  },
+  "timingCaveat": "Per-pass reported intervals overlap heavily: Pass2 is nearly equal to entire command buffer and sum of means exceeds command mean. Do not treat these as exclusive active execution durations or subtract percentile values. Command-buffer duration independently exceeds 5ms in recording windows; Trace needed to distinguish active GPU work and waits.",
+  "finalAcceptancePassed": false,
+  "pending": [
+    "Step4 strict performance and SLC>92% not established",
+    "Stage interval attribution and in-flight drop investigation",
+    "Step3 real-camera active-duration Trace remains Step6 deferred"
+  ],
+  "encodeSamplePoints": 768768,
+  "ffmpegVersion": "7.1-essentials_build-www.gyan.dev",
+  "visualAcceptance": "User reports no visible jump; subjective IDLE preference retained. Do not interpret this as a registered 400% three-tier image-quality proof."
+}

@@ -289,10 +289,11 @@ void RunGate3OklabBlendAndShoulder() {
     float max_lin_err = 0.0f;
     for (int i = 0; i <= 75; ++i) {
         const float v = static_cast<float>(i) * 0.01f;
-        const Vec3f out = ApplyGentleHighlightShoulder709(Vec3f(v, v * 0.7f, v * 0.4f));
-        max_lin_err = std::max(max_lin_err, std::fabs(out.r - v));
-        max_lin_err = std::max(max_lin_err, std::fabs(out.g - v * 0.7f));
-        max_lin_err = std::max(max_lin_err, std::fabs(out.b - v * 0.4f));
+        const Vec3f input(v, v * 0.7f, v * 0.4f);
+        const Vec3f out = ApplyGentleHighlightShoulder709(input);
+        max_lin_err = std::max(max_lin_err, std::fabs(out.r - input.r));
+        max_lin_err = std::max(max_lin_err, std::fabs(out.g - input.g));
+        max_lin_err = std::max(max_lin_err, std::fabs(out.b - input.b));
     }
     std::snprintf(detail, sizeof(detail), "max deviation below 0.75 = %.2e", max_lin_err);
     CheckMsg(max_lin_err == 0.0f, "G3.1 Gentle shoulder is exact identity in [0, 0.75]", detail);

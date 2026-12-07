@@ -1,0 +1,223 @@
+{
+  "gitCommit": "60ab6216da00b7c427013471c21a9ed360f38d87",
+  "clips": [
+    {
+      "movie": "m3_step2_10bit_center_B88DE9E0-590B-4FF8-B8AE-D3A18E6E5EDE.mov",
+      "errors": [],
+      "decode": "PASS",
+      "tracks": [
+        {
+          "colr": [
+            {
+              "type": "nclc",
+              "primaries": 1,
+              "transfer": 1,
+              "matrix": 1
+            }
+          ],
+          "matrixRaw": [
+            0,
+            65536,
+            0,
+            -65536,
+            0,
+            0,
+            141557760,
+            0,
+            1073741824
+          ],
+          "trackSize": [
+            3840.0,
+            2160.0
+          ],
+          "handler": "vide",
+          "codec": "hvc1"
+        }
+      ],
+      "streams": [
+        {
+          "index": 0,
+          "codec_name": "hevc",
+          "codec_long_name": "H.265 / HEVC (High Efficiency Video Coding)",
+          "profile": "Main 10",
+          "level": 153,
+          "codec_type": "video",
+          "codec_tag_string": "hvc1",
+          "codec_tag": "0x31637668",
+          "width": 3840,
+          "height": 2160,
+          "coded_width": 3840,
+          "coded_height": 2160,
+          "has_b_frames": 0,
+          "pix_fmt": "yuv420p10le",
+          "color_range": "tv",
+          "color_space": "bt709",
+          "color_transfer": "bt709",
+          "color_primaries": "bt709",
+          "chroma_location": "center",
+          "view_ids_available": "",
+          "view_pos_available": "",
+          "id": "0x1",
+          "r_frame_rate": "60/1",
+          "avg_frame_rate": "2320/63",
+          "time_base": "1/600",
+          "start_pts": 0,
+          "start_time": "0.000000",
+          "duration_ts": 3780,
+          "duration": "6.300000",
+          "bit_rate": "85006725",
+          "nb_frames": "232",
+          "nb_read_packets": "232",
+          "extradata_size": 109,
+          "disposition": {
+            "default": 1,
+            "dub": 0,
+            "original": 0,
+            "comment": 0,
+            "lyrics": 0,
+            "karaoke": 0,
+            "forced": 0,
+            "hearing_impaired": 0,
+            "visual_impaired": 0,
+            "clean_effects": 0,
+            "attached_pic": 0,
+            "timed_thumbnails": 0,
+            "non_diegetic": 0,
+            "captions": 0,
+            "descriptions": 0,
+            "metadata": 0,
+            "dependent": 0,
+            "still_image": 0,
+            "multilayer": 0
+          },
+          "tags": {
+            "creation_time": "2026-12-06T06:50:05.000000Z",
+            "language": "und",
+            "handler_name": "Core Media Video",
+            "vendor_id": "[0][0][0][0]",
+            "encoder": "HEVC"
+          },
+          "side_data_list": [
+            {
+              "side_data_type": "Display Matrix",
+              "displaymatrix": "\n00000000:            0       65536           0\n00000001:       -65536           0           0\n00000002:    141557760           0  1073741824\n",
+              "rotation": -90
+            }
+          ]
+        }
+      ],
+      "maxPTSGapSeconds": 1.083333,
+      "metadataPassed": true
+    },
+    {
+      "movie": "m3_step2_8bit_center_60EF6476-B99D-4595-A69A-210F9ECF8246.mov",
+      "errors": [],
+      "decode": "PASS",
+      "tracks": [
+        {
+          "colr": [
+            {
+              "type": "nclc",
+              "primaries": 1,
+              "transfer": 1,
+              "matrix": 1
+            }
+          ],
+          "matrixRaw": [
+            0,
+            65536,
+            0,
+            -65536,
+            0,
+            0,
+            141557760,
+            0,
+            1073741824
+          ],
+          "trackSize": [
+            3840.0,
+            2160.0
+          ],
+          "handler": "vide",
+          "codec": "hvc1"
+        }
+      ],
+      "streams": [
+        {
+          "index": 0,
+          "codec_name": "hevc",
+          "codec_long_name": "H.265 / HEVC (High Efficiency Video Coding)",
+          "profile": "Main",
+          "level": 153,
+          "codec_type": "video",
+          "codec_tag_string": "hvc1",
+          "codec_tag": "0x31637668",
+          "width": 3840,
+          "height": 2160,
+          "coded_width": 3840,
+          "coded_height": 2160,
+          "has_b_frames": 0,
+          "pix_fmt": "yuv420p",
+          "color_range": "tv",
+          "color_space": "bt709",
+          "color_transfer": "bt709",
+          "color_primaries": "bt709",
+          "chroma_location": "center",
+          "view_ids_available": "",
+          "view_pos_available": "",
+          "id": "0x1",
+          "r_frame_rate": "60/1",
+          "avg_frame_rate": "1755/47",
+          "time_base": "1/600",
+          "start_pts": 0,
+          "start_time": "0.000000",
+          "duration_ts": 3760,
+          "duration": "6.266667",
+          "bit_rate": "84533161",
+          "nb_frames": "234",
+          "nb_read_packets": "234",
+          "extradata_size": 109,
+          "disposition": {
+            "default": 1,
+            "dub": 0,
+            "original": 0,
+            "comment": 0,
+            "lyrics": 0,
+            "karaoke": 0,
+            "forced": 0,
+            "hearing_impaired": 0,
+            "visual_impaired": 0,
+            "clean_effects": 0,
+            "attached_pic": 0,
+            "timed_thumbnails": 0,
+            "non_diegetic": 0,
+            "captions": 0,
+            "descriptions": 0,
+            "metadata": 0,
+            "dependent": 0,
+            "still_image": 0,
+            "multilayer": 0
+          },
+          "tags": {
+            "creation_time": "2026-12-06T06:50:11.000000Z",
+            "language": "und",
+            "handler_name": "Core Media Video",
+            "vendor_id": "[0][0][0][0]",
+            "encoder": "HEVC"
+          },
+          "side_data_list": [
+            {
+              "side_data_type": "Display Matrix",
+              "displaymatrix": "\n00000000:            0       65536           0\n00000001:       -65536           0           0\n00000002:    141557760           0  1073741824\n",
+              "rotation": -90
+            }
+          ]
+        }
+      ],
+      "maxPTSGapSeconds": 1.0666660000000001,
+      "metadataPassed": true
+    }
+  ],
+  "instrumentsZeroCopy": "NOT_MEASURED",
+  "metadataAndDecodePassed": true
+}

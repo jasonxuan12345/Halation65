@@ -1,0 +1,374 @@
+name: iOS M0 Build
+
+on:
+  push:
+    paths:
+      - ios/**
+      - core/color/**
+      - core/audio/**
+      - tests/native_audio_unit/**
+      - tests/ios_m3_step1/**
+      - tests/ios_m3_step2/**
+      - tests/ios_m3_step3/**
+      - tests/ios_m3_step4/**
+      - tests/ios_m3_step5/**
+      - tests/ios_m4_step1/**
+      - tests/ios_m4_step2/**
+      - tests/ios_m4_step3/**
+      - tests/ios_m4_oneclick/**
+      - tests/m3/verify_step5_movies.py
+      - tests/m3/test_verify_step5_movies.py
+      - tests/m3/verify_step2_movies.py
+      - tests/m3/test_verify_step2_movies.py
+      - tests/m3/verify_step3_movies.py
+      - tests/m3/test_verify_step3_movies.py
+      - tests/m3/verify_step4_movies.py
+      - tests/m3/test_verify_step4_movies.py
+      - tests/native_color_unit/**
+      - tests/ios_m0_ring/**
+      - tests/ios_m2_step2/**
+      - tests/ios_m2_step3/**
+      - tests/ios_m2_step4/**
+      - tests/ios_m2_step5/**
+      - tests/ios_m2_step6/**
+      - tests/m0/verify_batch3_movie.py
+      - tests/m0/test_verify_batch3_movie.py
+      - .github/workflows/ios-m0-build.yml
+  pull_request:
+    paths:
+      - ios/**
+      - core/color/**
+      - core/audio/**
+      - tests/native_audio_unit/**
+      - tests/ios_m3_step1/**
+      - tests/ios_m3_step2/**
+      - tests/ios_m3_step3/**
+      - tests/ios_m3_step4/**
+      - tests/ios_m3_step5/**
+      - tests/ios_m4_step1/**
+      - tests/ios_m4_step2/**
+      - tests/ios_m4_step3/**
+      - tests/ios_m4_oneclick/**
+      - tests/m3/verify_step5_movies.py
+      - tests/m3/test_verify_step5_movies.py
+      - tests/m3/verify_step2_movies.py
+      - tests/m3/test_verify_step2_movies.py
+      - tests/m3/verify_step3_movies.py
+      - tests/m3/test_verify_step3_movies.py
+      - tests/m3/verify_step4_movies.py
+      - tests/m3/test_verify_step4_movies.py
+      - tests/native_color_unit/**
+      - tests/ios_m0_ring/**
+      - tests/ios_m2_step2/**
+      - tests/ios_m2_step3/**
+      - tests/ios_m2_step4/**
+      - tests/ios_m2_step5/**
+      - tests/ios_m2_step6/**
+      - tests/m0/verify_batch3_movie.py
+      - tests/m0/test_verify_batch3_movie.py
+      - .github/workflows/ios-m0-build.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  m3-native-audio:
+    name: M3 audio Debug Release ASan
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify native ARM64 DSP and bridge in all configurations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          for mode in Debug Release ASan; do
+            config="$mode"
+            asan=OFF
+            if [ "$mode" = ASan ]; then config=RelWithDebInfo; asan=ON; fi
+            build="$RUNNER_TEMP/m3-audio-$mode"
+            cmake -S core/audio -B "$build" -DCMAKE_BUILD_TYPE="$config" \
+              -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DH65_AUDIO_ASAN="$asan"
+            cmake --build "$build" --parallel
+            ASAN_OPTIONS=halt_on_error=1 \
+              ctest --test-dir "$build" --verbose --no-tests=error 2>&1 | tee "$RUNNER_TEMP/m3-audio-$mode.log"
+          done
+      - name: Verify M3 recovery on the production sink with deterministic VT faults
+        shell: bash
+        run: |
+          set -euo pipefail
+          swiftc -D M4_VALIDATION -swift-version 5 -warnings-as-errors -O \
+            ios/Media/MediaDiagnosticPlan.swift ios/Media/VideoEncoderSinkProtocol.swift ios/Media/EncoderSubmissionLedger.swift \
+            ios/Media/VideoCompressionSessionDriver.swift ios/Media/VTPrewarmEncoderSink.swift \
+            tests/ios_m3_step1/main.swift -o "$RUNNER_TEMP/m3-recovery-tests"
+          "$RUNNER_TEMP/m3-recovery-tests" 2>&1 | tee "$RUNNER_TEMP/m3-audio-recovery.log"
+      - name: Verify M3 Step2 admission geometry and MOV inspector
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S tests/ios_m3_step2 -B "$RUNNER_TEMP/m3-step2-gate" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/m3-step2-gate" --parallel
+          ctest --test-dir "$RUNNER_TEMP/m3-step2-gate" --verbose --no-tests=error 2>&1 | tee "$RUNNER_TEMP/m3-audio-step2-gate.log"
+          swiftc -swift-version 5 -warnings-as-errors -O ios/Media/RecordingGeometry.swift \
+            tests/ios_m3_step2/main.swift -o "$RUNNER_TEMP/m3-step2-policy"
+          "$RUNNER_TEMP/m3-step2-policy" | tee "$RUNNER_TEMP/m3-audio-step2-policy.log"
+          python3 -m unittest discover -s tests/m3 -p test_verify_step2_movies.py -v
+          python3 -m unittest discover -s tests/m3 -p test_verify_step3_movies.py -v
+          python3 -m unittest discover -s tests/m3 -p test_verify_step4_movies.py -v
+          python3 -m unittest discover -s tests/m3 -p test_verify_step5_movies.py -v
+          swiftc -swift-version 5 -warnings-as-errors -O ios/Media/MediaTimingAudit.swift ios/Camera/CaptureWarmupGate.swift \
+            tests/ios_m3_step5/main.swift -o "$RUNNER_TEMP/m3-step5-timing"
+          "$RUNNER_TEMP/m3-step5-timing" | tee "$RUNNER_TEMP/m3-audio-step5.log"
+      - name: Verify Step3 real CoreMedia ownership and capture under ASan
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun clang++ -target arm64-apple-macosx14.0 -std=c++17 -fobjc-arc -O1 -g -fsanitize=address -fno-omit-frame-pointer \
+            -Wall -Wextra -Werror -I core/audio -c ios/Bridge/AudioCaptureBridge.mm -o "$RUNNER_TEMP/audio-capture.o"
+          xcrun clang++ -target arm64-apple-macosx14.0 -std=c++17 -O1 -g -fsanitize=address -fno-omit-frame-pointer \
+            -Wall -Wextra -Werror -I core/audio -c ios/Bridge/AudioLimiterBridge.mm -o "$RUNNER_TEMP/audio-limiter.o"
+          swiftc -target arm64-apple-macosx14.0 -swift-version 5 -warnings-as-errors -O -g -sanitize=address \
+            -import-objc-header tests/ios_m3_step3/AudioTest-Bridging.h \
+            ios/Media/AudioBlockPoolBox.swift ios/Media/AudioCaptureTiming.swift ios/Media/AudioPrerollQueue.swift ios/Media/M3Step3AudioValidation.swift \
+            tests/ios_m3_step3/main.swift "$RUNNER_TEMP/audio-capture.o" "$RUNNER_TEMP/audio-limiter.o" \
+            "$RUNNER_TEMP/m3-audio-ASan/libhalation65_audio.a" -lc++ -o "$RUNNER_TEMP/m3-step3-tests"
+          ASAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/m3-step3-tests" 2>&1 | tee "$RUNNER_TEMP/m3-audio-step3.log"
+      - name: Verify Step4 fragmented MOV and real SIGKILL recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun clang++ -target arm64-apple-macosx14.0 -std=c++17 -fobjc-arc -O1 -g \
+            -fsanitize=address -fno-omit-frame-pointer -Wall -Wextra -Werror \
+            -c ios/Bridge/M3MovieProbeBridge.mm -o "$RUNNER_TEMP/m3-step4-writer.o"
+          swiftc -target arm64-apple-macosx14.0 -swift-version 5 -warnings-as-errors -O -g -sanitize=address \
+            -import-objc-header tests/ios_m3_step4/Test-Bridging.h \
+            ios/Media/RecordingLifecycle.swift ios/Media/RecordingCommitFence.swift \
+            ios/Media/LocalStorageWatchdog.swift ios/Media/PendingRecordingRecovery.swift \
+            tests/ios_m3_step4/main.swift "$RUNNER_TEMP/m3-step4-writer.o" -lc++ -o "$RUNNER_TEMP/m3-step4-tests"
+          ASAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/m3-step4-tests" \
+            "$GITHUB_WORKSPACE/tests/ios_m3_step4/fixtures/synthetic_hevc.mov" 2>&1 | tee "$RUNNER_TEMP/m3-audio-step4.log"
+      - name: Upload M3 audio test logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: m3-audio-test-logs
+          path: ${{ runner.temp }}/m3-audio-*.log
+          if-no-files-found: error
+
+  m1-arm64-regression:
+    name: M1 ARM64 regression
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check toolchain
+        run: |
+          xcodebuild -version
+          uname -m
+          sysctl -n machdep.cpu.brand_string
+          test "$(uname -m)" = arm64
+      - name: Verify MOV metadata inspector
+        run: python3 -m unittest discover -s tests/m0 -p test_verify_batch3_movie.py -v
+      - name: Verify M2 power state and wake presentation gate
+        run: |
+          swiftc -swift-version 5 -warnings-as-errors -O \
+            ios/Camera/StreamPowerState.swift ios/Renderer/MetalRenderer.swift \
+            tests/ios_m2_step2/main.swift -o "$RUNNER_TEMP/m2-step2-tests"
+          "$RUNNER_TEMP/m2-step2-tests"
+      - name: Verify M4 Step1 linear AE and delayed exposure feedback
+        run: |
+          python3 tests/ios_m4_step1/verify_contracts.py
+          swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/ExposureAEController.swift \
+            tests/ios_m4_step1/main.swift -o "$RUNNER_TEMP/m4-step1-tests"
+          "$RUNNER_TEMP/m4-step1-tests"
+      - name: Verify M4 Step2 white balance and illuminance gate
+        run: |
+          python3 tests/ios_m4_step2/verify_contracts.py
+          swiftc -target arm64-apple-macosx14.0 -swift-version 5 -warnings-as-errors -O ios/Camera/ExposureAEController.swift \
+            ios/Camera/CameraWhiteBalanceSanitizer.swift ios/Camera/IlluminanceCCTGate.swift \
+            tests/ios_m4_step2/main.swift -o "$RUNNER_TEMP/m4-step2-tests"
+          "$RUNNER_TEMP/m4-step2-tests"
+      - name: Verify M4 Step3 optical sync and telemetry persistence
+        run: |
+          python3 tests/ios_m4_step3/verify_contracts.py
+          swiftc -target arm64-apple-macosx14.0 -swift-version 5 -warnings-as-errors -O \
+            ios/Camera/ExposureAEController.swift ios/Camera/IlluminanceCCTGate.swift \
+            ios/Camera/StabilizationOpticalSync.swift ios/Camera/M4TelemetryRecorder.swift \
+            tests/ios_m4_step3/main.swift -o "$RUNNER_TEMP/m4-step3-tests"
+          "$RUNNER_TEMP/m4-step3-tests"
+      - name: Verify M4 one-click reports and real ZIP export
+        run: |
+          python3 tests/ios_m4_oneclick/verify_contracts.py
+          swiftc -target arm64-apple-macosx14.0 -swift-version 5 -warnings-as-errors -O \
+            ios/Camera/ExposureAEController.swift ios/Camera/IlluminanceCCTGate.swift \
+            ios/Camera/StabilizationOpticalSync.swift ios/Camera/M4TelemetryRecorder.swift \
+            ios/Camera/M4QuickValidationReport.swift tests/ios_m4_oneclick/main.swift -o "$RUNNER_TEMP/m4-oneclick-tests"
+          "$RUNNER_TEMP/m4-oneclick-tests"
+      - name: Verify M4 Build B power arbitration and state machines
+        run: |
+          python3 tests/ios_m4_build_b/verify_contracts.py
+          swiftc -swift-version 5 -warnings-as-errors -O \
+            ios/Camera/PreviewPowerPolicyResolver.swift ios/Camera/ThermalPowerGovernor.swift \
+            ios/Camera/ExposureAEController.swift ios/Camera/IlluminanceCCTGate.swift ios/Camera/CameraWhiteBalanceSanitizer.swift \
+            ios/Camera/TripodCinemaDimController.swift tests/ios_m4_build_b/main.swift \
+            -o "$RUNNER_TEMP/m4-build-b-tests"
+          "$RUNNER_TEMP/m4-build-b-tests"
+      - name: Verify 4K60 diagnostic plan traces and missing throughput gates
+        run: |
+          python3 tests/ios_m4_diagnostics/verify_contracts.py
+          swiftc -D M4_VALIDATION -swift-version 5 -warnings-as-errors -O \
+            ios/Media/MediaDiagnosticPlan.swift tests/ios_m4_diagnostics/main.swift \
+            -o "$RUNNER_TEMP/m4-media-diagnostic-tests"
+          "$RUNNER_TEMP/m4-media-diagnostic-tests"
+      - name: Build native color tests (Release + LTO)
+        run: |
+          cmake -S tests/native_color_unit -B "$RUNNER_TEMP/native-color" \
+            -D CMAKE_BUILD_TYPE=Release \
+            -D CMAKE_OSX_ARCHITECTURES=arm64 \
+            -D M0_WAIVE_VIRTUALIZED_BAKER_TIMING=ON \
+            -D CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON
+          cmake --build "$RUNNER_TEMP/native-color" --config Release --parallel
+      - name: Verify M2 histogram quantiles against CPU reference
+        run: |
+          python3 tests/ios_m2_step3/verify_shader_anchors.py
+          python3 tests/ios_m2_step3/verify_release_evidence.py
+          swiftc -swift-version 5 -warnings-as-errors -O \
+            ios/Renderer/HistogramStatistics.swift ios/Renderer/PyramidDiagnostics.swift \
+            tests/ios_m2_step3/StreamCollectorFixture.swift tests/ios_m2_step3/main.swift \
+            -o "$RUNNER_TEMP/m2-step3-tests"
+          "$RUNNER_TEMP/m2-step3-tests"
+          python3 tests/ios_m2_step3/test_semaphore_lifecycle.py "$RUNNER_TEMP/m2-step3-tests"
+      - name: Verify M2 Step 4 optical contracts
+        run: |
+          swiftc -swift-version 5 -warnings-as-errors -O \
+            ios/Renderer/OpticalMath.swift tests/ios_m2_step4/main.swift \
+            -o "$RUNNER_TEMP/m2-step4-tests"
+          "$RUNNER_TEMP/m2-step4-tests"
+      - name: Verify M2 Step 5 NTSC cadence and display transitions
+        run: |
+          swiftc -swift-version 5 -warnings-as-errors -O \
+            ios/Camera/StreamPowerState.swift ios/Renderer/MetalRenderer.swift \
+            tests/ios_m2_step5/main.swift -o "$RUNNER_TEMP/m2-step5-tests"
+          "$RUNNER_TEMP/m2-step5-tests"
+      - name: Verify LUT ownership with delayed GPU readers
+        # Existing ring ownership and ABI tests remain mandatory.
+        run: |
+          cmake -S tests/ios_m0_ring -B "$RUNNER_TEMP/m0-ring" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/m0-ring" --parallel
+          ctest --test-dir "$RUNNER_TEMP/m0-ring" --verbose --no-tests=error
+      - name: Verify M2 Step6 exit gates cannot pass missing evidence
+        run: |
+          swiftc -swift-version 5 -warnings-as-errors -O \
+            ios/Renderer/M2ExitGatePolicy.swift tests/ios_m2_step6/main.swift \
+            -o "$RUNNER_TEMP/m2-step6-tests"
+          "$RUNNER_TEMP/m2-step6-tests"
+      - name: Verify full M2 recipe bridge on native ARM64
+        run: |
+          xcrun clang++ -std=c++17 -fobjc-arc -O3 -flto=thin -Wall -Wextra -Werror \
+            tests/ios_m2_step6/test_recipe_bridge.mm ios/Bridge/LutEngineBridge.mm \
+            -I core/color "$RUNNER_TEMP/native-color/color_engine_build/liblut_color_engine.a" \
+            -framework Foundation -o "$RUNNER_TEMP/m2-recipe-bridge"
+          "$RUNNER_TEMP/m2-recipe-bridge"
+      - name: Run CTest and print baker timings
+        id: ctest
+        shell: bash
+        run: |
+          echo 'User-approved waiver (2026-12-03): virtualized M1 wall-clock throughput is informational; correctness and zero-allocation checks remain mandatory.' >> "$GITHUB_STEP_SUMMARY"
+          ctest --test-dir "$RUNNER_TEMP/native-color" -C Release --verbose --no-tests=error \
+            2>&1 | tee "$RUNNER_TEMP/m1-arm64-ctest.log"
+      - name: Upload ARM64 CTest log
+        if: ${{ !cancelled() && steps.ctest.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: m1-arm64-ctest-log
+          path: ${{ runner.temp }}/m1-arm64-ctest.log
+          if-no-files-found: error
+
+  ios-m0-package:
+    name: iOS M0 unsigned IPA
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check toolchain
+        run: |
+          xcodebuild -version
+          uname -m
+          test "$(uname -m)" = arm64
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml
+      - name: Build the unsigned app
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/Halation65M0.xcodeproj -scheme Halation65M0 \
+            -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/halation65-build" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            GIT_COMMIT_HASH="$(git rev-parse HEAD)" build 2>&1 | tee "$RUNNER_TEMP/ios-m0-build.log"
+          if grep -E '(^|[[:space:]])warning:' "$RUNNER_TEMP/ios-m0-build.log"; then
+            echo 'Batch 1 requires zero build warnings.'
+            exit 1
+          fi
+          resp=$(grep -E 'lut_baker\.cpp' "$RUNNER_TEMP/ios-m0-build.log" | sed -nE 's/.*@([^ ]*-common-args\.resp).*/\1/p' | head -n 1)
+          test -n "$resp" && test -f "$resp"
+          echo "lut_baker.cpp response file: $resp"
+          grep -q -- '-O3' "$resp"
+          grep -q -- '-flto=thin' "$resp"
+      - name: Upload iOS build log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-m0-build-log
+          path: ${{ runner.temp }}/ios-m0-build.log
+          if-no-files-found: warn
+      - name: Compile device XCTest bundle (execution requires a signed physical device)
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/Halation65M0.xcodeproj -scheme MetalPipelineTests \
+            -sdk iphoneos -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/halation65-tests" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build-for-testing 2>&1 | tee "$RUNNER_TEMP/ios-m2-test-build.log"
+          if grep -E '(^|[[:space:]])warning:' "$RUNNER_TEMP/ios-m2-test-build.log"; then
+            echo 'M2 XCTest bundle requires zero build warnings.'
+            exit 1
+          fi
+      - name: Upload XCTest compile log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-m2-test-build-log
+          path: ${{ runner.temp }}/ios-m2-test-build.log
+          if-no-files-found: warn
+      - name: Package the IPA
+        run: |
+          app="$RUNNER_TEMP/halation65-build/Build/Products/Release-iphoneos/Halation65M0.app"
+          test "$(lipo -archs "$app/Halation65M0")" = arm64
+          test "$(/usr/libexec/PlistBuddy -c 'Print :GitCommitHash' "$app/Info.plist")" = "$(git rev-parse HEAD)"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CxxOptimizationLevel' "$app/Info.plist")" = "3"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LtoMode' "$app/Info.plist")" = "YES_THIN"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$app/Info.plist")" = "AppIcon"
+          test -f "$app/Assets.car"
+          test ! -e "$app/_CodeSignature"
+          test ! -e "$app/embedded.mobileprovision"
+          mkdir -p "$RUNNER_TEMP/halation65-package/Payload"
+          ditto "$app" "$RUNNER_TEMP/halation65-package/Payload/Halation65M0.app"
+          cd "$RUNNER_TEMP/halation65-package"
+          zip -qry "$RUNNER_TEMP/Halation65M0-unsigned.ipa" Payload
+          unzip -tq "$RUNNER_TEMP/Halation65M0-unsigned.ipa"
+      - name: Upload the unsigned IPA
+        uses: actions/upload-artifact@v6
+        with:
+          name: Halation65-M4-BuildB-6Slot-Fix-unsigned.ipa
+          path: ${{ runner.temp }}/Halation65M0-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0

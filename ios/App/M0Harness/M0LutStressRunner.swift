@@ -1,0 +1,122 @@
+import Foundation
+import QuartzCore
+
+// All producer work (including timer handlers) is serialized by queue.
+final class M0LutStressRunner: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "com.halation65.m0.bake", qos: .userInitiated)
+    private let ring: LutTextureRing
+    init(ring: LutTextureRing) { self.ring = ring }
+
+    func bakeM4(_ request: CameraColorController.Request, controller: CameraColorController) {
+        queue.async {
+            guard controller.isCurrent(request) else { return }
+            var recipe = LutEngineBridge.defaultRecipe(mode: request.mode.rawValue)
+            recipe.ambientCctKelvin = Float(request.equivalentCCT)
+            recipe.baseOpacity = request.controls.baseOpacity; recipe.lookOpacity = request.controls.lookOpacity
+            recipe.whiteBalanceAB = request.controls.whiteBalanceAB; recipe.whiteBalanceGM = request.controls.whiteBalanceGM
+            let tier: CaptureTier
+            switch request.mode { case .appleLog: tier = .s; case .hlg: tier = .a; case .bt1886: tier = .b }
+            let result = self.ring.bake(tier: tier, recipe: recipe) { publish in
+                controller.publish(request, action: publish)
+            }
+            if result.published { controller.didPublish(request, at: ProcessInfo.processInfo.systemUptime) }
+            else if result.contended, controller.isCurrent(request) {
+                self.queue.asyncAfter(deadline: .now() + .milliseconds(30)) { self.bakeM4(request, controller: controller) }
+            } else if result.status != 0 { NSLog("M4 LUT bake failed: %ld", result.status) }
+        }
+    }
+
+    func bake(tier: CaptureTier, strength: Float) async -> LutTextureRing.BakeResult {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: self.ring.bake(tier: tier, whiteBalance: strength)) }
+        }
+    }
+
+    func prepareStep6() async -> Int {
+        await withCheckedContinuation { c in
+            queue.async { c.resume(returning: self.ring.loadCubes(base: M2StressFixtures.baseCube, look: M2StressFixtures.lookCube)) }
+        }
+    }
+
+    func clearStep6(tier: CaptureTier) async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            queue.async { self.ring.clearCubes(); _ = self.ring.bake(tier: tier, whiteBalance: 0); c.resume() }
+        }
+    }
+
+    func sweepStep6(tier: CaptureTier, controls: @escaping @Sendable (Float) -> Void) async -> StressTelemetry {
+        await withCheckedContinuation { c in
+            queue.async {
+                var stats = StressTelemetry()
+                stats.requestedHz = 120; stats.requestedDurationSeconds = 10; stats.running = true
+                var timings: [Double] = [], intervals: [Double] = []
+                timings.reserveCapacity(1300); intervals.reserveCapacity(1300)
+                let start = CACurrentMediaTime(); var last = start
+                let timer = DispatchSource.makeTimerSource(queue: self.queue)
+                timer.schedule(deadline: .now(), repeating: 1.0/120, leeway: .microseconds(100))
+                timer.setEventHandler {
+                    let now = CACurrentMediaTime()
+                    intervals.append((now-last)*1000); last = now; stats.ticks += 1
+                    let phase = Float((sin((now-start)*2) + 1) * 0.5)
+                    var recipe = LutEngineBridge.defaultRecipe(mode: tier.idtMode)
+                    recipe.baseOpacity = 0.5 + phase * 0.5; recipe.lookOpacity = 1 - phase
+                    recipe.whiteBalanceAB = (phase - 0.5) * 0.8
+                    recipe.whiteBalanceGM = Float(cos((now-start)*3)) * 0.3
+                    let result = self.ring.bake(tier: tier, recipe: recipe)
+                    if result.contended { stats.slotContentionAttempts += 1 } else { timings.append(result.milliseconds) }
+                    if result.published { stats.published += 1 }
+                    if result.status != 0 { stats.bakeErrors += 1 }
+                    controls(phase)
+                }
+                timer.resume()
+                self.queue.asyncAfter(deadline: .now()+10) {
+                    timer.cancel(); timer.setEventHandler {}
+                    stats.running = false; stats.completed = true
+                    stats.elapsedSeconds = CACurrentMediaTime()-start
+                    stats.bakeMS = TimingDistribution(timings)
+                    stats.tickIntervalMS = TimingDistribution(Array(intervals.dropFirst()))
+                    c.resume(returning: stats)
+                }
+            }
+        }
+    }
+
+    func sweep(tier: CaptureTier) async -> StressTelemetry {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                var stats = StressTelemetry()
+                stats.running = true
+                var timings: [Double] = []
+                var intervals: [Double] = []
+                timings.reserveCapacity(600)
+                intervals.reserveCapacity(600)
+                let start = CACurrentMediaTime()
+                var last = start
+                let timer = DispatchSource.makeTimerSource(queue: self.queue)
+                timer.schedule(deadline: .now(), repeating: 1.0/60.0, leeway: .milliseconds(1))
+                timer.setEventHandler {
+                    let now = CACurrentMediaTime()
+                    intervals.append((now-last)*1000)
+                    last = now
+                    stats.ticks += 1
+                    let strength = Float(sin((now-start) * .pi * 2 * 2))
+                    let result = self.ring.bake(tier: tier, whiteBalance: strength)
+                    if result.contended { stats.slotContentionAttempts += 1 }
+                    else { timings.append(result.milliseconds) }
+                    if result.published { stats.published += 1 }
+                    if result.status != 0 { stats.bakeErrors += 1 }
+                }
+                timer.resume()
+                self.queue.asyncAfter(deadline: .now()+10) {
+                    timer.cancel()
+                    stats.running = false
+                    stats.completed = true
+                    stats.elapsedSeconds = CACurrentMediaTime()-start
+                    stats.bakeMS = TimingDistribution(timings)
+                    stats.tickIntervalMS = TimingDistribution(Array(intervals.dropFirst()))
+                    continuation.resume(returning: stats)
+                }
+            }
+        }
+    }
+}

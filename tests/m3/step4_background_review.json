@@ -1,0 +1,103 @@
+{
+  "date": "2026-12-06",
+  "device": "iPhone18,2",
+  "testedCommit": "79af8ba352cce9f5edb5928d548dd9c2f1fa54e9",
+  "scenario": "User followed record~5s -> Home~3s -> return App",
+  "report": "m3_step4_record_report.json",
+  "reportSha256": "006285544f19c0eadec9f61efadfd2753bebfcad4bb17b2905e854b802436c5a",
+  "movie": "recording_B741E29E-A019-49CC-B019-CB05F4233F07.mov",
+  "movieBytes": 45088014,
+  "movieSha256": "7206b31738a81fe4ce03390e7c82da557ce8e647483b5401e197a9fd7b5cf048",
+  "filePairing": {
+    "missing": [],
+    "orphans": [],
+    "movieCount": 1
+  },
+  "reason": "UIApplicationWillResignActiveNotification",
+  "stopToIdleMS": 154.247167,
+  "gpuDrainedWithin100MS": true,
+  "steps": [
+    "1:blockVideoAudio+backgroundBudget",
+    "2:captureAudioRenderBarriers",
+    "3:GPUDrainedWithin100ms",
+    "4:VTQueueBarrier+Flush+Invalidate",
+    "5:WriterFIFOSeal",
+    "6:FinishWritingOnLifecycle",
+    "7:IdleBeforeAsyncPhotosImport"
+  ],
+  "videoFrames": 179,
+  "videoDurationSeconds": 6.066667,
+  "maxVideoPTSGapSeconds": 0.133333,
+  "videoGapsOver50MS": [
+    {
+      "fromPTS": 0.1,
+      "toPTS": 0.233333,
+      "gapSeconds": 0.133333
+    }
+  ],
+  "audioPackets": 286,
+  "audioPCMFrames": 290400,
+  "audioPCMSeconds": 6.05,
+  "maxAudioPTSGapSeconds": 0.021334000000000408,
+  "firstAudioOffsetSeconds": 0.051010548,
+  "trimmedPackets": 0,
+  "preEncodeDroppedFrames": 0,
+  "gopDiscarded": 0,
+  "pendingWriter": 0,
+  "writerResult": "COMPLETED",
+  "fullAVDecode": "PASS",
+  "photos": {
+    "thisMovieImportedEvent": true,
+    "pendingFiles": [],
+    "historicalEventsWithoutMediaInThisBatch": [
+      "recording_025E171B-2054-482C-AD6D-A73CF8B7E258.mov",
+      "recording_0351382C-B136-4BF3-82A3-6041F8519F61.mov",
+      "recording_04725192-16F0-4F75-87A2-1D5775B34827.mov",
+      "recording_055FAEA0-B8AA-4A59-8523-58F4A8998613.mov",
+      "recording_1FBEA0DF-FE86-4F3C-AFA7-2B52EF22F5BE.mov",
+      "recording_340D9AB0-0629-4952-B084-BD0939BC2484.mov",
+      "recording_3482A666-691E-41C8-BDA9-E936CCC20F55.mov",
+      "recording_3B73108C-4C72-4D2C-A56A-3871FF51A8C9.mov",
+      "recording_4989B519-0A7C-4AE2-BE3F-7950867122DD.mov",
+      "recording_4B9E50E5-ED3F-4287-9382-47330BD474C8.mov",
+      "recording_4BB38998-F8CC-46BC-8562-00B724E77F87.mov",
+      "recording_4CFE3AA0-198C-42FE-B52A-E3059D965A76.mov",
+      "recording_52804D29-CA56-4001-AEDA-02E7E239B438.mov",
+      "recording_5C7A52E3-36C0-4CBB-B781-56BA910E531B.mov",
+      "recording_5C80484D-D60E-4CBE-823C-41C707593159.mov",
+      "recording_6EDED9F4-FF9C-484C-9D1E-4D23A6E29C3A.mov",
+      "recording_71C19632-0E44-4297-AC84-35F85EBC240A.mov",
+      "recording_77E7B3DF-CD74-4A75-9DF5-7B3A50E3868B.mov",
+      "recording_7B65AA12-055E-46F3-BF60-A37B9AE0B7E6.mov",
+      "recording_7C3FD363-56E0-4032-8FCF-DB99262C3131.mov",
+      "recording_7E5B47C8-6AA8-4043-BC17-38B049A3C434.mov",
+      "recording_8EB0AF6D-B02C-4460-A8A2-928C769C48C8.mov",
+      "recording_926A4D45-3F9B-4E6D-8BC0-D6C157E72FEF.mov",
+      "recording_92E9D221-6D50-47CC-B213-AD53007BA0C5.mov",
+      "recording_9CB215A6-AB9A-4E17-B80C-1504DE391347.mov",
+      "recording_A455DBC9-F8B8-4841-89E4-D04F146EE7F2.mov",
+      "recording_A7FF5F83-0B5B-4F0D-BE32-F30FB07BBCBB.mov",
+      "recording_D0029C93-7B7D-4C3E-AD6E-E28E72BA5071.mov",
+      "recording_D86B130B-95DA-4B84-BC35-003E88BE213C.mov",
+      "recording_E4E4D5F0-E0C7-447D-90C0-83A9876A066D.mov",
+      "recording_E5EB5662-661C-49AF-BC50-3373146523BE.mov",
+      "recording_E5FA5BCB-9C50-4376-AB10-76C6523CAD9C.mov",
+      "recording_ECA5768A-0161-4EF8-B78F-3809872DC8ED.mov",
+      "recording_EFA52D8A-43CD-4B3B-AC61-C8D8AA0D10DD.mov"
+    ],
+    "caveat": "Import event list is cumulative across earlier tests; historical filenames do not imply missing media from this single target report."
+  },
+  "userFeedback": {
+    "source": "正常 in response to auto-stop/Photos/playback/preview-restoration question",
+    "returnedToAppNormally": true,
+    "autoStoppedAndSaved": true,
+    "photosPlaybackNormal": true,
+    "previewRestored": true
+  },
+  "status": "BACKGROUND_SAFE_STOP_DEVICE_SCENARIO_PASS",
+  "remaining": [
+    "alarm and phone-call interruption",
+    "abrupt phone process termination and cold-start fragment recovery",
+    "real disk pressure and open Step2/3 gates"
+  ]
+}

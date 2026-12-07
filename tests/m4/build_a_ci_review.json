@@ -1,0 +1,386 @@
+{
+  "date": "2026-12-06",
+  "branch": "codex/ios-m4-build-a",
+  "testedCommit": "d64769008d7a65fa63e11331d5c7e597b55a1a5e",
+  "workflow": {
+    "id": 47650828939,
+    "number": 88,
+    "url": "https://github.com/jasonxuan12345/Halation65/actions/runs/47650828939",
+    "jobs": [
+      {
+        "id": 146086243637,
+        "name": "iOS M0 unsigned IPA",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47650828939,
+        "logs_url": null,
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1
+          },
+          {
+            "name": "Run actions/checkout@v6",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2
+          },
+          {
+            "name": "Check toolchain",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3
+          },
+          {
+            "name": "Generate the Xcode project",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4
+          },
+          {
+            "name": "Build the unsigned app",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5
+          },
+          {
+            "name": "Upload iOS build log",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6
+          },
+          {
+            "name": "Compile device XCTest bundle (execution requires a signed physical device)",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7
+          },
+          {
+            "name": "Upload XCTest compile log",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8
+          },
+          {
+            "name": "Package the IPA",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 9
+          },
+          {
+            "name": "Upload the unsigned IPA",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10
+          },
+          {
+            "name": "Post Run actions/checkout@v6",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 20
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 21
+          }
+        ]
+      },
+      {
+        "id": 146086243912,
+        "name": "M1 ARM64 regression",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47650828939,
+        "logs_url": null,
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1
+          },
+          {
+            "name": "Run actions/checkout@v6",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2
+          },
+          {
+            "name": "Check toolchain",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3
+          },
+          {
+            "name": "Verify MOV metadata inspector",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4
+          },
+          {
+            "name": "Verify M2 power state and wake presentation gate",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5
+          },
+          {
+            "name": "Verify M4 Step1 linear AE and delayed exposure feedback",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6
+          },
+          {
+            "name": "Verify M4 Step2 white balance and illuminance gate",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7
+          },
+          {
+            "name": "Verify M4 Step3 optical sync and telemetry persistence",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8
+          },
+          {
+            "name": "Build native color tests (Release + LTO)",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 9
+          },
+          {
+            "name": "Verify M2 histogram quantiles against CPU reference",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10
+          },
+          {
+            "name": "Verify M2 Step 4 optical contracts",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11
+          },
+          {
+            "name": "Verify M2 Step 5 NTSC cadence and display transitions",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 12
+          },
+          {
+            "name": "Verify LUT ownership with delayed GPU readers",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13
+          },
+          {
+            "name": "Verify M2 Step6 exit gates cannot pass missing evidence",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 14
+          },
+          {
+            "name": "Verify full M2 recipe bridge on native ARM64",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 15
+          },
+          {
+            "name": "Run CTest and print baker timings",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 16
+          },
+          {
+            "name": "Upload ARM64 CTest log",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 17
+          },
+          {
+            "name": "Post Run actions/checkout@v6",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 34
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 35
+          }
+        ]
+      },
+      {
+        "id": 146086243942,
+        "name": "M3 audio Debug Release ASan",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47650828939,
+        "logs_url": null,
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1
+          },
+          {
+            "name": "Run actions/checkout@v6",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2
+          },
+          {
+            "name": "Verify native ARM64 DSP and bridge in all configurations",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3
+          },
+          {
+            "name": "Verify M3 recovery on the production sink with deterministic VT faults",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4
+          },
+          {
+            "name": "Verify M3 Step2 admission geometry and MOV inspector",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5
+          },
+          {
+            "name": "Verify Step3 real CoreMedia ownership and capture under ASan",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6
+          },
+          {
+            "name": "Verify Step4 fragmented MOV and real SIGKILL recovery",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7
+          },
+          {
+            "name": "Upload M3 audio test logs",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8
+          },
+          {
+            "name": "Post Run actions/checkout@v6",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 16
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 17
+          }
+        ]
+      }
+    ]
+  },
+  "package": {
+    "ipa": "D:\\Dev_App\\Halation65\\.tmp\\m4-build-a-delivery\\validated\\Halation65M0-unsigned.ipa",
+    "bytes": 1467109,
+    "sha256": "60c184ce7af7b966dc79d1d9f3ae3a27563bc3af6fa92b2d227e097dde955930",
+    "embeddedCommit": "d64769008d7a65fa63e11331d5c7e597b55a1a5e",
+    "architecture": "arm64",
+    "minimumOS": "17.0",
+    "optimization": "O3",
+    "lto": "YES_THIN",
+    "unsigned": true,
+    "zipIntegrity": true,
+    "fileSharing": true,
+    "metalLibraries": [
+      "Payload/Halation65M0.app/default.metallib"
+    ]
+  },
+  "artifact": {
+    "id": 15988691138,
+    "name": "Halation65M0-unsigned.ipa",
+    "size_in_bytes": 1467273,
+    "url": "https://api.github.com/repos/jasonxuan12345/Halation65/actions/artifacts/15988691138",
+    "archive_download_url": "https://api.github.com/repos/jasonxuan12345/Halation65/actions/artifacts/15988691138/zip",
+    "expired": false,
+    "created_at": "2026-12-06T12:46:45Z",
+    "expires_at": "2027-03-06T12:42:59Z",
+    "updated_at": "2026-12-06T12:46:45Z",
+    "digest": "sha256:1c1b165fe8babafd815aa11c98e761be1f62f0fb48e0162cca67d56e350f7d22",
+    "workflow_run": {
+      "id": 47650828939,
+      "repository_id": 1477611155,
+      "head_repository_id": 1477611155,
+      "head_branch": "codex/ios-m4-build-a",
+      "head_sha": "d64769008d7a65fa63e11331d5c7e597b55a1a5e"
+    }
+  },
+  "swiftChecks": {
+    "step1": 25540,
+    "step2": 4543,
+    "step3": 1017
+  },
+  "staticChecks": {
+    "step1": 22,
+    "step2": 22,
+    "step3": 15,
+    "pass0FrozenAnchors": 6
+  },
+  "buildLogs": [
+    {
+      "path": ".tmp\\m4-build-a-delivery\\artifacts\\ios-m0-build-log\\ios-m0-build.log",
+      "sha256": "d8faf6ff98ca1d6b74d5365546f509ec191437c9a629b90f0fc1462433879e3b",
+      "warnings": 0
+    },
+    {
+      "path": ".tmp\\m4-build-a-delivery\\artifacts\\ios-m2-test-build-log\\ios-m2-test-build.log",
+      "sha256": "b483969416e13bb42098512b3a62e4ffe7bbbd6f70926caaa4133322529abd46",
+      "warnings": 0
+    }
+  ],
+  "nativeChecks": {
+    "run": 47650828939,
+    "number": 88,
+    "commit": "d64769008d7a65fa63e11331d5c7e597b55a1a5e",
+    "regression": [
+      "2026-12-06T12:43:17.2764980Z M4 Step1 PASS 25540 production Swift checks",
+      "2026-12-06T12:43:20.7716590Z M4 Step2 PASS 4543 production Swift checks",
+      "2026-12-06T12:43:24.1893690Z M4 Step3 PASS 1017 profile/filter/ring/CSV checks",
+      "2026-12-06T12:43:41.2273470Z 100% tests passed out of 2",
+      "2026-12-06T12:44:02.9965000Z 100% tests passed out of 9"
+    ],
+    "audio": [
+      "2026-12-06T12:43:26.4341460Z M3 recovery PASS 4090 checks: synchronous, callback-during-flush, flush-only, dropped-output, bounded retry, source ownership, stale callbacks, thermal fallback, 100 delayed-output saturation cycles",
+      "2026-12-06T12:43:28.6706040Z M3 Step2 PASS 32522 orientation, apron coverage and legal-code checks (GPU execution remains physical)",
+      "2026-12-06T12:43:34.3195380Z M3 Step5 preview readiness PASS 34 checks; total 44",
+      "2026-12-06T12:43:53.9350950Z PASS 10000 epoch/idempotence cycles, 1000 commit-fence races, exact2GB boundary and actual capacity read"
+    ]
+  },
+  "priorRuns": [
+    {
+      "number": 86,
+      "run": 47650507600,
+      "result": "failure",
+      "reason": "telemetry timer implicit strong/weak self capture"
+    },
+    {
+      "number": 87,
+      "run": 47650643821,
+      "result": "failure",
+      "reason": "Swift fixture exp overload ambiguity; iOS Release/XCTest compile passed"
+    }
+  ],
+  "acceptance": "DEVELOPMENT_AND_CI_COMPLETE_DEVICE_ACCEPTANCE_PENDING",
+  "pending": [
+    "Physical Step1-3 Build A scenes and EIS readback",
+    "Per physical lens measured breathing profiles (default identity until calibration)",
+    "Neon saturated single-channel highlight margin",
+    "Signed physical XCTest/GPU execution",
+    "Full Step4-5 thermal/tripod/hardware controls not implemented"
+  ]
+}

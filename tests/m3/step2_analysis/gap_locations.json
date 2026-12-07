@@ -1,0 +1,40 @@
+[
+  {
+    "bitDepth": 10,
+    "gaps": [
+      {
+        "afterFrame": 8,
+        "beforePTS": 0.133333,
+        "nextPTS": 0.266667,
+        "gapSeconds": 0.13333399999999998,
+        "nominalMissingFrames": 7
+      },
+      {
+        "afterFrame": 91,
+        "beforePTS": 2.066667,
+        "nextPTS": 3.15,
+        "gapSeconds": 1.083333,
+        "nominalMissingFrames": 64
+      }
+    ]
+  },
+  {
+    "bitDepth": 8,
+    "gaps": [
+      {
+        "afterFrame": 8,
+        "beforePTS": 0.133333,
+        "nextPTS": 0.25,
+        "gapSeconds": 0.11666699999999999,
+        "nominalMissingFrames": 6
+      },
+      {
+        "afterFrame": 93,
+        "beforePTS": 2.066667,
+        "nextPTS": 3.133333,
+        "gapSeconds": 1.0666660000000001,
+        "nominalMissingFrames": 63
+      }
+    ]
+  }
+]

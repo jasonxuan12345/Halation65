@@ -1,0 +1,374 @@
+{
+  "schemaVersion": 1,
+  "step": 3,
+  "date": "2026-12-05",
+  "status": "CORRECTNESS_PASS_PERFORMANCE_FAIL_NOT_ACCEPTED",
+  "gitCommit": "873bdf6e98185dfb944889046e423ca23a5763f9",
+  "deviceModel": "iPhone18,2",
+  "iOSVersion": "Version 27.3 (Build 24C5037i)",
+  "deviceName": "Apple A19 Pro GPU",
+  "reportTimestampUTC": "2026-12-05T05:36:55Z",
+  "reviewMethod": "Recompute gates from serialized report fields and validate expected case/benchmark sets. This JSON contains summary timings and bin-match flags, not raw 120-sample arrays, all bins, or pyramid pixels; those underlying GPU/CPU comparisons cannot be independently rerun from the report alone.",
+  "sources": [
+    {
+      "path": "tests/m2/step3/m2_step3_report.json",
+      "bytes": 35236,
+      "sha256": "49c42a1e5df4f4d3702e5fd25cbdf0d6372170d7611f686cc6ed9170981cddf7"
+    }
+  ],
+  "gates": {
+    "correctnessPassed": true,
+    "liveAuditPassed": true,
+    "performancePassed": false,
+    "overallPassed": false,
+    "reportedFlagsMatchRecomputedGates": true
+  },
+  "correctness": {
+    "casesPassed": 15,
+    "casesExpected": 15,
+    "maxReportedP99Error": 0.0016115904,
+    "p99ErrorLimitExclusive": 0.005,
+    "histogramPixelsEachCase": 8294400,
+    "scalarSamplesEachCase": 878400,
+    "totalScalarSamples": 13176000,
+    "nonFinite": 0,
+    "rangeViolations": 0,
+    "maxHalation": 4.625,
+    "flatReferenceCasesChecked": 9,
+    "plainThreadgroupBytes": [
+      0,
+      0,
+      0
+    ],
+    "histogramThreadgroupBytes": [
+      1024,
+      1024,
+      1024
+    ],
+    "nonHistogramBufferUntouched": true,
+    "plainFreshFramesPassed": true,
+    "cases": [
+      {
+        "tier": "S AppleLog",
+        "pattern": "superblack",
+        "p99ErrorReported": 0,
+        "p99ErrorFromSerializedValues": 0,
+        "passed": true
+      },
+      {
+        "tier": "S AppleLog",
+        "pattern": "superwhite",
+        "p99ErrorReported": 0,
+        "p99ErrorFromSerializedValues": 0,
+        "passed": true
+      },
+      {
+        "tier": "S AppleLog",
+        "pattern": "middleGray18",
+        "p99ErrorReported": 0.0016115904,
+        "p99ErrorFromSerializedValues": 0.0016115800000000013,
+        "passed": true
+      },
+      {
+        "tier": "S AppleLog",
+        "pattern": "legalRamp",
+        "p99ErrorReported": 0.0014907122,
+        "p99ErrorFromSerializedValues": 0.001490699999999956,
+        "passed": true
+      },
+      {
+        "tier": "S AppleLog",
+        "pattern": "interstitialHighlights",
+        "p99ErrorReported": 0,
+        "p99ErrorFromSerializedValues": 0,
+        "passed": true
+      },
+      {
+        "tier": "A HLG",
+        "pattern": "superblack",
+        "p99ErrorReported": 0,
+        "p99ErrorFromSerializedValues": 0,
+        "passed": true
+      },
+      {
+        "tier": "A HLG",
+        "pattern": "superwhite",
+        "p99ErrorReported": 0,
+        "p99ErrorFromSerializedValues": 0,
+        "passed": true
+      },
+      {
+        "tier": "A HLG",
+        "pattern": "middleGray18",
+        "p99ErrorReported": 0.0013832748,
+        "p99ErrorFromSerializedValues": 0.001383269999999992,
+        "passed": true
+      },
+      {
+        "tier": "A HLG",
+        "pattern": "legalRamp",
+        "p99ErrorReported": 0.0014907122,
+        "p99ErrorFromSerializedValues": 0.001490699999999956,
+        "passed": true
+      },
+      {
+        "tier": "A HLG",
+        "pattern": "interstitialHighlights",
+        "p99ErrorReported": 0,
+        "p99ErrorFromSerializedValues": 0,
+        "passed": true
+      },
+      {
+        "tier": "B Mock 8-bit",
+        "pattern": "superblack",
+        "p99ErrorReported": 0,
+        "p99ErrorFromSerializedValues": 0,
+        "passed": true
+      },
+      {
+        "tier": "B Mock 8-bit",
+        "pattern": "superwhite",
+        "p99ErrorReported": 0,
+        "p99ErrorFromSerializedValues": 0,
+        "passed": true
+      },
+      {
+        "tier": "B Mock 8-bit",
+        "pattern": "middleGray18",
+        "p99ErrorReported": 0.0008057952,
+        "p99ErrorFromSerializedValues": 0.0008057799999999782,
+        "passed": true
+      },
+      {
+        "tier": "B Mock 8-bit",
+        "pattern": "legalRamp",
+        "p99ErrorReported": 0.0012893081,
+        "p99ErrorFromSerializedValues": 0.0012893000000000487,
+        "passed": true
+      },
+      {
+        "tier": "B Mock 8-bit",
+        "pattern": "interstitialHighlights",
+        "p99ErrorReported": 0,
+        "p99ErrorFromSerializedValues": 0,
+        "passed": true
+      }
+    ]
+  },
+  "performance": {
+    "limitMSExclusive": 0.45,
+    "passes": 0,
+    "groupsExpected": 6,
+    "samplesEachGroup": 120,
+    "warmupsEachGroup": 12,
+    "timingMethod": "MTLCommandBuffer.gpuEndTime-gpuStartTime; isolated histogram-clear + Pass0A/B/C command buffer; readback/CPU reference excluded. 12 warmups, then 120 samples per tier and histogram specialization. Uniform-white UHD input. Strict maximum <0.45ms, no outlier trimming. Not a Metal System Trace or live-camera-load certification.",
+    "benchmarks": [
+      {
+        "gpuMS": {
+          "max": 0.9543749993099482,
+          "mean": 0.380059722238002,
+          "p50": 0.32804166676214663,
+          "p95": 0.5999166669425904,
+          "p99": 0.6872083331472822,
+          "samples": 120
+        },
+        "histogramEnabled": false,
+        "passed": false,
+        "tier": "S AppleLog"
+      },
+      {
+        "gpuMS": {
+          "max": 0.7612500003233436,
+          "mean": 0.6722499999796128,
+          "p50": 0.6695833335470525,
+          "p95": 0.7402083328997833,
+          "p99": 0.7528750002165907,
+          "samples": 120
+        },
+        "histogramEnabled": true,
+        "passed": false,
+        "tier": "S AppleLog"
+      },
+      {
+        "gpuMS": {
+          "max": 0.6088333338993834,
+          "mean": 0.35995694444560894,
+          "p50": 0.35508333348843735,
+          "p95": 0.36358333272801246,
+          "p99": 0.5602500004897593,
+          "samples": 120
+        },
+        "histogramEnabled": false,
+        "passed": false,
+        "tier": "A HLG"
+      },
+      {
+        "gpuMS": {
+          "max": 0.7216666663225624,
+          "mean": 0.6973868055486795,
+          "p50": 0.6981249998716521,
+          "p95": 0.7120416667021345,
+          "p99": 0.720500000170432,
+          "samples": 120
+        },
+        "histogramEnabled": true,
+        "passed": false,
+        "tier": "A HLG"
+      },
+      {
+        "gpuMS": {
+          "max": 0.5537500001082662,
+          "mean": 0.2583208332907816,
+          "p50": 0.24883333298930665,
+          "p95": 0.26020833320217207,
+          "p99": 0.5409583336586365,
+          "samples": 120
+        },
+        "histogramEnabled": false,
+        "passed": false,
+        "tier": "B Mock 8-bit"
+      },
+      {
+        "gpuMS": {
+          "max": 0.9573750003255554,
+          "mean": 0.6070687499989921,
+          "p50": 0.5941250001342269,
+          "p95": 0.6376666669893893,
+          "p99": 0.9443750004720641,
+          "samples": 120
+        },
+        "histogramEnabled": true,
+        "passed": false,
+        "tier": "B Mock 8-bit"
+      }
+    ]
+  },
+  "liveRuns": [
+    {
+      "selection": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock": false,
+        "formatIndex": 62,
+        "fps": 60,
+        "tier": "S AppleLog"
+      },
+      "thermalState": "nominal",
+      "diagnosticsEnabled": true,
+      "workMode": 0,
+      "seriousThermal1Tap": false,
+      "calibration": {
+        "chromaOffsetScale": 1,
+        "desharpStrength": 0.25,
+        "grainSigma": 0.012,
+        "halationDampRate": 8,
+        "halationStrength": 0.35,
+        "invLtmStrength": 0.2,
+        "previewGrainCompGain": 1.35,
+        "seriousThermal1Tap": false,
+        "vignetteStrength": 0.15
+      },
+      "startTimestamp": "2026-12-05T05:36:00Z",
+      "endTimestamp": "2026-12-05T05:36:10Z",
+      "captureWindowSeconds": 10.023380166667266,
+      "completed": 602,
+      "pyramidAudit": {
+        "auditedFrames": 602,
+        "infCount": 0,
+        "maxHalation": 2.125,
+        "nanCount": 0,
+        "negCount": 0
+      },
+      "histogramTotalPixels": 8294400,
+      "histogramErrorsDelta": 0,
+      "errors": {
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "tearingErrors": 0
+      },
+      "drops": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0
+      },
+      "totalGpuMSInformational": {
+        "max": 5.66283333409956,
+        "mean": 4.70569919712472,
+        "p50": 4.719499999737309,
+        "p95": 5.243874999905529,
+        "p99": 5.409374999544525,
+        "samples": 602
+      },
+      "passed": true
+    },
+    {
+      "selection": {
+        "deviceID": "com.apple.avfoundation.avcapturedevice.built-in_video:0",
+        "forceTierBMock": true,
+        "formatIndex": 59,
+        "fps": 60,
+        "tier": "B Mock 8-bit"
+      },
+      "thermalState": "nominal",
+      "diagnosticsEnabled": true,
+      "workMode": 0,
+      "seriousThermal1Tap": false,
+      "calibration": {
+        "chromaOffsetScale": 1,
+        "desharpStrength": 0.65,
+        "grainSigma": 0.012,
+        "halationDampRate": 8,
+        "halationStrength": 0.3,
+        "invLtmStrength": 0.55,
+        "previewGrainCompGain": 1.35,
+        "seriousThermal1Tap": false,
+        "vignetteStrength": 0.15
+      },
+      "startTimestamp": "2026-12-05T05:36:45Z",
+      "endTimestamp": "2026-12-05T05:36:55Z",
+      "captureWindowSeconds": 10.02073504166674,
+      "completed": 588,
+      "pyramidAudit": {
+        "auditedFrames": 588,
+        "infCount": 0,
+        "maxHalation": 0.4140625,
+        "nanCount": 0,
+        "negCount": 0
+      },
+      "histogramTotalPixels": 8294400,
+      "histogramErrorsDelta": 0,
+      "errors": {
+        "gpuErrors": 0,
+        "mappingErrors": 0,
+        "formatErrors": 0,
+        "tearingErrors": 0
+      },
+      "drops": {
+        "captureDrops": 0,
+        "inFlightDrops": 13,
+        "noDrawableDrops": 0
+      },
+      "totalGpuMSInformational": {
+        "max": 4.887875000349595,
+        "mean": 3.9285428713216732,
+        "p50": 3.8952499999140855,
+        "p95": 4.276249999747961,
+        "p99": 4.713416667073034,
+        "samples": 588
+      },
+      "passed": true
+    }
+  ],
+  "limitations": [
+    "No Metal System Trace or Xcode GPU Frame Capture provided. Live audits support numeric safety on the tested S/B windows; they do not certify actual scene illumination or visual appearance.",
+    "Live legacy per-pass counters are informational and are not used for the 0.45ms gate. Total GPU time includes the rest of the renderer.",
+    "Thermal state is nominal in both live runs; synthetic benchmark thermal state is not recorded.",
+    "No A-tier live-camera run. Synthetic A-tier coverage is present.",
+    "Step 1 cadence failure and Step 2 wake/drop followups remain open."
+  ],
+  "followups": [
+    "Optimize and profile Pass0, especially histogram-enabled frames: all three mean times already exceed 0.45ms. This is not explained solely by isolated timing spikes.",
+    "Plain PSOs also fail the strict maximum gate; S plain P95 exceeds 0.45ms. Keep all reported timing statistics and do not waive outliers.",
+    "After code changes, rebuild through Actions and rerun all six GPU benchmarks plus 15 correctness cases and S/B live audits. Original failed report must remain archived separately."
+  ]
+}

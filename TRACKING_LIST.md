@@ -1,8 +1,8 @@
 # Halation65 项目开发与问题跟踪清单 (Tracking List)
 
-> **版本**：v2.0（M1 Step 5 烘焙器与全门禁收口闭环）
+> **版本**：v2.3（M3阶段结项，实测与用户指定验收分列）
 > **基准文档**：`doc/节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md`  
-> **状态更新日期**：2026-12-02
+> **状态更新日期**：2026-12-06
 
 ---
 
@@ -10,11 +10,11 @@
 
 | 节点编号 | 模块名称 | 责任工程师 | 计划状态 | 当前进展 |
 | :--- | :--- | :--- | :--- | :--- |
-| **M0** | 真机硬件底牌打印与 10-bit HLG 上屏探针 | 阶段 A/B | 待启动 (后置回填) | 边界已通过 `ColorCalibrationConfig` 隔离解耦 |
+| **M0** | iOS 无 Mac 云打包与六项真机验证探针 | 阶段 A/B | 分批验证中 | Batch 0 真机 PASS；Batch 1 功能 PASS_WITH_FOLLOWUPS；Batch 2 基本摸底完成 BASELINE_COMPLETE_WITH_FOLLOWUPS，正确性复测通过，性能与精细标定按 DR-011 转后续阶段；Batch 3 最小验证包已实现，构建 #24 双绿；最终补强包跟进 Actions，真机结果待回传。详见 [M0 真机验证记录](doc/M0真机验证记录.md) |
 | **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 收口待真机复验 | **Step 1~5 研发与红蓝对抗收口完成（精度/接缝/零分配/Debug 10/10 / ASan 9/9 全绿；Release AVX2+LTO 8/10 正确性全过，两项耗时用例受笔记本当前 2.50GHz/34%负载尾部抖动影响，`dual LUT 100%` 0.931ms 过线，`dual LUT 70%` P50=1.098ms/mean=1.326ms 待静置或 ARM64 真机复验）** |
-| **M2** | GPU 空间三频段渲染管线与零旋转录制 | 阶段 B (渲染/系统) | 待启动 | 依赖 M1 3D LUT 数据契约冻结 |
-| **M3** | 录前高光优先测光、Auto-Motion 与实体键 | 阶段 C (光学控制) | 待启动 | - |
-| **M4** | 媒体资产持久化、Ultra HDR 封装与配方生态 | 阶段 D (媒体资产) | 待启动 | - |
+| **M2** | GPU 空间三频段渲染管线与零旋转录制 | 阶段 B (渲染/系统) | 开发与真机验证已有记录 | Step1–6开发/CI及功能验证见下文；性能、呈现节奏与Trace/SLC等正式门禁保留跟踪，本轮不改写其验收来源。 |
+| **M3** | iOS本机预热编码、Pure Cinema与防丢片录制 | 阶段 C (音视频媒体) | 阶段完成 | Step1–5实现/CI收口，按实测＋用户指定验收结项，未实测项保留。见[M3阶段结项记录](doc/M3阶段结项记录.md)。 |
+| **M4** | 高光优先AE、白平衡、防抖与热控 | 阶段 D (相机控制) | Step1–3开发/CI完成，一键版待真机 | 最新一键版Actions #90三Job全绿；原M4 Swift检查25,540/4,543/1,017项及一键作用域/反例/真实ZIP20项通过，iOS Release及设备XCTest零告警编译，IPA已核验。用户只需点一次，自动配置、采集、录制及打包；Step4–5尚未实现。 |
 | **M5** | 松下 S9 极简风 120fps UI 与整机联调 | 阶段 E (UI/体验) | 待启动 | - |
 
 ---
@@ -227,3 +227,303 @@
 - **现代化选项**：C++17 std::from_chars 浮点重载——locale 无关、非抛出式零拷贝（删除 64 字节栈拷贝，提速 2~3 倍）。
 - **状态**：CLOSED (IMPLEMENTED_AND_TESTED) (2026-12-01)
 - **实现与验证**：MSVC 1924+ 和 libstdc++ 11+（构建日期 20210427 起）使用浮点 `std::from_chars`，libc++ 等标准库使用独立的 ASCII 十进制解析。Gate 9 对比两种转换的普通小数、科学计数法和舍入边界，并检查小数点和正号在德语数字区域设置下的解析。
+
+
+## 五、M0 Batch 2 交接与 Batch 3（2026-12-04）
+
+阶段口径以 DR-011 为准：M0 确认基本可行性，记录实测和风险，不做完整性能优化。第二轮与补测材料已提交；原始 JSON/PNG、SHA-256 和历史审核结论保持原样。
+
+- [x] M0-B2-C01：2×2 坐标归约修复；64 组零误差，x420/420v 各 256 组双输出读回通过。
+- [x] M0-B2-C02：诊断开启的 S/A/B 4K60 热切完整性，1756 帧均被校验，相关错误为 0。
+- [x] M0-B2-C03：独立 PoC 3 603 帧，NaN/Inf/负值、量程/低位违例为 0，直方图与红晕上限通过。
+- [ ] M0-F01 → M1/M2：Bake <1.2 ms；当前补测 P50 2.772/4.821/4.627 ms，保留原配方和构建选项。
+- [ ] M0-F02 → M2：核准逐 Pass GPU 计时，优化双输出；当前纯 GPU P50 7.026/11.168/6.875 ms，未达目标但不阻塞 M0。
+- [ ] M0-F03 → M2：在途缓冲与 LUT 槽位竞争；补测在途丢帧 12/18/16，更新跳过 20/31/48，诊断负载与生产负载分开比较。
+- [ ] M0-F04 → M2/M4：HLG/8-bit 对拍、零红晕参考、UV 相位/预览颗粒及最终标定。
+- [ ] M0-B3-P05：8 秒轻睡眠、45 秒深睡眠、100 次快速唤醒探针；真实/模拟热状态、约 30 Hz 预览及 SDR/EDR 边界记录。需要真机证据。
+- [ ] M0-B3-P06：VT 编码池 Metal 写入、关键首帧、同源音频 PTS、HEVC Main10/Main 与支持设备 ProRes 的真实 MOV；文件标签/方向与回放。需要真机证据。
+- [x] M0-B3-CI：Batch 3 构建 [#24](https://github.com/jasonxuan12345/Halation65/actions/runs/47333029278) 的 M1 ARM64 regression 和 iOS M0 unsigned IPA 两个 Job 全绿，提交 `4f5361d`；最终补强提交仍须双绿后交付。CI 不代替真机放行。
+
+证据：[第二轮](tests/m0/batch2_2nd/m0_batch2_review.json)、[补测](tests/m0/batch2_2nd_supplement/m0_batch2_review.json)。
+
+Batch 3 最小包已实现手动/自动睡眠、交替 100 次快速唤醒、约 32 ms 热策略轮询、显示回调区间采样、VT 真实源池写入与 HEVC/可选 ProRes MOV、同源麦克风音频、首帧/时间戳和文件首帧解码检查。上述 P05/P06 复选框保持待真机验证。操作见 [Batch 3 真机验证](ios/App/M0Harness/Batch3-真机验证.md)；文件核验工具为 `tests/m0/verify_batch3_movie.py`，4 项解析器测试纳入 ARM64 Job。
+
+## 六、M2 Step 1（2026-12-05）
+
+- [x] 复用 M0 三槽/桥接底座，补齐 Uniform 全字段编译断言、LUT 对齐契约、双平面映射及输出池审计；M1 核心无修改。
+- [x] Windows Debug / Release 三槽与 ABI 各 2/2 PASS；10,000 次完整 LUT 大小载荷发布，延迟读取校验零撕裂。
+- [x] 测试 App 增加独立的 500Hz / 120Hz、10,000 次专项入口与原始 JSON 导出；分别报告完整性、样本数、抖动和实测频率。
+- [x] Apple Silicon CI：`85bd38a` 的 [Actions #27](https://github.com/jasonxuan12345/Halation65/actions/runs/47469806522) 双绿，iOS arm64 Release 零告警编译/IPA 打包及 ARM64 回归通过。
+- [x] 真机 `85bd38a`：ABI、x420/420v GPU 预检、10,000 次发布与校验通过；错误/撕裂/跳过均 0，交换抖动 `0.0129167 ms < 0.02 ms`。
+- [ ] 严格频率门禁未通过：实测 `499.8935287 / 119.9991890 Hz`，原始报告 `passed=false` 保留；频率边界项处理后再作整体放行。
+
+实现差异、复跑命令、真机操作及判定口径见 [M2 Step 1 开发与验证记录](doc/M2-Step1开发与验证记录.md)。
+
+## 七、M2 Step 2（2026-12-05）
+
+- [x] 复用物理单摄与 S/A/B 路由，补齐 UHD/standard 防抖校验、自动 HDR 关闭及相同配置复用。
+- [x] 60fps 下 8s 静止隔帧轻睡眠、45s/朝下深睡眠、唤醒前控制钳位与第二帧呈现/120ms 揭幕已接入。
+- [x] 新增 MetalRenderer 三帧非阻塞准入、纯 Swift 状态机回归、50 次深睡眠循环与 Step 2 JSON 报告。
+- [x] `983c3f8` 的 [Actions #29](https://github.com/jasonxuan12345/Halation65/actions/runs/47474696235) 双绿：iOS arm64 Release 零告警编译/IPA 打包、新增 37 项检查、三槽/ABI 2/2 与 ARM64 回归 9/9 通过。
+- [x] 真机 S/B 两档：物理 UHD60 路由、8s/45s 睡眠、各 52/52 次深唤醒及第二帧门控通过；用户确认无亮度闪烁、黑白帧或明显对焦重搜。
+- [ ] 性能后续：B 唤醒最长 2.743s；采集 OutOfBuffers S/B=387/353，在途丢帧=54/74。保留原始计数，后续分阶段定位。
+
+操作与实现边界见 [M2 Step 2 开发与验证记录](doc/M2-Step2开发与验证记录.md)。Step 1 频率边界待办继续保留。
+
+## 八、M2 Step 3（2026-12-05）
+
+- [x] 复用三级 Private 金字塔和双域统计，提取统一 Pass 0 编码路径，保证每编码帧更新。
+- [x] 直方图帧覆盖全部 UHD 像素；修复 GPU 完成前读回风险，槽位读回绑定帧租约；CPU 百分位采用 nearest-rank 与 UInt64 总量。
+- [x] 加入独立排序参考回归、15 个 UHD 合成场景、全金字塔数值审计、plain 帧新鲜性及六组独立 GPU 基准和亮场报告入口。
+- [x] `873bdf6` 的 [Actions #31](https://github.com/jasonxuan12345/Halation65/actions/runs/47481195622) 双绿：iOS arm64 Release 零告警编译/IPA 打包、直方图 266 项、Step 2 37 项、三槽/ABI 2/2 与 M1 ARM64 9/9 通过。
+- [x] 真机 `873bdf6` 合成 15/15：最大 P99 误差 0.0016115904，13,176,000 个有效分量非有限值/范围违规为 0；plain 零共享内存及更新检查通过。
+- [x] S/B 亮场数值审计 602/602、588/588 帧通过；无 NaN/Inf/负值或 GPU/映射/格式/直方图错误；B 在途丢帧 13 次保留。
+- [ ] Pass 0 性能未通过：六组 max 均 >=0.45ms；直方图开启 S/A/B mean=0.672250/0.697387/0.607069ms，需优化复测，Step 3 整体未验收。
+- [ ] 指导书要求的 Metal System Trace / Xcode GPU Frame Capture 证据未提供；当前以独立 Command Buffer 基准及数值审计记录结果。
+
+实现差异、计时口径与操作见 [M2 Step 3 开发与验证记录](doc/M2-Step3开发与验证记录.md)。
+
+
+### Step 3 整包诊断（定位中）
+
+- [x] 原实现与四个候选同包：90 项完整 4K 正确性、54 组白场/斜坡/噪声对照；保存每次 GPU 耗时、完整 bins、输出散列和热状态。
+- [x] 分阶段诊断单独采样，成对 CPU/GPU 时钟校准，记录清零、A/B/C 及间隙；正式门禁保持无 counter 的严格 <0.45ms。
+- [x] `9c751f9` 的 Actions #33 双绿：iOS arm64 Release 零告警、IPA 打包、Step 3 281/281、Step 2 37/37、三槽/ABI 2/2、M1 ARM64 9/9 和 MOV 4/4 通过。
+- [x] `9c751f9` 真机整包采集完成：90/90 正确性，54 组 ×120 个正式耗时，54 组 ×24 个阶段采样；离线 bins/CDF/分布/时钟校准重算吻合。
+- [ ] 性能未全部达标：plain 9/9；直方图 baseline/runLength/banked 各 0/9，cooperative 2/9，cooperativeRunLength 5/9。S/A 斜坡与噪声仍需优化，候选未推广。
+- [ ] 基线可比性修正：新 baseline 白场直方图比旧包慢 1.79–2.92 倍；诊断重构改变循环/边界检查且采样顺序不同，后续需原样旧内核同包控制，不能把跨包差值当作优化收益。
+
+操作见 [M2 Step 3 整包诊断与取数](doc/M2-Step3整包诊断与取数.md)。
+
+
+专家交接：问题、约束口径、两轮数据、基线可比性缺口与专家待答问题见 [M2 Step 3 专家问题说明](doc/M2-Step3专家问题说明.md)；离线交接包位于 `tests/m2/step3_expert_handoff/M2-Step3专家咨询材料.zip`，含两版精确源码、原始报告、差异和 SHA-256 清单。
+
+
+### Step 3 专家方案验证包（2026-12-05）
+
+- [x] 诊断五策略：orig_873 / cooperative / gather 1-bank / gather 4-bank / split concurrent；90 项精度、54 组主基准、6 组新旧锚点、36 组并发控制、45 组 3:1 稳态流及54组阶段诊断。生产默认保持 legacy baseline。
+- [x] 明确槽租约、360/120 样本数与双口径标志；输出 PSO 属性及真实 counter 能力；顶层显式区分 orig 锚点和生产验收。
+- [x] `97b3715` Actions #34 双绿：iOS arm64 Release 零告警/IPA、Step3 1570/1570、源码锚点5/5、Step2 37/37、三槽/ABI 2/2、M1 ARM64 9/9、MOV 4/4。
+- [x] 修复版 `a308489` 真机全流程完成：90项全桶/散列、45组稳态流和54组阶段采集完整；见后续复核。
+- [ ] 最终生产实采、System Trace与统一性能验收仍未完成。
+
+下载与一次点击取数见 [M2 Step3 专家方案验证包](doc/M2-Step3专家方案验证包.md)。
+
+
+### Step3 稳态流闪退修复（2026-12-05）
+
+- [x] 用户崩溃日志确认 stream 收尾信号量被取到0后释放，触发 libdispatch SIGTRAP；修复 drain 等待后恢复3个许可，不改GPU算法与阈值。
+- [x] `a308489` 的 Actions #35 双绿；旧错误在 macOS 子进程成功复现，修复回归及 Step3 1586/1586、源码锚点5/5、Step2 37/37、三槽/ABI 2/2、M1 ARM64 9/9、MOV 4/4通过；iOS arm64 Release零告警打包。
+- [x] 增加独立 progress JSON，保留启动与测试阶段，避免异常退出无诊断线索。
+- [x] 修复版 A19 Pro 完整回传：进度 COMPLETED，90/90 正确性、45/45 稳态流及最终 bins、54/54 阶段采集通过；GPU/租约错误0，收尾闪退本轮未复现。
+- [ ] 性能未整体验收：gather单/四桶隔离严格各8/9、建议统计口径各9/9；饱和稳态流S/A全部hist失败，GPU command区间存在重叠，需明确与真实Pass0计时的关系。
+
+当前IPA及取数见 [专家方案验证包](doc/M2-Step3专家方案验证包.md)，崩溃技术摘录见 `tests/m2/step3_crash_review.json`。
+
+
+本轮33,120个正式样本、新旧内核同包退化对照、split串/并发与稳态区间复核见 [专家方案真机复核与后续问题](doc/M2-Step3专家方案真机复核与后续问题.md)，派生数据 `tests/m2/step3_expert_validation_review.json`。
+
+
+### Step3 条件放行与 Step4（2026-12-05，当前状态）
+
+- [x] 用户批准单桶gather作为唯一生产实现；历史90/90、严格8/9及S白场下标111原样保留，见 [条件放行记录](doc/M2-Step3条件放行记录.md)。
+- [x] Step4实现quad寄存器双输出/三静态模式、感知域逆LTM、焦距呼吸和闭开区间R2；同包加入数值与真实HEVC审计入口。
+- [x] `c12d2c8` Actions #40 双绿：iOS arm64 Release `-Werror`零告警、IPA；Step3 1585/源码锚点6/历史90项证据，Step4相位焦距2,000,028项、Step2 37、三槽/ABI 2、M1 9、MOV 4通过。
+- [x] Step4真机数值通过：Pass0 18/18、Pass1三档合成/quad写出；3,003帧审计与768,768编码采样点0违规，S/A/B三段MOV共3,776帧完整解码通过；用户反馈无切换跳变、主观略偏好IDLE。
+- [ ] Step4性能未关闭：最新实录CommandBuffer均值S/A/B为7.485/7.141/7.175ms；15个去重窗口保留32次在途丢帧，分段计时存在区间归属异常。Trace/SLC及Step3正式结项挂到Step6，见 [Step4真机复核记录](doc/M2-Step4真机复核记录.md)。
+
+### Step5 实现与 CI（2026-12-05，待真机验收）
+
+- [x] 补齐 Pass2 单采样、无分支旋转/片门、静态 Assist LUT、浮点 EDR 输出、1.5秒软肩/暗场过渡及10-bit抖动。
+- [x] fair 4K60 REC 奇数帧 NoPreviewWrite、不取 drawable/不编码 Pass2，偶数帧 `afterMinimumDuration(0.032)`；ProMotion 24/30/30 提示与工程开关；格式变更只允许停采集排空后执行。
+- [x] 加入并通过144,013项策略回归；432组生产PSO GPU数值检查、平场抖动审计、独立Pass2基准和两轮10分钟真实HEVC/显示节奏取数已执行，结果见后续复核。
+- [x] 本地源码/YAML/diff检查及历史Pass0锚点/证据复核通过；16,843,009个CPU数值样本与1,048,576组抖动范围检查通过，不能替代Metal编译或真机。
+- [x] 用户授权后已发布新分支 `codex/ios-m2-step5`；代码 `a462f67` 的 [Actions #43](https://github.com/jasonxuan12345/Halation65/actions/runs/47513408584) 双绿：iOS arm64 Release Swift/C++/Metal零告警与IPA；Step5 144,013、Step4 2,000,028、Step3 1,585/锚点6、Step2 37、三槽/ABI 2、M1 9、MOV 4通过。
+- [x] 真机432/432数值、平场抖动、高光保留与奇数帧门控通过；SDR/EDR各完成600秒，两个MOV的轻量元数据/样本数匹配。用户报告无异常、全程静置；未全量解码9GB视频。
+- [ ] 性能/节奏未通过：独立Pass2 Command均值0.519/0.558ms，真实整条Command均值11.477/11.263ms；SDR最长呈现间隔150ms、在途丢帧1009，EDR 18013次呈现提交仅8282次正值时间、在途丢帧35。持续59.94输入、EDR 2→1过渡与Trace/OLED待补。见 [Step5真机复核记录](doc/M2-Step5真机复核记录.md)。
+- [x] `0fe0e5c`短测诊断包Actions #44双绿；30秒真机912/912上屏回调均为正值、即时/延后读数一致、61次可见性全为1，在途丢帧0。旧漏记未复现，未证明十分钟修复；仍有7次采集丢帧和150ms尖峰。详见 [短时呈现诊断](doc/M2-Step5短时呈现诊断.md)。
+
+### Step6 集成套件与门禁（2026-12-05，自动功能通过，正式门禁未闭环）
+
+- [x] 补齐全量配方/双LUT加载与双轴WB桥接、三频段值接口、wrapper存活计数与footprint代理；M1核心未改。
+- [x] 一键三轨4K60/forceTierBMock、Mock编码池完成后审计、120Hz配方与光学压力、50轮IDLE↔REC、50次深睡眠与补足10,000个GPU完成帧；不生成MOV，增量保存报告/进度。
+- [x] `32c39c2` 的 [Actions #49](https://github.com/jasonxuan12345/Halation65/actions/runs/47522640211) 双绿：iOS Release与设备XCTest构建零告警、IPA；Step6 20项门禁策略和39项原生桥接执行通过，原Step2–5、三槽/ABI、M1、MOV回归通过。
+- [x] 真机一键套件COMPLETED、自动功能检查通过：三轨4K60/forceB、合成18/3/432项、10,124个窗口完成帧；6,317帧审计/1,617,152编码采样点0违规，近120Hz三轨通过，50轮切换和50次唤醒成功，排空wrapper0，恢复正常。
+- [ ] 正式门禁未闭环：REC Mock Command均值S/A/B=7.406/7.181/7.061ms，高于5ms；窗口丢帧24/1，末测量累计丢帧367/3，均保留。XCTest物理执行、Trace/SLC、Allocations/Leaks、观感/真实睡眠阈值、功耗与Resolve对照未签字。见 [Step6真机复核记录](doc/M2-Step6真机复核记录.md)。
+
+## 九、M3 Step 1（2026-12-06）
+
+- [x] 两级 C++17 音频限幅、Int16/Float32 双布局、原子电平快照及 C ABI 32×32 KiB 无锁池；M1 核心无修改。
+- [x] 独立有界 IOSurface 池、HEVC Main10/Main 预热与 1-1-1、单次 -12903 重建重试、M4 速度提示/码率回退接口。
+- [x] Windows Debug / Release / ASan 各 3/3；DSP 2,590 项检查、THD 约 0.103%、热分配 0，80,000 次并发租约及延迟销毁通过。
+- [x] App 一键验证两档六帧池、四组 4K30/60 编码和真实无效会话重建；设备 XCTest 纳入现有构建，云端增加 ARM64 Debug / Release / ASan Job。
+- [x] 首版代码 `f3658f6` 的 [Actions #62](https://github.com/jasonxuan12345/Halation65/actions/runs/47614415943) 三 Job 全绿：ARM64 音频三配置各 3/3、既有 M1/M2 回归、iOS Release 与设备 XCTest 零告警编译、IPA 打包通过；本地 IPA 提交/架构/优化与 ZIP 检查通过。
+- [x] 首轮 iPhone18,2 / iOS27.3 真机：x420/420v 六帧池全部通过；后台通知和停稳门控成立，Flush footprint 下降 47.5156 MiB。返回可自动唤醒，已修正操作说明。
+- [x] `0e81115` 的 [Actions #63](https://github.com/jasonxuan12345/Halation65/actions/runs/47616157747) 三 Job 全绿：新增生产 Sink 故障回归 482 项，回调/排空失效保留原缓冲/PTS、强制 IDR 单次重试；原音频三配置、M1/M2 回归与 iOS/XCTest 编译通过，修复 IPA 已校验。
+- [x] `0e81115` 修复版真机复测：10/8-bit × 4K30/60 四组均为 2 帧、generation 1→2、恢复 IDR、PTS=[0,1/fps]、排空租约0、错误0，硬编/709/解码顺序及属性状态通过；双档六帧池全部通过。独立逐字段复核与此前后台 47.5156 MiB 回落、DSP 证据共同满足指导书单步标准，**Step 1 验收通过**。原始更新报告 `tests/m3/step1/m3_step1_report_update.json`，派生复核 `tests/m3/step1_update_review.json`。
+- [ ] 后续 M3 门禁：Step 2 GPU→VT 零拷贝/色度 VUI 实证，设备 XCTest/Instruments 归属，Step 3–5 音频/Writer/长录同步和混沌验证仍按原计划执行。
+
+实现、API 差异与真机操作见 [M3 Step1 开发与验证记录](doc/M3-Step1开发与验证记录.md)。
+
+## 十、M3 Step 2（2026-12-06，开发与CI完成，待真机门禁）
+
+- [x] 实采 Pass0/Pass1 直写 Step1 独立六帧池；原子 writerPending>=6 / 池满降为预览；GPU完成只派发编码队列，持续IDR在成功回调后清零；双队列异步排空和诊断Passthrough MOV已接入。
+- [x] 末端编码传递/矩阵/Center归约/量化float化，8-bit量化TPDF；Function Constant 9提供32×8 / 30×8有效输出、1KiB半精度色度共享内存的Left六抽头，含Apron写保护、边界钳位与真实2×2预览quad映射。四向物理朝向tkhd开录锁定，SDR层查询itur_709。
+- [x] `60ab621` [Actions #65](https://github.com/jasonxuan12345/Halation65/actions/runs/47619101698) 三Job全绿：新增32,522项策略、原子门控与80,000并发租约、MOV核验7项，Step1 482项及DSP三配置、M1/M2回归通过；iOS/Metal/XCTest零告警编译与IPA通过，本地包标识/架构/优化/ZIP已核验。
+- [x] 一键生成四个全UHD GPU验证case及10/8-bit两段4K60实录，每段注入一次首GPU失败与1秒pending=8背压；提供Center/Left选择及ffprobe/tkhd/包PTS/全量解码核验工具。
+- [x] `60ab621`真机GPU四case通过：49,766,400个Y/UV分量0误差、Left写次数0违规、共享0/1024字节；两段232/234帧首GPU故障注入后的IDR/交接/Writer排空通过。
+- [x] MOV原子+ffprobe+trace_headers：双档Main10/Main、原生UHD、1-1-1、Center VUI、首VCL NAL20真IDR、portrait tkhd、包数/严格PTS/DTS一致；全部232/234帧完整解码0错误。最大背压间隔1.0833/1.0667s；142/139编码前丢帧和额外间隔原样保留，普通4K60零丢帧未证。
+- [x] 用户确认无花屏/马赛克/方向异常；中间卡顿跳变定位为2.0667→3.1500/3.1333s，符合测试在第2至3秒主动pending=8、丢原始帧的注入。其余短间隔继续单独保留，不签署普通录像零掉帧或全程流畅。
+- [ ] Instruments零VTPixelTransferSession/额外像素复制受环境限制待补：用户确认只有Windows，没有Mac；本轮手机测试和回放反馈已完成。当前仅证明Center VUI保留，未取得零转换实证或门禁豁免，Step2尚未整体验收。见 [Step2真机复核记录](doc/M3-Step2真机复核记录.md)。
+
+实现范围、验证命令与手机操作见 [M3 Step2 开发与验证记录](doc/M3-Step2开发与验证记录.md)。
+
+## 十一、M3 Step 3（2026-12-06，阶段完成，保留后续验证项）
+
+- [x] 关闭采集会话自动音频配置，预览期挂载已授权的内置单麦；measurement/A2DP/48kHz/10ms请求，实际 ASBD 原子快照及冷启动兜底；无权限显示静音录制并跳过 AAC/心跳。
+- [x] 原生独立采集队列借用系统只读 PCM，单次限幅/规范化写入32×32KiB块池；CMBlockBuffer强引用保活/创建失败回滚/池满及超大包回退；SPSC32和严格小于100KiB的首帧微队列、ceil样本裁剪、Mono160kbps动态 AAC 与显式布局。
+- [x] 每次开录重置心跳，独立500ms健康检查处理1.5s停流；输出变化保留内置麦不断录，真实输入丢失/中断开始/媒体服务重置请求封包。手机提供标准/PAD/停流/静音测试入口，4K30诊断MOV无Step2的人为pending=8停顿。
+- [x] Windows Debug/Release/ASan各3/3，DSP2,602项、四种PCM规范化零分配、80,000并发租约；MOV核验工具4项反例测试通过。
+- [x] `50da78b` 的 [Actions #71](https://github.com/jasonxuan12345/Halation65/actions/runs/47625053033) 三Job全绿：ARM64音频三配置、1,978项真实CoreMedia/原生PCM/ASan及50轮owner生命周期、真实AAC-LC Mono48kHz160kbps封装通过，M1/M2回归及iOS/Metal/XCTest编译零告警通过；本地IPA提交/架构/优化/ZIP校验通过。
+- [x] 真机四组JSON/MOV配对齐全、手机检查及外部全音视频解码通过，共3,019视频帧。标准/PAD三段音轨为AAC-LC/48kHz/Mono，实时invalid/overflow/fallback增量均0，排空全32槽；50次完整管线生命周期liveOwnerDelta=0。用户确认本次听感无破音/抽吸/中断、录制中戴摘AirPods，标准片输出Speaker→A2DP但内置后麦保持、不停录。
+- [x] 停流片7.7秒以audioHeartbeat1.5s结束并可播；真实permission=denied时静音片31.1秒、无音轨/回调且正常封包。用户确认关闭麦权限，但该片test=videoOnly同时强制静音，尚未隔离自动降级。
+- [x] 补回独立标准档denied报告及MOV：forceVideoOnly=false时仍自动静音，929帧/30.966667秒，无音轨/回调/AAC设置，配置次数不变且正常按时长结束；完整解码通过。五组共3,948视频帧全部通过，无需为当前五组再重录。
+- [ ] 三段trimmedPackets=0，真实跨界裁剪未触发，保留合成通过与实际未测的区别。Instruments Leaks/UAF、Step2零转换门禁仍待补，独立街头高声压标定未单独确认。正式分片/后台预算/SIGKILL恢复及长录同步属于Step4/5。详见 [Step3真机复核记录](doc/M3-Step3真机复核记录.md)。
+
+Step3本轮开发、CI及五组真机验证已收尾（COMPLETE_WITH_FOLLOWUPS），无需用户重录；上述未测项保留跟踪，不计为实测PASS。
+
+交付包、实现范围与 Windows 手机操作见 [M3 Step3 开发与验证记录](doc/M3-Step3开发与验证记录.md)；机器可读核验 `tests/m3/step3_ci_review.json`。
+
+## 十二、M3 Step4（2026-12-06，阶段完成，保留后续验证项）
+
+- [x] 独立lifecycle/writer队列及UUID状态机，waitingFirstIDR/recording/waitingNextIDR/finalizing/idle，重复停录合并；同步音视频阻断、CPU提交fence、捕获/渲染屏障、GPU100ms/后台50ms检查、VT排空、FIFO封口、lifecycle finishWriting、idle与Photos IPC拆开。
+- [x] 首IDR才创建Writer，10秒MOV分片、PendingRecordings排除备份、实际可用空间2GB/1Hz与音频1.5秒/500ms看门狗；30帧/6MiB编码后溢出以完整GoP恢复，明确记录损失并使零尾帧验收失败。
+- [x] 活跃/检查/入库文件强互斥；Photos shouldMoveFile成功才清理，拒绝/失败保留，0字节孤片清理而非零坏片保留。诊断导出使用独立inode的APFS克隆，避免硬链接被Photos拒绝；后台预算到期不回锁收尾队列。
+- [x] macOS共享后端ASan：10,000状态/幂等轮次、1,000提交竞争、真实磁盘容量/边界、30×0.3秒真实Writer/270尾帧、NO_IDR惰性文件、真实SIGKILL恢复20秒分片、互斥扫描/保留/克隆/成功后清理通过。Windows门控1/1及MOV核验15项通过。
+- [x] 手机提供30次极速启停（每轮8个重复停录）+NO_IDR、25秒实录、音频停流、模拟低空间、25秒后显式崩溃及扫描导出入口；inactive阶段不提前恢复Metal，音频健康快照按录制代次隔离。
+- [x] `79af8ba` [Actions #80](https://github.com/jasonxuan12345/Halation65/actions/runs/47632401123) 三Job全绿；iOS/Metal/设备XCTest编译零告警、原音频三配置与M1/M2回归通过。IPA包内提交/arm64/O3/ThinLTO/相册权限说明/无签名/ZIP已核验，清单见`tests/m3/step4_ci_review.json`。
+- [x] 真机基础：30轮有声极速启停+NO_IDR，每轮8个重复停录检查通过；极速收尾最大67.181875ms、NO_IDR2.609958ms、普通录制202.012333ms，全部<400ms，GPU100ms内排空、七步齐全、编码/封装尾帧一致且0GoP丢弃/Writer错误。31个MOV共1,051视频帧全音视频解码通过，用户确认无闪退、相册及回放正常；30个短片imported事件齐全，长片完成事件晚于报告快照但用户确认可见。
+- [x] 第二轮看门狗：停流241帧/8.1秒以audioHeartbeat1.5s终止，收尾151.554833ms；模拟低空间208帧/7秒以insufficientStorage终止，收尾184.417584ms。两片全音视频449帧解码通过、GPU100ms内排空、七步完整、尾帧计数一致及0Writer错误/GoP丢弃；用户确认两片自动入相册且回放正常。模拟输入不等同真实磁盘填满。派生数据`tests/m3/step4_second_review.json`。
+- [x] 第三轮切后台：UIApplicationWillResignActiveNotification触发，154.247167ms安全收尾、GPU100ms内排空、七步完整；179帧尾帧计数一致，全音视频解码通过，目标片imported事件及空pending列表成立，用户确认返回后的保存/相册回放/预览恢复正常。派生数据`tests/m3/step4_background_review.json`。
+- [x] 闹钟/来电按用户明确指示“直接记录pass”记为PASS（用户指定验收）；未进行两项独立JSON/MOV或时延复核，不补造数据。记录`tests/m3/step4_interruption_acceptance.json`。
+- [x] App异常退出及冷启动录像恢复按用户明确指示记为PASS（用户指定验收），无需继续真机故障注入；未独立复核真机恢复报告/MOV，不补写恢复时长。记录`tests/m3/step4_recovery_acceptance.json`。此项针对App进程退出，不是手机系统崩溃。
+- [ ] 普通及后续录像开头有100–133.333ms PTS间隔，保留为前端接收/采集观测，不宣称全链路零丢帧。完成长片无moof不能代替未完成分片恢复实证，真实磁盘压力未测；Step2/3未关闭项原样保留。详见 [Step4真机复核记录](doc/M3-Step4真机复核记录.md)。
+
+Step4本轮开发、CI及已回传真机验证已收尾（COMPLETE_WITH_FOLLOWUPS）；闹钟/来电/App异常退出恢复按用户指定验收为PASS。真实磁盘压力与启动阶段PTS间隔保留为后续验证项，不计为实测PASS，不宣称全链路零丢帧。
+
+实现与手机操作见 [M3 Step4 开发与验证记录](doc/M3-Step4开发与验证记录.md)。
+
+## 十三、M3 Step5（2026-12-06，本轮完成，剩余项用户指定验收PASS）
+
+- [x] 当前物理方向10/8-bit各6秒、4K60有声1200秒VFR、25秒M4活跃降载、真实低空间及1.2GB移动入库入口；UUID报告、10秒进度和有界PTS/样本/footprint/热状态摘要。沿用Step4生产协调器，既有用户指定验收不重开。
+- [x] 修复目标编码位深与输入IDT耦合：Pass1 FC10/PSO及诊断按目标纹理选择量化、8-bit末端TPDF；同源输入双档对照和四组交叉位深UHD/Left GPU校验入口。M1核心零改动。
+- [x] 长录按媒体PTS至少1200秒结束，39次250ms编码前背压保留VFR原始时钟；M4记录真实setter/码率与峰值限流状态、回读、同代次和启用/恢复前后输出，-12900必须0.75码率兜底。首帧裁剪、独立光声相位与绝对初相分开核验，缺失证据不放行。
+- [x] `553a894` [Actions #82](https://github.com/jasonxuan12345/Halation65/actions/runs/47638879828) 三Job全绿：音频三配置各3/3、Sink485项、几何32,522项、Python30项、20分钟样本时钟10项及既有M1/M2/Writer/SIGKILL回归通过；iOS/Metal/设备XCTest零告警编译与IPA打包完成。M1原生Job的10条既有告警保留，不能称全部Job零告警。
+- [x] Windows DSP三配置/原子门控/Uniform ABI/源码锚点通过；新工具以历史MOV和合成报告适配验证466帧全解码及缺少四方向证据时不误通过，仅计工具验证。IPA提交/arm64/O3/ThinLTO/Metal库/权限/无签名/ZIP及artifact哈希已核验，详见`tests/m3/step5_ci_review.json`。
+- [x] 用户明确指示“直接全部pass”：余倒竖屏/横屏左/横屏右双档、跨播放器观感、20分钟VFR及三项同步、1.2GB真实低空间移动入库/2GB看门狗均记PASS（用户指定验收）。未新增这些场景的独立实测，测量值不补写；M4和竖屏/首帧保留已有实测PASS。记录`tests/m3/step5_user_acceptance.json`。
+- [ ] 历史证据边界：Step2/3/4保留项、Instruments零隐式转换/零泄漏及设备XCTest物理执行未新增实测，原状态保留；Step5本轮已按用户指定验收完成，无需本轮继续录制，不将指定PASS写成全M3独立实测通过。
+
+安装包、手机操作、Windows核验与证据格式见 [M3 Step5 开发与验证记录](doc/M3-Step5开发与验证记录.md)。
+
+### Step5 首轮M4真机失败及修复（2026-12-06）
+
+- [x] `tests/m3/step5/1/`原始报告定位`tooManyPendingFrames/mediaError`，4.8165秒提前封包，M4第5秒接口尚未执行；193.788583ms收尾、七步完整，218帧全音视频解码通过。旧VT计数在实际接收前递增，不能把219/218之差直接当作已编码尾帧丢失。报告原`INTERRUPTED`按媒体失败保留，摘要`tests/m3/step5_first_review.json`。
+- [x] 修复渲染前及最终编码串行队列的容量检查，满六项只丢未送VT的原始帧，保持六项上限；实际接收后才计VT提交，新增原帧拒绝/峰值/有限诊断，媒体错误显示FAILED。核验器适配真实MOV时间基、明确AAC-LC MIME及声明priming，原失败片仍判失败。
+- [x] `bc3f9df` [Actions #84](https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853) 三Job全绿：Sink4,090项含100轮饱和恢复/700输出/300编码前拒绝、Python33项及原媒体/M1/M2回归通过，iOS/Metal/设备XCTest零告警编译；修复IPA提交/arm64/O3/ThinLTO/Metal库/权限/无签名/ZIP已核验。此前#83新增测试签名编译错误已修正，未记为通过。清单`tests/m3/step5_admission_fix_ci_review.json`。
+- [x] 第二轮`tests/m3/step5/2/`的`bc3f9df`真机M4与满载修复通过：25.0682秒/1,075帧全解码、201.65ms收尾，启用/恢复status0且同generation1、输出222→659→1075、0媒体错误。423次编码前丢帧、首音频晚55.744182ms及trim0原样保留，不证明吞吐提升、零丢帧或长录同步。摘要`tests/m3/step5_second_review.json`。
+
+### Step5 首帧偏黑（2026-12-06，第三轮竖屏双档真机通过）
+
+- [x] 用户第二轮整体回放正常，但相册首帧偏暗；MOV直接解码确认首帧Y均值86.9069、第二帧265.984、第三帧0.15秒440.173，此后相近场景约440。实际视频含启动瞬态，不能归为仅相册封面缓存；旧报告未记录准备/曝光状态，源端细分原因未证。
+- [x] Step5录制前增加IDLE预览就绪屏障：新采集/成功GPU预览帧、持续PTS、曝光/AWB不调整、ISO×时长稳定，并记录有界观测；配置变化重新准备、8秒超时明确失败。自动滚回预览区域，保留全部正式录制帧和PTS，真实暗场不按绝对亮度过滤。
+- [x] `d6e39d8` [Actions #85](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689) 三Job全绿：新增准备策略34项、时间戳10项、Sink4,090项、Python33项及原回归通过；iOS/Metal/设备XCTest零告警编译。IPA提交/arm64/O3/ThinLTO/Metal库/无签名/ZIP核验通过，清单`tests/m3/step5_preview_ready_ci_review.json`。
+- [x] 第三轮`tests/m3/step5/3/`：用户确认首帧正常，10/8-bit竖屏271/278帧共549帧全音视频解码、Main10/Main/709/Center/tkhd通过。两档准备0.523824/0.536134秒、成功预览新增23/32帧；第一档明确从AE/AWB调整中等到稳定，正式首帧Y均值402.733（10-bit）/100.095（8-bit），各自随后前缀稳定；首帧修复本轮真机通过。交叉位深GPU四case共49,766,400分量0误差、Left写次数0违规。摘要`tests/m3/step5_third_review.json`。
+- [x] 余方向及长录/空间项目按用户“直接全部pass”记为指定验收PASS，本轮收尾；90/87次编码前丢帧、30.85633/37.756173ms首音频偏移及trim0仍原样保留。Step5状态`COMPLETE_WITH_USER_DIRECTED_ACCEPTANCE`，不再安排本轮录制。
+
+## 十四、M3阶段结项（2026-12-06）
+
+- [x] 用户确认“更新相关文档，然后git提交，m3收口”。M3状态为 **阶段完成（实测＋用户指定验收，保留跟踪项）**，机器状态`COMPLETE_WITH_USER_ACCEPTANCE_AND_FOLLOWUPS`。本轮不再安排录制，下一阶段为M4。
+- [x] 功能基线`d6e39d8`/Actions #85三Job全绿、IPA已核验；M4活跃接口/编码满载修复和竖屏双档/首帧修复已有真机结果，剩余Step5场景沿用明确的用户指定验收PASS。
+- [x] 已汇总[M3阶段结项记录](doc/M3阶段结项记录.md)及`tests/m3/m3_closure.json`，与Step5用户验收、受测代码和交付包清单关联。原失败报告、实测数值和指定验收来源全部保留。
+- [ ] 结项保留项：Instruments零隐式转换/额外复制/零泄漏、设备XCTest物理执行、真实跨界裁剪及独立长录相位等没有新增实测；保留原始丢帧/PTS间隔及M2后续项。本状态不等于五项硬门禁全部独立实测通过或V1.0发布验收通过。
+
+## 十五、M4 Step1（2026-12-06）
+
+- [x] 按M4指导书Step1完成代码接入。新增`MotionTelemetryService.swift`作为全App唯一`CMMotionManager`所有者，使用`.xArbitraryZVertical`融合`rotationRate`，取景25Hz、录制4Hz、深睡/后台0Hz；旧`StreamMotionMonitor`改为读取同一值快照，停用旧监测器不再中断AE运动保护。过期样本与旧代次回调丢弃。
+- [x] 新增`ExposureAEController.swift`：Apple Log分段逆变换/HLG逆OETF/BT.1886的256元LUT、UInt64累计的p50/p95/p99、线性高光目标与用户±2EV偏移、夜景单调护栏、0.08EV死区及±0.25EV步进。50Hz默认为24/30fps的1/50s与60fps的1/100s；60Hz为1/48、1/60、1/120；支持30fps/50Hz专业1/100选项。急摇阈值0.6rad/s配合0.25s快门低通；ISO触底连续缩短，持续1.5s提示外置ND。
+- [x] `MetalRenderer`拷贝助手由真实`M0ProbeRenderer.addCompletedHandler`直接调用，完成1024字节值拷贝后才派发AE控制队列；诊断百分位同样使用副本。录制时选择既有无直方图Pass0 PSO，含编码背压回退为预览帧的情况。M1及Pass0/Pass1 Shader均零改动。
+- [x] `CameraSessionManager`唯一session串行队列负责自定义曝光写入与硬件范围二次钳位；首轮显式接管custom模式，避免系统AE竞争。首次与后续提交均记录并转换曝光回调的设备时钟至session时钟；旧PTS丢弃、300ms无回调/不可达sync熔断、迟到回调令牌隔离。录制/切档/停止/深睡使在途AE代次失效，深睡唤醒完成前保留锁参。M3预览准备检查增加自定义AE收敛状态，避免只依赖系统`isAdjustingExposure`过早开录。
+- [x] 本地实际执行：`python tests/ios_m4_step1/verify_contracts.py`的22项静态集成检查、既有Pass0六个Shader冻结锚点、工作流YAML解析及`git diff --check`通过。无M1或Shader源码差异。Swift回归源码覆盖曲线锚点、分段接缝、百分位/溢出、曝光单调/闭环、快门表/连续缩短、硬件钳位、延迟及迟到回调、ND持续时间，已接入既有CI工作流。
+- [ ] Windows本机没有Swift/Xcode及可用WSL工具链，本轮未执行Swift数值回归、iOS编译或真机测试。遵循Day19–21连续编码策略，本轮不推送、不触发Actions、不出IPA；待Step2/3完成后在Build A集中编译/装机，验证窗景、50/60Hz灯光、夜景路灯及红蓝霓虹、急摇、ND提示和同步门控。此处代码完成不等于门禁1真机通过。
+- [x] M1只读审计：`ambient_cct_kelvin`的标量入口为`ApplyDualIlluminantWarmDamp`；另有`lut_baker.cpp`预计算`ctx.t_cct`后传给SIMD暖光衰减分支，属于同一语义模块的两条实现路径，不能称为源码仅出现一次。未发现额外IDT/ODT消费，也未改冻结核心；Step2反解注入时需同时保持标量与SIMD语义一致。
+
+曝光同步依据：[Apple setExposureModeCustom](https://developer.apple.com/documentation/avfoundation/avcapturedevice/setexposuremodecustom(duration:iso:completionhandler:))、[AVCaptureSession.synchronizationClock](https://developer.apple.com/documentation/avfoundation/avcapturesession/synchronizationclock)；运动采样依据：[Core Motion融合采样与独立操作队列](https://developer.apple.com/documentation/coremotion/cmmotionmanager/startdevicemotionupdates(using:to:withhandler:))。
+
+## 十六、M4 Step2（2026-12-06）
+
+- [x] 新增`CameraWhiteBalanceSanitizer.swift`。全部通道先校验有限性，再钳位至`[1,maxWhiteBalanceGain]`；异常回退当前物理镜头的`lastValidGains`，冷启动回退设备5500K/tint=0标定增益。标定也非法时返回不可用并拒绝硬件写入，不制造`(1,1,1)`兜底。色温换算、开录锁参及深睡恢复共用清洗器；换物理镜头重置缓存。
+- [x] 新增`IlluminanceCCTGate.swift`。场景EV100计入0/2/3/4/5/6档ND，CCT的3800→2700K权重与EV的7→8.5权重相乘，输出`d_eff∈[0,0.30]`；“保留环境暖光”直通0。M1反解使用`x=0.5-sin(asin(1-2*d_eff/0.55)/3)`、`CCT_eq=4200-1500*x`，匹配冻结标量/SIMD暖光衰减实现，不改C++。
+- [x] 复用Step1的`controlQueue`计算门控，sessionQueue每250ms读取清洗后的硬件照度/CCT。自动变化需达到0.02或新触达端点，并同时满足250ms间隔；不重复烘焙已发布端点。手动ND/保暖开关/双LUT强度/A–B及G–M白平衡绕过自动限频，直接向原单生产者队列请求烘焙。新增取景测试控件；完整2D盘外观仍属于后续UI阶段。
+- [x] `M0LutStressRunner`把等效色温及整组手动参数注入现有`H65ColorRecipe`；`LutTextureRing`最终发布接受代次校验。自动更新的最终发布与录制`controlEpoch`共享短临界区；烘焙及纹理上传在锁外进行。录中不接受新自动请求，已有自动结果不能发布；手动通道保留。过期请求合并丢弃，三槽争用只对当前请求异步重试，不阻塞主线程。M2显式LUT压测期间暂停自动照度更新，结束恢复当前手动配方。
+- [x] `ExposureAEController.controlEpoch`持有单调代次及最后已提交硬件曝光目标。AE在sessionQueue取得设备锁、钳位后原子认领提交；录制触发立即使未认领的在途结果失效，随后仅由sessionQueue锁定已提交目标及清洗后的WB/焦点。已认领写入和后续开录锁定按同一队列串行；冷启动兜底清洗的硬件值。没有主线程同步等待controlQueue/sessionQueue或持有原子锁调用设备setter。
+- [x] M3生产协调器先拒绝重复开录，再立即取得录制代次；异步硬件锁参成功后才进入编码器准备。成功封包及启动失败共用录制控制释放流程，恢复原WB/AF模式后才发布idle，避免上一段的迟到解锁影响下一段。原七步防死锁收尾和异步Photos流程保留；stopToIdle统计包含本次控制释放时间。旧M0/M3探针也在启动/录制功耗状态中复用同一硬件锁参入口。
+- [x] 本轮已运行：Step2静态集成22项、Step1回归静态集成22项、Pass0冻结锚点6项、工作流YAML解析、`git diff --check`通过。`core/color/`及Pass0/Pass1 Shader无源码差异。新增`tests/ios_m4_step2/main.swift`覆盖WB缓存/标定/非法值、EV100/ND补偿、门控边界/单调性、M1闭式反解、自动限频及真实控制器的录中/过期请求发布拒绝和手动直通，已加入Apple ARM64 CI入口。
+- [ ] 本轮仍无Swift/Xcode编译或真机结果；额外尝试安装本地Swift语法解析器因网络限制失败，不计作语法验证通过。遵循“两包集中验证”策略，不推送、不触发Actions、不出IPA。Swift回归、iOS构建、暖灯/夕阳含ND对照、开录锁参零漂移与UI延迟需在Step3完成后的Build A集中验证；门禁2未标为真机通过。
+
+WB范围及设备锁依据：[Apple setWhiteBalanceModeLocked](https://developer.apple.com/documentation/avfoundation/avcapturedevice/setwhitebalancemodelocked(with:completionhandler:))。无效标定拒绝写入及闭式反解是本项目的防御与适配策略。
+
+## 十七、M4 Step3 / Build A（2026-12-06）
+
+- [x] 新增`StabilizationOpticalSync.swift`，实时链路从相机帧读取`lensPosition`，按物理`uniqueID`独立保存查表，倍率范围0.92–1.10，最远端归一到1.0，tau=0.25s低通；切镜头重置，固定焦点镜头完全短路至1.0。Renderer不再读取内参矩阵；相机不再强制开启内参投递。会话提交并启动后回读实际防抖模式；Pass1 Pre-LUT暗角中心仍为`uvNorm-0.5`，Shader零改写。
+- [x] 处理指导书的一处硬件描述差异：Apple明确`lensPosition=1`是最远对焦端，不保证无穷远，也不代表跨设备统一焦距。因此未标定镜头以`uncalibrated_identity`中性表启动，提供本物理镜头近焦倍率和近端/远端/恢复AF操作，用户调整后以`user_calibration`保存。没有编造手机实测曲线；真机标定仍待本包。
+- [x] 新增`M4TelemetryRecorder.swift`，4Hz硬件采样、256条有界环形缓冲、5秒定时刷盘、critical及willResignActive强刷（后台任务保护）、明确丢行计数、部分写失败回滚及保留待刷数据。CSV保留原始Y百分位及线性L、误差/步进、硬件ISO/快门/WB、EV100/CCT/实际已发布d_eff、镜头倍率/EIS、去偏运动幅值、热态、代次与sync门控计数。硬件按键延迟未实现，`buttonLatencyMs`留空；屏幕启录延迟另列，不能冒充硬件测量。
+- [x] 原始CSV在`Documents/M4Telemetry/`，点“导出当前M4 CSV”或停止验证录像生成独立快照至`Documents/M0Reports/m4_buildA_export_*.csv`。每次启动文件UUID隔离，CSV携带Git提交；用户场景文字按标准CSV转义。M3生产录制协调器负责本次验证片封包/可选相册导入，不另外创建录制路径。
+- [x] Build A界面新增场景标签、50/60Hz及专业快门、曝光偏移、近焦光学倍率、对焦端点、可选合成对照双LUT、竖屏录像及CSV导出。沿用预览准备屏障，AE/AWB未稳定则超时拒绝启录；本入口固定竖屏，正式拍摄保持竖屏。自动录像终止会恢复界面并导出CSV。
+- [x] 本地已运行Step1/2/3静态集成22/22/15项、Pass0冻结锚点6项与diff空白检查；新增Swift测试覆盖查表、0.25s滤波、定焦短路、环形回绕/丢行、CSV转义、真实文件追加和强刷。已加入现有Apple ARM64工作流。M1及Shader无源码差异。
+- [x] 用户授权后已提交并推送`codex/ios-m4-build-a`，最终受测提交`d64769008d7a65fa63e11331d5c7e597b55a1a5e`，[Actions #88](https://github.com/jasonxuan12345/Halation65/actions/runs/47650828939) 三Job全绿。M4 Step1/2/3生产Swift检查分别25,540/4,543/1,017项通过；M1/M2及M3 DSP三配置/媒体/真实分片/SIGKILL恢复回归继续通过。iOS Release应用与Metal、设备XCTest均零告警编译；设备XCTest未在物理手机执行。前两节的“Swift未执行”是当时研发状态，现由本轮云端回归补齐。
+- [x] [Build A IPA](.tmp/m4-build-a-delivery/validated/Halation65M0-unsigned.ipa) 已下载核验：1,467,109字节，SHA256 `60c184ce7af7b966dc79d1d9f3ae3a27563bc3af6fa92b2d227e097dde955930`；内嵌Git提交正确、arm64、iOS17、O3/ThinLTO、Metal库、文件共享/权限说明、无签名和ZIP完整性通过。[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47650828939/artifacts/15988691138)，机器清单`tests/m4/build_a_ci_review.json`。安装方式沿用Sideloadly。
+- [x] 首轮#86因计时器闭包的隐式strong/weak self捕获编译失败，已显式指定外层捕获；#87应用及设备测试包编译通过，但Step3测试中的整数`exp`重载歧义失败，已指定Double。最终#88全部通过，不交付失败轮次的包。另补齐Build A录制态与旧热控/休眠UI的同步，录制期间关闭旧自动休眠；完整四态仲裁和IdleTimerCoordinator仍属于后续Step4/5。
+- [ ] Step1–3正式真机场景、实测镜头曲线、红蓝霓虹单通道高光余量仍需用户回传；不把CI通过标为门禁1–3真机PASS。原始数据建议回传至已建立的`tests/m4/build_a/`。
+
+### Build A真机操作（旧版高级调试流程留档；新版优先使用一键验证）
+
+1. 用Sideloadly安装本轮IPA并允许相机/运动权限；麦克风/相册按需授权。应用标题为“M4 · Build A相机控制集中验证”，核对界面Git提交与本轮包一致。选择物理镜头、底片档、24/30/60fps并应用；保持竖屏。
+2. 在预览分别标记`window`、`night`、`neon`、`warm`、`sunset_ND`等场景，每段保持10–20秒；窗景观察高光收敛，夜间路灯/红蓝霓虹观察是否拉风箱及单色高光剪切。分别核对50Hz/60Hz与24/30/60fps快门，急摇时观察拖影保护；强光ISO触底时检查连续缩短及ND提示。电网频率按实际灯光选择，不把切换设置等同于已验证两种电网。
+3. 点“加载合成对照双LUT（可选）”可放大暖光差异。对比室内暖灯与户外夕阳、ND补偿0和实际ND档数、“保留环境暖光”开关及两轴WB/双LUT强度；确认手动跟手、自动不频繁重烘焙。
+4. 分别切AF镜头与固定焦点镜头。AF镜头切近端/远端或恢复AF观察CSV的lensPosition；近焦倍率可先调到1.04检查0.25秒低通和独立保存，再根据实际光学效果标定；这一步输入是用户测试值，不是出厂实测。定焦镜头始终scale=1。EIS实际值应为standard（通常rawValue=1），不要把preferred设置当成实际回读。
+5. 场景稳定后点“开始M4验证录像（竖屏）”；开录后改变光照、对准暖灯再回窗景，核对ISO/快门/WB锁定和d_eff自动冻结。手动LUT控制仍允许直通，测冻结时先不要动手动控件。点停止后确认视频完整、预览自动控制恢复；再做一次录中切后台，返回后确认安全结束、CSV尾部含willResignActive。
+6. 点“导出当前M4 CSV”，通过原文件共享方式拷出`M0Reports/`中的CSV及对应MOV，放到`tests/m4/build_a/`后告知回传位置。原始持续文件位于`M4Telemetry/`；界面导出的是已刷盘独立快照。返回CSV后再做Windows/Python曲线与锁参复核，不提前签字门禁1–3。
+
+镜头位置API依据：[Apple lensPosition](https://developer.apple.com/documentation/avfoundation/avcapturedevice/lensposition)。本轮尚未包含Step4/5完整四态热控、三脚架暗场或硬件按键入口。
+
+## 十八、M4一键验证入口（2026-12-06）
+
+- [x] 默认界面只展示取景、运行提示和“一键开始验证 · 自动设置并保存”；全部原设置折叠到“高级调试（通常不用）”。用户无需逐项选镜头、帧率、曝光、ND、LUT或点应用/保存。
+- [x] 自动选择能力探测支持的后置主摄和底片档，应用真实采集配置；依次采集曝光偏移、24/30/60fps及50/60Hz设置、专业快门、暖光/ND输入/手动色彩、各可用后置物理镜头、近远端对焦和EIS回读。测试倍率使用瞬时`validation_fixture`，退出恢复原配置且不覆盖设备标定。
+- [x] 自动等待预览稳定，再复用M3生产协调器录制竖屏10秒；结束、异常或手动中止均尝试封包及保存已有资料。自动休眠停用，运行期保屏；后台/取消/critical中断不能标成完整成功。
+- [x] 每轮创建独立CSV作用域和结果目录，保存阶段配置/采集时长/错误、实际CSV采样检查、短片信息与未实测项目；导出时只分析本轮数据。JSON、CSV和成功导出的MOV自动生成一个ZIP，结束弹出系统分享面板，之后也可点“分享刚才的结果包”。打包通过系统NSFileCoordinator.forUploading完成，及时复制临时归档；失败时保留原始目录并明确提示。
+- [x] 自动检查包括硬件曝光/WB范围、倍率/定焦短路、实际standard防抖、CSV溢出、AE步进、实际d_eff范围及录中4Hz锁参采样。没有录像采样时记NOT_MEASURED；真实电网、夜景霓虹、外置ND与设备实测镜头标定不由自动切换设置冒充PASS。
+- [x] 最新受测提交`ce25cf1bddce8b59ed15d355b3997384e5feaeda`，[Actions #90](https://github.com/jasonxuan12345/Halation65/actions/runs/47655155849) 三Job全绿。新增一键Swift检查20项（真实ZIP生成及unzip完整性、CSV作用域隔离、缺测及异常反例、临时标定不落盘）通过，原Step1–3共31,100项及M1/M2/M3回归继续通过；iOS Release/Metal与设备XCTest均零告警编译。UIKit一键流程仍待用户在手机实际运行，不把编译及宿主检查当作手机已通过。
+- [x] [下载一键版IPA](.tmp/m4-oneclick-delivery/validated/M4-OneClick-unsigned.ipa)：1,576,923字节，SHA256 `6aadf9f6046586f98ae9f7da14b61a5bd5a42a0ccdd14069342440579cfebe58`；内嵌提交、arm64、iOS17、O3/ThinLTO、Metal库、无签名、文件共享与ZIP完整性已核验。沿用Sideloadly安装；[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47655155849/artifacts/15989124551)，机器清单`tests/m4/oneclick_ci_review.json`。原#88为手动版历史包，当前交付使用#90。
+- [x] #89曾因未使用局部变量告警及测试夹具覆盖场景标签而失败，已修正；最终#90全绿。增加后台中断与旧自动唤醒互斥，录制结束时同步修正深睡快照的WB/AF恢复模式；取消/后台不会恢复为未实际唤醒的active状态。其他工作区已有的文档删除保持未提交，不纳入本轮变更。
+
+新版用户操作：安装本轮新版IPA，打开后保持竖屏，点一次“一键开始验证 · 自动设置并保存”。按屏幕提示拿稳或缓慢移动手机，等结束自动弹出结果包分享；无需查找设置、应用配置或手动保存。将结果包回传即可。
+
+归档API依据：[Apple NSFileCoordinator.forUploading](https://developer.apple.com/documentation/foundation/nsfilecoordinator/readingoptions/foruploading)。
+
+### 首轮一键真机回传复核（2026-12-06）
+
+- [x] 用户回传`tests/m4/1/`中的JSON、CSV和MOV，受测提交为`ce25cf1bddce8b59ed15d355b3997384e5feaeda`，runID为`702B3DE5-AD64-4D10-B23E-8BE1C3881681`。本地时间21:44:10至21:45:32，共82秒，26个阶段全部CAPTURED，手机报告10项检查全部PASS。一键运行、实际采集、生产录像封包及结果文件导出已有真机证据；原始ZIP未回传，不追加声称手机归档完整性已独立核验。
+- [x] 独立解析356行CSV，其中312条硬件采样：实际EIS全部standard，环形缓冲丢行0，AE绝对步进不超过0.25EV，WB增益均在设备范围，实际d_eff为0–0.0709401。41条录制采样剔除首秒后剩37条，ISO=56.742188、快门=0.019994秒、WB=(1.7971191,1,2.7548828)、d_eff=0及焦点均保持不变；只签署4Hz采样锁定，不代替逐帧结论。
+- [x] 三个后置AF镜头均实际执行近端/远端/恢复，临时倍率分别到达约1.03996–1.03997，远端回落至约1.000020，恢复后均为1.0。远端衰减拟合tau分别0.25118/0.25105/0.24836秒，符合0.25秒滤波设计。该结果验证临时测试表响应，不是实测光学标定；本机本轮没有固定焦点镜头样本。
+- [x] MOV为3840×2160 HEVC Main10、10.196667秒/306帧、竖屏旋转-90度，含48kHz单声道AAC。FFmpeg对全部视频帧及音轨严格解码退出0、无错误；不由此声称主观画质或编码前零丢帧。首音频时间戳晚41.021ms，保留为同步证据边界，不记为严格音画相位通过。
+- [x] 复核摘要及三份原始文件SHA256已保存至`tests/m4/oneclick_first_device_review.json`，14项独立核验均通过。本轮未发现需要重新出包的问题；后续沿用一键设置、自动采集和自动保存方式。
+- [ ] 门禁1–3的真实两种电网照明、夜景霓虹、实体ND、实测镜头曲线及逐帧锁定仍按原证据边界保留。AE同步超时计数最大值2会随配置重置，不能当作全轮独立超时总数；唯一willResignActive发生在baseline之前，不能冒充录中切后台测试。Step4/5热控、暗场与硬件按键仍为后续范围。
+
+## 十九、M4 Build B 六帧池修复与第四轮复核（2026-12-07）
+
+- [x] Step4–6代码和一键Build B入口已提交至`codex/ios-m4-build-b`。生产初始化不写DataRateLimits及速度false，正常开录不额外probe(false)；serious提示按录像UUID去重。分类丢帧保留，默认关闭逐帧大日志，六帧输出池和账本不变。M4专用母片门禁校验零编码前/晚到丢帧、平均帧率和最大间隔<=1.5帧周期，不改变M3通用clip.passed。
+- [x] 受测提交`8c7230f5f2d4600955b06e93f6f15f467026edd0`，[Actions #103](https://github.com/jasonxuan12345/Halation65/actions/runs/47674617036)三个任务全绿，原生回归、Release App及设备XCTest编译通过；IPA提交号、arm64、ZIP完整性和PNG AppIcon已核验。
+- [x] 第四轮13段MOV全部完整音视频解码与封包/时序核验通过，手机159项PASS、2项FAIL。4K30/24及十次30fps启停通过；4K60平均约59.8795fps，编码前/晚到及poolExhausted均为0，编码峰值4/6，持续约45fps的问题本轮未重现。
+- [ ] 4K60仍有3次三票渲染门控拒绝，形成50ms与33.334ms两个缺口，严格母片门禁失败。下一步区分GPU/预览/完成队列释放延迟；当前没有扩编码池的耗尽证据。不将此短片当作长录、主观画质或实体硬件验收。
+- [x] 复核证据与边界见`tests/m4/4/device_review.json`和`doc/record/M4-BuildB第四轮真机复核.md`；前三轮复核JSON同步留档，原始MOV、结果ZIP和临时编译包保留本地。

@@ -1,0 +1,157 @@
+{
+  "automatedChecksPassed" : true,
+  "clips" : [
+    {
+      "appended" : 232,
+      "bitDepth" : 10,
+      "chroma" : "center",
+      "encoded" : 232,
+      "errors" : [
+
+      ],
+      "firstIDRConfirmed" : true,
+      "formatAttachments" : {
+        "CVImageBufferChromaLocationBottomField" : "absent",
+        "CVImageBufferChromaLocationTopField" : "absent",
+        "CVImageBufferColorPrimaries" : "ITU_R_709_2",
+        "CVImageBufferTransferFunction" : "ITU_R_709_2",
+        "CVImageBufferYCbCrMatrix" : "ITU_R_709_2"
+      },
+      "gpuFailed" : 1,
+      "gpuScheduled" : 233,
+      "identityViolations" : 0,
+      "idrPreservedOnGPUFailure" : 1,
+      "movie" : "m3_step2_10bit_center_B88DE9E0-590B-4FF8-B8AE-D3A18E6E5EDE.mov",
+      "orientation" : "portrait",
+      "pendingWriter" : 0,
+      "preEncodeDroppedFrames" : 142,
+      "transform" : [
+        0,
+        1,
+        -1,
+        0,
+        2160,
+        0
+      ],
+      "vtSubmitted" : 232,
+      "writerResult" : "COMPLETED"
+    },
+    {
+      "appended" : 234,
+      "bitDepth" : 8,
+      "chroma" : "center",
+      "encoded" : 234,
+      "errors" : [
+
+      ],
+      "firstIDRConfirmed" : true,
+      "formatAttachments" : {
+        "CVImageBufferChromaLocationBottomField" : "absent",
+        "CVImageBufferChromaLocationTopField" : "absent",
+        "CVImageBufferColorPrimaries" : "ITU_R_709_2",
+        "CVImageBufferTransferFunction" : "ITU_R_709_2",
+        "CVImageBufferYCbCrMatrix" : "ITU_R_709_2"
+      },
+      "gpuFailed" : 1,
+      "gpuScheduled" : 235,
+      "identityViolations" : 0,
+      "idrPreservedOnGPUFailure" : 1,
+      "movie" : "m3_step2_8bit_center_60EF6476-B99D-4595-A69A-210F9ECF8246.mov",
+      "orientation" : "portrait",
+      "pendingWriter" : 0,
+      "preEncodeDroppedFrames" : 139,
+      "transform" : [
+        0,
+        1,
+        -1,
+        0,
+        2160,
+        0
+      ],
+      "vtSubmitted" : 234,
+      "writerResult" : "COMPLETED"
+    }
+  ],
+  "device" : "iPhone18,2",
+  "gitCommit" : "60ab6216da00b7c427013471c21a9ed360f38d87",
+  "gpu" : [
+    {
+      "bitDepth" : 10,
+      "chromaChecks" : 4147200,
+      "chromaMismatches" : 0,
+      "fixture" : "float black\/grey\/white packer",
+      "gpuMS" : 1.9073750008828938,
+      "lumaChecks" : 8294400,
+      "lumaMismatches" : 0,
+      "sharedBytes" : 0,
+      "writeCountViolations" : 0
+    },
+    {
+      "bitDepth" : 10,
+      "chromaChecks" : 4147200,
+      "chromaMismatches" : 0,
+      "fixture" : "Left 6-tap full-UHD apron\/edge",
+      "gpuMS" : 2.8502083296189085,
+      "lumaChecks" : 8294400,
+      "lumaMismatches" : 0,
+      "sharedBytes" : 1024,
+      "writeCountViolations" : 0
+    },
+    {
+      "bitDepth" : 8,
+      "chromaChecks" : 4147200,
+      "chromaMismatches" : 0,
+      "fixture" : "float black\/grey\/white packer",
+      "gpuMS" : 1.7044166597770527,
+      "lumaChecks" : 8294400,
+      "lumaMismatches" : 0,
+      "sharedBytes" : 0,
+      "writeCountViolations" : 0
+    },
+    {
+      "bitDepth" : 8,
+      "chromaChecks" : 4147200,
+      "chromaMismatches" : 0,
+      "fixture" : "Left 6-tap full-UHD apron\/edge",
+      "gpuMS" : 3.5809583350783214,
+      "lumaChecks" : 8294400,
+      "lumaMismatches" : 0,
+      "sharedBytes" : 1024,
+      "writeCountViolations" : 0
+    }
+  ],
+  "hardwareChromaAndZeroCopyGate" : "NOT_MEASURED: ffprobe VUI and Instruments VTPixelTransferSession audit required before selecting Center\/Left",
+  "movieInspections" : [
+    {
+      "audioTracks" : "0",
+      "bytes" : "66946887",
+      "codecFourCC" : "hvc1",
+      "codedSize" : "3840.0x2160.0",
+      "durationSeconds" : "6.3",
+      "firstFrameDecoded" : "true",
+      "formatExtensions" : "Optional({\n    BitsPerComponent = 10;\n    CVFieldCount = 1;\n    CVImageBufferChromaLocationBottomField = Center;\n    CVImageBufferChromaLocationTopField = Center;\n    CVImageBufferColorPrimaries = \"ITU_R_709_2\";\n    CVImageBufferTransferFunction = \"ITU_R_709_2\";\n    CVImageBufferYCbCrMatrix = \"ITU_R_709_2\";\n    Depth = 24;\n    FormatName = HEVC;\n    FullRangeVideo = 0;\n    RevisionLevel = 0;\n    SampleDescriptionExtensionAtoms =     {\n        hvcC = {length = 109, bytes = 0x01222000 0000b000 00000000 99f000fc ... 074401c0 764c14c9 };\n    };\n    SpatialQuality = 512;\n    TemporalQuality = 512;\n    VerbatimSampleDescription = {length = 225, bytes = 0x000000e1 68766331 00000000 00000001 ... 00010001 00000000 };\n    Version = 0;\n})",
+      "preferredTransform" : "CGAffineTransform(a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 2160.0, ty: 0.0)",
+      "result" : "INSPECTED_REQUIRES_EXTERNAL_PLAYBACK",
+      "videoTracks" : "1"
+    },
+    {
+      "audioTracks" : "0",
+      "bytes" : "66221776",
+      "codecFourCC" : "hvc1",
+      "codedSize" : "3840.0x2160.0",
+      "durationSeconds" : "6.266666666666667",
+      "firstFrameDecoded" : "true",
+      "formatExtensions" : "Optional({\n    BitsPerComponent = 8;\n    CVFieldCount = 1;\n    CVImageBufferChromaLocationBottomField = Center;\n    CVImageBufferChromaLocationTopField = Center;\n    CVImageBufferColorPrimaries = \"ITU_R_709_2\";\n    CVImageBufferTransferFunction = \"ITU_R_709_2\";\n    CVImageBufferYCbCrMatrix = \"ITU_R_709_2\";\n    Depth = 24;\n    FormatName = HEVC;\n    FullRangeVideo = 0;\n    RevisionLevel = 0;\n    SampleDescriptionExtensionAtoms =     {\n        hvcC = {length = 109, bytes = 0x01216000 0000b000 00000000 99f000fc ... 074401c0 764c14c9 };\n    };\n    SpatialQuality = 512;\n    TemporalQuality = 512;\n    VerbatimSampleDescription = {length = 225, bytes = 0x000000e1 68766331 00000000 00000001 ... 00010001 00000000 };\n    Version = 0;\n})",
+      "preferredTransform" : "CGAffineTransform(a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 2160.0, ty: 0.0)",
+      "result" : "INSPECTED_REQUIRES_EXTERNAL_PLAYBACK",
+      "videoTracks" : "1"
+    }
+  ],
+  "phase" : "等待 ffprobe 和 Instruments 色度\/零转换复核",
+  "requestedChroma" : "center",
+  "schemaVersion" : 1,
+  "scope" : "Step2: production camera\/Pass0\/Pass1, independent six-slot IOSurface pool, GPU completion -> encode queue -> HEVC -> diagnostic passthrough MOV. One simulated first GPU failure and writerPending=8 interval per clip. CPU plane locks are synthetic readback only. No audio, production recorder or Step4 crash recovery.",
+  "sdrLayer709" : true,
+  "state" : "COMPLETED",
+  "timestamp" : "2026-12-06T06:50:04Z"
+}

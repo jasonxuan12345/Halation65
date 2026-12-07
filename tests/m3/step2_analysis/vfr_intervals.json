@@ -1,0 +1,30 @@
+[
+  {
+    "bitDepth": 10,
+    "packets": 232,
+    "firstPTS": 0.0,
+    "lastPTS": 6.283333,
+    "gapMultiplesOf60fps": {
+      "1": 154,
+      "2": 75,
+      "8": 1,
+      "65": 1
+    },
+    "maxGap": 1.083333,
+    "missingSlotsBetweenEncodedFrames": 146
+  },
+  {
+    "bitDepth": 8,
+    "packets": 234,
+    "firstPTS": 0.0,
+    "lastPTS": 6.25,
+    "gapMultiplesOf60fps": {
+      "1": 158,
+      "2": 73,
+      "7": 1,
+      "64": 1
+    },
+    "maxGap": 1.0666660000000001,
+    "missingSlotsBetweenEncodedFrames": 142
+  }
+]

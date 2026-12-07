@@ -1,0 +1,86 @@
+{
+  "date": "2026-12-06",
+  "testedCommit": "553a89454560588d825e93aaef217dd1259a5231",
+  "branch": "codex/ios-m3-step5",
+  "workflow": {
+    "id": 47638879828,
+    "number": 82,
+    "url": "https://github.com/jasonxuan12345/Halation65/actions/runs/47638879828",
+    "conclusion": "success",
+    "jobs": {
+      "nativeAudioAndMedia": "success",
+      "m1m2Regression": "success",
+      "iosPackageAndDeviceXCTestCompile": "success"
+    }
+  },
+  "package": {
+    "path": ".tmp/m3-step5-delivery/validated/Halation65M0-unsigned.ipa",
+    "bytes": 1328368,
+    "sha256": "c3fdc85be976f6e96073ada79c829fa4e83b8cd3bf80125ffc9e10a4b60049d3",
+    "artifactID": 15983655546,
+    "artifactZIPHash": "01574cb8f458437e19714f8b6355aa5be726d5032dfe8215caf0b7443d6b2a05",
+    "gitCommit": "553a89454560588d825e93aaef217dd1259a5231",
+    "minimumOS": "17.0",
+    "architecture": "arm64",
+    "optimization": "3",
+    "lto": "YES_THIN",
+    "unsigned": true,
+    "zipIntegrity": true,
+    "photoAddUsagePresent": true,
+    "metalLibraryPresent": true
+  },
+  "localChecks": {
+    "pythonStep2Through5": 30,
+    "step5Counterexamples": 15,
+    "audioDebug": "3/3",
+    "audioRelease": "3/3",
+    "audioASan": "3/3",
+    "audioChecks": 2602,
+    "hotAllocations": 0,
+    "atomicWriterGate": "1/1",
+    "lutAndUniformABI": "2/2",
+    "shaderAnchors": "6/6",
+    "priorStep2MOVToolIntegrationFrames": 466,
+    "toolIntegrationScope": "Synthetic report adapter; prior MOVs verify tool IO/full decode, not Step5 device evidence"
+  },
+  "logs": {
+    "ios.log": {
+      "bytes": 411441,
+      "sha256": "3e6d76cfac22aa0a4ae6a53d0620c0de4f595485405ad30ca895173f191f34fd"
+    },
+    "native.log": {
+      "bytes": 49864,
+      "sha256": "824cfeaaf06941f370e023c5913ca981eea3be2184c465463bece3acf1a4eb9c"
+    },
+    "regression.log": {
+      "bytes": 76067,
+      "sha256": "67e9117c2723f28174db90458f38e1d220db5b3cbca7058a7e50d6d97c1a360e"
+    }
+  },
+  "physicalDeviceState": "NOT_RUN",
+  "m3ExitGatesPassed": false,
+  "pending": [
+    "four physical orientations and two output depths",
+    "20min 4K60 VFR source phase drift and initial phase",
+    "live M4 hardware status/readback",
+    "real low-space 2GB watchdog and 1.2GB Photos move",
+    "physical XCTest and Instruments zero-transfer/leaks",
+    "cross-player color/appearance review"
+  ],
+  "nativeChecks": {
+    "sinkRecoveryAndSpeedReadback": 485,
+    "geometryPolicies": 32522,
+    "step5BoundedTiming": 10,
+    "pythonStep2Through5": 30,
+    "audioConfigurations": "Debug/Release/ASan 3/3 each",
+    "step4WriterTailFrames": "270/270",
+    "nativeSIGKILLRecoveredSeconds": 20
+  },
+  "buildWarnings": {
+    "nativeAudio": 0,
+    "iosAndDeviceXCTest": 0,
+    "m1NativeRegressionExisting": 10,
+    "m1CoreModified": false
+  },
+  "caveat": "Native tests run on macOS ARM64. Device XCTest compiled only; synthetic 20min timestamps and prior MOV tool integration are not Step5 physical capture evidence."
+}

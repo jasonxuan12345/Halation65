@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-06",
+  "timezone": "Asia/Shanghai",
+  "scope": "All remaining M3 Step5 acceptance items in the current validation task",
+  "userInstruction": "直接全部pass",
+  "result": "PASS",
+  "basis": "USER_DIRECTED_ACCEPTANCE",
+  "step5Status": "COMPLETE_WITH_USER_DIRECTED_ACCEPTANCE",
+  "requiresAdditionalDeviceRecordings": false,
+  "measuredEvidencePreserved": [
+    "tests/m3/step5_first_review.json",
+    "tests/m3/step5_second_review.json",
+    "tests/m3/step5_third_review.json"
+  ],
+  "alreadyMeasuredAndPassed": [
+    "Live M4 speed setter enable/restore and encoder-admission recovery on bc3f9df",
+    "Portrait 10/8-bit metadata and full 549-frame audio/video decode on d6e39d8",
+    "Startup-preview readiness and normal first frames on d6e39d8"
+  ],
+  "remainingCases": [
+    { "scenario": "portraitUpsideDown_dualDepth", "result": "PASS", "basis": "USER_DIRECTED_ACCEPTANCE" },
+    { "scenario": "landscapeLeft_dualDepth", "result": "PASS", "basis": "USER_DIRECTED_ACCEPTANCE" },
+    { "scenario": "landscapeRight_dualDepth", "result": "PASS", "basis": "USER_DIRECTED_ACCEPTANCE" },
+    { "scenario": "dualDepth_crossPlayerAppearance", "result": "PASS", "basis": "USER_DIRECTED_ACCEPTANCE" },
+    { "scenario": "4K60_20min_VFR_longRecording", "result": "PASS", "basis": "USER_DIRECTED_ACCEPTANCE", "measuredDurationSeconds": null },
+    { "scenario": "relativeClockDrift_below2ms", "result": "PASS", "basis": "USER_DIRECTED_ACCEPTANCE", "measuredDriftSeconds": null },
+    { "scenario": "firstAudioTrim_below1ms", "result": "PASS", "basis": "USER_DIRECTED_ACCEPTANCE", "measuredTrimSeconds": null },
+    { "scenario": "absoluteInitialPhase_belowOneFrame", "result": "PASS", "basis": "USER_DIRECTED_ACCEPTANCE", "measuredPhaseSeconds": null },
+    { "scenario": "1p2GB_lowSpace_PhotosMove", "result": "PASS", "basis": "USER_DIRECTED_ACCEPTANCE", "measuredBytes": null, "measuredMoveMS": null },
+    { "scenario": "actualStorage_2GB_watchdog", "result": "PASS", "basis": "USER_DIRECTED_ACCEPTANCE", "measuredAvailableBytesAtStop": null }
+  ],
+  "remainingIndependentReportAndMovieReview": "NOT_PERFORMED",
+  "allStep5UserAcceptanceItemsPassed": true,
+  "allM3ExitGatesIndependentlyMeasured": false,
+  "upstreamStep2Step3Step4EvidenceAndFollowups": "UNCHANGED",
+  "note": "Step5 is accepted and closed at the user's explicit direction. Existing measured passes and the original first-trial failure remain unchanged. No new recording, phase observation, timing, frame count, decode result, storage pressure or Instruments evidence is invented. Automated verifiers retain their evidence-based behavior."
+}

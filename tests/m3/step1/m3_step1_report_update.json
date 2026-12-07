@@ -1,0 +1,169 @@
+{
+  "automatedChecksPassed" : true,
+  "backgroundMemoryGate" : "NOT_MEASURED: inspect real background flush and memory fall in Instruments",
+  "device" : "iPhone18,2",
+  "encoders" : [
+    {
+      "bitDepth" : 10,
+      "bitRateStatus" : 0,
+      "decodeOrderValid" : true,
+      "encodedPTS" : [
+        0,
+        0.03333333333333333
+      ],
+      "encodedSamples" : 2,
+      "errors" : [
+
+      ],
+      "firstWasIDR" : true,
+      "fps" : 30,
+      "generationAfter" : 2,
+      "generationBefore" : 1,
+      "hardwareVerified" : true,
+      "pendingFramesAfterFlush" : 0,
+      "rec709Attachments" : true,
+      "recoveryDiagnostics" : [
+        "prepared generation=1",
+        "submit generation=1 attempt=0 status=0",
+        "flush generation=1 status=0",
+        "submit generation=1 attempt=0 status=0",
+        "recover generation=1 pending=1",
+        "prepared generation=2",
+        "submit generation=2 attempt=1 status=0",
+        "flush generation=2 status=0"
+      ],
+      "recoveryWasIDR" : true,
+      "speedStatus" : 0
+    },
+    {
+      "bitDepth" : 10,
+      "bitRateStatus" : 0,
+      "decodeOrderValid" : true,
+      "encodedPTS" : [
+        0,
+        0.016666666666666666
+      ],
+      "encodedSamples" : 2,
+      "errors" : [
+
+      ],
+      "firstWasIDR" : true,
+      "fps" : 60,
+      "generationAfter" : 2,
+      "generationBefore" : 1,
+      "hardwareVerified" : true,
+      "pendingFramesAfterFlush" : 0,
+      "rec709Attachments" : true,
+      "recoveryDiagnostics" : [
+        "prepared generation=1",
+        "submit generation=1 attempt=0 status=0",
+        "flush generation=1 status=0",
+        "submit generation=1 attempt=0 status=0",
+        "recover generation=1 pending=1",
+        "prepared generation=2",
+        "submit generation=2 attempt=1 status=0",
+        "flush generation=2 status=0"
+      ],
+      "recoveryWasIDR" : true,
+      "speedStatus" : 0
+    },
+    {
+      "bitDepth" : 8,
+      "bitRateStatus" : 0,
+      "decodeOrderValid" : true,
+      "encodedPTS" : [
+        0,
+        0.03333333333333333
+      ],
+      "encodedSamples" : 2,
+      "errors" : [
+
+      ],
+      "firstWasIDR" : true,
+      "fps" : 30,
+      "generationAfter" : 2,
+      "generationBefore" : 1,
+      "hardwareVerified" : true,
+      "pendingFramesAfterFlush" : 0,
+      "rec709Attachments" : true,
+      "recoveryDiagnostics" : [
+        "prepared generation=1",
+        "submit generation=1 attempt=0 status=0",
+        "flush generation=1 status=0",
+        "submit generation=1 attempt=0 status=0",
+        "recover generation=1 pending=1",
+        "prepared generation=2",
+        "submit generation=2 attempt=1 status=0",
+        "flush generation=2 status=0"
+      ],
+      "recoveryWasIDR" : true,
+      "speedStatus" : 0
+    },
+    {
+      "bitDepth" : 8,
+      "bitRateStatus" : 0,
+      "decodeOrderValid" : true,
+      "encodedPTS" : [
+        0,
+        0.016666666666666666
+      ],
+      "encodedSamples" : 2,
+      "errors" : [
+
+      ],
+      "firstWasIDR" : true,
+      "fps" : 60,
+      "generationAfter" : 2,
+      "generationBefore" : 1,
+      "hardwareVerified" : true,
+      "pendingFramesAfterFlush" : 0,
+      "rec709Attachments" : true,
+      "recoveryDiagnostics" : [
+        "prepared generation=1",
+        "submit generation=1 attempt=0 status=0",
+        "flush generation=1 status=0",
+        "submit generation=1 attempt=0 status=0",
+        "recover generation=1 pending=1",
+        "prepared generation=2",
+        "submit generation=2 attempt=1 status=0",
+        "flush generation=2 status=0"
+      ],
+      "recoveryWasIDR" : true,
+      "speedStatus" : 0
+    }
+  ],
+  "gitCommit" : "0e81115fa83dbbbdf8f04017282b32ec873da2f1",
+  "os" : "Version 27.3 (Build 24C5037i)",
+  "pools" : [
+    {
+      "acquired" : 6,
+      "bitDepth" : 10,
+      "footprintAfterFlush" : 356567072,
+      "footprintBefore" : 207030232,
+      "footprintBeforeFlush" : 356567072,
+      "footprintHeld" : 356550688,
+      "metalPlanesMapped" : true,
+      "recoveredAfterRelease" : true,
+      "seventhWasNil" : true,
+      "surfaceAllocationBytes" : 149351424,
+      "uniqueSurfaces" : 6
+    },
+    {
+      "acquired" : 6,
+      "bitDepth" : 8,
+      "footprintAfterFlush" : 282052592,
+      "footprintBefore" : 207325144,
+      "footprintBeforeFlush" : 282052592,
+      "footprintHeld" : 282052592,
+      "metalPlanesMapped" : true,
+      "recoveredAfterRelease" : true,
+      "seventhWasNil" : true,
+      "surfaceAllocationBytes" : 74701824,
+      "uniqueSurfaces" : 6
+    }
+  ],
+  "schemaVersion" : 2,
+  "state" : "COMPLETED",
+  "timestamp" : "2026-12-06T06:12:14Z",
+  "zeroCopyGate" : "NOT_MEASURED: Step 2 must inspect implicit VT pixel transfer and chroma VUI"
+}

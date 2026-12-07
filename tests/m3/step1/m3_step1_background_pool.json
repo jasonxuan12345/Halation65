@@ -1,0 +1,11 @@
+{
+  "didReceiveBackground" : true,
+  "footprintAfterFlush" : 334235656,
+  "footprintBeforeFlush" : 384059424,
+  "footprintWithSixHeld" : 384206880,
+  "gitCommit" : "f3658f6ba315a665ab7ea1932dea50a37409ae95",
+  "observedDecrease" : true,
+  "scope" : "Actual UIApplication background event, dedicated stopped x420 six-frame pool. Process footprint is noisy; confirm pool VM\/IOSurface release in Instruments. This does not certify live recording shutdown.",
+  "state" : "MEASURED",
+  "stoppedGateChecks" : 1
+}

@@ -1,0 +1,617 @@
+import AVFoundation
+
+// Session mutations are confined to queue; frame callbacks run only on frames.
+// Callback closures are installed once before the first session start.
+final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
+    enum SetupError: LocalizedError {
+        case unavailableSelection, connectionRejected, pixelFormatRejected, invalidWhiteBalance, staleRecordingControls
+        var errorDescription: String? {
+            switch self {
+            case .unavailableSelection: "所选物理镜头 / 4K 帧率 / 底片档不可用。"
+            case .connectionRejected: "无法连接相机输入或视频输出。"
+            case .pixelFormatRejected: "当前格式不支持要求的 x420 / 420v 输出。"
+            case .invalidWhiteBalance: "相机白平衡增益与5500K标定不可用。"
+            case .staleRecordingControls: "录制锁参请求已失效。"
+            }
+        }
+    }
+    let session: AVCaptureSession = {
+        let session = AVCaptureSession()
+        session.automaticallyConfiguresApplicationAudioSession = false
+        return session
+    }()
+    let audioPipeline = try? PureCinemaAudioPipeline()
+    let exposureAE: ExposureAEController
+    let colorController: CameraColorController
+    let opticalSync = StabilizationOpticalSync()
+    let m4Telemetry = M4TelemetryRecorder()
+    private var telemetryLifecycle: M4TelemetryLifecycle?
+    private var frameDevice: AVCaptureDevice? // frames queue only
+    private var whiteBalanceSanitizer = CameraWhiteBalanceSanitizer()
+    private var colorTimer: DispatchSourceTimer?
+    private var cameraControlBridge: AnyObject?
+    var onSystemControlsOverlay: ((Bool) -> Void)?
+    func hardwareControlAudit() async -> [String: String] {
+        await withCheckedContinuation { c in queue.async {
+            var values = ["shutterAPIAvailable": "false", "sliderSupported": "false"]
+            if #available(iOS 17.2, *) { values["shutterAPIAvailable"] = "true" }
+            if #available(iOS 18.0, *), let bridge = self.cameraControlBridge as? CameraControlSliderBridge,
+               let enabled = bridge.isEnabled {
+                values["sliderSupported"] = "true"; values["sliderEnabled"] = String(enabled)
+            }
+            c.resume(returning: values)
+        } }
+    }
+    func setCameraControlsEnabled(_ enabled: Bool) {
+        queue.async {
+            if #available(iOS 18.0, *) { (self.cameraControlBridge as? CameraControlSliderBridge)?.setEnabled(enabled && self.exposureAE.recordingToken == nil) }
+        }
+    }
+    private func installCameraControls() {
+        if #available(iOS 18.0, *) {
+            let bridge = (cameraControlBridge as? CameraControlSliderBridge) ?? CameraControlSliderBridge()
+            bridge.onEV = { [weak self] value in
+                guard let self, self.exposureAE.recordingToken == nil else { return }
+                self.exposureAE.setUserExposureBiasEV(Double(value))
+                self.m4Telemetry.update(["hardwareEV": String(value)])
+                self.m4Telemetry.event("hardwareEVChanged")
+            }
+            bridge.onOverlay = { [weak self] in self?.onSystemControlsOverlay?($0) }
+            let supported = bridge.install(session: session, queue: queue)
+            cameraControlBridge = bridge
+            m4Telemetry.update(["cameraControlSupported": String(supported)])
+        } else { m4Telemetry.update(["cameraControlSupported": "false"]) }
+    }
+    private var recordingSavedControls: SavedControls?
+    private var lockedRecordingToken: UInt64?
+    private let audioCaptureQueue = DispatchQueue(label: "com.halation65.camera.audio", qos: .userInteractive)
+    private var forceVideoOnly = false
+    private var audioSetupError = "none"
+    private let queue = DispatchQueue(label: "com.halation65.camera.session")
+    private let frames = DispatchQueue(label: "com.halation65.camera.frames", qos: .userInteractive)
+    private let output = AVCaptureVideoDataOutput()
+    private let audioOutput = AVCaptureAudioDataOutput()
+    private var device: AVCaptureDevice?
+    private var selection: CaptureSelection?
+    private var microphoneInput: AVCaptureDeviceInput?
+    private var configuredAudio = false
+    private var configurationCount = 0
+    private var wakeCount = 0
+    private var configuration: [String: String] = [:]
+    private var wakeAudit: [String: String] = [:]
+    private var admission = CaptureFrameAdmission() // frames queue only
+    private var lastVideoPTS: Double? // frames queue only
+    private struct SavedControls {
+        let iso: Float
+        let duration: CMTime
+        let lensPosition: Float
+        let gains: AVCaptureDevice.WhiteBalanceGains
+        let exposureMode: AVCaptureDevice.ExposureMode
+        let whiteBalanceMode: AVCaptureDevice.WhiteBalanceMode
+        let focusMode: AVCaptureDevice.FocusMode
+    }
+    private var savedControls: SavedControls?
+    // Assigned once before capture; delegate ownership stays in the harness.
+    var onFrame: ((CMSampleBuffer) -> Void)?
+    var onDrop: ((CMSampleBuffer) -> Void)?
+    var onAudio: ((CMSampleBuffer) -> Void)?
+
+    override init() {
+        let ae = ExposureAEController()
+        exposureAE = ae
+        colorController = CameraColorController(queue: ae.controlQueue)
+        super.init()
+        exposureAE.telemetry = m4Telemetry
+        telemetryLifecycle = M4TelemetryLifecycle(recorder: m4Telemetry)
+        colorController.onTelemetry = { [weak recorder = m4Telemetry] in recorder?.update($0) }
+        exposureAE.onRecordingChanged = { [weak self] recording in
+            self?.setCameraControlsEnabled(!recording)
+            self?.colorController.setRecording(recording)
+            self?.m4Telemetry.update(["recording": String(recording)])
+            self?.m4Telemetry.event(recording ? "recordTrigger" : "recordRelease", flush: !recording)
+        }
+        colorController.automaticPublication = { [weak ae] publish in ae?.publishAutomaticColor(action: publish) ?? false }
+        audioPipeline?.onPCM = { [weak self] in self?.onAudio?($0) }
+        exposureAE.apply = { [weak self] target, context, completion in
+            guard let self else { completion(false, .invalid); return }
+            self.queue.async { self.applyExposure(target, context: context, completion: completion) }
+        }
+    }
+    func setForceVideoOnly(_ enabled: Bool) async {
+        await withCheckedContinuation { c in queue.async { self.forceVideoOnly = enabled; c.resume() } }
+    }
+    func setBreathingNearScale(_ scale: Float) { queue.async { self.opticalSync.setNearFocusScale(scale) } }
+    func useBreathingValidationProfile(_ enabled: Bool) async {
+        await withCheckedContinuation { c in queue.async { self.opticalSync.useValidationProfile(enabled); c.resume() } }
+    }
+    func setFocusPositionForValidation(_ position: Float?) async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            queue.async {
+                do {
+                    guard self.exposureAE.recordingToken == nil, let d = self.device else { throw SetupError.staleRecordingControls }
+                    try d.lockForConfiguration(); defer { d.unlockForConfiguration() }
+                    if let position, position.isFinite, d.isLockingFocusWithCustomLensPositionSupported {
+                        d.setFocusModeLocked(lensPosition: min(1, max(0, position)), completionHandler: nil)
+                    } else if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+                    c.resume()
+                } catch { c.resume(throwing: error) }
+            }
+        }
+    }
+    // Trigger path: a tiny atomic epoch change, with no controlQueue/sessionQueue
+    // barrier and no device calls on the caller (including the main thread).
+    func beginRecordingControlLock() -> UInt64 { exposureAE.setRecording(true) }
+    func lockRecordingControls(token: UInt64, completion: @escaping (Error?) -> Void) {
+        queue.async {
+            do { try self.lockRecordingControlsNow(token: token); completion(nil) }
+            catch { completion(error) }
+        }
+    }
+    func endRecordingControls(token: UInt64, completion: @escaping () -> Void) {
+        queue.async {
+            guard self.exposureAE.recordingToken == token else { completion(); return }
+            self.restoreRecordingControls()
+            self.exposureAE.setRecording(false)
+            if self.session.isRunning, self.savedControls == nil {
+                do { try self.configureExposureAE() }
+                catch { self.exposureAE.setActive(false) }
+            }
+            completion()
+        }
+    }
+    private func lockRecordingControlsNow(token: UInt64) throws {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard exposureAE.recordingToken == token, let d = device, savedControls == nil else { throw SetupError.staleRecordingControls }
+        if lockedRecordingToken == token { return }
+        guard d.isExposureModeSupported(.custom), d.isWhiteBalanceModeSupported(.locked),
+              d.isLockingWhiteBalanceWithCustomDeviceGainsSupported,
+              let gains = whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { throw SetupError.invalidWhiteBalance }
+        let previous = SavedControls(iso: d.iso, duration: d.exposureDuration, lensPosition: d.lensPosition,
+            gains: gains, exposureMode: d.exposureMode, whiteBalanceMode: d.whiteBalanceMode, focusMode: d.focusMode)
+        let committed = exposureAE.lastCommittedExposure
+        let iso = CameraControlLimits.clamp(Float(committed?.iso ?? Double(d.iso)), lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)
+        var duration = committed.map { CMTime(seconds: $0.seconds, preferredTimescale: 1_000_000_000) } ?? d.exposureDuration
+        if !duration.isNumeric || CMTimeCompare(duration, d.activeFormat.minExposureDuration) < 0 { duration = d.activeFormat.minExposureDuration }
+        let maximum = CMTimeMinimum(d.activeFormat.maxExposureDuration, d.activeVideoMinFrameDuration)
+        if CMTimeCompare(duration, maximum) > 0 { duration = maximum }
+        try d.lockForConfiguration()
+        defer { d.unlockForConfiguration() }
+        guard exposureAE.recordingToken == token else { throw SetupError.staleRecordingControls }
+        d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
+        d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+        if d.isFocusModeSupported(.locked) {
+            if d.isLockingFocusWithCustomLensPositionSupported {
+                d.setFocusModeLocked(lensPosition: CameraControlLimits.clamp(d.lensPosition, lower: 0, upper: 1), completionHandler: nil)
+            } else { d.focusMode = .locked }
+        }
+        recordingSavedControls = previous; lockedRecordingToken = token
+    }
+    private func restoreRecordingControls() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard let saved = recordingSavedControls, let d = device else { return }
+        do {
+            try d.lockForConfiguration()
+            defer { d.unlockForConfiguration() }
+            if d.isWhiteBalanceModeSupported(saved.whiteBalanceMode) { d.whiteBalanceMode = saved.whiteBalanceMode }
+            if d.isFocusModeSupported(saved.focusMode) { d.focusMode = saved.focusMode }
+            // Background sleep may have snapshotted the recording lock. Carry
+            // the pre-recording WB/AF modes into that snapshot before wake.
+            if let sleep = savedControls {
+                savedControls = SavedControls(iso: sleep.iso, duration: sleep.duration, lensPosition: sleep.lensPosition,
+                    gains: sleep.gains, exposureMode: sleep.exposureMode,
+                    whiteBalanceMode: saved.whiteBalanceMode, focusMode: saved.focusMode)
+            }
+            recordingSavedControls = nil; lockedRecordingToken = nil
+        } catch { NSLog("Recording controls restore failed: %@", String(describing: error)) }
+    }
+    private func startColorObservations() {
+        stopColorObservations()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(250), leeway: .milliseconds(10))
+        timer.setEventHandler { [weak self] in
+            guard let self, self.session.isRunning, self.savedControls == nil,
+                  let d = self.device, let gains = self.whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { return }
+            let cct = d.temperatureAndTintValues(for: gains).temperature
+            let optical = self.opticalSync.snapshot
+            let pts = self.frames.sync { self.lastVideoPTS }
+            let motion = MotionTelemetryService.shared.snapshot(at: ProcessInfo.processInfo.systemUptime)
+            self.m4Telemetry.sampleHardware(["pts": pts.map { String($0) } ?? "", "iso": String(d.iso), "shutter": String(d.exposureDuration.seconds),
+                "aperture": String(d.lensAperture), "controlEpoch": String(self.exposureAE.currentControlEpoch),
+                "rawCCT": cct.isFinite ? String(cct) : "", "wbR": String(gains.redGain),
+                "wbG": String(gains.greenGain), "wbB": String(gains.blueGain), "maxWhiteBalanceGain": String(d.maxWhiteBalanceGain), "focalScale": String(optical.focalScale),
+                "lensPosition": String(optical.lensPosition), "physicalDeviceID": optical.deviceID,
+                "autofocusSupported": String(optical.autofocusSupported), "profileSource": optical.profileSource,
+                "activeStabilizationMode": String(optical.activeStabilizationMode),
+                "actualThermalState": String(ProcessInfo.processInfo.thermalState.rawValue), "gyroMag": motion.map { String($0.rotationMagnitude) } ?? ""])
+            self.colorController.observe(CameraIlluminanceSample(aperture: Double(d.lensAperture),
+                shutterSeconds: d.exposureDuration.seconds, iso: Double(d.iso), cctKelvin: Double(cct)))
+        }
+        colorTimer = timer; timer.resume()
+    }
+    private func stopColorObservations() { colorTimer?.setEventHandler {}; colorTimer?.cancel(); colorTimer = nil }
+    // Lifecycle queue, never either delegate queue. Native PCM admitted before
+    // the stop flag is visible must finish publishing to the SPSC before drain.
+    func recordingCaptureBarrier() { frames.sync {}; audioCaptureQueue.sync {} }
+    func warmupObservation(previewFrames: Int) async -> CaptureWarmupObservation {
+        await withCheckedContinuation { c in
+            queue.async {
+                let capture = self.frames.sync { (self.admission.audit.forwarded, self.lastVideoPTS) }
+                c.resume(returning: CaptureWarmupObservation(uptime: ProcessInfo.processInfo.systemUptime,
+                    configuration: self.configurationCount, running: self.session.isRunning,
+                    captureFrames: capture.0, previewFrames: previewFrames, lastVideoPTS: capture.1,
+                    iso: self.device.map { Double($0.iso) },
+                    exposureSeconds: self.device.map { CMTimeGetSeconds($0.exposureDuration) },
+                    adjustingExposure: (self.device?.isAdjustingExposure ?? true) || self.exposureAE.isAdjustingExposure,
+                    adjustingWhiteBalance: self.device?.isAdjustingWhiteBalance ?? true))
+            }
+        }
+    }
+    func audioAudit() async -> [String: String] {
+        await withCheckedContinuation { c in
+            queue.async {
+                var result = self.audioPipeline?.audit() ?? [:]
+                result["audioMode"] = self.configuredAudio ? "pureCinema" : "videoOnly"
+                result["audioSetupError"] = self.audioSetupError
+                result["automaticallyConfiguresApplicationAudioSession"] = String(self.session.automaticallyConfiguresApplicationAudioSession)
+                result["configurationCount"] = String(self.configurationCount)
+                c.resume(returning: result)
+            }
+        }
+    }
+
+    func probe() async -> CapabilityReport {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: CapabilityProbe.run()) }
+        }
+    }
+
+    func start(selection: CaptureSelection, audioEnabled: Bool = false) async throws -> [String: String] {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do {
+                    self.exposureAE.setActive(false)
+                    let result = try self.configure(selection, audioEnabled: audioEnabled)
+                    self.installCameraControls()
+                    if self.exposureAE.recordingToken == nil { self.restoreRecordingControls() }
+                    if !self.session.isRunning { self.session.startRunning() }
+                    self.exposureAE.setActive(true)
+                    try self.configureExposureAE()
+                    if let token = self.exposureAE.recordingToken { try self.lockRecordingControlsNow(token: token) }
+                    self.startColorObservations()
+                    MotionTelemetryService.shared.setActive(true)
+                    let stabilization = self.output.connection(with: .video)?.activeVideoStabilizationMode.rawValue
+                    self.opticalSync.readBackStabilization(stabilization ?? -1)
+                    self.m4Telemetry.event("captureStart")
+                    continuation.resume(returning: result.merging([
+                        "activeStabilizationMode": stabilization.map(String.init) ?? "unavailable"
+                    ]) { _, new in new })
+                } catch {
+                    self.exposureAE.setActive(false)
+                    self.stopColorObservations()
+                    MotionTelemetryService.shared.setActive(false)
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func stop() async {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                self.exposureAE.setActive(false)
+                self.stopColorObservations()
+                MotionTelemetryService.shared.setActive(false)
+                if self.session.isRunning { self.session.stopRunning() }
+                self.frames.sync { self.admission.state = .deepSleepStopped }
+                self.audioCaptureQueue.sync {}
+                continuation.resume()
+            }
+        }
+    }
+
+    func setPowerState(_ state: StreamPowerState) async {
+        await withCheckedContinuation { c in
+            queue.async {
+                self.exposureAE.setRecording(state == .recordingDualOut)
+                if let token = self.exposureAE.recordingToken {
+                    do { try self.lockRecordingControlsNow(token: token) }
+                    catch { NSLog("Recording control lock failed: %@", String(describing: error)) }
+                } else { self.restoreRecordingControls() }
+                self.exposureAE.setActive(state != .deepSleepStopped)
+                MotionTelemetryService.shared.setActive(state != .deepSleepStopped)
+                self.frames.async { self.admission.state = state; c.resume() }
+            }
+        }
+    }
+
+    func suspendForDeepSleep() async {
+        await withCheckedContinuation { c in
+            queue.async {
+                self.exposureAE.setActive(false)
+                self.stopColorObservations()
+                MotionTelemetryService.shared.setActive(false)
+                if let d = self.device, self.savedControls == nil {
+                    self.savedControls = SavedControls(iso: d.iso, duration: d.exposureDuration,
+                        lensPosition: d.lensPosition, gains: d.deviceWhiteBalanceGains,
+                        exposureMode: d.exposureMode, whiteBalanceMode: d.whiteBalanceMode, focusMode: d.focusMode)
+                }
+                if self.session.isRunning { self.session.stopRunning() }
+                self.frames.sync { self.admission.state = .deepSleepStopped }
+                self.audioCaptureQueue.sync {}
+                c.resume()
+            }
+        }
+    }
+
+    // Restore controls BEFORE starting the same configured session. No format,
+    // frame-duration, input, or output reassignment is allowed in this path.
+    func resumeFromDeepSleep() async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            queue.async {
+                do {
+                    guard let d = self.device, let saved = self.savedControls else { throw SetupError.unavailableSelection }
+                    try d.lockForConfiguration()
+                    defer { d.unlockForConfiguration() }
+                    guard d.isExposureModeSupported(.custom), d.isWhiteBalanceModeSupported(.locked) else {
+                        throw SetupError.unavailableSelection
+                    }
+                    let iso = CameraControlLimits.clamp(saved.iso, lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)
+                    var duration = saved.duration
+                    if !duration.isNumeric { duration = d.activeFormat.minExposureDuration }
+                    if CMTimeCompare(duration, d.activeFormat.minExposureDuration) < 0 { duration = d.activeFormat.minExposureDuration }
+                    let maximum = CMTimeCompare(d.activeFormat.maxExposureDuration, d.activeVideoMinFrameDuration) < 0
+                        ? d.activeFormat.maxExposureDuration : d.activeVideoMinFrameDuration
+                    if CMTimeCompare(duration, maximum) > 0 { duration = maximum }
+                    let limit = d.maxWhiteBalanceGain
+                    guard let gains = self.whiteBalanceSanitizer.sanitize(saved.gains, device: d) else { throw SetupError.invalidWhiteBalance }
+                    d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
+                    if d.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
+                        d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+                    } else { d.whiteBalanceMode = .locked }
+                    if d.isFocusModeSupported(.locked) {
+                        if d.isLockingFocusWithCustomLensPositionSupported {
+                            d.setFocusModeLocked(lensPosition: CameraControlLimits.clamp(saved.lensPosition, lower: 0, upper: 1), completionHandler: nil)
+                        } else { d.focusMode = .locked }
+                    }
+                    self.wakeAudit = ["controlsAppliedBeforeStart": "true", "iso": String(iso),
+                        "exposureSeconds": String(CMTimeGetSeconds(duration)), "maxWhiteBalanceGain": String(limit),
+                        "restoredGains": "\(gains.redGain),\(gains.greenGain),\(gains.blueGain)",
+                        "customWhiteBalanceSupported": String(d.isLockingWhiteBalanceWithCustomDeviceGainsSupported),
+                        "customFocusSupported": String(d.isLockingFocusWithCustomLensPositionSupported),
+                        "automaticControlsRestored": "false"]
+                    // Do not hold the configuration lock while starting capture.
+                } catch { c.resume(throwing: error); return }
+                self.frames.sync { self.admission.state = .activeIdle }
+                if !self.session.isRunning { self.session.startRunning() }
+                // Keep AE paused until finishWake releases the saved controls.
+                self.exposureAE.setActive(true, waking: true)
+                self.startColorObservations()
+                MotionTelemetryService.shared.setActive(true)
+                self.wakeCount += 1
+                c.resume()
+            }
+        }
+    }
+
+    // Called only after the second valid presented frame AND the 120ms fade.
+    func finishWake() async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            queue.async {
+                do {
+                    guard let d = self.device, let saved = self.savedControls else { c.resume(); return }
+                    try d.lockForConfiguration()
+                    defer { d.unlockForConfiguration() }
+                    if saved.exposureMode != .custom && saved.exposureMode != .locked,
+                       d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
+                    if saved.whiteBalanceMode != .locked, d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                        d.whiteBalanceMode = .continuousAutoWhiteBalance
+                    }
+                    if saved.focusMode != .locked, d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+                    self.wakeAudit["automaticControlsRestored"] = "true"
+                    self.savedControls = nil
+                    self.exposureAE.setActive(true)
+                    try self.configureExposureAE(takeOwnership: false)
+                    c.resume()
+                } catch { c.resume(throwing: error) }
+            }
+        }
+    }
+
+    func powerAudit() async -> [String: String] {
+        await withCheckedContinuation { c in
+            queue.async {
+                var result = self.configuration.merging(self.wakeAudit) { _, new in new }
+                result["configurationCount"] = String(self.configurationCount)
+                result["deepWakeCount"] = String(self.wakeCount)
+                result["sessionRunning"] = String(self.session.isRunning)
+                if let d = self.device {
+                    result["activeColorSpace"] = String(describing: d.activeColorSpace)
+                    result["automaticallyAdjustsVideoHDR"] = String(d.automaticallyAdjustsVideoHDREnabled)
+                    result["frameDurationSeconds"] = String(CMTimeGetSeconds(d.activeVideoMinFrameDuration))
+                }
+                let frameAudit = self.frames.sync { () -> [String: String] in
+                    let a = self.admission.audit
+                    return ["powerState": self.admission.state.rawValue, "captureReceived": String(a.received),
+                        "captureForwarded": String(a.forwarded), "lightDropped": String(a.lightDropped),
+                        "stoppedDropped": String(a.stoppedDropped)]
+                }
+                c.resume(returning: result.merging(frameAudit) { _, new in new })
+            }
+        }
+    }
+
+    private func configureExposureAE(takeOwnership: Bool = true) throws {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard let d = device, let selection else { return }
+        let limits = AEHardwareLimits(minISO: Double(d.activeFormat.minISO), maxISO: Double(d.activeFormat.maxISO),
+            minSeconds: d.activeFormat.minExposureDuration.seconds,
+            maxSeconds: min(d.activeFormat.maxExposureDuration.seconds, d.activeVideoMinFrameDuration.seconds))
+        let committed = exposureAE.recordingToken != nil ? exposureAE.lastCommittedExposure : nil
+        let seconds = committed?.seconds ?? (d.exposureDuration.isNumeric ? d.exposureDuration.seconds : limits.minSeconds)
+        let initial = AEExposure(seconds: min(limits.maxSeconds, max(limits.minSeconds, seconds)),
+            iso: Double(CameraControlLimits.clamp(Float(committed?.iso ?? Double(d.iso)), lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)))
+        // Take ownership even if the first histogram is already in the deadband;
+        // system continuous AE must not keep competing with our custom loop.
+        if takeOwnership {
+            guard d.isExposureModeSupported(.custom) else { throw SetupError.unavailableSelection }
+            try d.lockForConfiguration()
+            defer { d.unlockForConfiguration() }
+            var duration = CMTime(seconds: initial.seconds, preferredTimescale: 1_000_000_000)
+            if CMTimeCompare(duration, d.activeFormat.minExposureDuration) < 0 { duration = d.activeFormat.minExposureDuration }
+            let maximum = CMTimeMinimum(d.activeFormat.maxExposureDuration, d.activeVideoMinFrameDuration)
+            if CMTimeCompare(duration, maximum) > 0 { duration = maximum }
+            let context = exposureAE.configure(mode: AEInputMode(rawValue: selection.tier.idtMode)!, fps: selection.fps,
+                limits: limits, initial: initial, waitForInitialSync: true)
+            let deviceClock = output.connection(with: .video)?.inputPorts.first(where: { $0.mediaType == .video })?.clock
+            let sessionClock = session.synchronizationClock
+            d.setExposureModeCustom(duration: duration, iso: Float(initial.iso)) { [weak self] sync in
+                let converted: CMTime
+                if sync.isNumeric, let deviceClock, let sessionClock {
+                    converted = CMSyncConvertTime(sync, from: deviceClock, to: sessionClock)
+                } else { converted = .invalid }
+                self?.exposureAE.initialExposureDidApply(converted, context: context)
+            }
+        } else {
+            exposureAE.configure(mode: AEInputMode(rawValue: selection.tier.idtMode)!, fps: selection.fps,
+                limits: limits, initial: initial)
+        }
+    }
+
+    private func applyExposure(_ target: AEExposure, context: ExposureAEController.Context,
+                               completion: @escaping (Bool, CMTime) -> Void) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard exposureAE.accepts(context), session.isRunning, savedControls == nil,
+              let d = device, d.isExposureModeSupported(.custom),
+              target.seconds.isFinite, target.iso.isFinite else { completion(false, .invalid); return }
+        do {
+            try d.lockForConfiguration()
+            defer { d.unlockForConfiguration() }
+            let iso = CameraControlLimits.clamp(Float(target.iso), lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)
+            var duration = CMTime(seconds: target.seconds, preferredTimescale: 1_000_000_000)
+            if CMTimeCompare(duration, d.activeFormat.minExposureDuration) < 0 { duration = d.activeFormat.minExposureDuration }
+            let maximum = CMTimeMinimum(d.activeFormat.maxExposureDuration, d.activeVideoMinFrameDuration)
+            if CMTimeCompare(duration, maximum) > 0 { duration = maximum }
+            guard exposureAE.claimHardwareTarget(AEExposure(seconds: duration.seconds, iso: Double(iso)), context: context) else {
+                completion(false, .invalid); return
+            }
+            let deviceClock = output.connection(with: .video)?.inputPorts.first(where: { $0.mediaType == .video })?.clock
+            let sessionClock = session.synchronizationClock
+            d.setExposureModeCustom(duration: duration, iso: iso) { sync in
+                guard sync.isNumeric, let deviceClock, let sessionClock else { completion(true, .invalid); return }
+                let converted = CMSyncConvertTime(sync, from: deviceClock, to: sessionClock)
+                completion(true, converted.isNumeric ? converted : .invalid)
+            }
+        } catch { completion(false, .invalid) }
+    }
+
+    private func configure(_ selection: CaptureSelection, audioEnabled: Bool) throws -> [String: String] {
+        // Mount authorized audio during preview, independently of the legacy
+        // writer's audioEnabled preference. Denied permission never blocks video.
+        var audioEnabled = !forceVideoOnly && audioPipeline != nil &&
+            AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        if audioEnabled, let pipeline = audioPipeline {
+            let front = CapabilityProbe.physicalDevices.first(where: { $0.uniqueID == selection.deviceID })?.position == .front
+            do { try pipeline.prepareSession(front: front); audioSetupError = "none" }
+            catch { audioSetupError = String(describing: error); audioEnabled = false }
+        }
+        if self.selection == selection, self.device != nil {
+            if configuredAudio != audioEnabled {
+                session.beginConfiguration()
+                defer { session.commitConfiguration() }
+                try configureAudio(enabled: audioEnabled)
+                configurationCount += 1
+            }
+            configuration["audioEnabled"] = String(audioEnabled)
+            frames.sync { admission.state = .activeIdle }
+            return configuration
+        }
+        guard let device = CapabilityProbe.physicalDevices.first(where: { $0.uniqueID == selection.deviceID }),
+              !device.isVirtualDevice, [24, 30, 60].contains(selection.fps),
+              (!selection.forceTierBMock || selection.tier == .b),
+              device.formats.indices.contains(selection.formatIndex) else { throw SetupError.unavailableSelection }
+        let format = device.formats[selection.formatIndex]
+        let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+        guard size.width == 3840, size.height == 2160,
+              format.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= Double(selection.fps) && $0.maxFrameRate >= Double(selection.fps) }),
+              format.isVideoStabilizationModeSupported(.standard),
+              format.supportedColorSpaces.contains(selection.tier.colorSpace) else {
+            throw SetupError.unavailableSelection
+        }
+        let input = try AVCaptureDeviceInput(device: device)
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        session.inputs.forEach { session.removeInput($0) }
+        session.outputs.forEach { session.removeOutput($0) }
+        microphoneInput = nil
+        session.automaticallyConfiguresCaptureDeviceForWideColor = false
+        guard session.canAddInput(input) else { throw SetupError.connectionRejected }
+        session.addInput(input)
+        guard session.canAddOutput(output) else { throw SetupError.connectionRejected }
+        session.addOutput(output)
+        session.sessionPreset = .inputPriority
+        try configureAudio(enabled: audioEnabled)
+        try device.lockForConfiguration()
+        device.activeFormat = format
+        device.automaticallyAdjustsVideoHDREnabled = false
+        device.activeColorSpace = selection.tier.colorSpace
+        device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
+        device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
+        device.unlockForConfiguration()
+        guard output.availableVideoPixelFormatTypes.contains(selection.tier.pixelFormat) else {
+            throw SetupError.pixelFormatRejected
+        }
+        output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: selection.tier.pixelFormat,
+                                kCVPixelBufferMetalCompatibilityKey as String: true]
+        output.alwaysDiscardsLateVideoFrames = true
+        output.setSampleBufferDelegate(self, queue: frames)
+        guard let connection = output.connection(with: .video), connection.isVideoStabilizationSupported else {
+            throw SetupError.connectionRejected
+        }
+        connection.preferredVideoStabilizationMode = .standard
+        // Intrinsic-matrix delivery can conflict with EIS; M4 uses lensPosition.
+        if self.device?.uniqueID != device.uniqueID { whiteBalanceSanitizer = CameraWhiteBalanceSanitizer() }
+        exposureAE.clearCommittedExposure()
+        recordingSavedControls = nil; lockedRecordingToken = nil
+        self.device = device; self.selection = selection
+        opticalSync.configure(deviceID: device.uniqueID,
+            autofocusSupported: device.isFocusModeSupported(.autoFocus) || device.isFocusModeSupported(.continuousAutoFocus))
+        colorController.configure(mode: AEInputMode(rawValue: selection.tier.idtMode)!)
+        savedControls = nil; wakeAudit = [:]; configurationCount += 1
+        frames.sync { frameDevice = device; admission.fps = selection.fps; admission.state = .activeIdle }
+        configuration = ["deviceID": device.uniqueID, "formatIndex": String(selection.formatIndex),
+                "captureDimensions": "3840x2160",
+                "tier": selection.tier.rawValue, "fps": String(selection.fps),
+                "pixelFormat": fourCC(selection.tier.pixelFormat),
+                "isVirtualDevice": String(device.isVirtualDevice), "forceTierBMock": String(selection.forceTierBMock),
+                "activeColorSpace": String(describing: device.activeColorSpace),
+                "audioEnabled": String(audioEnabled),
+                "clock": "audio/video from same AVCaptureSession; original capture PTS"]
+        return configuration
+    }
+
+    private func configureAudio(enabled: Bool) throws {
+        if let microphoneInput { session.removeInput(microphoneInput); self.microphoneInput = nil }
+        if session.outputs.contains(where: { $0 === audioOutput }) { session.removeOutput(audioOutput) }
+        configuredAudio = false
+        guard enabled, let pipeline = audioPipeline else { return }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+              let microphone = AVCaptureDevice.default(for: .audio) else { return }
+        let input = try AVCaptureDeviceInput(device: microphone)
+        guard session.canAddInput(input), session.canAddOutput(audioOutput) else { throw SetupError.connectionRejected }
+        session.addInput(input); session.addOutput(audioOutput); microphoneInput = input
+        audioOutput.setSampleBufferDelegate(pipeline.tap, queue: audioCaptureQueue)
+        configuredAudio = true
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) {
+        if output === audioOutput { onAudio?(sampleBuffer) }
+        else if admission.admit() {
+            if let frameDevice { opticalSync.sample(position: frameDevice.lensPosition, uptime: ProcessInfo.processInfo.systemUptime) }
+            lastVideoPTS = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+            onFrame?(sampleBuffer)
+        }
+    }
+    func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) { onDrop?(sampleBuffer) }
+}

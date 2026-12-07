@@ -1,0 +1,106 @@
+{
+  "date": "2026-12-06",
+  "testedCommit": "79af8ba352cce9f5edb5928d548dd9c2f1fa54e9",
+  "device": "iPhone18,2",
+  "filePairing": {
+    "clipReports": 2,
+    "recoveryReport": 1,
+    "movies": 2,
+    "missing": [],
+    "orphans": []
+  },
+  "clips": [
+    {
+      "test": "stall",
+      "report": "m3_step4_stall_report.json",
+      "reportSha256": "208dfbaa2aba1b628dbc7d1328dcad8d6d3925fca8fa898d6919ea8dc5bf9189",
+      "movie": "recording_3482A666-691E-41C8-BDA9-E936CCC20F55.mov",
+      "movieBytes": 58557280,
+      "movieSha256": "e7fbe105eeaea92e066f94455d3b97d6d97c20b641c4bd4b089d796ad2f72d32",
+      "reason": "audioHeartbeat1.5s",
+      "stopToIdleMS": 151.554833,
+      "gpuDrainedWithin100MS": true,
+      "sevenStepsPresent": true,
+      "videoFrames": 241,
+      "videoDurationSeconds": 8.1,
+      "maxVideoPTSGapSeconds": 0.1,
+      "videoGapsOver50MS": [
+        {
+          "fromPTS": 0.1,
+          "toPTS": 0.2,
+          "gapSeconds": 0.1
+        }
+      ],
+      "audioPackets": 294,
+      "audioPCMFrames": 298080,
+      "audioPCMSeconds": 6.21,
+      "firstAudioOffsetSeconds": 0.019860045,
+      "maxAudioPTSGapSeconds": 0.021334000000000408,
+      "trimmedPackets": 0,
+      "preEncodeDroppedFrames": 0,
+      "gopDiscarded": 0,
+      "pendingWriter": 0,
+      "writerResult": "COMPLETED",
+      "fullAVDecode": "PASS",
+      "simulation": "Callback heartbeat suppressed after nominal6s"
+    },
+    {
+      "test": "storage",
+      "report": "m3_step4_storage_report.json",
+      "reportSha256": "bb68f2d10af78f2d41189b146df89632ee20ececa9bed9b39cd564c92b1296ea",
+      "movie": "recording_A455DBC9-F8B8-4841-89E4-D04F146EE7F2.mov",
+      "movieBytes": 51568327,
+      "movieSha256": "3a4bc693e45764033c67c57525f942db1b0dd2bbbb137cd5de63f9e28fe82ea5",
+      "reason": "insufficientStorage",
+      "stopToIdleMS": 184.417584,
+      "gpuDrainedWithin100MS": true,
+      "sevenStepsPresent": true,
+      "videoFrames": 208,
+      "videoDurationSeconds": 7.0,
+      "maxVideoPTSGapSeconds": 0.1,
+      "videoGapsOver50MS": [
+        {
+          "fromPTS": 0.033333,
+          "toPTS": 0.133333,
+          "gapSeconds": 0.1
+        }
+      ],
+      "audioPackets": 331,
+      "audioPCMFrames": 336000,
+      "audioPCMSeconds": 7.0,
+      "firstAudioOffsetSeconds": 0.039749441,
+      "maxAudioPTSGapSeconds": 0.021334000000000408,
+      "trimmedPackets": 0,
+      "preEncodeDroppedFrames": 0,
+      "gopDiscarded": 0,
+      "pendingWriter": 0,
+      "writerResult": "COMPLETED",
+      "fullAVDecode": "PASS",
+      "simulation": "Watchdog input injected as1999999999 bytes after nominal6s; not actual disk filling"
+    }
+  ],
+  "decodedVideoFrames": 449,
+  "photos": {
+    "cumulativeImportedEventFiles": 32,
+    "stallImportEventPresent": true,
+    "storageImportEventPresent": false,
+    "pendingFiles": [
+      [],
+      []
+    ],
+    "userConfirmedBothSavedAndPlayable": true,
+    "snapshotNote": "Storage completion event may occur after report snapshot; user confirms actual Photos visibility and playback. Recovery report contains previous successful imports, not an abrupt-crash exercise."
+  },
+  "userFeedback": {
+    "source": "Answer 是的 to whether both recordings were saved to Photos and play normally",
+    "bothSavedToPhotos": true,
+    "bothPlayable": true
+  },
+  "status": "AUDIO_STALL_AND_SIMULATED_STORAGE_DEVICE_TESTS_PASS",
+  "remaining": [
+    "background/alarm/phone-call safe stop",
+    "phone abrupt termination and cold-start fragment recovery",
+    "real low-volume/disk-pressure scenario is not replaced by injection",
+    "Step3 real crossing ceil trim and Step2/3 Instruments gates remain open"
+  ]
+}

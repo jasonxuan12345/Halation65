@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-06",
+  "device": "iPhone18,2",
+  "os": "iOS 27.3 (24C5037i)",
+  "testedCommit": "f3658f6ba315a665ab7ea1932dea50a37409ae95",
+  "sourceSHA256": {
+    "tests\\m3\\step1\\m3_step1_background_pool.json": "059beead3aafccfa39dfb0fd9067cc30a7a08cdaba3e6d2108e05c1740e0372f",
+    "tests\\m3\\step1\\m3_step1_report.json": "873d4bcade8f4f0f39521e293f6787ecd407396f763ea543a40ab1a526979a9f"
+  },
+  "main": {
+    "accepted": false,
+    "state": "COMPLETED",
+    "automatedChecksPassed": false,
+    "pools": "2/2 passed",
+    "encoderCases": "0/4 recovery passed",
+    "encodedSamplesPerCase": 1,
+    "sessionGenerationBefore": 1,
+    "sessionGenerationAfter": 1,
+    "speedStatusPerCase": -12903,
+    "firstFrameHardwareAndRec709": true
+  },
+  "background": {
+    "probePassed": true,
+    "state": "MEASURED",
+    "didReceiveBackground": true,
+    "stoppedGateChecks": 1,
+    "footprintBeforeFlush": 384059424,
+    "footprintAfterFlush": 334235656,
+    "releasedBytes": 49823768,
+    "releasedMiB": 47.515647888183594,
+    "observedDecrease": true,
+    "fullSixBufferReleaseCertified": false,
+    "allocationAttributionInstruments": "NOT_MEASURED",
+    "liveRecordingShutdown": "NOT_MEASURED",
+    "automaticWake": "Expected: foreground scenePhase calls touchBatch3, which schedules wakeBatch3 from deep sleep"
+  },
+  "rootCause": "Synchronous EncodeFrame-only retry misses callback/CompleteFrames invalidation. Callback flag queued behind the current encode queue block; flush invalidation marks a future rebuild without replaying the retained tail.",
+  "fix": {
+    "commit": "0e81115fa83dbbbdf8f04017282b32ec873da2f1",
+    "schemaVersion": 2,
+    "boundedRetainedSources": 6,
+    "retriesPerFrame": 1,
+    "preservesOriginalBufferAndPTS": true,
+    "callbacksPublishInvalidationBeforeReturning": true,
+    "flushCompletesRecovery": true,
+    "staleGenerationIgnored": true
+  },
+  "ci": {
+    "run": 63,
+    "url": "https://github.com/jasonxuan12345/Halation65/actions/runs/47616157747",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "M3 audio Debug Release ASan",
+        "conclusion": "success"
+      },
+      {
+        "name": "iOS M0 unsigned IPA",
+        "conclusion": "success"
+      },
+      {
+        "name": "M1 ARM64 regression",
+        "conclusion": "success"
+      }
+    ],
+    "productionSinkRecoveryChecks": 482,
+    "deviceXCTest": "compiled; physical execution pending",
+    "audioDebugReleaseASan": "3/3 each passed"
+  },
+  "ipa": {
+    "path": "D:\\Dev_App\\Halation65\\.tmp\\m3-step1-recovery-delivery\\Halation65M0-unsigned.ipa",
+    "bytes": 1011426,
+    "sha256": "782ee220e275ee19373c08860bd1b981fb5a6c7d975568121cc781c84da488a4",
+    "gitCommit": "0e81115fa83dbbbdf8f04017282b32ec873da2f1",
+    "arm64": true,
+    "unsigned": true,
+    "minimumOS": "17.0",
+    "optimization": "3",
+    "lto": "YES_THIN",
+    "logsVerified": 4
+  },
+  "overall": "FIX_CODE_AND_CI_PASSED_PHONE_RETEST_PENDING"
+}

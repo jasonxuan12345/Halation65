@@ -1,0 +1,222 @@
+{
+  "date": "2026-12-06",
+  "testedCommit": "60ab6216da00b7c427013471c21a9ed360f38d87",
+  "device": "iPhone18,2",
+  "os": "iOS27.3 per the same-device Step1 report; Step2 schema does not independently record OS",
+  "timestampUTC": "2026-12-06T06:50:04Z",
+  "sources": [
+    {
+      "path": "tests/m3/step2/m3_step2_report.json",
+      "bytes": 6393,
+      "sha256": "9e0fe49050590b0f18961c9266458d8c97a67905c7e1c01b4b47f551009b9265"
+    },
+    {
+      "path": "tests/m3/step2/m3_step2_10bit_center_B88DE9E0-590B-4FF8-B8AE-D3A18E6E5EDE.mov",
+      "bytes": 66946887,
+      "sha256": "7e9ab6329d68e0969634d35a7c94f3006d4fd0f8cfc3a848cf03739204e515e4"
+    },
+    {
+      "path": "tests/m3/step2/m3_step2_8bit_center_60EF6476-B99D-4595-A69A-210F9ECF8246.mov",
+      "bytes": 66221776,
+      "sha256": "f4ba45716b01a4cc5ef06d2413b4b0070ac02dc271efa07b6cc70a4186133c68"
+    }
+  ],
+  "independentReportChecksPassed": true,
+  "functionalPassed": true,
+  "metadataAndFullDecodePassed": true,
+  "step2Accepted": false,
+  "status": "FUNCTIONAL_BITSTREAM_AND_NO_CORRUPTION_CONFIRMED_INSTRUMENTS_PENDING",
+  "gpu": {
+    "cases": 4,
+    "YUVChecks": 49766400,
+    "mismatches": 0,
+    "leftWriteCountViolations": 0,
+    "centerSharedBytes": 0,
+    "leftSharedBytes": 1024,
+    "tenBitPackingCodes": [
+      64,
+      512,
+      940
+    ],
+    "tenBitRawPacking": [
+      4096,
+      32768,
+      60160
+    ],
+    "timingScope": "fixture kernels only, not production full-pipeline timing"
+  },
+  "clips": [
+    {
+      "bitDepth": 10,
+      "movie": "m3_step2_10bit_center_B88DE9E0-590B-4FF8-B8AE-D3A18E6E5EDE.mov",
+      "appended": 232,
+      "decoded": 232,
+      "firstVCLNALType": 20,
+      "firstFrameIsIDR": true,
+      "colr": [
+        1,
+        1,
+        1
+      ],
+      "vui": [
+        1,
+        1,
+        1
+      ],
+      "chromaLocation": "center",
+      "chromaLocTypeTop": 1,
+      "chromaLocTypeBottom": 1,
+      "codedDimensions": [
+        3840,
+        2160
+      ],
+      "tkhdMatches": true,
+      "orientation": "portrait",
+      "strictPTSAndDTS": true,
+      "maxPTSGapSeconds": 1.083333,
+      "preEncodeDroppedFrames": 142,
+      "injectedFirstGPUFailure": 1,
+      "stickyIDRPreserved": true,
+      "writerPendingAfterDrain": 0,
+      "errors": [],
+      "timeline": {
+        "bitDepth": 10,
+        "packets": 232,
+        "firstPTS": 0.0,
+        "lastPTS": 6.283333,
+        "gapMultiplesOf60fps": {
+          "1": 154,
+          "2": 75,
+          "8": 1,
+          "65": 1
+        },
+        "maxGap": 1.083333,
+        "missingSlotsBetweenEncodedFrames": 146
+      }
+    },
+    {
+      "bitDepth": 8,
+      "movie": "m3_step2_8bit_center_60EF6476-B99D-4595-A69A-210F9ECF8246.mov",
+      "appended": 234,
+      "decoded": 234,
+      "firstVCLNALType": 20,
+      "firstFrameIsIDR": true,
+      "colr": [
+        1,
+        1,
+        1
+      ],
+      "vui": [
+        1,
+        1,
+        1
+      ],
+      "chromaLocation": "center",
+      "chromaLocTypeTop": 1,
+      "chromaLocTypeBottom": 1,
+      "codedDimensions": [
+        3840,
+        2160
+      ],
+      "tkhdMatches": true,
+      "orientation": "portrait",
+      "strictPTSAndDTS": true,
+      "maxPTSGapSeconds": 1.0666660000000001,
+      "preEncodeDroppedFrames": 139,
+      "injectedFirstGPUFailure": 1,
+      "stickyIDRPreserved": true,
+      "writerPendingAfterDrain": 0,
+      "errors": [],
+      "timeline": {
+        "bitDepth": 8,
+        "packets": 234,
+        "firstPTS": 0.0,
+        "lastPTS": 6.25,
+        "gapMultiplesOf60fps": {
+          "1": 158,
+          "2": 73,
+          "7": 1,
+          "64": 1
+        },
+        "maxGap": 1.0666660000000001,
+        "missingSlotsBetweenEncodedFrames": 142
+      }
+    }
+  ],
+  "remainingGates": [
+    "Instruments verifies no VTPixelTransferSession or extra input-buffer copy during Pass1 -> VT encoding"
+  ],
+  "followups": [
+    "142/139 pre-encode drops combine injected pending8 and other pool/writer pressure; per-reason counts unavailable",
+    "Packet intervals contain 75/73 double-frame gaps and 133/117ms non-largest gaps; not all omitted 60fps slots belong to the one-second injection",
+    "Other three physical orientations and a live Left-encoded MOV were not measured; Left synthetic path and four-direction host policy were tested"
+  ],
+  "chromaDecision": "Center VUI preservation proven for both clips. Keep Center as candidate; zero-conversion proof still pending.",
+  "liveFormatAttachmentNote": "Callback top/bottom fields absent; completed MOV hvcC VUI explicitly carries Center. Do not substitute callback dictionary for stream audit.",
+  "tools": {
+    "metadata": "ffprobe 9.1 essentials Gyan",
+    "decode": [
+      "imageio_ffmpeg 7.1 full-count decode",
+      "ffmpeg 9.1 verifier full decode"
+    ],
+    "trace": "FFmpeg9.1 trace_headers first packet",
+    "download": "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+    "publishedArchiveSHA256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+  },
+  "humanPlayback": {
+    "noCorruptionConfirmed": true,
+    "noMosaicConfirmed": true,
+    "orientationCorrect": true,
+    "observedMiddlePauseAndJump": true,
+    "userReport": "花屏、马赛克、方向没有异常；中间卡顿后跳到另一画面，感觉中间画面缺失",
+    "interpretation": "Longest gaps at ~2.067s through 3.133/3.150s align with the intentional pending=8 injection at test ticks40..59 (~2..3s). Raw frames during backpressure were not submitted to VT; playback holds the previous frame then resumes with a later camera frame.",
+    "ordinaryRecordingSmoothnessCertified": false,
+    "measuredGapLocations": [
+      {
+        "bitDepth": 10,
+        "gaps": [
+          {
+            "afterFrame": 8,
+            "beforePTS": 0.133333,
+            "nextPTS": 0.266667,
+            "gapSeconds": 0.13333399999999998,
+            "nominalMissingFrames": 7
+          },
+          {
+            "afterFrame": 91,
+            "beforePTS": 2.066667,
+            "nextPTS": 3.15,
+            "gapSeconds": 1.083333,
+            "nominalMissingFrames": 64
+          }
+        ]
+      },
+      {
+        "bitDepth": 8,
+        "gaps": [
+          {
+            "afterFrame": 8,
+            "beforePTS": 0.133333,
+            "nextPTS": 0.25,
+            "gapSeconds": 0.11666699999999999,
+            "nominalMissingFrames": 6
+          },
+          {
+            "afterFrame": 93,
+            "beforePTS": 2.066667,
+            "nextPTS": 3.133333,
+            "gapSeconds": 1.0666660000000001,
+            "nominalMissingFrames": 63
+          }
+        ]
+      }
+    ]
+  },
+  "instrumentsEnvironment": {
+    "userConfirmedOnlyWindows": true,
+    "macAvailable": false,
+    "status": "DEFERRED_ENVIRONMENT_LIMITATION",
+    "evidenceSubstitutionAccepted": false,
+    "step2FormalAcceptance": false
+  }
+}

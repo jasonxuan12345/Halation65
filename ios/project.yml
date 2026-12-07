@@ -1,0 +1,102 @@
+name: Halation65M0
+targets:
+  Halation65M0:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    dependencies:
+      # Xcode's automatic App Intents metadata extraction requires an explicit
+      # framework dependency even when this probe app declares no custom intents.
+      - sdk: AppIntents.framework
+      - sdk: IOSurface.framework
+    sources:
+      - path: App/M0Harness
+        excludes:
+          - "*.md"
+      - Camera
+      - Bridge
+      - Renderer
+      - Media
+      - path: ../core/audio
+        excludes:
+          - CMakeLists.txt
+      - path: ../core/color
+        excludes:
+          - CMakeLists.txt
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.halation65.m0
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SUPPORTED_PLATFORMS: iphoneos
+        ARCHS: arm64
+        CLANG_CXX_LANGUAGE_STANDARD: "c++17"
+        SWIFT_VERSION: "5.0"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) M4_VALIDATION"
+        SWIFT_OBJC_BRIDGING_HEADER: Bridge/Halation65-Bridging-Header.h
+        GCC_TREAT_WARNINGS_AS_ERRORS: YES
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+        MTL_TREAT_WARNINGS_AS_ERRORS: YES
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/../core/color"
+          - "$(SRCROOT)/../core/audio"
+          - "$(SRCROOT)/Renderer/Shaders"
+      configs:
+        Debug:
+          ENABLE_TESTABILITY: YES
+        Release:
+          GCC_OPTIMIZATION_LEVEL: "3"
+          LLVM_LTO: YES_THIN
+    info:
+      path: App/M0Harness/Info.plist
+      properties:
+        CFBundleDisplayName: Halation65 M0
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSCameraUsageDescription: 用于预览后置广角相机画面。
+        NSMicrophoneUsageDescription: 用于录制测试视频的声音。
+        NSPhotoLibraryAddUsageDescription: 将已完成或恢复的录像保存到系统相册；拒绝后视频仍保留在本机待导出。
+        NSMotionUsageDescription: 用于识别机身静止与朝下状态，验证低功耗取景和无闪烁唤醒。
+        UIFileSharingEnabled: true
+        CADisableMinimumFrameDurationOnPhone: true
+        LSSupportsOpeningDocumentsInPlace: true
+        GitCommitHash: "$(GIT_COMMIT_HASH)"
+        CxxOptimizationLevel: "$(GCC_OPTIMIZATION_LEVEL)"
+        LtoMode: "$(LLVM_LTO)"
+  MetalPipelineTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Tests/MetalPipelineTests
+      - Tests/MediaPipelineTests
+      - Tests/CameraControlTests
+    dependencies:
+      - target: Halation65M0
+      - sdk: AppIntents.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.halation65.m2tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+        SWIFT_OBJC_BRIDGING_HEADER: Bridge/Halation65-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/Renderer/Shaders"
+schemes:
+  Halation65M0:
+    build:
+      targets:
+        Halation65M0: all
+  MetalPipelineTests:
+    build:
+      targets:
+        Halation65M0: all
+        MetalPipelineTests: [test]
+    test:
+      config: Debug
+      targets:
+        - MetalPipelineTests

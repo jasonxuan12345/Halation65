@@ -1,0 +1,2454 @@
+{
+  "sourceDirectory": "D:\\Dev_App\\Halation65\\tests\\m4\\3\\M4_4K60_Diagnostics_7C91785A-5ABF-439B-B445-DE42FC725DC6",
+  "gitCommit": "c27eb7b919ef68bff27503d585836f09a69da1fb",
+  "runState": "FAILED",
+  "runError": "自动降温等待超时，本轮保留结果后结束",
+  "plannedCases": 24,
+  "recordedCases": 19,
+  "cases": [
+    {
+      "id": "baseline",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "baseline",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_8E806172-30E2-46C2-B721-0BD91AA047A3.mov",
+      "movieAverageFPS": 43.469081615645315,
+      "movieFrames": 1304,
+      "movieDurationSeconds": 29.998333,
+      "observedBitRate": 84794143,
+      "maxMovieGapMS": 35.00000000000014,
+      "gapsOver25MS": 496,
+      "preEncodeDroppedFrames": 494,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "ledgerFull": 328,
+        "poolExhausted": 166
+      },
+      "ledgerPeak": 6,
+      "gpuPeak": 2,
+      "writerPeak": 2,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1304,
+          "maxMS": 179.420625,
+          "p50MS": 117.800834,
+          "p95MS": 126.865083
+        },
+        "acquireToGPU": {
+          "count": 1304,
+          "maxMS": 33.016958,
+          "p50MS": 11.842083,
+          "p95MS": 21.010458
+        },
+        "acquireToOutput": {
+          "count": 1304,
+          "maxMS": 191.385042,
+          "p50MS": 130.213625,
+          "p95MS": 139.887042
+        },
+        "encodeQueueWait": {
+          "count": 1304,
+          "maxMS": 4.19725,
+          "p50MS": 0.074917,
+          "p95MS": 0.2655
+        },
+        "encodeSynchronousCall": {
+          "count": 1304,
+          "maxMS": 7.678917,
+          "p50MS": 0.76475,
+          "p95MS": 1.634958
+        },
+        "rendererPostGPUHold": {
+          "count": 1304,
+          "maxMS": 17.942084,
+          "p50MS": 0.10875,
+          "p95MS": 5.744333
+        },
+        "textureCacheFlush": {
+          "count": 1417,
+          "maxMS": 0.43675,
+          "p50MS": 0.008708,
+          "p95MS": 0.07275
+        },
+        "writerAppend": {
+          "count": 1304,
+          "maxMS": 15.574167,
+          "p50MS": 0.465584,
+          "p95MS": 0.998208
+        },
+        "writerQueueWait": {
+          "count": 1304,
+          "maxMS": 2.671916,
+          "p50MS": 0.024792,
+          "p95MS": 0.255042
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x1264e7dc0>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 2,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 29
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "PASS",
+      "decodeError": "",
+      "measuredMeanVTInFlight": 5.060218287206532
+    },
+    {
+      "id": "uninstrumented_baseline",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "uninstrumented_baseline",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": false,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_BA59ABDA-A46E-48BD-A8B2-DDB29C69AB34.mov",
+      "movieAverageFPS": 43.64784752617874,
+      "movieFrames": 1313,
+      "movieDurationSeconds": 30.081667,
+      "observedBitRate": 84676121,
+      "maxMovieGapMS": 35.00000000000014,
+      "gapsOver25MS": 492,
+      "preEncodeDroppedFrames": 493,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": null,
+      "ledgerPeak": 6,
+      "gpuPeak": null,
+      "writerPeak": null,
+      "latency": null,
+      "properties": null,
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {},
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN"
+    },
+    {
+      "id": "pool8_only",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "pool8_only",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 8,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_8B871EAA-BD79-4299-ADC4-D6CCB244A009.mov",
+      "movieAverageFPS": 43.56908717150953,
+      "movieFrames": 1307,
+      "movieDurationSeconds": 29.998333,
+      "observedBitRate": 84446130,
+      "maxMovieGapMS": 50.00000000000071,
+      "gapsOver25MS": 417,
+      "preEncodeDroppedFrames": 494,
+      "encoderAdmissionDroppedFrames": 51,
+      "drops": {
+        "lateEncoderAdmission": 51,
+        "ledgerFull": 443
+      },
+      "ledgerPeak": 6,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1307,
+          "maxMS": 186.904666,
+          "p50MS": 117.743042,
+          "p95MS": 133.477916
+        },
+        "acquireToGPU": {
+          "count": 1358,
+          "maxMS": 20.219459,
+          "p50MS": 15.054625,
+          "p95MS": 18.400792
+        },
+        "acquireToOutput": {
+          "count": 1307,
+          "maxMS": 205.215583,
+          "p50MS": 132.053083,
+          "p95MS": 151.3225
+        },
+        "encodeQueueWait": {
+          "count": 1358,
+          "maxMS": 3.85425,
+          "p50MS": 0.077667,
+          "p95MS": 0.267208
+        },
+        "encodeSynchronousCall": {
+          "count": 1307,
+          "maxMS": 5.873375,
+          "p50MS": 0.767459,
+          "p95MS": 1.777417
+        },
+        "rendererPostGPUHold": {
+          "count": 1358,
+          "maxMS": 6.273542,
+          "p50MS": 0.163792,
+          "p95MS": 5.345416
+        },
+        "textureCacheFlush": {
+          "count": 1334,
+          "maxMS": 0.3035,
+          "p50MS": 0.022417,
+          "p95MS": 0.100875
+        },
+        "writerAppend": {
+          "count": 1307,
+          "maxMS": 7.90775,
+          "p50MS": 0.476125,
+          "p95MS": 1.04
+        },
+        "writerQueueWait": {
+          "count": 1307,
+          "maxMS": 2.162417,
+          "p50MS": 0.024542,
+          "p95MS": 0.201333
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x1216ef1c0>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 29
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 5.111610618541163
+    },
+    {
+      "id": "ledger10_only",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "ledger10_only",
+        "initialSpeed": false,
+        "ledgerCapacity": 10,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_CDD7DEF6-76FF-4A05-94FB-3ABCD08F3F53.mov",
+      "movieAverageFPS": 43.42433135832549,
+      "movieFrames": 1307,
+      "movieDurationSeconds": 30.098333,
+      "observedBitRate": 84437846,
+      "maxMovieGapMS": 35.00000000000014,
+      "gapsOver25MS": 499,
+      "preEncodeDroppedFrames": 499,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "poolExhausted": 499
+      },
+      "ledgerPeak": 6,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1307,
+          "maxMS": 169.589583,
+          "p50MS": 115.294042,
+          "p95MS": 123.982542
+        },
+        "acquireToGPU": {
+          "count": 1307,
+          "maxMS": 21.619833,
+          "p50MS": 14.727875,
+          "p95MS": 18.532792
+        },
+        "acquireToOutput": {
+          "count": 1307,
+          "maxMS": 186.48475,
+          "p50MS": 130.480708,
+          "p95MS": 138.676583
+        },
+        "encodeQueueWait": {
+          "count": 1307,
+          "maxMS": 2.468666,
+          "p50MS": 0.081167,
+          "p95MS": 0.267209
+        },
+        "encodeSynchronousCall": {
+          "count": 1307,
+          "maxMS": 6.049584,
+          "p50MS": 0.771416,
+          "p95MS": 1.845084
+        },
+        "rendererPostGPUHold": {
+          "count": 1307,
+          "maxMS": 10.8065,
+          "p50MS": 0.099334,
+          "p95MS": 6.670292
+        },
+        "textureCacheFlush": {
+          "count": 1609,
+          "maxMS": 0.567166,
+          "p50MS": 0.008584,
+          "p95MS": 0.053292
+        },
+        "writerAppend": {
+          "count": 1307,
+          "maxMS": 7.547541,
+          "p50MS": 0.474416,
+          "p95MS": 0.921459
+        },
+        "writerQueueWait": {
+          "count": 1307,
+          "maxMS": 1.538042,
+          "p50MS": 0.025375,
+          "p95MS": 0.172625
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x126576900>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 29
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 4.963405320359817
+    },
+    {
+      "id": "pool8_ledger8",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "pool8_ledger8",
+        "initialSpeed": false,
+        "ledgerCapacity": 8,
+        "oneSecondGOP": true,
+        "poolCapacity": 8,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 60,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_88211842-DFCC-4F90-B19B-9967DBFBF99C.mov",
+      "movieAverageFPS": 43.489127718070485,
+      "movieFrames": 2610,
+      "movieDurationSeconds": 60.015,
+      "observedBitRate": 84664168,
+      "maxMovieGapMS": 34.99999999999659,
+      "gapsOver25MS": 991,
+      "preEncodeDroppedFrames": 991,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "ledgerFull": 684,
+        "poolExhausted": 307
+      },
+      "ledgerPeak": 8,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 2610,
+          "maxMS": 205.336167,
+          "p50MS": 161.623584,
+          "p95MS": 172.82875
+        },
+        "acquireToGPU": {
+          "count": 2610,
+          "maxMS": 21.209625,
+          "p50MS": 15.144667,
+          "p95MS": 18.234792
+        },
+        "acquireToOutput": {
+          "count": 2610,
+          "maxMS": 222.28825,
+          "p50MS": 176.135167,
+          "p95MS": 184.637667
+        },
+        "encodeQueueWait": {
+          "count": 2610,
+          "maxMS": 3.7835,
+          "p50MS": 0.078708,
+          "p95MS": 0.435833
+        },
+        "encodeSynchronousCall": {
+          "count": 2610,
+          "maxMS": 7.114667,
+          "p50MS": 0.742791,
+          "p95MS": 1.78025
+        },
+        "rendererPostGPUHold": {
+          "count": 2610,
+          "maxMS": 7.098791,
+          "p50MS": 0.111958,
+          "p95MS": 5.06325
+        },
+        "textureCacheFlush": {
+          "count": 3018,
+          "maxMS": 0.66475,
+          "p50MS": 0.01,
+          "p95MS": 0.101208
+        },
+        "writerAppend": {
+          "count": 2610,
+          "maxMS": 6.85175,
+          "p50MS": 0.461416,
+          "p95MS": 1.009541
+        },
+        "writerQueueWait": {
+          "count": 2610,
+          "maxMS": 2.664167,
+          "p50MS": 0.024083,
+          "p95MS": 0.176833
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x126577100>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 57
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 6.992145526797193
+    },
+    {
+      "id": "pool10_ledger10",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "pool10_ledger10",
+        "initialSpeed": false,
+        "ledgerCapacity": 10,
+        "oneSecondGOP": true,
+        "poolCapacity": 10,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 60,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_27B56419-8DCF-4A72-8BBA-D130E6CF35A3.mov",
+      "movieAverageFPS": 43.36787132975916,
+      "movieFrames": 2602,
+      "movieDurationSeconds": 59.998333,
+      "observedBitRate": 84661351,
+      "maxMovieGapMS": 50.00000000000071,
+      "gapsOver25MS": 997,
+      "preEncodeDroppedFrames": 1064,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "gate": 68,
+        "ledgerFull": 120,
+        "poolExhausted": 876
+      },
+      "ledgerPeak": 10,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 2602,
+          "maxMS": 257.253083,
+          "p50MS": 200.646583,
+          "p95MS": 212.218292
+        },
+        "acquireToGPU": {
+          "count": 2602,
+          "maxMS": 30.613958,
+          "p50MS": 22.347334,
+          "p95MS": 27.032666
+        },
+        "acquireToOutput": {
+          "count": 2602,
+          "maxMS": 282.5695,
+          "p50MS": 222.399208,
+          "p95MS": 231.191709
+        },
+        "encodeQueueWait": {
+          "count": 2602,
+          "maxMS": 5.272417,
+          "p50MS": 0.062625,
+          "p95MS": 0.138292
+        },
+        "encodeSynchronousCall": {
+          "count": 2602,
+          "maxMS": 8.037458,
+          "p50MS": 0.679667,
+          "p95MS": 1.108292
+        },
+        "rendererPostGPUHold": {
+          "count": 2602,
+          "maxMS": 33.467292,
+          "p50MS": 8.059417,
+          "p95MS": 10.181167
+        },
+        "textureCacheFlush": {
+          "count": 789,
+          "maxMS": 0.253708,
+          "p50MS": 0.0275,
+          "p95MS": 0.109791
+        },
+        "writerAppend": {
+          "count": 2602,
+          "maxMS": 7.075625,
+          "p50MS": 0.451042,
+          "p95MS": 0.949125
+        },
+        "writerQueueWait": {
+          "count": 2602,
+          "maxMS": 1.784041,
+          "p50MS": 0.024792,
+          "p95MS": 0.152708
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x129185900>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 3,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 56
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 8.626135711139835
+    },
+    {
+      "id": "vt_pool6",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "vt_pool6",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": true,
+        "withAudio": true
+      },
+      "movie": "recording_3FF5B021-E794-460E-9C71-5894A4CD1E49.mov",
+      "movieAverageFPS": 43.49658882910866,
+      "movieFrames": 1307,
+      "movieDurationSeconds": 30.048333,
+      "observedBitRate": 84420611,
+      "maxMovieGapMS": 33.33400000000353,
+      "gapsOver25MS": 496,
+      "preEncodeDroppedFrames": 496,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "ledgerFull": 496
+      },
+      "ledgerPeak": 6,
+      "gpuPeak": 1,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1307,
+          "maxMS": 168.837125,
+          "p50MS": 119.753875,
+          "p95MS": 129.057792
+        },
+        "acquireToGPU": {
+          "count": 1307,
+          "maxMS": 13.402958,
+          "p50MS": 10.883875,
+          "p95MS": 12.910042
+        },
+        "acquireToOutput": {
+          "count": 1307,
+          "maxMS": 181.395667,
+          "p50MS": 130.334708,
+          "p95MS": 139.0035
+        },
+        "encodeQueueWait": {
+          "count": 1307,
+          "maxMS": 1.343416,
+          "p50MS": 0.084125,
+          "p95MS": 0.30075
+        },
+        "encodeSynchronousCall": {
+          "count": 1307,
+          "maxMS": 4.793708,
+          "p50MS": 0.75125,
+          "p95MS": 1.442375
+        },
+        "rendererPostGPUHold": {
+          "count": 1307,
+          "maxMS": 0.5395,
+          "p50MS": 0.10425,
+          "p95MS": 0.210291
+        },
+        "textureCacheFlush": {
+          "count": 1833,
+          "maxMS": 0.450125,
+          "p50MS": 0.017417,
+          "p95MS": 0.089791
+        },
+        "writerAppend": {
+          "count": 1307,
+          "maxMS": 6.258,
+          "p50MS": 0.451125,
+          "p95MS": 0.944875
+        },
+        "writerQueueWait": {
+          "count": 1307,
+          "maxMS": 2.073459,
+          "p50MS": 0.023417,
+          "p95MS": 0.183459
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x129184980>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    BytesPerRowAlignment = 64;\n    CacheMode =     (\n        1024,\n        0,\n        256,\n        512,\n        768,\n        1280\n    );\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    IOSurfaceWiringAssertion = 1;\n    MetalCompatibility = 1;\n    PixelFormatType =     (\n        2016686640\n    );\n    PlaneAlignment = 64;\n    PropagatedAttachments =     {\n        CVImageBufferColorPrimaries = \"ITU_R_709_2\";\n        CVImageBufferTransferFunction = \"ITU_R_709_2\";\n        CVImageBufferYCbCrMatrix = \"ITU_R_709_2\";\n    };\n    Width = 3840;\n})",
+        "poolSource": "VideoToolbox",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 28
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 5.167915547279899
+    },
+    {
+      "id": "vt_pool8_ledger8",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "vt_pool8_ledger8",
+        "initialSpeed": false,
+        "ledgerCapacity": 8,
+        "oneSecondGOP": true,
+        "poolCapacity": 8,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 60,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": true,
+        "withAudio": true
+      },
+      "movie": "recording_2EC7C4CE-E6D7-43E3-8576-1F06FF3DAA71.mov",
+      "movieAverageFPS": 43.3937644021211,
+      "movieFrames": 2605,
+      "movieDurationSeconds": 60.031667,
+      "observedBitRate": 84665517,
+      "maxMovieGapMS": 33.33400000000353,
+      "gapsOver25MS": 997,
+      "preEncodeDroppedFrames": 997,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "ledgerFull": 347,
+        "poolExhausted": 650
+      },
+      "ledgerPeak": 8,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 2605,
+          "maxMS": 209.963875,
+          "p50MS": 159.623917,
+          "p95MS": 169.493209
+        },
+        "acquireToGPU": {
+          "count": 2605,
+          "maxMS": 25.123833,
+          "p50MS": 17.290042,
+          "p95MS": 21.842292
+        },
+        "acquireToOutput": {
+          "count": 2605,
+          "maxMS": 232.279584,
+          "p50MS": 176.598917,
+          "p95MS": 185.282583
+        },
+        "encodeQueueWait": {
+          "count": 2605,
+          "maxMS": 5.859583,
+          "p50MS": 0.063042,
+          "p95MS": 0.246
+        },
+        "encodeSynchronousCall": {
+          "count": 2605,
+          "maxMS": 4.545166,
+          "p50MS": 0.738958,
+          "p95MS": 1.518834
+        },
+        "rendererPostGPUHold": {
+          "count": 2605,
+          "maxMS": 6.586291,
+          "p50MS": 4.191792,
+          "p95MS": 5.3545
+        },
+        "textureCacheFlush": {
+          "count": 2048,
+          "maxMS": 1.145792,
+          "p50MS": 0.022417,
+          "p95MS": 0.119583
+        },
+        "writerAppend": {
+          "count": 2605,
+          "maxMS": 7.461875,
+          "p50MS": 0.451292,
+          "p95MS": 0.942917
+        },
+        "writerQueueWait": {
+          "count": 2605,
+          "maxMS": 1.740125,
+          "p50MS": 0.023292,
+          "p95MS": 0.184416
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x129184ac0>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    BytesPerRowAlignment = 64;\n    CacheMode =     (\n        1024,\n        0,\n        256,\n        512,\n        768,\n        1280\n    );\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    IOSurfaceWiringAssertion = 1;\n    MetalCompatibility = 1;\n    PixelFormatType =     (\n        2016686640\n    );\n    PlaneAlignment = 64;\n    PropagatedAttachments =     {\n        CVImageBufferColorPrimaries = \"ITU_R_709_2\";\n        CVImageBufferTransferFunction = \"ITU_R_709_2\";\n        CVImageBufferYCbCrMatrix = \"ITU_R_709_2\";\n    };\n    Width = 3840;\n})",
+        "poolSource": "VideoToolbox",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 56
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 6.887055467668086
+    },
+    {
+      "id": "bitrate60_only",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 60000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "bitrate60_only",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_4C9831DE-F577-434C-BC1E-D18EF04F42D0.mov",
+      "movieAverageFPS": 48.09579244969233,
+      "movieFrames": 1446,
+      "movieDurationSeconds": 30.065,
+      "observedBitRate": 31686673,
+      "maxMovieGapMS": 35.00000000000014,
+      "gapsOver25MS": 358,
+      "preEncodeDroppedFrames": 358,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "ledgerFull": 358
+      },
+      "ledgerPeak": 6,
+      "gpuPeak": 1,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1446,
+          "maxMS": 143.700583,
+          "p50MS": 107.524583,
+          "p95MS": 115.943833
+        },
+        "acquireToGPU": {
+          "count": 1446,
+          "maxMS": 15.675959,
+          "p50MS": 9.0595,
+          "p95MS": 12.264625
+        },
+        "acquireToOutput": {
+          "count": 1446,
+          "maxMS": 157.519875,
+          "p50MS": 116.807875,
+          "p95MS": 124.36825
+        },
+        "encodeQueueWait": {
+          "count": 1446,
+          "maxMS": 1.147167,
+          "p50MS": 0.076334,
+          "p95MS": 0.129125
+        },
+        "encodeSynchronousCall": {
+          "count": 1446,
+          "maxMS": 4.01925,
+          "p50MS": 0.669541,
+          "p95MS": 1.034875
+        },
+        "rendererPostGPUHold": {
+          "count": 1446,
+          "maxMS": 1.037167,
+          "p50MS": 0.086041,
+          "p95MS": 0.149459
+        },
+        "textureCacheFlush": {
+          "count": 1834,
+          "maxMS": 0.159959,
+          "p50MS": 0.008167,
+          "p95MS": 0.065834
+        },
+        "writerAppend": {
+          "count": 1446,
+          "maxMS": 4.898334,
+          "p50MS": 0.367333,
+          "p95MS": 0.636625
+        },
+        "writerQueueWait": {
+          "count": 1446,
+          "maxMS": 2.305875,
+          "p50MS": 0.023291,
+          "p95MS": 0.1195
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(60000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x129185e00>(\n10125000,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 29
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 5.1252865408817865
+    },
+    {
+      "id": "no_data_rate_limits",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": false,
+        "fragmented": true,
+        "id": "no_data_rate_limits",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_AB389B1A-C41C-447B-BCAE-F9859731BA86.mov",
+      "movieAverageFPS": 59.90332796266459,
+      "movieFrames": 1797,
+      "movieDurationSeconds": 29.998333,
+      "observedBitRate": 90576500,
+      "maxMovieGapMS": 49.999999999998934,
+      "gapsOver25MS": 2,
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {},
+      "ledgerPeak": 5,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1797,
+          "maxMS": 69.942541,
+          "p50MS": 61.184459,
+          "p95MS": 64.572
+        },
+        "acquireToGPU": {
+          "count": 1797,
+          "maxMS": 29.464875,
+          "p50MS": 15.091208,
+          "p95MS": 28.027125
+        },
+        "acquireToOutput": {
+          "count": 1797,
+          "maxMS": 90.913125,
+          "p50MS": 76.330458,
+          "p95MS": 85.860834
+        },
+        "encodeQueueWait": {
+          "count": 1797,
+          "maxMS": 2.546084,
+          "p50MS": 0.074125,
+          "p95MS": 0.178792
+        },
+        "encodeSynchronousCall": {
+          "count": 1797,
+          "maxMS": 7.261708,
+          "p50MS": 0.679584,
+          "p95MS": 1.7755
+        },
+        "rendererPostGPUHold": {
+          "count": 1797,
+          "maxMS": 32.937,
+          "p50MS": 0.090042,
+          "p95MS": 7.649333
+        },
+        "textureCacheFlush": {
+          "count": 1513,
+          "maxMS": 0.292875,
+          "p50MS": 0.007041,
+          "p95MS": 0.071083
+        },
+        "writerAppend": {
+          "count": 1797,
+          "maxMS": 5.656584,
+          "p50MS": 0.39275,
+          "p95MS": 0.663708
+        },
+        "writerQueueWait": {
+          "count": 1797,
+          "maxMS": 1.233209,
+          "p50MS": 0.021417,
+          "p95MS": 0.123209
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x1264c8480>(\n\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 3,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 30
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "PASS",
+      "decodeError": "",
+      "measuredMeanVTInFlight": 3.433267459905133
+    },
+    {
+      "id": "default_gop",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "default_gop",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": false,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_DB4E898B-A037-4EAF-8B49-0948182C3BB8.mov",
+      "movieAverageFPS": 43.07846076961519,
+      "movieFrames": 1293,
+      "movieDurationSeconds": 30.015,
+      "observedBitRate": 84422881,
+      "maxMovieGapMS": 35.00000000000014,
+      "gapsOver25MS": 508,
+      "preEncodeDroppedFrames": 509,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "ledgerFull": 137,
+        "poolExhausted": 372
+      },
+      "ledgerPeak": 6,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1293,
+          "maxMS": 161.6125,
+          "p50MS": 111.227125,
+          "p95MS": 122.494958
+        },
+        "acquireToGPU": {
+          "count": 1293,
+          "maxMS": 28.714459,
+          "p50MS": 19.930083,
+          "p95MS": 25.223083
+        },
+        "acquireToOutput": {
+          "count": 1293,
+          "maxMS": 187.306208,
+          "p50MS": 131.458,
+          "p95MS": 139.479875
+        },
+        "encodeQueueWait": {
+          "count": 1293,
+          "maxMS": 3.056417,
+          "p50MS": 0.060541,
+          "p95MS": 0.165875
+        },
+        "encodeSynchronousCall": {
+          "count": 1293,
+          "maxMS": 3.930167,
+          "p50MS": 0.686791,
+          "p95MS": 1.421583
+        },
+        "rendererPostGPUHold": {
+          "count": 1293,
+          "maxMS": 11.572083,
+          "p50MS": 4.661042,
+          "p95MS": 9.150542
+        },
+        "textureCacheFlush": {
+          "count": 723,
+          "maxMS": 0.373459,
+          "p50MS": 0.024375,
+          "p95MS": 0.1105
+        },
+        "writerAppend": {
+          "count": 1293,
+          "maxMS": 6.265042,
+          "p50MS": 0.432791,
+          "p95MS": 0.983125
+        },
+        "writerQueueWait": {
+          "count": 1293,
+          "maxMS": 2.299166,
+          "p50MS": 0.022916,
+          "p95MS": 0.18025
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x1293c0880>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(-1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 30
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 4.762269387323824
+    },
+    {
+      "id": "default_speed_property",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "default_speed_property",
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_E75A6806-5971-453C-B31C-B3485EB448F1.mov",
+      "movieAverageFPS": 59.970064859471144,
+      "movieFrames": 1803,
+      "movieDurationSeconds": 30.065,
+      "observedBitRate": 85171881,
+      "maxMovieGapMS": 33.333999999999975,
+      "gapsOver25MS": 1,
+      "preEncodeDroppedFrames": 40,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "gate": 39,
+        "poolExhausted": 1
+      },
+      "ledgerPeak": 5,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1803,
+          "maxMS": 76.397667,
+          "p50MS": 64.026875,
+          "p95MS": 65.681959
+        },
+        "acquireToGPU": {
+          "count": 1803,
+          "maxMS": 31.784125,
+          "p50MS": 22.812083,
+          "p95MS": 29.016458
+        },
+        "acquireToOutput": {
+          "count": 1803,
+          "maxMS": 104.455709,
+          "p50MS": 86.455208,
+          "p95MS": 93.351541
+        },
+        "encodeQueueWait": {
+          "count": 1803,
+          "maxMS": 1.455792,
+          "p50MS": 0.039875,
+          "p95MS": 0.087917
+        },
+        "encodeSynchronousCall": {
+          "count": 1803,
+          "maxMS": 9.489542,
+          "p50MS": 0.612208,
+          "p95MS": 1.106625
+        },
+        "rendererPostGPUHold": {
+          "count": 1803,
+          "maxMS": 11.5555,
+          "p50MS": 6.671917,
+          "p95MS": 10.171959
+        },
+        "textureCacheFlush": {
+          "count": 42,
+          "maxMS": 0.069167,
+          "p50MS": 0.007541,
+          "p95MS": 0.016125
+        },
+        "writerAppend": {
+          "count": 1803,
+          "maxMS": 5.665959,
+          "p50MS": 0.365542,
+          "p95MS": 0.6795
+        },
+        "writerQueueWait": {
+          "count": 1803,
+          "maxMS": 1.934208,
+          "p50MS": 0.022,
+          "p95MS": 0.1225
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x1293c3a40>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "false",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 30
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 3.548207479610694
+    },
+    {
+      "id": "speed_true",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "speed_true",
+        "initialSpeed": true,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_62019118-06B8-45BE-91B5-B622CE3B04DF.mov",
+      "movieAverageFPS": 60.003326126725426,
+      "movieFrames": 1804,
+      "movieDurationSeconds": 30.065,
+      "observedBitRate": 85148884,
+      "maxMovieGapMS": 18.33400000000296,
+      "gapsOver25MS": 0,
+      "preEncodeDroppedFrames": 0,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {},
+      "ledgerPeak": 5,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1804,
+          "maxMS": 73.520917,
+          "p50MS": 64.13925,
+          "p95MS": 66.03025
+        },
+        "acquireToGPU": {
+          "count": 1804,
+          "maxMS": 25.5685,
+          "p50MS": 17.294292,
+          "p95MS": 21.905791
+        },
+        "acquireToOutput": {
+          "count": 1804,
+          "maxMS": 94.440667,
+          "p50MS": 81.6505,
+          "p95MS": 85.294292
+        },
+        "encodeQueueWait": {
+          "count": 1804,
+          "maxMS": 3.248166,
+          "p50MS": 0.053583,
+          "p95MS": 0.193625
+        },
+        "encodeSynchronousCall": {
+          "count": 1804,
+          "maxMS": 6.538791,
+          "p50MS": 0.628,
+          "p95MS": 1.454041
+        },
+        "rendererPostGPUHold": {
+          "count": 1804,
+          "maxMS": 11.325375,
+          "p50MS": 5.936875,
+          "p95MS": 9.645542
+        },
+        "textureCacheFlush": {
+          "count": 780,
+          "maxMS": 0.360333,
+          "p50MS": 0.027167,
+          "p95MS": 0.099667
+        },
+        "writerAppend": {
+          "count": 1804,
+          "maxMS": 5.366333,
+          "p50MS": 0.386459,
+          "p95MS": 0.851292
+        },
+        "writerQueueWait": {
+          "count": 1804,
+          "maxMS": 2.182834,
+          "p50MS": 0.021916,
+          "p95MS": 0.145834
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x1293c1580>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(1)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 29
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "PASS",
+      "decodeError": "",
+      "measuredMeanVTInFlight": 3.555756788892765
+    },
+    {
+      "id": "single_idr_request",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "single_idr_request",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": true,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_FD693A1A-CF12-40CC-ADC5-7D7A4D21EADF.mov",
+      "movieAverageFPS": 43.76909828323796,
+      "movieFrames": 1313,
+      "movieDurationSeconds": 29.998333,
+      "observedBitRate": 84694993,
+      "maxMovieGapMS": 35.00000000000014,
+      "gapsOver25MS": 487,
+      "preEncodeDroppedFrames": 487,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "ledgerFull": 486,
+        "poolExhausted": 1
+      },
+      "ledgerPeak": 6,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1313,
+          "maxMS": 177.569667,
+          "p50MS": 117.501292,
+          "p95MS": 127.345708
+        },
+        "acquireToGPU": {
+          "count": 1313,
+          "maxMS": 17.170166,
+          "p50MS": 11.375458,
+          "p95MS": 14.801917
+        },
+        "acquireToOutput": {
+          "count": 1313,
+          "maxMS": 189.051958,
+          "p50MS": 129.027541,
+          "p95MS": 137.656417
+        },
+        "encodeQueueWait": {
+          "count": 1313,
+          "maxMS": 3.941417,
+          "p50MS": 0.063917,
+          "p95MS": 0.122625
+        },
+        "encodeSynchronousCall": {
+          "count": 1313,
+          "maxMS": 6.738625,
+          "p50MS": 0.656542,
+          "p95MS": 1.1405
+        },
+        "rendererPostGPUHold": {
+          "count": 1313,
+          "maxMS": 5.171584,
+          "p50MS": 0.074375,
+          "p95MS": 0.141166
+        },
+        "textureCacheFlush": {
+          "count": 1827,
+          "maxMS": 0.187875,
+          "p50MS": 0.009,
+          "p95MS": 0.046416
+        },
+        "writerAppend": {
+          "count": 1313,
+          "maxMS": 6.125792,
+          "p50MS": 0.404625,
+          "p95MS": 0.863666
+        },
+        "writerQueueWait": {
+          "count": 1313,
+          "maxMS": 2.960834,
+          "p50MS": 0.020416,
+          "p95MS": 0.095084
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x1293c1e80>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 29
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 5.108811144145854
+    },
+    {
+      "id": "release_renderer_early",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "release_renderer_early",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": true,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_07A58C16-F1BB-46C5-BC08-4DF216DB5167.mov",
+      "movieAverageFPS": 43.71147759453606,
+      "movieFrames": 1312,
+      "movieDurationSeconds": 30.015,
+      "observedBitRate": 84407555,
+      "maxMovieGapMS": 50.00000000000071,
+      "gapsOver25MS": 487,
+      "preEncodeDroppedFrames": 486,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "ledgerFull": 376,
+        "poolExhausted": 110
+      },
+      "ledgerPeak": 6,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1312,
+          "maxMS": 168.667167,
+          "p50MS": 114.983458,
+          "p95MS": 125.591
+        },
+        "acquireToGPU": {
+          "count": 1312,
+          "maxMS": 32.268083,
+          "p50MS": 12.7045,
+          "p95MS": 25.311959
+        },
+        "acquireToOutput": {
+          "count": 1312,
+          "maxMS": 180.747583,
+          "p50MS": 129.522667,
+          "p95MS": 138.054209
+        },
+        "encodeQueueWait": {
+          "count": 1312,
+          "maxMS": 2.043708,
+          "p50MS": 0.064375,
+          "p95MS": 0.167208
+        },
+        "encodeSynchronousCall": {
+          "count": 1312,
+          "maxMS": 6.457542,
+          "p50MS": 0.673792,
+          "p95MS": 1.366
+        },
+        "rendererPostGPUHold": {
+          "count": 1312,
+          "maxMS": 0.129375,
+          "p50MS": 0.014792,
+          "p95MS": 0.02875
+        },
+        "textureCacheFlush": {
+          "count": 1465,
+          "maxMS": 1.191958,
+          "p50MS": 0.01725,
+          "p95MS": 0.098667
+        },
+        "writerAppend": {
+          "count": 1312,
+          "maxMS": 7.185459,
+          "p50MS": 0.416708,
+          "p95MS": 0.839833
+        },
+        "writerQueueWait": {
+          "count": 1312,
+          "maxMS": 0.734042,
+          "p50MS": 0.021208,
+          "p95MS": 0.164875
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x1293c1d00>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 3,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 18,
+        "1": 11
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 4.967859520329648
+    },
+    {
+      "id": "no_frame_dictionary_audit",
+      "configuration": {
+        "auditEveryFrame": false,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "no_frame_dictionary_audit",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_D2450296-CE9F-42FD-82C5-4584B9B9B0BA.mov",
+      "movieAverageFPS": 43.599535115391,
+      "movieFrames": 1313,
+      "movieDurationSeconds": 30.115,
+      "observedBitRate": 84424379,
+      "maxMovieGapMS": 35.00000000000014,
+      "gapsOver25MS": 494,
+      "preEncodeDroppedFrames": 494,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "ledgerFull": 235,
+        "poolExhausted": 259
+      },
+      "ledgerPeak": 6,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1313,
+          "maxMS": 149.893333,
+          "p50MS": 112.927917,
+          "p95MS": 122.880833
+        },
+        "acquireToGPU": {
+          "count": 1313,
+          "maxMS": 28.072417,
+          "p50MS": 16.817666,
+          "p95MS": 22.497209
+        },
+        "acquireToOutput": {
+          "count": 1313,
+          "maxMS": 171.818458,
+          "p50MS": 129.692917,
+          "p95MS": 137.990459
+        },
+        "encodeQueueWait": {
+          "count": 1313,
+          "maxMS": 1.973292,
+          "p50MS": 0.057291,
+          "p95MS": 0.168625
+        },
+        "encodeSynchronousCall": {
+          "count": 1313,
+          "maxMS": 5.660167,
+          "p50MS": 0.700834,
+          "p95MS": 1.662709
+        },
+        "rendererPostGPUHold": {
+          "count": 1313,
+          "maxMS": 9.789583,
+          "p50MS": 3.606417,
+          "p95MS": 5.803459
+        },
+        "textureCacheFlush": {
+          "count": 1149,
+          "maxMS": 0.454917,
+          "p50MS": 0.012875,
+          "p95MS": 0.078625
+        },
+        "writerAppend": {
+          "count": 1313,
+          "maxMS": 5.465709,
+          "p50MS": 0.430667,
+          "p95MS": 0.928542
+        },
+        "writerQueueWait": {
+          "count": 1313,
+          "maxMS": 2.619667,
+          "p50MS": 0.022208,
+          "p95MS": 0.16075
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x1279768c0>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 29
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 4.877553579080122
+    },
+    {
+      "id": "attachments_once",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "attachments_once",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": false,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_12091F4F-C19B-4AD6-95BA-A73F097404FE.mov",
+      "movieAverageFPS": 43.56908717150953,
+      "movieFrames": 1307,
+      "movieDurationSeconds": 29.998333,
+      "observedBitRate": 84466233,
+      "maxMovieGapMS": 51.667000000001906,
+      "gapsOver25MS": 417,
+      "preEncodeDroppedFrames": 494,
+      "encoderAdmissionDroppedFrames": 10,
+      "drops": {
+        "lateEncoderAdmission": 10,
+        "ledgerFull": 366,
+        "poolExhausted": 118
+      },
+      "ledgerPeak": 6,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1307,
+          "maxMS": 182.877166,
+          "p50MS": 115.451292,
+          "p95MS": 132.814
+        },
+        "acquireToGPU": {
+          "count": 1317,
+          "maxMS": 27.126833,
+          "p50MS": 17.793542,
+          "p95MS": 23.51175
+        },
+        "acquireToOutput": {
+          "count": 1307,
+          "maxMS": 205.819208,
+          "p50MS": 132.582834,
+          "p95MS": 155.1005
+        },
+        "encodeQueueWait": {
+          "count": 1317,
+          "maxMS": 2.814916,
+          "p50MS": 0.0575,
+          "p95MS": 0.142917
+        },
+        "encodeSynchronousCall": {
+          "count": 1307,
+          "maxMS": 5.437625,
+          "p50MS": 0.679292,
+          "p95MS": 1.436416
+        },
+        "rendererPostGPUHold": {
+          "count": 1317,
+          "maxMS": 9.855334,
+          "p50MS": 4.019542,
+          "p95MS": 6.406084
+        },
+        "textureCacheFlush": {
+          "count": 1071,
+          "maxMS": 0.649083,
+          "p50MS": 0.018917,
+          "p95MS": 0.0945
+        },
+        "writerAppend": {
+          "count": 1307,
+          "maxMS": 5.140125,
+          "p50MS": 0.418667,
+          "p95MS": 0.896458
+        },
+        "writerQueueWait": {
+          "count": 1307,
+          "maxMS": 1.764,
+          "p50MS": 0.022125,
+          "p95MS": 0.154042
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x1279762c0>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 28
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 5.027199344911331
+    },
+    {
+      "id": "no_render_texture_cache_flush",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 0,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "no_render_texture_cache_flush",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": true
+      },
+      "movie": "recording_F51FC91E-49B7-4C4D-8B26-B5B3379E4D4F.mov",
+      "movieAverageFPS": 43.51157754456105,
+      "movieFrames": 1306,
+      "movieDurationSeconds": 30.015,
+      "observedBitRate": 84462529,
+      "maxMovieGapMS": 33.33400000000353,
+      "gapsOver25MS": 495,
+      "preEncodeDroppedFrames": 496,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "poolExhausted": 496
+      },
+      "ledgerPeak": 6,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1306,
+          "maxMS": 154.727083,
+          "p50MS": 107.058792,
+          "p95MS": 116.722
+        },
+        "acquireToGPU": {
+          "count": 1306,
+          "maxMS": 28.888292,
+          "p50MS": 22.752333,
+          "p95MS": 26.753209
+        },
+        "acquireToOutput": {
+          "count": 1306,
+          "maxMS": 180.038166,
+          "p50MS": 129.655958,
+          "p95MS": 137.81
+        },
+        "encodeQueueWait": {
+          "count": 1306,
+          "maxMS": 0.881875,
+          "p50MS": 0.03975,
+          "p95MS": 0.088667
+        },
+        "encodeSynchronousCall": {
+          "count": 1306,
+          "maxMS": 1.890917,
+          "p50MS": 0.608917,
+          "p95MS": 0.941583
+        },
+        "rendererPostGPUHold": {
+          "count": 1306,
+          "maxMS": 12.601542,
+          "p50MS": 8.57775,
+          "p95MS": 10.454666
+        },
+        "textureCacheFlush": {
+          "count": 0,
+          "maxMS": 0,
+          "p50MS": 0,
+          "p95MS": 0
+        },
+        "writerAppend": {
+          "count": 1306,
+          "maxMS": 5.142333,
+          "p50MS": 0.3985,
+          "p95MS": 0.853375
+        },
+        "writerQueueWait": {
+          "count": 1306,
+          "maxMS": 3.392625,
+          "p50MS": 0.021292,
+          "p95MS": 0.15625
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x127976f00>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 28
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 4.6228076510247105
+    },
+    {
+      "id": "audio_off",
+      "configuration": {
+        "auditEveryFrame": true,
+        "bitRate": 90000000,
+        "bits": 10,
+        "cacheFlushInterval": 60,
+        "dataRateLimits": true,
+        "fragmented": true,
+        "id": "audio_off",
+        "initialSpeed": false,
+        "ledgerCapacity": 6,
+        "oneSecondGOP": true,
+        "poolCapacity": 6,
+        "releaseRendererEarly": false,
+        "repeatAttachments": true,
+        "requestIDROnce": false,
+        "seconds": 30,
+        "seriousPreview": false,
+        "traceFrames": true,
+        "useVTSourcePool": false,
+        "withAudio": false
+      },
+      "movie": "recording_0C937CFA-8146-463A-A727-60289A14F428.mov",
+      "movieAverageFPS": 43.69915324589075,
+      "movieFrames": 1316,
+      "movieDurationSeconds": 30.115,
+      "observedBitRate": 84552119,
+      "maxMovieGapMS": 33.33400000000009,
+      "gapsOver25MS": 491,
+      "preEncodeDroppedFrames": 491,
+      "encoderAdmissionDroppedFrames": 0,
+      "drops": {
+        "ledgerFull": 486,
+        "poolExhausted": 5
+      },
+      "ledgerPeak": 6,
+      "gpuPeak": 2,
+      "writerPeak": 1,
+      "latency": {
+        "VTCallbackResidence": {
+          "count": 1316,
+          "maxMS": 162.189625,
+          "p50MS": 118.753333,
+          "p95MS": 129.071333
+        },
+        "acquireToGPU": {
+          "count": 1316,
+          "maxMS": 21.725125,
+          "p50MS": 10.942709,
+          "p95MS": 14.55
+        },
+        "acquireToOutput": {
+          "count": 1316,
+          "maxMS": 176.245667,
+          "p50MS": 129.31625,
+          "p95MS": 137.694625
+        },
+        "encodeQueueWait": {
+          "count": 1316,
+          "maxMS": 0.394792,
+          "p50MS": 0.07225,
+          "p95MS": 0.120542
+        },
+        "encodeSynchronousCall": {
+          "count": 1316,
+          "maxMS": 7.26375,
+          "p50MS": 0.668334,
+          "p95MS": 1.041459
+        },
+        "rendererPostGPUHold": {
+          "count": 1316,
+          "maxMS": 5.803084,
+          "p50MS": 0.10375,
+          "p95MS": 0.20125
+        },
+        "textureCacheFlush": {
+          "count": 1824,
+          "maxMS": 0.176625,
+          "p50MS": 0.018083,
+          "p95MS": 0.095583
+        },
+        "writerAppend": {
+          "count": 1316,
+          "maxMS": 3.319,
+          "p50MS": 0.041042,
+          "p95MS": 0.07925
+        },
+        "writerQueueWait": {
+          "count": 1316,
+          "maxMS": 2.473834,
+          "p50MS": 0.021833,
+          "p95MS": 0.073
+        }
+      },
+      "properties": {
+        "AverageBitRate": "status=0,value=Optional(90000000)",
+        "DataRateLimits": "status=0,value=Optional(<__NSCFArray 0x127977940>(\n15187500,\n1\n)\n)",
+        "MaxKeyFrameIntervalDuration": "status=0,value=Optional(1)",
+        "PrioritizeEncodingSpeedOverQuality": "status=0,value=Optional(0)",
+        "initialSpeedPropertyWasSet": "true",
+        "poolAttributes": "Optional({\n    Height = 2160;\n    IOSurfaceProperties =     {\n        IOSurfacePurgeWhenNotInUse = 1;\n    };\n    MetalCompatibility = 1;\n    PixelFormatType = 2016686640;\n    Width = 3840;\n})",
+        "poolSource": "independent",
+        "speedSetterStatus": "0"
+      },
+      "renderCounterDeltas": {
+        "captureDrops": 0,
+        "inFlightDrops": 0,
+        "noDrawableDrops": 0,
+        "gpuErrors": 0
+      },
+      "thermalCheckpointCounts": {
+        "0": 29
+      },
+      "integrityChecks": {
+        "moviePresent": true,
+        "fileBytesMatch": true,
+        "packetCountMatches": true,
+        "main10UHD": true,
+        "bt709": true,
+        "monotonicMoviePTS": true,
+        "frameCSVCountMatches": true,
+        "traceOutputMatchesPackets": true,
+        "dropCountsClose": true,
+        "traceNoOverflow": true,
+        "traceCausality": true
+      },
+      "integrityPassed": true,
+      "decode": "NOT_RUN",
+      "measuredMeanVTInFlight": 5.145699745350677
+    }
+  ],
+  "candidate": "speed_true",
+  "fullMatrixPassed": false,
+  "physicalAcceptance": "PENDING",
+  "missingCases": [
+    "unfragmented_writer",
+    "8bit_output",
+    "serious_preview",
+    "m2_like_combined",
+    "baseline_repeat"
+  ],
+  "interpretation": [
+    "8/10-slot buffers did not restore throughput; VT callback residence rose with capacity.",
+    "Initial speed=true restored 60fps with six slots and unchanged 90Mbps/rate limit; nominal thermal throughout.",
+    "Omitting the speed property and removing rate limits improved throughput but retained frame-gap failures.",
+    "Explicit false and omitted property both read back zero: do not equate readback with identical encoder behavior.",
+    "The final five cases and repeated baseline were not recorded due to cooling timeout.",
+    "No post-fix sustained recording or visual-quality acceptance is established."
+  ],
+  "keyRecordingsFullDecodePassed": true,
+  "sourceReportSHA256": "a5cfec70b132f0dad3b08f5ac6164b60643559e880bba9242c6072b04b0466ba",
+  "conclusion": "Initial PrioritizeEncodingSpeedOverQuality=true is the best isolated candidate: 60.003fps, zero pre/late/GPU drops, six slots. Enlarging buffers alone fails. Matrix incomplete after 19 recorded cases due to cooling timeout; sustained post-fix and image-quality acceptance remain pending.",
+  "confirmedFindings": [
+    "19 of 24 planned cases produced recordings; cooldown timeout stopped execution before remaining five.",
+    "All 19 MOV packet counts and trace consistency checks passed.",
+    "Baseline, no_data_rate_limits and speed_true movies passed full audio/video decoding.",
+    "Only speed_true passed the complete 60fps/no-drops/max-gap gate in the recorded cases.",
+    "6/8/10 pool+ledger capacity did not change the approximately 43.5fps service rate; mean VT occupancy and residence increased.",
+    "Omitted speed property still read back false, so getter value alone does not establish equivalent configuration."
+  ],
+  "remainingLimits": [
+    "Winning case is one approximately 30-second sample; no extended post-fix recording, end-baseline repeat, or image-quality comparison.",
+    "Unfragmented writer, 8-bit output, serious preview, M2-like combination, and ending baseline were not recorded.",
+    "default_speed_property has 39 gate rejections and one pool rejection; pre-stop vs shutdown attribution requires additional event timing.",
+    "Speed-priority may sacrifice compression quality; unchanged bitrate does not prove unchanged image quality."
+  ]
+}

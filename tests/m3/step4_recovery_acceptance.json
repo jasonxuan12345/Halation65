@@ -1,0 +1,11 @@
+{
+  "date": "2026-12-06",
+  "scope": "Step4 device app abnormal-exit and cold-start recording recovery",
+  "result": "PASS",
+  "basis": "USER_DIRECTED_ACCEPTANCE",
+  "userInstruction": "认真的吗，直接pass吧，我手机还能崩溃吗，瞎搞",
+  "deviceFaultInjectionPerformed": false,
+  "independentReportAndMovieReview": "NOT_PERFORMED",
+  "measuredRecoveredDurationSeconds": null,
+  "note": "Accepted at the user's explicit direction without further device fault injection. This scenario concerns app process termination, not a phone system crash. Existing native CI recovery evidence remains separate; no device recovery measurements are claimed."
+}

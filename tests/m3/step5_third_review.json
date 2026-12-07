@@ -1,0 +1,141 @@
+{
+  "date": "2026-12-06",
+  "testedCommit": "d6e39d8765bde545fb5975c7a1675d48949884e9",
+  "originalReport": "tests/m3/step5/3/m3_step5_orientation_8E254500-FB0C-4CF0-A0C1-AC40346C815E_report.json",
+  "originalReportSHA256": "9357bdcd2f228bb885c0c9a89afc0a45c9d1f194876dec647d5a435860a03f69",
+  "state": "COMPLETED",
+  "portraitDualDepthMetadataAndDecodePassed": true,
+  "totalDecodedFrames": 549,
+  "crossDepthGPU": {
+    "cases": 4,
+    "componentChecks": 49766400,
+    "lumaMismatches": 0,
+    "chromaMismatches": 0,
+    "writeCountViolations": 0
+  },
+  "userFeedback": "首帧正常",
+  "previewReadinessFixDevicePassed": true,
+  "acceptanceScope": "This portrait10/8-bit trial: user confirms first frame normal; directly decoded leading luminance stable; no universal scene/route claim",
+  "clips": [
+    {
+      "movie": "recording_4B08628A-9D8A-4CAE-8348-B0C3E3E1FB8F.mov",
+      "sha256": "d62c6bf401f5a4896ecfd5248a8b050bbd23bd762fd5e9e19fb803f163bc4697",
+      "bytes": 62195474,
+      "bitDepth": 10,
+      "orientation": "portrait",
+      "mediaSeconds": 6.016456550671137,
+      "frames": 271,
+      "encoded": 271,
+      "submitted": 271,
+      "stopToIdleMS": 197.949334,
+      "gpuDrainedWithin100MS": true,
+      "gopDiscarded": 0,
+      "errors": [],
+      "metadata": "Native UHD Main10/Main, nominal60, NCLC1-1-1/Center, locked portrait tkhd; mono48kHz AAC-LC explicit MIME",
+      "fullDecode": "PASS",
+      "preEncodeDroppedFrames": 90,
+      "encoderAdmissionDroppedFrames": 0,
+      "firstAudioOffsetSeconds": 0.03085633,
+      "trimmedPackets": 0,
+      "previewPreparation": {
+        "ready": true,
+        "seconds": 0.5238236666627927,
+        "newCaptureFrames": 24,
+        "newPreviewFrames": 23,
+        "initiallyAdjustingExposure": true,
+        "initiallyAdjustingWB": true,
+        "finalAdjustingExposure": false,
+        "finalAdjustingWB": false,
+        "iso": 69.78461456298828,
+        "exposureSeconds": 0.004607
+      },
+      "firstFrameYAVG": 402.733,
+      "leadingFrameYAVG": [
+        402.733,
+        402.697,
+        402.63,
+        402.603,
+        402.631,
+        402.618,
+        402.626,
+        402.572,
+        402.568,
+        402.53,
+        402.501
+      ],
+      "photoEvents": [
+        {
+          "elapsedMS": 561.078292,
+          "file": "recording_4B08628A-9D8A-4CAE-8348-B0C3E3E1FB8F.mov",
+          "result": "imported"
+        }
+      ]
+    },
+    {
+      "movie": "recording_C8B9EFF2-5023-47CE-AF2B-2AA222AAAF86.mov",
+      "sha256": "1749d1edca1bb8627f5d65e63ff6d8c9b5be5835c6f440ddc83c1cd149ce5d72",
+      "bytes": 63277770,
+      "bitDepth": 8,
+      "orientation": "portrait",
+      "mediaSeconds": 6.083120912662707,
+      "frames": 278,
+      "encoded": 278,
+      "submitted": 278,
+      "stopToIdleMS": 195.586875,
+      "gpuDrainedWithin100MS": true,
+      "gopDiscarded": 0,
+      "errors": [],
+      "metadata": "Native UHD Main10/Main, nominal60, NCLC1-1-1/Center, locked portrait tkhd; mono48kHz AAC-LC explicit MIME",
+      "fullDecode": "PASS",
+      "preEncodeDroppedFrames": 87,
+      "encoderAdmissionDroppedFrames": 0,
+      "firstAudioOffsetSeconds": 0.037756173,
+      "trimmedPackets": 0,
+      "previewPreparation": {
+        "ready": true,
+        "seconds": 0.5361340833333088,
+        "newCaptureFrames": 33,
+        "newPreviewFrames": 32,
+        "initiallyAdjustingExposure": false,
+        "initiallyAdjustingWB": false,
+        "finalAdjustingExposure": false,
+        "finalAdjustingWB": false,
+        "iso": 69.78461456298828,
+        "exposureSeconds": 0.004607
+      },
+      "firstFrameYAVG": 100.095,
+      "leadingFrameYAVG": [
+        100.095,
+        100.097,
+        100.098,
+        100.102,
+        100.105,
+        100.09,
+        100.105,
+        100.112,
+        100.117,
+        100.135,
+        100.141
+      ],
+      "photoEvents": []
+    }
+  ],
+  "orientationCoverage": {
+    "completed": [
+      "portrait"
+    ],
+    "remaining": [
+      "portraitUpsideDown",
+      "landscapeLeft",
+      "landscapeRight"
+    ]
+  },
+  "caveats": [
+    "90/87 raw pre-encode drops retained; no zero-drop claim",
+    "No crossing trim observed; first audio offsets30.85633/37.756173ms are not <1ms long-run sync acceptance",
+    "Cross-player gamma/appearance requires separate feedback; first-frame confirmation alone is not that gate",
+    "Only first clip Photos imported callback561.078292ms is in snapshot; second clip callback not observed in JSON"
+  ],
+  "m3ExitGatesPassed": false,
+  "nextTrial": "portraitUpsideDown dual6s, tests/m3/step5/4"
+}

@@ -1,0 +1,112 @@
+{
+  "date": "2026-12-06",
+  "testedCommit": "50da78bb81ebebdbb95102c534eb4fbc65e86108",
+  "branch": "codex/ios-m3-step3",
+  "workflow": {
+    "number": 71,
+    "id": 47625053033,
+    "url": "https://github.com/jasonxuan12345/Halation65/actions/runs/47625053033",
+    "jobs": {
+      "nativeAudio": "success",
+      "m1m2Regression": "success",
+      "iosPackageAndDeviceXCTestCompile": "success"
+    }
+  },
+  "package": {
+    "path": ".tmp/m3-step3-delivery/Halation65M0-unsigned.ipa",
+    "bytes": 1155419,
+    "sha256": "ac03a2cf2e88e28fa93ba6cde5ff1106d0c747de203017f6d03eb42d714f46d5",
+    "gitCommit": "50da78bb81ebebdbb95102c534eb4fbc65e86108",
+    "minimumOS": "17.0",
+    "architecture": "arm64",
+    "optimization": "3",
+    "lto": "YES_THIN",
+    "unsigned": true,
+    "zipIntegrity": true
+  },
+  "nativeCoreMediaASan": {
+    "checks": 1978,
+    "cycles": 50,
+    "failures": []
+  },
+  "nativeDSP": {
+    "configurations": [
+      "Debug",
+      "Release",
+      "ASan"
+    ],
+    "checksPerRun": 2602,
+    "testsPerConfiguration": 3,
+    "hotAllocations": 0,
+    "concurrentPoolLeases": 80000
+  },
+  "realAAC": {
+    "codec": "AAC-LC",
+    "rate": 48000,
+    "channels": 1,
+    "configuredBitrate": 160000,
+    "appendedPCMFrames": 48000,
+    "writerResult": "COMPLETED",
+    "movieBytes": 2973,
+    "burstFallbackAllocations": 47,
+    "caveat": "100 packets are submitted as a fast offline burst; fallback=47 is preserved and is NOT a real-time zero-fallback claim."
+  },
+  "windows": {
+    "debug": "3/3",
+    "release": "3/3",
+    "asan": "3/3",
+    "movieVerifierUnitTests": 4
+  },
+  "buildLogs": [
+    {
+      "name": "ios-m0-build.log",
+      "sha256": "474b80a9f67a6ab013e6ee47a9f3b90d22a645e77f0fc0742056a568de19cdb3",
+      "warnings": 0
+    },
+    {
+      "name": "ios-m2-test-build.log",
+      "sha256": "d7d569a02151bb069eaf6d56699b820242e19ec66b3fbdc1a19a1fdb5f1a064b",
+      "warnings": 0
+    }
+  ],
+  "audioLogs": [
+    {
+      "name": "m3-audio-ASan.log",
+      "sha256": "c66a4538232f45a647a8dae5fa12131bd2a92f0d06a640cb9eb30bed2b726d57"
+    },
+    {
+      "name": "m3-audio-Debug.log",
+      "sha256": "cd03ad669a751993d4b262a440855fe7c52965e09608ec5171e2aa2ab78254a8"
+    },
+    {
+      "name": "m3-audio-recovery.log",
+      "sha256": "b06dca351faab68b6b921c6ca18d2e20c218f9d13054bb13e30baffeef715e83"
+    },
+    {
+      "name": "m3-audio-Release.log",
+      "sha256": "c2342dc6864149cfdc573712709a592e6113b6cd00dde93e3c3b93c26951bb92"
+    },
+    {
+      "name": "m3-audio-step2-gate.log",
+      "sha256": "7527dfc76dc3f37eb6cc8761b204767ee7c0713c3e97988b373f339fe297195b"
+    },
+    {
+      "name": "m3-audio-step2-policy.log",
+      "sha256": "4b270e1c3bba4365a1c6a50247f0e4f9221c51d808e3c63f4e1e5c3a243f84e5"
+    },
+    {
+      "name": "m3-audio-step3.log",
+      "sha256": "7add1a0e0afe29afad97feee913cb973851a7d540ff5624fc855598a580a22f9"
+    }
+  ],
+  "acceptance": "DEVELOPMENT_AND_CI_COMPLETE_DEVICE_ACCEPTANCE_PENDING",
+  "pending": [
+    "physical quiet/loud fixed gain/PAD listening",
+    "AirPods actual built-in input/continuous audio",
+    "real microphone denial after cold launch",
+    "physical trim telemetry and A/V full decode",
+    "Instruments Leaks/UAF 50 cycles",
+    "Step2 zero VTPixelTransferSession Instruments gate",
+    "Step4 production fragmented writer/background/crash recovery"
+  ]
+}

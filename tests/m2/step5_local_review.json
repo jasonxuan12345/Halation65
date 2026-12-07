@@ -1,0 +1,128 @@
+{
+  "date": "2026-12-05",
+  "baselineCommit": "eb29f4727eee3fefbc82d64325d03072209dc7d3",
+  "status": "CI_PASS_DEVICE_ACCEPTANCE_PENDING",
+  "localChecks": {
+    "productionSourceInvariants": "PASS",
+    "delimiterSanity6Files": "PASS_NOT_A_COMPILER",
+    "yaml": "PASS",
+    "pass0SourceAnchors": 6,
+    "historicalEvidence": "PASS_NOT_REEXECUTED",
+    "cpuScalarStudySamples": 16843009,
+    "cpuApproximateHalfMaxError": 0.0016977467265102408,
+    "ditherPairRangeSamples": 1048576
+  },
+  "notRun": [
+    "432 GPU cases and flat-field dither audit",
+    "isolated Pass2 GPU benchmarks",
+    "600s actual HEVC/presentation test",
+    "System Trace/OLED power"
+  ],
+  "remoteWriteStatus": "USER_AUTHORIZED_AND_PUBLISHED",
+  "remoteRepository": "jasonxuan12345/Halation65",
+  "plannedBranch": "codex/ios-m2-step5",
+  "sourceManifest": [
+    {
+      "file": "ios/Renderer/DisplayPipeline.swift",
+      "sha256": "2bfd0a8ed8f11a7867b6d9605d1084f6bb68c5bbd0cc76a49a7bd3efe3e16f9a"
+    },
+    {
+      "file": "ios/Renderer/DisplayRefreshController.swift",
+      "sha256": "4c367a6791eb755d55bea452f0e8c0588d716e8cd6f248b46a7c4cb1863e079e"
+    },
+    {
+      "file": "ios/Renderer/MetalRenderer.swift",
+      "sha256": "ca4b70a48f83c949aa94f7a50600605ac4028c9763ca77d21bd1bcda92e83794"
+    },
+    {
+      "file": "ios/App/M0Harness/M2Step5Validation.swift",
+      "sha256": "7f16d5b666ede7d00c51089220c08ccfbf27a5028338bbf32dd068bcd6a24b11"
+    },
+    {
+      "file": "ios/App/M0Harness/M0ProbeRenderer.swift",
+      "sha256": "affd22e94e30a78dbdf3f1f7d984c5323fab1785c4ee2da0cdf07622ed4c1731"
+    },
+    {
+      "file": "ios/Renderer/Shaders/Pass2Display1Tap.metal",
+      "sha256": "ddf55ec0e7200f222389a78488cd0eaf96baff42463d07b08e056296c6de1f65"
+    },
+    {
+      "file": "ios/Renderer/Shaders/CommonUniforms.h",
+      "sha256": "d712faa238f904ed6ecb894e998b6c425d609dda7d6ce8f3460b46d924ac302d"
+    },
+    {
+      "file": "ios/App/M0Harness/M0Batch1Model.swift",
+      "sha256": "410684c5463d7cf9dd7cb7937ca08a0646db7094a7b397d95fa104ba76db5a50"
+    },
+    {
+      "file": "ios/App/M0Harness/M0Batch3.swift",
+      "sha256": "51383ce4d834d9223a7fdc7bbfb9cb353f67279ad9901de43e7bef8a108a3740"
+    },
+    {
+      "file": "ios/App/M0Harness/M0Batch3View.swift",
+      "sha256": "9cb36af176a499c2bf6279d83a0013f25c43d771f7a732730f1566b807867404"
+    },
+    {
+      "file": "ios/App/M0Harness/Halation65M0App.swift",
+      "sha256": "5c5ab32b584db23d460cbfb9d08db03a51ab2e427ef15e5dfff39d89af1b5fb3"
+    },
+    {
+      "file": "ios/project.yml",
+      "sha256": "a244157ea2d39e195f27bea56a67b026c04f1af480927b7fcd5d817d52e2533a"
+    },
+    {
+      "file": ".github/workflows/ios-m0-build.yml",
+      "sha256": "18a18b398f07d6f3c0154513febd83ce5807ba6ad98eb68fd1a653a824ad666b"
+    },
+    {
+      "file": "tests/ios_m2_step5/main.swift",
+      "sha256": "6af7198c6749ec02c8bfdc4e37e870fd391f1aa6d7a21fbecf49fb163c1d304f"
+    }
+  ],
+  "codeCommit": "a462f675ea18a4955fe68fb4772f9bb2526c51cc",
+  "ci": {
+    "runId": 47513408584,
+    "runNumber": 43,
+    "url": "https://github.com/jasonxuan12345/Halation65/actions/runs/47513408584",
+    "iosArm64Release": "SUCCESS_ZERO_WARNINGS",
+    "arm64Regression": "SUCCESS",
+    "step5Assertions": 144013,
+    "step4Assertions": 2000028,
+    "step3Assertions": 1585,
+    "step2Assertions": 37,
+    "shaderAnchors": 6,
+    "lutRingAbiTests": 2,
+    "m1Tests": 9,
+    "movTests": 4,
+    "scope": "Host regression and compilation only; no device GPU execution"
+  },
+  "artifact": {
+    "id": 15930600536,
+    "bytes": 793044,
+    "archiveSha256": "c4aec26a662cbcda6ad1cf5e6f9ddda68315b8d21f4ef2efa231e4e558165431",
+    "url": "https://github.com/jasonxuan12345/Halation65/actions/runs/47513408584/artifacts/15930600536",
+    "downloadApiSucceeded": true,
+    "digestScope": "GitHub uploaded artifact ZIP; not inner IPA digest"
+  },
+  "buildHistory": [
+    {
+      "runNumber": 41,
+      "runId": 47512968671,
+      "hostRegression": "SUCCESS",
+      "ios": "FAILED_SENDABLE_AND_TYPE_INFERENCE"
+    },
+    {
+      "runNumber": 42,
+      "runId": 47513212030,
+      "hostRegression": "SUCCESS",
+      "ios": "FAILED_FP16_READBACK_TYPE_INFERENCE"
+    },
+    {
+      "runNumber": 43,
+      "runId": 47513408584,
+      "hostRegression": "SUCCESS",
+      "ios": "SUCCESS_ZERO_WARNINGS"
+    }
+  ],
+  "sourceManifestEncoding": "UTF-8 with normalized LF line endings"
+}
