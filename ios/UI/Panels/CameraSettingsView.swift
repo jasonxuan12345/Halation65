@@ -21,35 +21,51 @@ struct CameraSettingsView: View {
                     Picker("帧率", selection: model.preferenceBinding(\.frameRate)) {
                         ForEach(model.capabilities.frameRates, id: \.self) { Text("\($0) fps").tag($0) }
                     }
-                    Picker("视频编码", selection: model.preferenceBinding(\.codec)) {
-                        ForEach(model.capabilities.codecs) { Text($0.rawValue).tag($0) }
+                    Picker("画质模式", selection: Binding(
+                        get: { model.qualityPreset },
+                        set: { model.setQualityPreset($0) }
+                    )) {
+                        ForEach(model.availableQualityPresets) { Text($0.rawValue).tag($0) }
                     }
-                    Picker("采集色彩", selection: model.preferenceBinding(\.captureColor)) {
-                        ForEach(model.capabilities.captureColors) { Text($0.rawValue).tag($0) }
-                    }
-                } header: { Text("视频格式") } footer: {
-                    if model.isDemo { Text("当前为界面演示，视频选项不代表设备实际支持的录制能力。") }
-                }
-                Section {
                     Picker("取景画幅", selection: model.preferenceBinding(\.aspect)) {
                         ForEach(ViewfinderAspect.allCases) { Text($0.rawValue).tag($0) }
                     }
-                    Toggle("构图网格", isOn: model.preferenceBinding(\.grid))
-                    Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
-                    Toggle("斑马纹", isOn: model.preferenceBinding(\.zebra)).disabled(!model.capabilities.advancedMonitoring)
-                    Toggle("峰值对焦", isOn: model.preferenceBinding(\.focusPeaking)).disabled(!model.capabilities.advancedMonitoring)
-                } header: { Text("监看辅助") } footer: { Text("XPAN 仅改变取景遮罩，不改变成片裁切。") }
-                Section("触感与音频") {
-                    Toggle("刻度触觉反馈", isOn: model.preferenceBinding(\.haptics))
-                    Picker("麦克风输入", selection: model.preferenceBinding(\.microphone)) {
-                        ForEach(model.capabilities.microphones, id: \.self) { Text($0).tag($0) }
+                } header: { Text("视频格式") } footer: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("XPAN 仅改变取景遮罩，不改变成片裁切。")
+                        if model.isDemo { Text("当前为界面演示，视频选项不代表设备实际支持的录制能力。") }
                     }
                 }
-                Section("曝光与监看节能") {
-                    Picker("电网频率", selection: model.preferenceBinding(\.mainsFrequency)) {
-                        Text("50 Hz").tag(50); Text("60 Hz").tag(60)
+                Section("LUT 素材") {
+                    Button { model.showingLUTManager = true } label: {
+                        HStack {
+                            Text("管理 LUT")
+                            Spacer()
+                            Text("\(model.importedLUTs.count)")
+                                .foregroundStyle(CameraUITheme.muted)
+                        }
                     }
-                    Toggle("三脚架节能监看", isOn: model.preferenceBinding(\.tripodDimming))
+                }
+                Section("辅助与声音") {
+                    Toggle("构图网格", isOn: model.preferenceBinding(\.grid))
+                    Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
+                    Toggle("录制声音", isOn: Binding(
+                        get: { model.audioRecordingEnabled },
+                        set: { model.setAudioRecording($0) }
+                    ))
+                    Toggle("刻度触觉反馈", isOn: model.preferenceBinding(\.haptics))
+                    if model.capabilities.advancedMonitoring {
+                        Toggle("斑马纹", isOn: model.preferenceBinding(\.zebra))
+                        Toggle("峰值对焦", isOn: model.preferenceBinding(\.focusPeaking))
+                    }
+                }
+                Section {
+                    DisclosureGroup("高级选项") {
+                        Picker("防闪烁频率", selection: model.preferenceBinding(\.mainsFrequency)) {
+                            Text("50 Hz").tag(50); Text("60 Hz").tag(60)
+                        }
+                        Toggle("三脚架节能监看", isOn: model.preferenceBinding(\.tripodDimming))
+                    }
                 }
                 if model.isDemo {
                     Section {

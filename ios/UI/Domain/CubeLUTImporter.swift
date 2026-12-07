@@ -10,9 +10,24 @@ enum UIDataError: LocalizedError {
 enum CubeLUTImporter {
     static let maximumBytes = 32 * 1024 * 1024
 
+    static func suggestedSlot(fileName: String, title: String?) -> LUTSlot {
+        let combined = (fileName + " " + (title ?? "")).lowercased()
+        if combined.contains("709 to ") || combined.contains("709_to_") || combined.contains("709-to-") {
+            return .look
+        }
+        let baseKeywords = [
+            "applelog", "apple log", "apple_log", "apple-log",
+            "slog", "s-log", "s_log", "vlog", "v-log", "v_log",
+            "flog", "f-log", "f_log", "clog", "c-log", "c_log",
+            "nlog", "n-log", "n_log", "logc", "dlog", "d-log",
+            "cst", "conversion", "rec709", "rec.709", "rec_709", "base", "还原"
+        ]
+        return baseKeywords.contains(where: { combined.contains($0) }) ? .base : .look
+    }
+
     /// Parses the entire file before copying it. No URL or display name from a
     /// document becomes a destination path; imported files receive generated IDs.
-    static func importFile(_ url: URL, slot: LUTSlot, directory: URL) throws -> LUTEntry {
+    static func importFile(_ url: URL, slot: LUTSlot? = nil, directory: URL) throws -> LUTEntry {
         guard url.pathExtension.lowercased() == "cube" else {
             throw UIDataError.invalid("请选择 .cube 格式的 3D LUT。")
         }
@@ -36,7 +51,8 @@ enum CubeLUTImporter {
         let fileStem = url.deletingPathExtension().lastPathComponent
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let displayName = String((fileStem.isEmpty ? (parsed.title ?? "未命名 LUT") : fileStem).prefix(80))
-        return LUTEntry(id: id, name: displayName, slot: slot, fileName: fileName, cubeSize: parsed.size)
+        let resolvedSlot = slot ?? suggestedSlot(fileName: fileStem, title: parsed.title)
+        return LUTEntry(id: id, name: displayName, slot: resolvedSlot, fileName: fileName, cubeSize: parsed.size)
     }
 
     static func validate(_ text: String) throws -> (size: Int, title: String?) {

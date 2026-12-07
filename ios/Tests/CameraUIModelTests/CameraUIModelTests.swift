@@ -8,11 +8,13 @@ private final class TestCameraTransport: CameraUITransport {
     var starts = 0
     var stops = 0
     var focused = 0
+    var configures = 0
     func submit(_ command: CameraUICommand) {
         switch command {
         case .startRecording: starts += 1
         case .stopRecording: stops += 1
         case .focus: focused += 1
+        case .configure: configures += 1
         default: break
         }
     }
@@ -240,5 +242,136 @@ final class CameraUIModelTests: XCTestCase {
         model.setComparing(true)
         model.sceneActive(false)
         XCTAssertFalse(model.isComparing)
+    }
+
+    func testSuggestedSlotClassifiesLogAsBaseAndLooksAsLook() {
+        XCTAssertEqual(CubeLUTImporter.suggestedSlot(fileName: "AppleLog_to_Rec709.cube", title: nil), .base)
+        XCTAssertEqual(CubeLUTImporter.suggestedSlot(fileName: "SLog3_Base.cube", title: nil), .base)
+        XCTAssertEqual(CubeLUTImporter.suggestedSlot(fileName: "Kodak_Warm.cube", title: nil), .look)
+        XCTAssertEqual(CubeLUTImporter.suggestedSlot(fileName: "Rec709_to_Log.cube", title: nil), .look)
+    }
+
+    @MainActor func testImportLUTsClassifiesDedupesAndLeavesGradeUnchanged() async throws {
+        let storage = try directory()
+        let cube = "TITLE \"Identity\"\nLUT_3D_SIZE 17\n" + String(repeating: "0 0 0\n", count: 4913)
+        let apple = storage.appendingPathComponent("AppleLog_to_Rec709.cube")
+        let slog = storage.appendingPathComponent("SLog3_Base.cube")
+        let kodak = storage.appendingPathComponent("Kodak_Warm.cube")
+        try cube.write(to: apple, atomically: true, encoding: .utf8)
+        try cube.write(to: slog, atomically: true, encoding: .utf8)
+        try cube.write(to: kodak, atomically: true, encoding: .utf8)
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        let original = model.grade
+        let imported = await model.importLUTs([apple, slog, kodak, kodak])
+        XCTAssertEqual(imported, 4)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.notice, "已导入 4 个 LUT")
+        XCTAssertEqual(model.grade, original)
+        XCTAssertEqual(model.importedLUTs.map(\.name), ["AppleLog_to_Rec709", "SLog3_Base", "Kodak_Warm", "Kodak_Warm 2"])
+        XCTAssertEqual(model.importedLUTs.map(\.slot), [.base, .base, .look, .look])
+    }
+
+    @MainActor func testRenameLUTAndSetLUTSlotPersistWithoutBreakingRecipes() async throws {
+        let storage = try directory()
+        let cube = "TITLE \"Identity\"\nLUT_3D_SIZE 17\n" + String(repeating: "0 0 0\n", count: 4913)
+        let source = storage.appendingPathComponent("AppleLog_to_Rec709.cube")
+        try cube.write(to: source, atomically: true, encoding: .utf8)
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertEqual(await model.importLUTs([source]), 1)
+        let entry = try XCTUnwrap(model.importedLUTs.first)
+        XCTAssertEqual(entry.slot, .base)
+        model.selectLUT(entry, for: .base)
+        model.saveRecipe(named: "Uses Reclassified LUT")
+        let recipe = try XCTUnwrap(model.recipes.last)
+        model.renameLUT(entry, to: "  Custom Name  ")
+        XCTAssertEqual(model.importedLUTs.first?.name, "Custom Name")
+        model.renameLUT(try XCTUnwrap(model.importedLUTs.first), to: "Soft Neutral")
+        XCTAssertEqual(model.errorMessage, "已有同名 LUT，请使用其他名称。")
+        XCTAssertEqual(model.importedLUTs.first?.name, "Custom Name")
+        model.renameLUT(try XCTUnwrap(model.importedLUTs.first), to: "   ")
+        XCTAssertEqual(model.errorMessage, "请输入 LUT 名称。")
+        model.setLUTSlot(try XCTUnwrap(model.importedLUTs.first), to: .look)
+        XCTAssertEqual(model.importedLUTs.first?.slot, .look)
+        model.errorMessage = nil
+        model.newRecipe()
+        model.applyRecipe(recipe)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.grade.baseID, entry.id)
+        model.flushSave()
+        let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertEqual(restored.importedLUTs.first?.name, "Custom Name")
+        XCTAssertEqual(restored.importedLUTs.first?.slot, .look)
+        XCTAssertEqual(restored.grade.baseID, entry.id)
+        XCTAssertNotEqual(restored.notice, "部分 LUT 文件缺失，当前配置已恢复内置 LUT")
+        restored.applyRecipe(try XCTUnwrap(restored.recipes.first { $0.id == recipe.id }))
+        XCTAssertEqual(restored.grade.baseID, entry.id)
+        XCTAssertNil(restored.errorMessage)
+    }
+
+    @MainActor func testSetQualityPresetMapsCaptureColorAndCodecOnce() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        XCTAssertEqual(model.preferences.captureColor, .hlg)
+        XCTAssertEqual(model.preferences.codec, .hevc10)
+        XCTAssertEqual(model.qualityPreset, .standard)
+        XCTAssertEqual(model.availableQualityPresets, VideoQualityPreset.allCases)
+        let afterInit = transport.configures
+        model.setQualityPreset(.appleLog)
+        XCTAssertEqual(model.preferences.captureColor, .appleLog)
+        XCTAssertEqual(model.preferences.codec, .hevc10)
+        XCTAssertEqual(model.qualityPreset, .appleLog)
+        XCTAssertEqual(transport.configures, afterInit + 1)
+        model.setQualityPreset(.eco)
+        XCTAssertEqual(model.preferences.captureColor, .standard)
+        XCTAssertEqual(model.preferences.codec, .hevc8)
+        XCTAssertEqual(model.qualityPreset, .eco)
+        XCTAssertEqual(transport.configures, afterInit + 2)
+        model.setQualityPreset(.standard)
+        XCTAssertEqual(model.preferences.captureColor, .hlg)
+        XCTAssertEqual(model.preferences.codec, .hevc10)
+        var caps = CameraUICapabilities()
+        caps.captureColors = [.hlg, .standard]
+        model.receive(.capabilities(caps))
+        XCTAssertEqual(model.availableQualityPresets, [.standard, .eco])
+        model.setQualityPreset(.appleLog)
+        XCTAssertEqual(model.preferences.captureColor, .hlg)
+        XCTAssertEqual(model.preferences.codec, .hevc10)
+        caps.captureColors = [.standard]
+        model.receive(.capabilities(caps))
+        XCTAssertEqual(model.availableQualityPresets, [.eco])
+    }
+
+    @MainActor func testSetAudioRecordingTogglesMuteAndMicrophone() throws {
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: try directory())
+        XCTAssertTrue(model.audioRecordingEnabled)
+        XCTAssertEqual(model.preferences.microphone, "内置立体声")
+        model.setAudioRecording(false)
+        XCTAssertFalse(model.audioRecordingEnabled)
+        XCTAssertEqual(model.preferences.microphone, "静音")
+        XCTAssertEqual(model.preferences.sanitized.microphone, "静音")
+        model.setAudioRecording(true)
+        XCTAssertTrue(model.audioRecordingEnabled)
+        XCTAssertEqual(model.preferences.microphone, "内置立体声")
+        var caps = CameraUICapabilities()
+        caps.microphones = ["内置单声道", "静音"]
+        model.receive(.capabilities(caps))
+        model.setAudioRecording(false)
+        model.setAudioRecording(true)
+        XCTAssertEqual(model.preferences.microphone, "内置单声道")
+    }
+
+    @MainActor func testClearLUTPersistsNoneIDThroughRestore() throws {
+        let storage = try directory()
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertEqual(model.lutName(LUTEntry.noneID), "无")
+        model.clearLUT(for: .base)
+        XCTAssertEqual(model.grade.baseID, LUTEntry.noneID)
+        XCTAssertEqual(model.lutName(model.grade.baseID), "无")
+        model.saveRecipe(named: "No Base LUT")
+        let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertEqual(restored.grade.baseID, LUTEntry.noneID)
+        XCTAssertEqual(restored.selectedRecipe?.grade.baseID, LUTEntry.noneID)
+        XCTAssertEqual(restored.lutName(restored.grade.baseID), "无")
+        XCTAssertNotEqual(restored.notice, "部分 LUT 文件缺失，当前配置已恢复内置 LUT")
     }
 }

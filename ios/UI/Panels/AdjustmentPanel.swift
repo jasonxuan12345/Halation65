@@ -41,18 +41,21 @@ struct AdjustmentPanel: View {
     }
 
     private func lutControl(_ slot: LUTSlot) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let selectedID = slot == .base ? model.grade.baseID : model.grade.lookID
+        return VStack(alignment: .leading, spacing: 2) {
             Button { choosingLUT = slot } label: {
                 HStack {
-                    Text(model.lutName(slot == .base ? model.grade.baseID : model.grade.lookID))
+                    Text(model.lutName(selectedID))
                         .font(.system(size: 14)).lineLimit(1)
                     Image(systemName: "chevron.right").font(.system(size: 10))
                     Spacer()
                 }.foregroundStyle(CameraUITheme.text).frame(minHeight: 44)
             }.accessibilityLabel("选择 \(slot.title) LUT")
+            Text(slot.subtitle).font(.system(size: 11)).foregroundStyle(CameraUITheme.muted)
             DetentDial(title: slot.title,
                        value: model.gradeBinding(slot == .base ? \.baseStrength : \.lookStrength),
                        haptics: model.preferences.haptics)
+                .disabled(selectedID == LUTEntry.noneID)
         }
     }
 

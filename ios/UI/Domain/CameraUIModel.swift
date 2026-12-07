@@ -50,6 +50,7 @@ final class CameraUIModel {
     var adjustmentTab = AdjustmentTab.color
     var exposureTab = ExposureTab.shutter
     var isLUTPickerPresented = false
+    var showingLUTManager = false
     var recipeNamePrompt: RecipeNamePrompt?
     var notice: String?
     var errorMessage: String?
@@ -81,8 +82,18 @@ final class CameraUIModel {
     var recipeName: String { selectedRecipe?.name ?? "自定配方" }
     var isRecipeModified: Bool { selectedRecipe.map { $0.grade != grade } ?? true }
     var lutDirectory: URL { storageDirectory.appendingPathComponent("LUTs", isDirectory: true) }
+    var availableQualityPresets: [VideoQualityPreset] {
+        VideoQualityPreset.allCases.filter { capabilities.captureColors.contains($0.captureColor) }
+    }
+    var qualityPreset: VideoQualityPreset {
+        .from(captureColor: preferences.captureColor, codec: preferences.codec)
+    }
+    var audioRecordingEnabled: Bool { preferences.microphone != "静音" }
 
-    func lutName(_ id: String) -> String { allLUTs.first { $0.id == id }?.name ?? "未找到 LUT" }
+    func lutName(_ id: String) -> String {
+        if id == LUTEntry.noneID { return "无" }
+        return allLUTs.first { $0.id == id }?.name ?? "未找到 LUT"
+    }
 
     func setGrade<Value>(_ keyPath: WritableKeyPath<GradeSettings, Value>, _ value: Value) {
         guard canAdjust else { return }
@@ -122,9 +133,33 @@ final class CameraUIModel {
         scheduleSave()
     }
 
+    func setQualityPreset(_ preset: VideoQualityPreset) {
+        guard canAdjust, availableQualityPresets.contains(preset) else { return }
+        var next = preferences
+        next.captureColor = preset.captureColor
+        next.codec = preset.codec
+        preferences = next.sanitized
+        transport.submit(.configure(preferences))
+        scheduleSave()
+    }
+
+    func setAudioRecording(_ enabled: Bool) {
+        guard canAdjust else { return }
+        if enabled {
+            setPreference(\.microphone, capabilities.microphones.first { $0 != "静音" } ?? "内置单声道")
+        } else {
+            setPreference(\.microphone, "静音")
+        }
+    }
+
     func selectLUT(_ entry: LUTEntry, for slot: LUTSlot) {
-        guard canAdjust, entry.slot == slot else { return }
+        guard canAdjust, allLUTs.contains(where: { $0.id == entry.id }) else { return }
         if slot == .base { setGrade(\.baseID, entry.id) } else { setGrade(\.lookID, entry.id) }
+    }
+
+    func clearLUT(for slot: LUTSlot) {
+        guard canAdjust else { return }
+        if slot == .base { setGrade(\.baseID, LUTEntry.noneID) } else { setGrade(\.lookID, LUTEntry.noneID) }
     }
 
     func selectLens(_ value: Double) {
@@ -144,7 +179,7 @@ final class CameraUIModel {
         if isDimmed { wake(); return }
         switch phase {
         case .idle:
-            guard panel != .settings, !showingRecentMovie, isReady, !isImporting, thermal != .critical, !isLUTPickerPresented, recipeNamePrompt == nil else {
+            guard panel != .settings, !showingRecentMovie, isReady, !isImporting, thermal != .critical, !isLUTPickerPresented, !showingLUTManager, recipeNamePrompt == nil else {
                 notice = thermal == .critical ? "设备过热，冷却后再开始" : "请等待导入完成"
                 return
             }
@@ -313,8 +348,12 @@ final class CameraUIModel {
     func resetAdjustment() {
         guard canAdjust else { return }
         var defaults = selectedRecipe?.grade ?? GradeSettings()
-        if !allLUTs.contains(where: { $0.id == defaults.baseID && $0.slot == .base }) { defaults.baseID = "soft-neutral" }
-        if !allLUTs.contains(where: { $0.id == defaults.lookID && $0.slot == .look }) { defaults.lookID = "amber-fade" }
+        if defaults.baseID != LUTEntry.noneID, !allLUTs.contains(where: { $0.id == defaults.baseID }) {
+            defaults.baseID = "soft-neutral"
+        }
+        if defaults.lookID != LUTEntry.noneID, !allLUTs.contains(where: { $0.id == defaults.lookID }) {
+            defaults.lookID = "amber-fade"
+        }
         switch adjustmentTab {
         case .color:
             grade.baseID = defaults.baseID; grade.lookID = defaults.lookID
@@ -364,6 +403,51 @@ final class CameraUIModel {
         } catch { errorMessage = error.localizedDescription }
     }
 
+    func importLUTs(_ urls: [URL], preferredSlot: LUTSlot? = nil) async -> Int {
+        guard canAdjust, !urls.isEmpty else { return 0 }
+        isImporting = true
+        defer { isImporting = false }
+        let directory = lutDirectory
+        var importedCount = 0
+        var lastError: String?
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                var entry = try await Task.detached(priority: .userInitiated) {
+                    try CubeLUTImporter.importFile(url, slot: preferredSlot, directory: directory)
+                }.value
+                entry.name = uniqueLUTName(entry.name, slot: entry.slot)
+                importedLUTs.append(entry)
+                importedCount += 1
+            } catch { lastError = error.localizedDescription }
+        }
+        if let lastError { errorMessage = lastError }
+        if importedCount > 0 {
+            flushSave()
+            notice = "已导入 \(importedCount) 个 LUT"
+        }
+        return importedCount
+    }
+
+    func renameLUT(_ entry: LUTEntry, to name: String) {
+        guard canAdjust, entry.isImported, let index = importedLUTs.firstIndex(where: { $0.id == entry.id }) else { return }
+        let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        guard !clean.isEmpty else { errorMessage = "请输入 LUT 名称。"; return }
+        guard !allLUTs.contains(where: { $0.id != entry.id && $0.name == clean }) else {
+            errorMessage = "已有同名 LUT，请使用其他名称。"
+            return
+        }
+        importedLUTs[index].name = clean
+        flushSave()
+    }
+
+    func setLUTSlot(_ entry: LUTEntry, to slot: LUTSlot) {
+        guard canAdjust, entry.isImported, let index = importedLUTs.firstIndex(where: { $0.id == entry.id }) else { return }
+        importedLUTs[index].slot = slot
+        flushSave()
+    }
+
     func lutUsage(_ entry: LUTEntry) -> (inCurrentGrade: Bool, recipeCount: Int) {
         let inCurrent = grade.baseID == entry.id || grade.lookID == entry.id
         let count = recipes.filter {
@@ -409,12 +493,12 @@ final class CameraUIModel {
                 throw UIDataError.invalid("配方版本或名称无效。")
             }
             var grade = value.grade
-            if !allLUTs.contains(where: { $0.id == grade.baseID && $0.slot == .base }), let name = value.baseName {
-                let matches = allLUTs.filter { $0.name == name && $0.slot == .base }
+            if grade.baseID != LUTEntry.noneID, !allLUTs.contains(where: { $0.id == grade.baseID }), let name = value.baseName {
+                let matches = allLUTs.filter { $0.name == name }
                 if matches.count == 1 { grade.baseID = matches[0].id }
             }
-            if !allLUTs.contains(where: { $0.id == grade.lookID && $0.slot == .look }), let name = value.lookName {
-                let matches = allLUTs.filter { $0.name == name && $0.slot == .look }
+            if grade.lookID != LUTEntry.noneID, !allLUTs.contains(where: { $0.id == grade.lookID }), let name = value.lookName {
+                let matches = allLUTs.filter { $0.name == name }
                 if matches.count == 1 { grade.lookID = matches[0].id }
             }
             guard hasLUTs(for: grade) else { return }
@@ -469,11 +553,13 @@ final class CameraUIModel {
                 recipes.append(recipe)
             }
             grade = archive.grade.sanitized
-            let bases = Set(allLUTs.filter { $0.slot == .base }.map(\.id))
-            let looks = Set(allLUTs.filter { $0.slot == .look }.map(\.id))
             var missingLUT = false
-            if !bases.contains(grade.baseID) { grade.baseID = "soft-neutral"; missingLUT = true }
-            if !looks.contains(grade.lookID) { grade.lookID = "amber-fade"; missingLUT = true }
+            if grade.baseID != LUTEntry.noneID, !allLUTs.contains(where: { $0.id == grade.baseID }) {
+                grade.baseID = "soft-neutral"; missingLUT = true
+            }
+            if grade.lookID != LUTEntry.noneID, !allLUTs.contains(where: { $0.id == grade.lookID }) {
+                grade.lookID = "amber-fade"; missingLUT = true
+            }
             exposure = archive.exposure.sanitized
             preferences = archive.preferences.sanitized
             if exposure.shutter < preferences.frameRate {
@@ -485,8 +571,9 @@ final class CameraUIModel {
     }
 
     private func hasLUTs(for value: GradeSettings) -> Bool {
-        guard allLUTs.contains(where: { $0.id == value.baseID && $0.slot == .base }),
-              allLUTs.contains(where: { $0.id == value.lookID && $0.slot == .look }) else {
+        let hasBase = value.baseID == LUTEntry.noneID || allLUTs.contains(where: { $0.id == value.baseID })
+        let hasLook = value.lookID == LUTEntry.noneID || allLUTs.contains(where: { $0.id == value.lookID })
+        guard hasBase, hasLook else {
             errorMessage = "请先导入这份配方使用的 BASE 和 LOOK LUT。"
             return false
         }

@@ -18,7 +18,9 @@ enum ExposureTab: String, CaseIterable, Identifiable {
 enum LUTSlot: String, Codable, CaseIterable, Identifiable, Sendable {
     case base, look
     var id: String { rawValue }
-    var title: String { self == .base ? "BASE / 基础" : "LOOK / 风格" }
+    var title: String { self == .base ? "底色（还原）" : "风格（叠加）" }
+    var shortTag: String { self == .base ? "底色" : "风格" }
+    var subtitle: String { self == .base ? "还原 Log 灰片或定整体基调" : "叠在底色上的氛围色调，可调浓淡" }
 }
 
 struct GradeSettings: Codable, Equatable, Sendable {
@@ -79,6 +81,32 @@ enum CaptureColor: String, Codable, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 }
 
+enum VideoQualityPreset: String, CaseIterable, Identifiable, Sendable {
+    case standard = "标准", appleLog = "Apple Log", eco = "节能"
+    var id: String { rawValue }
+
+    var captureColor: CaptureColor {
+        switch self {
+        case .standard: return .hlg
+        case .appleLog: return .appleLog
+        case .eco: return .standard
+        }
+    }
+
+    var codec: VideoCodec { self == .eco ? .hevc8 : .hevc10 }
+
+    static func from(captureColor: CaptureColor, codec: VideoCodec) -> Self {
+        if let match = allCases.first(where: { $0.captureColor == captureColor && $0.codec == codec }) {
+            return match
+        }
+        switch captureColor {
+        case .hlg: return .standard
+        case .appleLog: return .appleLog
+        case .standard: return .eco
+        }
+    }
+}
+
 enum ViewfinderAspect: String, Codable, CaseIterable, Identifiable, Sendable {
     case full = "完整画幅", xpan = "XPAN · 2.39:1"
     var id: String { rawValue }
@@ -88,7 +116,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
     var resolution = "4K"
     var frameRate = 24
     var codec = VideoCodec.hevc10
-    var captureColor = CaptureColor.appleLog
+    var captureColor = CaptureColor.hlg
     var aspect = ViewfinderAspect.full
     var grid = false
     var histogram = false
@@ -104,7 +132,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
         if !["4K", "1080p"].contains(resolution) { result.resolution = "4K" }
         if ![24, 25, 30, 60].contains(frameRate) { result.frameRate = 24 }
         if ![50, 60].contains(mainsFrequency) { result.mainsFrequency = 50 }
-        if !["内置立体声", "内置单声道", "外接麦克风"].contains(microphone) {
+        if !["内置立体声", "内置单声道", "外接麦克风", "静音"].contains(microphone) {
             result.microphone = "内置立体声"
         }
         return result
@@ -118,6 +146,8 @@ struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
     var fileName: String?
     var cubeSize: Int?
     var isImported: Bool { fileName != nil }
+
+    static let noneID = "none"
 
     static let builtIns: [Self] = [
         .init(id: "soft-neutral", name: "Soft Neutral", slot: .base),

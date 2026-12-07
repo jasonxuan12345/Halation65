@@ -1,74 +1,74 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct LUTSelectionSheet: View {
     var model: CameraUIModel
     var slot: LUTSlot
     @Environment(\.dismiss) private var dismiss
-    @State private var importing = false
-    @State private var deleting: LUTEntry?
+    @State private var openManagerOnDismiss = false
 
     private var selectedID: String { slot == .base ? model.grade.baseID : model.grade.lookID }
+    private var imported: [LUTEntry] { model.importedLUTs.filter { $0.slot == slot } }
+    private var otherImported: [LUTEntry] { model.importedLUTs.filter { $0.slot != slot } }
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    noneRow
+                }
+                if !imported.isEmpty {
+                    Section("已导入") {
+                        ForEach(imported) { entry in row(entry) }
+                    }
+                }
                 Section("内置") {
                     ForEach(LUTEntry.builtIns.filter { $0.slot == slot }) { entry in row(entry) }
                 }
-                let imported = model.importedLUTs.filter { $0.slot == slot }
-                if !imported.isEmpty {
-                    Section("已导入") {
-                        ForEach(imported) { entry in
-                            row(entry)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                    Button("删除", role: .destructive) { deleting = entry }
-                                }
-                        }
+                if !otherImported.isEmpty {
+                    Section("其他已导入 LUT") {
+                        ForEach(otherImported) { entry in row(entry) }
                     }
                 }
                 Section {
-                    Button { importing = true } label: {
-                        Label("导入 .cube", systemImage: "square.and.arrow.down")
-                    }.disabled(model.isImporting)
-                    if model.isImporting { ProgressView("正在校验并导入…") }
-                } footer: {
-                    Text("支持 17³、33³、65³ 的 3D LUT，最大 32 MB。"
-                         + (model.isDemo ? "演示模式仅模拟画面变化。" : ""))
+                    Button("前往管理 LUT") {
+                        openManagerOnDismiss = true
+                        dismiss()
+                    }.disabled(!model.canAdjust)
                 }
             }
             .scrollContentBackground(.hidden).background(CameraUITheme.surface)
             .navigationTitle(slot.title).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-            .fileImporter(isPresented: $importing,
-                          allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
-                switch result {
-                case .success(let urls):
-                    if let url = urls.first { Task { await model.importLUT(url, slot: slot) } }
-                case .failure(let error): model.errorMessage = error.localizedDescription
-                }
-            }
-            .confirmationDialog("删除这个 LUT？", isPresented: Binding(
-                get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-                if let entry = deleting {
-                    Button("删除「\(entry.name)」", role: .destructive) { model.deleteLUT(entry); deleting = nil }
-                }
-            } message: {
-                if let entry = deleting {
-                    let usage = model.lutUsage(entry)
-                    if usage.inCurrentGrade || usage.recipeCount > 0 {
-                        Text("删除后，当前画面或相关配方将自动切回默认内置 LUT。")
-                    }
-                }
-            }
             .alert("无法完成操作", isPresented: Binding(
                 get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
                 Button("好", role: .cancel) { model.errorMessage = nil }
             } message: { Text(model.errorMessage ?? "") }
         }.tint(CameraUITheme.accent).preferredColorScheme(.dark)
-            .interactiveDismissDisabled(model.isImporting)
             .onAppear { model.isLUTPickerPresented = true; model.transport.submit(.setViewfinderActive(false)) }
-            .onDisappear { model.isLUTPickerPresented = false; model.transport.submit(.setViewfinderActive(model.panel != .settings)) }
+            .onDisappear {
+                model.isLUTPickerPresented = false
+                if openManagerOnDismiss {
+                    model.showingLUTManager = true
+                } else {
+                    model.transport.submit(.setViewfinderActive(model.panel != .settings && !model.showingLUTManager))
+                }
+            }
+    }
+
+    private var noneRow: some View {
+        Button {
+            model.clearLUT(for: slot)
+            dismiss()
+        } label: {
+            HStack {
+                Text("无（不使用）").font(.system(size: 14))
+                Spacer()
+                if selectedID == LUTEntry.noneID { Image(systemName: "checkmark").foregroundStyle(CameraUITheme.accent) }
+            }.frame(minHeight: 44).foregroundStyle(CameraUITheme.text)
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(CameraUITheme.panel)
+        .disabled(!model.canAdjust)
     }
 
     private func row(_ entry: LUTEntry) -> some View {

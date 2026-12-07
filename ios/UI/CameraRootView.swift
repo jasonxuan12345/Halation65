@@ -35,13 +35,18 @@ struct CameraRootView: View {
         .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: model.panel)
         .overlay(alignment: .bottom) { CameraNotice(model: model).padding(.bottom, 12) }
         .alert("无法完成操作", isPresented: Binding(
-            get: { model.errorMessage != nil && !model.isLUTPickerPresented && model.recipeNamePrompt == nil },
-            set: { if !$0 && !model.isLUTPickerPresented && model.recipeNamePrompt == nil { model.errorMessage = nil } })) {
+            get: { model.errorMessage != nil && !model.isLUTPickerPresented && !model.showingLUTManager && model.recipeNamePrompt == nil },
+            set: { if !$0 && !model.isLUTPickerPresented && !model.showingLUTManager && model.recipeNamePrompt == nil { model.errorMessage = nil } })) {
             Button("好", role: .cancel) { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
         .sheet(item: $model.recipeNamePrompt) { prompt in RecipeNameSheet(model: model, prompt: prompt) }
         .sheet(isPresented: $model.showingRecentMovie) {
             if let url = model.lastMovieURL { RecentMovieSheet(url: url, model: model) }
+        }
+        .background {
+            Color.clear.sheet(isPresented: $model.showingLUTManager) {
+                LUTLibrarySheet(model: model)
+            }
         }
         .onChange(of: scenePhase) { _, phase in model.sceneActive(phase != .background) }
         .onAppear { model.sceneActive(scenePhase != .background) }

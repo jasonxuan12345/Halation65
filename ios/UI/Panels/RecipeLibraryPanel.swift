@@ -29,13 +29,25 @@ struct RecipeLibraryPanel: View {
             HStack {
                 Text("\(model.recipes.count) 份配方").font(CameraUITheme.mono(10)).foregroundStyle(CameraUITheme.muted)
                 Spacer()
-                Button { importing = true } label: { Label("导入", systemImage: "square.and.arrow.down").font(.system(size: 12)).frame(minHeight: 44) }
+                CameraIconButton(symbol: "square.and.arrow.down", label: "导入配方") { importing = true }
+                Button("管理 LUT") { model.showingLUTManager = true }
+                    .font(.system(size: 13, weight: .medium)).frame(minHeight: 44)
             }
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(model.recipes) { recipe in recipeRow(recipe) }
+            List {
+                ForEach(model.recipes) { recipe in
+                    recipeRow(recipe)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(CameraUITheme.panel)
+                        .listRowSeparatorTint(CameraUITheme.subtle)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if !recipe.isBuiltIn {
+                                Button("删除", role: .destructive) { deleting = recipe }
+                            }
+                        }
                 }
-            }.scrollIndicators(.hidden)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             HStack {
                 CameraTextButton(title: "新建配方") { model.newRecipe() }
                 Spacer()
@@ -63,8 +75,8 @@ struct RecipeLibraryPanel: View {
                 if (error as NSError).code != CocoaError.Code.userCancelled.rawValue { model.errorMessage = error.localizedDescription }
             }
         }
-        .onChange(of: importing) { _, _ in model.transport.submit(.setViewfinderActive(!importing && !exporting)) }
-        .onChange(of: exporting) { _, _ in model.transport.submit(.setViewfinderActive(!importing && !exporting)) }
+        .onChange(of: importing) { _, _ in model.transport.submit(.setViewfinderActive(!importing && !exporting && !model.showingLUTManager)) }
+        .onChange(of: exporting) { _, _ in model.transport.submit(.setViewfinderActive(!importing && !exporting && !model.showingLUTManager)) }
         .accessibilityIdentifier("panel.recipes")
     }
 
@@ -75,7 +87,7 @@ struct RecipeLibraryPanel: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(recipe.name).font(.system(size: 14))
                             .foregroundStyle(model.selectedRecipeID == recipe.id ? CameraUITheme.accent : CameraUITheme.text)
-                        Text(landscape ? "LOOK \(Int(recipe.grade.lookStrength * 100))%" :
+                        Text(landscape ? "风格 \(Int(recipe.grade.lookStrength * 100))%" :
                              "\(model.lutName(recipe.grade.baseID)) · \(model.lutName(recipe.grade.lookID)) \(Int(recipe.grade.lookStrength * 100))%")
                             .font(CameraUITheme.mono(10)).foregroundStyle(CameraUITheme.muted).lineLimit(1)
                     }
@@ -84,7 +96,7 @@ struct RecipeLibraryPanel: View {
                         Image(systemName: "checkmark").font(.system(size: 12)).foregroundStyle(CameraUITheme.accent)
                     }
                 }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading).contentShape(Rectangle())
-            }.accessibilityAddTraits(model.selectedRecipeID == recipe.id ? [.isSelected] : [])
+            }.buttonStyle(.plain).accessibilityAddTraits(model.selectedRecipeID == recipe.id ? [.isSelected] : [])
             Menu {
                 Button("导出配方", systemImage: "square.and.arrow.up") { export(recipe) }
                 if !recipe.isBuiltIn {
@@ -95,7 +107,7 @@ struct RecipeLibraryPanel: View {
             } label: {
                 Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("\(recipe.name)的更多操作")
-        }.overlay(alignment: .bottom) { Rectangle().fill(CameraUITheme.subtle).frame(height: 0.5) }
+        }
     }
 
     private func export(_ recipe: CameraRecipe) {

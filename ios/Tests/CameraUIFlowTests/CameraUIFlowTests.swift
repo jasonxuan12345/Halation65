@@ -45,8 +45,8 @@ final class CameraUIFlowTests: XCTestCase {
         app.buttons["收起面板"].tap()
         app.buttons["camera.deck.配方库"].tap()
         let recipe = app.staticTexts["UI Test Recipe"]
-        if !recipe.isHittable { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(recipe.waitForExistence(timeout: 3))
+        if recipe.exists && !recipe.isHittable { app.swipeUp() }
         capture("04-portrait-library", app: app)
     }
 
@@ -73,7 +73,7 @@ final class CameraUIFlowTests: XCTestCase {
         assertOrientation(landscape: true, app: app)
         capture("02-landscape-home", app: app)
         app.buttons["camera.deck.调节"].tap()
-        XCTAssertTrue(app.staticTexts["BASE / 基础"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["底色（还原）"].waitForExistence(timeout: 3))
         capture("09-landscape-color", app: app)
         app.buttons["质感"].tap()
         XCTAssertTrue(app.staticTexts["细节柔化"].exists)
@@ -84,6 +84,7 @@ final class CameraUIFlowTests: XCTestCase {
         app.buttons["收起面板"].tap()
         app.buttons["camera.deck.配方库"].tap()
         XCTAssertTrue(app.staticTexts["配方库"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["管理 LUT"].waitForExistence(timeout: 3))
         capture("08-landscape-library", app: app)
         app.buttons["收起面板"].tap()
         app.buttons["设置"].firstMatch.tap()
