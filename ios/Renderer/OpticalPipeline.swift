@@ -46,12 +46,15 @@ final class OpticalPipeline {
                 topLeft: Bool, serious: Bool, recordingTransfer: Bool, uniforms: inout FrameUniforms,
                 textures: [MTLTexture?], counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0,
                 outputChromaLeft: Bool = false) throws {
+        var outW = 1920, outH = 1080
         if mode != .idle1080p {
             guard textures.count >= 9, let luma = textures[7], let chroma = textures[8],
                   (luma.pixelFormat == .r8Unorm && chroma.pixelFormat == .rg8Unorm) ||
                   (luma.pixelFormat == .r16Unorm && chroma.pixelFormat == .rg16Unorm) else {
                 throw NSError(domain: "M3.Pass1.DestinationFormat", code: 3)
             }
+            outW = luma.width
+            outH = luma.height
         }
         let descriptor = MTLComputePassDescriptor()
         if let counters {
@@ -68,8 +71,12 @@ final class OpticalPipeline {
         encoder.setComputePipelineState(pso)
         for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
         encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
-        encoder.dispatchThreadgroups(MTLSize(width: mode == .idle1080p ? 120 : (outputChromaLeft ? 128 : 240),
-                                            height: mode == .idle1080p ? 68 : (outputChromaLeft ? 270 : 135), depth: 1),
+        let groups: MTLSize = mode == .idle1080p
+            ? MTLSize(width: 120, height: 68, depth: 1)
+            : (outputChromaLeft
+                ? MTLSize(width: (outW + 29) / 30, height: (outH + 7) / 8, depth: 1)
+                : MTLSize(width: (outW + 15) / 16, height: (outH + 15) / 16, depth: 1))
+        encoder.dispatchThreadgroups(groups,
                                      threadsPerThreadgroup: MTLSize(width: outputChromaLeft ? 32 : 16, height: outputChromaLeft ? 8 : 16, depth: 1))
         encoder.endEncoding()
     }

@@ -194,10 +194,16 @@ final class LiveCameraTransport: CameraUITransport {
             throw UIDataError.invalid("当前设备没有这个镜头。")
         }
         let tier: CaptureTier = preferences.captureColor == .appleLog ? .s : preferences.captureColor == .hlg ? .a : .b
-        guard let route = DeviceTierPolicy.select(lens: lens, fps: preferences.frameRate, requested: tier)
-            ?? DeviceTierPolicy.select(lens: lens, fps: preferences.frameRate)
-            ?? DeviceTierPolicy.select(lens: lens, fps: 24) else {
-            throw UIDataError.invalid("该镜头没有可用的 4K 拍摄档位。")
+        let resolution: CaptureResolution = preferences.resolution == "1080p" ? .fhd1080p : .uhd4k
+        let other: CaptureResolution = resolution == .fhd1080p ? .uhd4k : .fhd1080p
+        guard let route = DeviceTierPolicy.select(lens: lens, fps: preferences.frameRate, requested: tier, resolution: resolution)
+            ?? DeviceTierPolicy.select(lens: lens, fps: preferences.frameRate, resolution: resolution)
+            ?? DeviceTierPolicy.select(lens: lens, fps: 24, requested: tier, resolution: resolution)
+            ?? DeviceTierPolicy.select(lens: lens, fps: 24, resolution: resolution)
+            ?? DeviceTierPolicy.select(lens: lens, fps: preferences.frameRate, requested: tier, resolution: other)
+            ?? DeviceTierPolicy.select(lens: lens, fps: preferences.frameRate, resolution: other)
+            ?? DeviceTierPolicy.select(lens: lens, fps: 24, resolution: other) else {
+            throw UIDataError.invalid("该镜头没有可用的拍摄档位。")
         }
         return route
     }
@@ -236,7 +242,7 @@ final class LiveCameraTransport: CameraUITransport {
             selection = route
             preferences.frameRate = route.fps
             preferences.captureColor = route.tier == .s ? .appleLog : route.tier == .a ? .hlg : .standard
-            preferences.resolution = "4K"
+            preferences.resolution = route.resolution.rawValue
             if preferences.codec == .proRes { preferences.codec = .hevc10 }
             if route.tier == .b { preferences.codec = .hevc8 }
             if !["内置单声道", "静音"].contains(preferences.microphone) { preferences.microphone = "内置单声道" }
@@ -262,16 +268,19 @@ final class LiveCameraTransport: CameraUITransport {
     private func publishCapabilities(_ route: CaptureSelection) {
         guard let capability, let lens = capability.lenses.first(where: { $0.id == route.deviceID }) else { return }
         var values = CameraUICapabilities()
-        values.frameRates = [24, 30, 60].filter { DeviceTierPolicy.select(lens: lens, fps: $0) != nil }
+        values.resolutions = [CaptureResolution.uhd4k, .fhd1080p].compactMap { res in
+            [24, 30, 60].contains(where: { DeviceTierPolicy.select(lens: lens, fps: $0, resolution: res) != nil }) ? res.rawValue : nil
+        }
+        values.frameRates = [24, 30, 60].filter { DeviceTierPolicy.select(lens: lens, fps: $0, resolution: route.resolution) != nil }
         values.captureColors = CaptureTier.allCases.compactMap { tier in
-            guard DeviceTierPolicy.select(lens: lens, fps: route.fps, requested: tier) != nil else { return nil }
+            guard DeviceTierPolicy.select(lens: lens, fps: route.fps, requested: tier, resolution: route.resolution) != nil else { return nil }
             return tier == .s ? .appleLog : tier == .a ? .hlg : .standard
         }
         values.lenses = [1, 2]
         if let ultra = capability.lenses.first(where: { $0.position == "back" && $0.type == AVCaptureDevice.DeviceType.builtInUltraWideCamera.rawValue }),
-           DeviceTierPolicy.select(lens: ultra, fps: route.fps) != nil { values.lenses.insert(0.5, at: 0) }
+           DeviceTierPolicy.select(lens: ultra, fps: route.fps, resolution: route.resolution) != nil { values.lenses.insert(0.5, at: 0) }
         values.codecs = route.tier == .b ? [.hevc8] : [.hevc10, .hevc8]
-        values.resolutions = ["4K"]; values.microphones = ["内置单声道", "静音"]
+        values.microphones = ["内置单声道", "静音"]
         values.advancedMonitoring = false
         onEvent?(.capabilities(values))
     }
@@ -388,8 +397,8 @@ final class LiveCameraTransport: CameraUITransport {
                 guard warmed else { throw UIDataError.invalid("曝光或白平衡尚未稳定，请保持场景稳定后重试。") }
                 self.updateMonitor()
                 let profile: VideoEncodingProfile = self.preferences.codec == .hevc8
-                    ? .hevc8BitSDR_1_1_1(width: 3840, height: 2160, fps: selection.fps)
-                    : .hevc10BitSDR_1_1_1(width: 3840, height: 2160, fps: selection.fps)
+                    ? .hevc8BitSDR_1_1_1(width: Int(selection.width), height: Int(selection.height), fps: selection.fps)
+                    : .hevc10BitSDR_1_1_1(width: Int(selection.width), height: Int(selection.height), fps: selection.fps)
                 let audioAudit = await self.camera.audioAudit()
                 let withAudio = audioGranted && audioAudit["audioMode"] == "pureCinema"
                 let id = try await recorder.start(profile: profile, orientation: self.recordingOrientation,

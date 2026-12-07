@@ -14,27 +14,39 @@ enum CaptureTier: String, CaseIterable, Codable, Identifiable {
     var idtMode: Int { switch self { case .s: 2; case .a: 0; case .b: 1 } }
 }
 
+enum CaptureResolution: String, CaseIterable, Codable, Equatable {
+    case uhd4k = "4K"
+    case fhd1080p = "1080p"
+    var width: Int32 { self == .uhd4k ? 3840 : 1920 }
+    var height: Int32 { self == .uhd4k ? 2160 : 1080 }
+}
+
 struct CaptureSelection: Codable, Equatable {
     let deviceID: String
     let formatIndex: Int
     let fps: Int
     let tier: CaptureTier
     let forceTierBMock: Bool
+    let resolution: CaptureResolution = .uhd4k
+    var width: Int32 { resolution.width }
+    var height: Int32 { resolution.height }
 }
 
 enum DeviceTierPolicy {
     static func select(lens: LensCapability, fps: Int, requested: CaptureTier? = nil,
+                       resolution: CaptureResolution = .uhd4k,
                        forceTierBMock: Bool = false) -> CaptureSelection? {
         guard !lens.isVirtual, [24, 30, 60].contains(fps) else { return nil }
         let tiers: [CaptureTier] = forceTierBMock ? [.b] : requested.map { [$0] } ?? [.s, .a, .b]
         for tier in tiers {
             if let row = lens.formats.first(where: {
-                $0.width == 3840 && $0.height == 2160 && $0.standardStabilization &&
+                $0.width == resolution.width && $0.height == resolution.height && $0.standardStabilization &&
                 $0.fps == fps && $0.colorSpace == tier.rawValue && $0.error == nil &&
                 $0.outputPixelFormats.contains(tier.pixelFormat)
             }) {
                 return CaptureSelection(deviceID: lens.id, formatIndex: row.formatIndex,
-                                        fps: fps, tier: tier, forceTierBMock: forceTierBMock)
+                                        fps: fps, tier: tier, forceTierBMock: forceTierBMock,
+                                        resolution: resolution)
             }
         }
         return nil

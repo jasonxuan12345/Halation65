@@ -41,6 +41,63 @@ final class MediaPipelineTests: XCTestCase {
         XCTAssertEqual(VideoEncodingProfile.hevc8BitSDR_1_1_1(width: 3840, height: 2160, fps: 60).baseBitRate, 90_000_000)
         XCTAssertFalse(VideoEncodingProfile.hevc10BitSDR_1_1_1(width: 3839, height: 2160, fps: 60).isValid)
     }
+
+    func test1080pEncodingProfilesAndBitRates() {
+        for fps in [24, 30, 60] {
+            XCTAssertTrue(VideoEncodingProfile.hevc10BitSDR_1_1_1(width: 1920, height: 1080, fps: fps).isValid)
+            XCTAssertTrue(VideoEncodingProfile.hevc8BitSDR_1_1_1(width: 1920, height: 1080, fps: fps).isValid)
+        }
+        XCTAssertEqual(VideoEncodingProfile.hevc10BitSDR_1_1_1(width: 1920, height: 1080, fps: 24).baseBitRate, 15_000_000)
+        XCTAssertEqual(VideoEncodingProfile.hevc10BitSDR_1_1_1(width: 1920, height: 1080, fps: 30).baseBitRate, 15_000_000)
+        XCTAssertEqual(VideoEncodingProfile.hevc8BitSDR_1_1_1(width: 1920, height: 1080, fps: 60).baseBitRate, 22_500_000)
+    }
+
+    func test1080pMakeUniformsSourceScale() {
+        let params = OpticalControlParams.defaults(for: .s)
+        let u4k = OpticalModulator().makeUniforms(tier: .s, topLeftChroma: true, params: params,
+            rotationQuadrants: 0, histSlot: 0, frameSeq: 0, debugViewMode: 0)
+        XCTAssertEqual(u4k.invSource4KSize.x, 1.0 / 3840.0, accuracy: 1e-8)
+        XCTAssertEqual(u4k.invSource4KSize.y, 1.0 / 2160.0, accuracy: 1e-8)
+        XCTAssertEqual(u4k.invChromaSize.x, 1.0 / 1920.0, accuracy: 1e-8)
+        XCTAssertEqual(u4k.invChromaSize.y, 1.0 / 1080.0, accuracy: 1e-8)
+        let u = OpticalModulator().makeUniforms(tier: .s, topLeftChroma: true, params: params,
+            rotationQuadrants: 0, histSlot: 0, frameSeq: 0, debugViewMode: 0,
+            sourceWidth: 1920, sourceHeight: 1080)
+        XCTAssertEqual(u.invSource4KSize.x, 1.0 / 1920.0, accuracy: 1e-8)
+        XCTAssertEqual(u.invSource4KSize.y, 1.0 / 1080.0, accuracy: 1e-8)
+        XCTAssertEqual(u.invChromaSize.x, 2.0 / 1920.0, accuracy: 1e-8)
+        XCTAssertEqual(u.invChromaSize.y, 2.0 / 1080.0, accuracy: 1e-8)
+        XCTAssertEqual(u.chromaPhaseOffset.x, -0.25 / 960.0 * params.chromaOffsetScale, accuracy: 1e-8)
+        XCTAssertEqual(u.chromaPhaseOffset.y, -0.25 / 540.0 * params.chromaOffsetScale, accuracy: 1e-8)
+        XCTAssertEqual(u.vignetteAspect, 1920.0 / 1080.0, accuracy: 1e-8)
+        let centered = OpticalModulator().makeUniforms(tier: .s, topLeftChroma: false, params: params,
+            rotationQuadrants: 0, histSlot: 0, frameSeq: 0, debugViewMode: 0,
+            sourceWidth: 1920, sourceHeight: 1080)
+        XCTAssertEqual(centered.chromaPhaseOffset.x, 0)
+        XCTAssertEqual(centered.chromaPhaseOffset.y, 0)
+    }
+
+    func testDeviceTierPolicy1080pFallsBackWithoutSelecting4K() {
+        let lens = LensCapability(id: "wide", name: "Wide", type: "wide", position: "back",
+            isVirtual: false, formats: [
+                FormatCapability(formatIndex: 0, nativeSubtype: "x420", width: 3840, height: 2160, fps: 24,
+                    colorSpace: CaptureTier.s.rawValue, outputPixelFormats: [CaptureTier.s.pixelFormat],
+                    outputPixelFormatNames: [], standardStabilization: true, error: nil),
+                FormatCapability(formatIndex: 1, nativeSubtype: "x420", width: 1920, height: 1080, fps: 24,
+                    colorSpace: CaptureTier.a.rawValue, outputPixelFormats: [CaptureTier.a.pixelFormat],
+                    outputPixelFormatNames: [], standardStabilization: true, error: nil),
+                FormatCapability(formatIndex: 2, nativeSubtype: "x420", width: 1920, height: 1080, fps: 24,
+                    colorSpace: CaptureTier.b.rawValue, outputPixelFormats: [CaptureTier.b.pixelFormat],
+                    outputPixelFormatNames: [], standardStabilization: true, error: nil)
+            ], supportsCameraControl: false, error: nil)
+        XCTAssertEqual(DeviceTierPolicy.select(lens: lens, fps: 24, requested: .s)?.tier, .s)
+        XCTAssertNil(DeviceTierPolicy.select(lens: lens, fps: 24, requested: .s, resolution: .fhd1080p))
+        let route = DeviceTierPolicy.select(lens: lens, fps: 24, resolution: .fhd1080p)
+        XCTAssertEqual(route?.tier, .a)
+        XCTAssertEqual(route?.width, 1920)
+        XCTAssertEqual(route?.height, 1080)
+        XCTAssertNotEqual(route?.width, 3840)
+    }
     func testSixBufferCeilingAndMetalMapping() throws {
         for tenBit in [true, false] {
             let profile: VideoEncodingProfile = tenBit ? .hevc10BitSDR_1_1_1(width: 3840, height: 2160, fps: 60)

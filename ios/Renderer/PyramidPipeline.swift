@@ -45,7 +45,8 @@ final class PyramidPipeline {
                 counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0,
                 diagnosticCounters: MTLCounterSampleBuffer? = nil) throws {
         precondition((0..<3).contains(mode) && (0..<3).contains(slot))
-        precondition(luma.width == 3840 && luma.height == 2160)
+        precondition((luma.width == 3840 && luma.height == 2160)
+            || (luma.width == 1920 && luma.height == 1080))
         if histogram {
             let descriptor = MTLBlitPassDescriptor()
             if let diagnosticCounters {

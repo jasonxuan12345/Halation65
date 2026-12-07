@@ -7,7 +7,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         case unavailableSelection, connectionRejected, pixelFormatRejected, invalidWhiteBalance, staleRecordingControls
         var errorDescription: String? {
             switch self {
-            case .unavailableSelection: "所选物理镜头 / 4K 帧率 / 底片档不可用。"
+            case .unavailableSelection: "所选物理镜头 / 帧率 / 底片档不可用。"
             case .connectionRejected: "无法连接相机输入或视频输出。"
             case .pixelFormatRejected: "当前格式不支持要求的 x420 / 420v 输出。"
             case .invalidWhiteBalance: "相机白平衡增益与5500K标定不可用。"
@@ -540,7 +540,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
               device.formats.indices.contains(selection.formatIndex) else { throw SetupError.unavailableSelection }
         let format = device.formats[selection.formatIndex]
         let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-        guard size.width == 3840, size.height == 2160,
+        guard size.width == selection.width, size.height == selection.height,
               format.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= Double(selection.fps) && $0.maxFrameRate >= Double(selection.fps) }),
               format.isVideoStabilizationModeSupported(.standard),
               format.supportedColorSpaces.contains(selection.tier.colorSpace) else {
@@ -588,7 +588,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         savedControls = nil; wakeAudit = [:]; configurationCount += 1
         frames.sync { frameDevice = device; admission.fps = selection.fps; admission.state = .activeIdle }
         configuration = ["deviceID": device.uniqueID, "formatIndex": String(selection.formatIndex),
-                "captureDimensions": "3840x2160",
+                "captureDimensions": "\(selection.width)x\(selection.height)",
                 "tier": selection.tier.rawValue, "fps": String(selection.fps),
                 "pixelFormat": fourCC(selection.tier.pixelFormat),
                 "isVirtualDevice": String(device.isVirtualDevice), "forceTierBMock": String(selection.forceTierBMock),

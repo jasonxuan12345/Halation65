@@ -248,7 +248,7 @@ static inline void accumulateSlotUniform(
 }
 
 // 16x16 线程组协作覆盖 96x96 = 48x48 个 2x2 Quad（每线程 3x3 = 9 次 gather）。
-// 前置条件：源图宽高为偶数（3840x2160 与 48 行尾组均满足，Host 侧断言）。
+// 前置条件：源图宽高为偶数（3840x2160 / 1920x1080 与 48 行尾组均满足，Host 侧断言）。
 // bankOffset 必须在同一 SIMD-group 内一致：1-bank 传 0u，4-bank 传 (simdGroupId & 3u) * 256u。
 static inline void reduceTileCoopGather(
     texture2d<float, access::sample> texCamY,
@@ -261,6 +261,8 @@ static inline void reduceTileCoopGather(
     //   g.w = (px,     py    ) 左上 | g.z = (px + 1, py    ) 右上
     //   g.x = (px,     py + 1) 左下 | g.y = (px + 1, py + 1) 右下
     constexpr sampler sGather(coord::pixel, address::clamp_to_edge, filter::nearest);
+    const uint camW = texCamY.get_width();
+    const uint camH = texCamY.get_height();
 
     for (uint qy = 0u; qy < 3u; ++qy) {
         const uint py = groupID.y * 96u + (qy * 16u + tid.y) * 2u;
@@ -270,7 +272,7 @@ static inline void reduceTileCoopGather(
             uint b0 = 0u, b1 = 0u, b2 = 0u, b3 = 0u;
             uint w0 = 0u, w1 = 0u, w2 = 0u, w3 = 0u;
 
-            if (px < 3840u && py < 2160u) {
+            if (px < camW && py < camH) {
                 const float4 g = texCamY.gather(sGather, float2(float(px) + 1.0f, float(py) + 1.0f));
                 // 按垂直列配对：(w, x) 左列、(z, y) 右列，贴合水平渐变上下同值特征
                 b0 = histogramBinFast(g.w);
@@ -291,7 +293,7 @@ static inline void reduceTileCoopGather(
                 }
             }
 
-            // 全部 256 线程一致执行（含尾组 py >= 2160 的空权 lane），0 发散且保屏障
+            // 全部 256 线程一致执行（含尾组越界的空权 lane），0 发散且保屏障
             accumulateSlotUniform(bankHist, b0, w0);
             accumulateSlotUniform(bankHist, b1, w1);
             accumulateSlotUniform(bankHist, b2, w2);

@@ -24,8 +24,12 @@ struct LensCapability: Codable, Identifiable {
     let supportsCameraControl: Bool
     let error: String?
     var supportedRoutes: [CaptureSelection] {
-        [24, 30, 60].flatMap { fps in
-            CaptureTier.allCases.compactMap { DeviceTierPolicy.select(lens: self, fps: fps, requested: $0) }
+        CaptureResolution.allCases.flatMap { resolution in
+            [24, 30, 60].flatMap { fps in
+                CaptureTier.allCases.compactMap {
+                    DeviceTierPolicy.select(lens: self, fps: fps, requested: $0, resolution: resolution)
+                }
+            }
         }
     }
 }
@@ -68,7 +72,7 @@ enum CapabilityProbe {
             [24, 30, 60].map { probeEncoder(name: name, codec: codec, fps: $0) }
         }
         return CapabilityReport(lenses: lenses, proResHardware: encoders,
-            enumerationScope: "physical wide/ultraWide/telephoto; front and back; UHD 3840x2160; 24/30/60")
+            enumerationScope: "physical wide/ultraWide/telephoto; front and back; UHD 3840x2160 and FHD 1920x1080; 24/30/60")
     }
 
     private static func probe(_ device: AVCaptureDevice) -> LensCapability {
@@ -106,7 +110,8 @@ enum CapabilityProbe {
             }
             for (index, format) in device.formats.enumerated() {
                 let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-                guard size.width == 3840, size.height == 2160 else { continue }
+                guard (size.width == 3840 && size.height == 2160)
+                        || (size.width == 1920 && size.height == 1080) else { continue }
                 for fps in [24, 30, 60] {
                     guard format.videoSupportedFrameRateRanges.contains(where: {
                         $0.minFrameRate <= Double(fps) && $0.maxFrameRate >= Double(fps)

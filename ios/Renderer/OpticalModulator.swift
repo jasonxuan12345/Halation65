@@ -63,16 +63,19 @@ final class OpticalModulator {
         histSlot: UInt32,
         frameSeq: UInt32,
         debugViewMode: UInt32,
-        focalLengthNormScale: Float = 1
+        focalLengthNormScale: Float = 1,
+        sourceWidth: Int = 3840,
+        sourceHeight: Int = 2160
     ) -> FrameUniforms {
-        let invChroma = SIMD2<Float>(1.0 / 1920.0, 1.0 / 1080.0)
+        let chromaW = Float(sourceWidth) / 2.0
+        let chromaH = Float(sourceHeight) / 2.0
         let chromaOffset = topLeftChroma
-            ? SIMD2<Float>(-0.25 / 1920.0 * params.chromaOffsetScale,
-                           -0.25 / 1080.0 * params.chromaOffsetScale)
+            ? SIMD2<Float>(-0.25 / chromaW * params.chromaOffsetScale,
+                           -0.25 / chromaH * params.chromaOffsetScale)
             : SIMD2<Float>(0.0, 0.0)
         return FrameUniforms(
-            invSource4KSize: SIMD2<Float>(1.0 / 3840.0, 1.0 / 2160.0),
-            invChromaSize: invChroma,
+            invSource4KSize: SIMD2<Float>(1.0 / Float(sourceWidth), 1.0 / Float(sourceHeight)),
+            invChromaSize: SIMD2<Float>(2.0 / Float(sourceWidth), 2.0 / Float(sourceHeight)),
             chromaPhaseOffset: chromaOffset,
             grainPhaseOffset: nextGrainPhase(),
             desharpStrength: params.desharpStrength,
@@ -82,7 +85,7 @@ final class OpticalModulator {
             halationStrength: params.halationStrength,
             halationDampRate: params.halationDampRate,
             vignetteStrength: params.vignetteStrength,
-            vignetteAspect: 3840.0 / 2160.0,
+            vignetteAspect: Float(sourceWidth) / Float(sourceHeight),
             grainSigma: params.grainSigma,
             previewGrainCompGain: params.previewGrainCompGain,
             maxEdrHeadroom: 2.0,

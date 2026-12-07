@@ -30,8 +30,8 @@ static inline uint2 m3LeftLocal(uint quad, uint lane) {
     return uint2(qx == 15u ? ((lane & 1u) == 0u ? 0u : 31u) : 1u + qx * 2u + (lane & 1u),
                  (quad / 16u) * 2u + (lane >> 1u));
 }
-static inline uint2 m3LeftGid(uint2 group, uint2 local) {
-    return uint2(clamp(int2(group * uint2(30u,8u)) + int2(local) - int2(1,0), int2(0), int2(3839,2159)));
+static inline uint2 m3LeftGid(uint2 group, uint2 local, uint2 outSize = uint2(3840u, 2160u)) {
+    return uint2(clamp(int2(group * uint2(30u,8u)) + int2(local) - int2(1,0), int2(0), int2(outSize) - int2(1, 1)));
 }
 static inline float2 m3LeftAverage(threadgroup half2* values, uint2 local) {
     uint a = (local.y & ~1u) * 32u + local.x, b = a + 32u;
@@ -134,9 +134,10 @@ static inline half applyInverseLTM(half yFull, half3 pyrB, constant FrameUniform
 static inline void writeRecordingValues(
     float yNorm, float2 uvAvg, half3 rgbPreview, uint2 gid, bool writesPreview,
     texture2d<float, access::write> texOutY, texture2d<float, access::write> texOutUV,
-    texture2d<half, access::write> texPreview1080, float codeDither = 0.0f)
+    texture2d<half, access::write> texPreview1080, uint2 outSize = uint2(3840u, 2160u),
+    float codeDither = 0.0f)
 {
-    if (gid.x < 3840u && gid.y < 2160u) {
+    if (gid.x < outSize.x && gid.y < outSize.y) {
         if (!recordingOutput8Bit()) {
             uint y10 = uint(clamp(round(float(yNorm) * 876.0f + 64.0f), 64.0f, 940.0f));
             texOutY.write(float4(float(y10 << 6) / 65535.0f, 0.0f, 0.0f, 1.0f), gid);
@@ -145,6 +146,7 @@ static inline void writeRecordingValues(
             texOutY.write(float4(float(y8) / 255.0f, 0.0f, 0.0f, 1.0f), gid);
         }
 
+        const bool preview1080p = outSize.x == 1920u && outSize.y == 1080u;
         if (((gid.x | gid.y) & 1u) == 0u) {
             uint2 halfGid = gid >> 1;
             if (!recordingOutput8Bit()) {
@@ -154,9 +156,12 @@ static inline void writeRecordingValues(
                 uint2 uv8 = uint2(clamp(round(uvAvg * 224.0f + 128.0f + codeDither), 16.0f, 240.0f));
                 texOutUV.write(float4(float2(uv8) / 255.0f, 0.0f, 1.0f), halfGid);
             }
-            if (writesPreview) {
+            if (writesPreview && !preview1080p) {
                 texPreview1080.write(half4(rgbPreview, 1.0h), halfGid);
             }
+        }
+        if (writesPreview && preview1080p) {
+            texPreview1080.write(half4(rgbPreview, 1.0h), gid);
         }
     }
 }
@@ -164,17 +169,19 @@ static inline void writeRecordingValues(
 static inline void writeRecordingPixel(
     half3 rgbMaster, half3 rgbPreview, uint2 gid, bool writesPreview, bool encodeBT1886,
     texture2d<float, access::write> texOutY, texture2d<float, access::write> texOutUV,
-    texture2d<half, access::write> texPreview1080, float codeDither = 0.0f) {
+    texture2d<half, access::write> texPreview1080, uint2 outSize = uint2(3840u, 2160u),
+    float codeDither = 0.0f) {
     // Keep conversion, matrix, quad reduction and quantization in float through
     // r16Unorm packing. Both 8/10-bit real recording use the same SDR transfer.
     float3 signal = recordingSignal(rgbMaster, encodeBT1886);
     float2 uv = recordingUV(signal);
     uv += quad_shuffle_xor(uv, 1); uv += quad_shuffle_xor(uv, 2); uv *= 0.25f;
-    if (writesPreview) {
+    const bool preview1080p = outSize.x == 1920u && outSize.y == 1080u;
+    if (writesPreview && !preview1080p) {
         rgbPreview += quad_shuffle_xor(rgbPreview, 1);
         rgbPreview += quad_shuffle_xor(rgbPreview, 2); rgbPreview *= 0.25h;
     }
-    writeRecordingValues(recordingY(signal), uv, rgbPreview, gid, writesPreview, texOutY, texOutUV, texPreview1080, codeDither);
+    writeRecordingValues(recordingY(signal), uv, rgbPreview, gid, writesPreview, texOutY, texOutUV, texPreview1080, outSize, codeDither);
 }
 
 kernel void pass1MainOptical(
@@ -198,9 +205,13 @@ kernel void pass1MainOptical(
     // Fifteen quads per pair of rows cover valid (1...30) columns; the last
     // quad owns both apron columns. Thus preview quads still cover true 2x2
     // pixels, despite the 30-pixel output stride.
+    uint camW = texCamY.get_width();
+    uint camH = texCamY.get_height();
+    uint2 outSize = kPipelineWorkMode == 0u ? uint2(1920u, 1080u)
+        : uint2(texOutY.get_width(), texOutY.get_height());
     uint2 local = m3LeftLocal(quad, lane);
     uint2 gid = kPipelineWorkMode == 0u ? grid : (kOutputChromaLeft ?
-        m3LeftGid(group, local) :
+        m3LeftGid(group, local, outSize) :
         group * 16u + uint2((quad % 8u) * 2u + (lane & 1u), (quad / 8u) * 2u + (lane >> 1u)));
     if (kPipelineWorkMode == 0u && (gid.x >= 1920u || gid.y >= 1080u)) return;
     constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
@@ -210,13 +221,12 @@ kernel void pass1MainOptical(
     float2 uvC;
     float2 uvNorm;
     if (kPipelineWorkMode == 0u) {
-        // IDLE 1080p: Y uses 2x2 hardware box center, UV stays 1:1 with chroma phase offset
-        uvY = (float2(gid) * 2.0f + 1.0f) * uniforms.invSource4KSize;
-        uvC = (float2(gid) + 0.5f) * uniforms.invChromaSize +
-              (kChromaSampleTopLeft ? uniforms.chromaPhaseOffset : float2(0.0f));
-        uvNorm = (float2(gid) + 0.5f) * uniforms.invChromaSize;
+        // IDLE: 1080p preview UV. 4K source lands on 2x2 box-filter centers; 1080p source is 1:1.
+        uvNorm = (float2(gid) + 0.5f) * float2(1.0f / 1920.0f, 1.0f / 1080.0f);
+        uvY = uvNorm;
+        uvC = uvNorm + (kChromaSampleTopLeft ? uniforms.chromaPhaseOffset : float2(0.0f));
     } else {
-        // RECORDING 4K: 1:1 4K Y, phase-calibrated UV
+        // RECORDING: 1:1 source Y, phase-calibrated UV
         uvY = (float2(gid) + 0.5f) * uniforms.invSource4KSize;
         uvC = uvY + (kChromaSampleTopLeft ? uniforms.chromaPhaseOffset : float2(0.0f));
         uvNorm = uvY;
@@ -230,7 +240,8 @@ kernel void pass1MainOptical(
     if (!kSeriousThermal1Tap && uniforms.desharpStrength > 0.0f) {
         float2 centered = uvNorm - 0.5f;
         float r = length(centered);
-        float tapScale = (0.65f + 0.75f * r) * uniforms.focalLengthNormScale;
+        float tapScale = (0.65f + 0.75f * r) * uniforms.focalLengthNormScale
+            * min(1.0f, min(float(camW) / 3840.0f, float(camH) / 2160.0f));
         float2 d1 = float2(0.8944f, 0.4472f) * uniforms.invSource4KSize * tapScale;
         float2 d2 = float2(-0.4472f, 0.8944f) * uniforms.invSource4KSize * tapScale;
         half yBlur = (decodeLumaFull(texCamY.sample(linearClamp, uvY + d1).r) +
@@ -287,7 +298,8 @@ kernel void pass1MainOptical(
 
     // 6. Gate-Anchored Blue-Noise Grain (or +/-0.5 LSB TPDF dither when grainSigma <= 0)
     float2 uvGate = (uvNorm - uniforms.cropGateMinUV) / max(uniforms.cropGateMaxUV - uniforms.cropGateMinUV, float2(1e-6f));
-    float2 noiseUV = uvGate * float2(3840.0f / 64.0f, 2160.0f / 64.0f) + uniforms.grainPhaseOffset;
+    float2 grainRes = kPipelineWorkMode == 0u ? float2(1920.0f, 1080.0f) : float2(outSize);
+    float2 noiseUV = uvGate * (grainRes / 64.0f) + uniforms.grainPhaseOffset;
     half n1 = texBlueNoise.sample(noiseRepeat, noiseUV).r - 0.5h;
     half grainDelta;
     if (uniforms.grainSigma > 0.0f) {
@@ -318,7 +330,7 @@ kernel void pass1MainOptical(
         float3 signal = recordingSignal(rgbMaster, kRecordingBT1886);
         tgCbCr[local.y][local.x] = half2(recordingUV(signal));
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        if (kPipelineWorkMode == 1u) {
+        if (kPipelineWorkMode == 1u && !(outSize.x == 1920u && outSize.y == 1080u)) {
             rgbPreview += quad_shuffle_xor(rgbPreview, 1);
             rgbPreview += quad_shuffle_xor(rgbPreview, 2); rgbPreview *= 0.25h;
         }
@@ -327,10 +339,10 @@ kernel void pass1MainOptical(
         if (local.x >= 1u && local.x <= 30u) {
             float2 uv = m3LeftAverage(&tgCbCr[0][0], local);
             writeRecordingValues(recordingY(signal), uv, rgbPreview, gid, kPipelineWorkMode == 1u,
-                texOutY, texOutUV, texPreview1080, codeDither);
+                texOutY, texOutUV, texPreview1080, outSize, codeDither);
         }
     } else {
-        writeRecordingPixel(rgbMaster, rgbPreview, gid, kPipelineWorkMode == 1u, kRecordingBT1886, texOutY, texOutUV, texPreview1080, codeDither);
+        writeRecordingPixel(rgbMaster, rgbPreview, gid, kPipelineWorkMode == 1u, kRecordingBT1886, texOutY, texOutUV, texPreview1080, outSize, codeDither);
     }
 }
 

@@ -53,4 +53,42 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertFalse(ui.isRecipeModified)
         XCTAssertEqual(ui.telemetry.actualTemperature, 3200)
     }
+
+    func testDeviceTierPolicySelectsNative1080pAndFallsBackWithoutPicking4K() {
+        let lens = Self.lens(formats: [
+            Self.row(0, 3840, 2160, 24, .s), Self.row(1, 3840, 2160, 24, .a), Self.row(2, 3840, 2160, 24, .b),
+            Self.row(3, 1920, 1080, 24, .a), Self.row(4, 1920, 1080, 24, .b),
+            Self.row(5, 1920, 1080, 30, .a), Self.row(6, 1920, 1080, 30, .b)
+        ])
+        let fourK = DeviceTierPolicy.select(lens: lens, fps: 24, requested: .s, resolution: .uhd4k)
+        XCTAssertEqual(fourK?.tier, .s)
+        XCTAssertEqual(fourK?.width, 3840)
+        XCTAssertEqual(fourK?.height, 2160)
+        XCTAssertEqual(fourK?.resolution, .uhd4k)
+        XCTAssertNil(DeviceTierPolicy.select(lens: lens, fps: 24, requested: .s, resolution: .fhd1080p))
+        let hlg = DeviceTierPolicy.select(lens: lens, fps: 24, resolution: .fhd1080p)
+        XCTAssertEqual(hlg?.tier, .a)
+        XCTAssertEqual(hlg?.width, 1920)
+        XCTAssertEqual(hlg?.height, 1080)
+        XCTAssertEqual(hlg?.resolution, .fhd1080p)
+        XCTAssertEqual(DeviceTierPolicy.select(lens: lens, fps: 24, requested: .b, resolution: .fhd1080p)?.tier, .b)
+        XCTAssertNil(DeviceTierPolicy.select(lens: lens, fps: 60, resolution: .fhd1080p))
+        let sdrOnly = Self.lens(formats: [Self.row(0, 1920, 1080, 30, .b)])
+        XCTAssertEqual(DeviceTierPolicy.select(lens: sdrOnly, fps: 30, requested: .s, resolution: .fhd1080p), nil)
+        XCTAssertEqual(DeviceTierPolicy.select(lens: sdrOnly, fps: 30, resolution: .fhd1080p)?.tier, .b)
+        XCTAssertNil(DeviceTierPolicy.select(lens: sdrOnly, fps: 30, resolution: .uhd4k))
+    }
+
+    private static func lens(formats: [FormatCapability]) -> LensCapability {
+        LensCapability(id: "wide", name: "Wide", type: "wide", position: "back",
+                       isVirtual: false, formats: formats, supportsCameraControl: false, error: nil)
+    }
+
+    private static func row(_ index: Int, _ width: Int32, _ height: Int32, _ fps: Int, _ tier: CaptureTier,
+                            supported: Bool = true) -> FormatCapability {
+        FormatCapability(formatIndex: index, nativeSubtype: "x420", width: width, height: height, fps: fps,
+                         colorSpace: tier.rawValue, outputPixelFormats: supported ? [tier.pixelFormat] : [],
+                         outputPixelFormatNames: [], standardStabilization: true,
+                         error: supported ? nil : "colorSpace unsupported")
+    }
 }

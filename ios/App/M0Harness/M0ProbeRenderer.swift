@@ -792,7 +792,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
             histSlot: UInt32(histSlot),
             frameSeq: seq,
             debugViewMode: currentDebugView.rawValue,
-            focalLengthNormScale: opticalSync?.snapshot.focalScale ?? 1)
+            focalLengthNormScale: opticalSync?.snapshot.focalScale ?? 1,
+            sourceWidth: mapped.luma.width,
+            sourceHeight: mapped.luma.height)
 
         let displayValues = displayPower.values(at: now)
         let resolvedValues = powerRamp.values(at: now)
@@ -1230,7 +1232,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
             guard let cmd = commandQueue.makeCommandBuffer() else { throw failure("无法创建 GPU 命令") }
             let slot = i % 3
             var u = profileModulator.makeUniforms(tier: tier, topLeftChroma: frame.chromaTopLeft, params: params,
-                rotationQuadrants: 1, histSlot: UInt32(slot), frameSeq: UInt32(i), debugViewMode: 0)
+                rotationQuadrants: 1, histSlot: UInt32(slot), frameSeq: UInt32(i), debugViewMode: 0,
+                sourceWidth: frame.luma.width, sourceHeight: frame.luma.height)
             u.maxEdrHeadroom = 1
             if stage == .pass0 || stage == .full {
                 try pass0.encode(command: cmd, luma: frame.luma, uniforms: &u, mode: tier.idtMode,
