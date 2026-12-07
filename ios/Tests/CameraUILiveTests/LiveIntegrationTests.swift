@@ -1,4 +1,5 @@
 import XCTest
+import CoreMedia
 @testable import Halation65UI
 
 final class LiveIntegrationTests: XCTestCase {
@@ -33,8 +34,8 @@ final class LiveIntegrationTests: XCTestCase {
 
     func testNativeAutoExposurePolicyCoversAllExposureModes() {
         var settings = ExposureSettings()
-        XCTAssertTrue(LiveCapturePolicy.usesNativeAutoExposure(settings))
-        XCTAssertFalse(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
+        XCTAssertFalse(LiveCapturePolicy.usesNativeAutoExposure(settings))
+        XCTAssertTrue(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
 
         settings = ExposureSettings()
         settings.autoShutter = false
@@ -64,6 +65,82 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertLessThanOrEqual(AEMeter.smoothStep(4, dt: 1 / 30), 0.12)
         XCTAssertGreaterThanOrEqual(AEMeter.smoothStep(-4, dt: 1 / 30), -0.12)
         XCTAssertEqual(AEMeter.smoothStep(.nan, dt: 1 / 30), 0)
+    }
+
+    func testVintageWarmSunHeadroomAndComparison() throws {
+        let recipe = try XCTUnwrap(CameraRecipe.builtIns.first { $0.name == "复古暖阳" })
+        let base = try XCTUnwrap(LUTEntry.builtIns.first { $0.id == recipe.grade.baseID })
+        let look = try XCTUnwrap(LUTEntry.builtIns.first { $0.id == recipe.grade.lookID })
+        let directory = FileManager.default.temporaryDirectory
+        let bias = LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: recipe.grade,
+                                                     comparing: false, directory: directory)
+        XCTAssertGreaterThanOrEqual(bias, -0.45)
+        XCTAssertLessThan(bias, -0.02)
+        XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: recipe.grade,
+                                                        comparing: true, directory: directory), 0)
+        var disabled = recipe.grade
+        disabled.baseStrength = 0; disabled.lookStrength = 0; disabled.halation = 0
+        XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: disabled,
+                                                        comparing: false, directory: directory), 0)
+    }
+
+    func testImportedLUTHeadroomUsesStrengthsAndDomain() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // Domain [0,2] with output 3*index/16 maps an input to 1.5*input.
+        var cube = "LUT_3D_SIZE 17\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 2 2 2\n"
+        for b in 0..<17 { for g in 0..<17 { for r in 0..<17 {
+            cube += "\(Double(r) * 3 / 16) \(Double(g) * 3 / 16) \(Double(b) * 3 / 16)\n"
+        } } }
+        try Data(cube.utf8).write(to: directory.appendingPathComponent("lift.cube"))
+        let entry = LUTEntry(id: "lift", name: "Lift", slot: .look, fileName: "lift.cube")
+        var grade = GradeSettings()
+        grade.halation = 0; grade.lookStrength = 0.5
+        let bias = LiveCapturePolicy.lutHeadroomBiasEV(base: nil, look: entry, grade: grade,
+                                                     comparing: false, directory: directory)
+        XCTAssertEqual(bias, -log2(1.25), accuracy: 1e-8)
+        grade.baseStrength = 0.5
+        XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: entry, look: entry, grade: grade,
+                                                        comparing: false, directory: directory), -0.45)
+        grade.lookStrength = 0; grade.baseStrength = 0; grade.halation = 0.48
+        XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: entry, look: entry, grade: grade,
+                                                        comparing: false, directory: directory), -0.12, accuracy: 1e-8)
+    }
+
+    func testControllerAppliesAndClampsLUTBiasWithoutChangingUserBias() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let telemetry = M4TelemetryRecorder(directory: directory)
+        let ae = ExposureAEController()
+        ae.telemetry = telemetry
+        ae.smoothMode = true
+        ae.setActive(true)
+        let context = ae.configure(mode: .hlg, fps: 30,
+            limits: AEHardwareLimits(minISO: 25, maxISO: 1600, minSeconds: 1 / 10000, maxSeconds: 1 / 30),
+            initial: AEExposure(seconds: 1 / 50, iso: 100))
+        var counts = [UInt32](repeating: 0, count: 256)
+        counts[96] = 80; counts[150] = 15; counts[180] = 5
+        ae.setUserExposureBiasEV(0.1)
+        var baseline: Double?
+        let percentile = try XCTUnwrap(AEMeter(mode: .hlg).percentiles(counts))
+        for (index, pair) in [(0.0, 0.0), (-0.3, -0.3), (-2.0, -0.6), (2.0, 0.25), (Double.nan, 0.0)].enumerated() {
+            ae.setLutHeadroomBiasEV(pair.0)
+            ae.submit(counts: counts, pts: CMTime(value: Int64(index + 1), timescale: 30), context: context)
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in ae.controlQueue.async { c.resume() } }
+            let exported = try await telemetry.export(to: directory.appendingPathComponent("exports"))
+            let lines = try String(contentsOf: exported, encoding: .utf8).split(whereSeparator: \.isNewline)
+            let fields = try XCTUnwrap(lines.last).split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+            func value(_ key: String) -> Double {
+                Double(fields[M4TelemetryRow.columns.firstIndex(of: key)!])!
+            }
+            XCTAssertEqual(value("lutBiasEV"), pair.1)
+            XCTAssertEqual(value("userExposureBiasEV"), 0.1)
+            let error = value("deltaEV")
+            XCTAssertEqual(error, AEMeter.s9Error(percentile, mode: .hlg, biasEV: 0.1 + pair.1), accuracy: 1e-10)
+            if index == 0 { baseline = error }
+            if pair.1 < 0 { XCTAssertLessThan(error, try XCTUnwrap(baseline)) }
+        }
     }
 
     func testAEMeterSmoothStepConvergesWithoutOvershoot() {

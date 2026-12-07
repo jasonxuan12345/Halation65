@@ -1,0 +1,52 @@
+import Foundation
+
+// Host-only integration: compile the production policy, cube parser and AE
+// without AVFoundation/UI. Pass the resource directory as argv[1].
+func require(_ condition: @autoclosure () -> Bool, _ message: String) {
+    precondition(condition(), message)
+}
+let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let recipe = CameraRecipe.builtIns.first { $0.name == "复古暖阳" }!
+var base = LUTEntry.builtIns.first { $0.id == recipe.grade.baseID }!
+var look = LUTEntry.builtIns.first { $0.id == recipe.grade.lookID }!
+base.fileName = base.id + ".cube"; look.fileName = look.id + ".cube"
+let lutBias = LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: recipe.grade,
+                                               comparing: false, directory: directory)
+require(lutBias >= -0.45 && lutBias < -0.02, "vintage warm sun reserves headroom")
+require(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: recipe.grade,
+                                         comparing: true, directory: directory) == 0, "comparison clears LUT bias")
+for autoShutter in [false, true] { for autoISO in [false, true] { for locked in [false, true] {
+    var settings = ExposureSettings()
+    settings.autoShutter = autoShutter; settings.autoISO = autoISO; settings.locked = locked
+    require(!LiveCapturePolicy.usesNativeAutoExposure(settings), "all modes use S9")
+    require(LiveCapturePolicy.shouldLockExposureDuringRecording(settings), "all modes lock on record")
+} } }
+
+let scenes: [(String, AELinearPercentiles, Double)] = [
+    ("daylight", .init(p25: 0.09, p50: 0.18, p75: 0.23, p95: 0.50, p98: 0.70, p99: 0.90), 0),
+    ("point_light_night", .init(p25: 0.005, p50: 0.01, p75: 0.02, p95: 0.10, p98: 0.20, p99: 5), 0),
+    ("area_highlights", .init(p25: 0.08, p50: 0.20, p75: 0.30, p95: 1.2, p98: 1.6, p99: 2), 0),
+    ("vintage_warm_sun", .init(p25: 0.09, p50: 0.18, p75: 0.23, p95: 0.50, p98: 0.70, p99: 0.90), lutBias)
+]
+func scaled(_ l: AELinearPercentiles, _ scale: Double) -> AELinearPercentiles {
+    .init(p25: l.p25 * scale, p50: l.p50 * scale, p75: l.p75 * scale,
+          p95: l.p95 * scale, p98: l.p98 * scale, p99: l.p99 * scale)
+}
+print("mode,scene,lut_bias_ev,L_p50,L_p95,L_p98,p50_relative_18pct_ev,exposure_change_ev,residual_ev")
+for mode in [AEInputMode.hlg, .appleLog] {
+    for (name, scene, bias) in scenes {
+        var scale = 1.0, previousStep = 0.0
+        for _ in 0..<400 {
+            let error = AEMeter.s9Error(scaled(scene, scale), mode: mode, biasEV: bias)
+            let step = AEMeter.smoothStep(error, dt: 1 / 30)
+            require(previousStep * step >= 0, "no closed-loop sign reversal")
+            if step != 0 { previousStep = step }
+            scale *= exp2(step)
+        }
+        let l = scaled(scene, scale)
+        let residual = AEMeter.s9Error(l, mode: mode, biasEV: bias)
+        require(abs(residual) < 0.03, "closed-loop convergence")
+        print("\(mode),\(name),\(bias),\(l.p50),\(l.p95),\(l.p98),\(log2(l.p50 / 0.18)),\(log2(scale)),\(residual)")
+    }
+}
+print("production Swift S9 integration PASS; vintage LUT bias EV=\(lutBias)")

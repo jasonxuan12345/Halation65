@@ -13,17 +13,31 @@ enum AEInputMode: Int, Sendable, CaseIterable {
             return exp2((p - 0.69336945) / 0.08550479) - 0.00964052
         case .hlg:
             let a = 0.17883277, b = 0.28466892, c = 0.55991073
-            return p <= 0.5 ? p * p / 3 : (exp((p - c) / a) + b) / 12
-        case .bt1886: return pow(max(0, p), 2.4)
+            let scene = p <= 0.5 ? p * p / 3 : (exp((p - c) / a) + b) / 12
+            return scene * 3.7741181 // BT.2408 kappa, shared scene-linear scale.
+        case .bt1886: return pow(max(0, p), 2.2) * 1.283
         }
     }
     var highlightTarget: Double {
-        self == .appleLog ? 0.18 * exp2(3.5) : 1
+        ceilP98
     }
+    var keyTarget: Double { self == .appleLog ? 0.165 : 0.148 }
+    var ceilP95: Double { self == .appleLog ? 0.90 : 0.72 }
+    var ceilP98: Double { self == .appleLog ? 1.35 : 0.95 }
+    var darkFloorP50: Double { 0.032 }
+    var maxPullDownEV: Double { 1.35 }
 }
 
 struct AELinearPercentiles: Sendable {
-    let p50: Double, p95: Double, p99: Double
+    let p25: Double, p50: Double, p75: Double, p95: Double, p98: Double, p99: Double
+
+    init(p25: Double, p50: Double, p75: Double, p95: Double, p98: Double, p99: Double) {
+        self.p25 = p25; self.p50 = p50; self.p75 = p75
+        self.p95 = p95; self.p98 = p98; self.p99 = p99
+    }
+    init(p50: Double, p95: Double, p99: Double) {
+        self.init(p25: p50, p50: p50, p75: p50, p95: p95, p98: p99, p99: p99)
+    }
 }
 
 struct AEMeter {
@@ -37,25 +51,46 @@ struct AEMeter {
         guard counts.count == 256 else { return nil }
         let total = counts.reduce(UInt64(0)) { $0 + UInt64($1) }
         guard total > 0 else { return nil }
-        let ranks = [0.50, 0.95, 0.99].map { max(1, UInt64(ceil(Double(total) * $0))) }
+        let ranks = [0.25, 0.50, 0.75, 0.95, 0.98, 0.99].map { max(1, UInt64(ceil(Double(total) * $0))) }
         var cumulative: UInt64 = 0, next = 0
-        var result = [Double](repeating: 0, count: 3)
+        var result = [Double](repeating: 0, count: 6)
         for i in 0..<256 {
             cumulative += UInt64(counts[i])
-            while next < 3 && cumulative >= ranks[next] {
+            while next < 6 && cumulative >= ranks[next] {
                 result[next] = binToLinearLUT[i]; next += 1
             }
-            if next == 3 { break }
+            if next == 6 { break }
         }
-        return AELinearPercentiles(p50: result[0], p95: result[1], p99: result[2])
+        return AELinearPercentiles(p25: result[0], p50: result[1], p75: result[2],
+                                   p95: result[3], p98: result[4], p99: result[5])
     }
     static func error(_ l: AELinearPercentiles, target: Double) -> Double {
-        let p50 = max(l.p50, 1e-4), p95 = max(l.p95, 1e-4), p99 = max(l.p99, 1e-4)
-        let ev99 = log2(target / p99), ev95 = log2(target / p95)
-        let floor = log2(0.045 / p50)
-        let x = min(1, max(0, (log2(p99 / p95) - 1.5) / 1.5))
-        let w = x * x * (3 - 2 * x)
-        return ev99 + (max(ev99, min(ev95, floor)) - ev99) * w
+        // Compatibility: target denotes the Log highlight ceiling, not a key
+        // to expose toward. Scale the entire profile with it as an EV bias.
+        s9Error(l, mode: .appleLog,
+                biasEV: log2(max(target, Double.leastNormalMagnitude) / AEInputMode.appleLog.highlightTarget))
+    }
+    private static func smoothMin(_ a: Double, _ b: Double, eps: Double) -> Double {
+        0.5 * (a + b - hypot(a - b, eps))
+    }
+    private static func smoothMax(_ a: Double, _ b: Double, eps: Double) -> Double {
+        0.5 * (a + b + hypot(a - b, eps))
+    }
+    static func s9Error(_ l: AELinearPercentiles, mode: AEInputMode, biasEV: Double = 0) -> Double {
+        // Keep all positive samples proportional under scene scaling. Only
+        // nonpositive Log toe/black samples need a numerical log floor.
+        func logLuma(_ value: Double) -> Double { log2(max(value, Double.leastNormalMagnitude)) }
+        let keyLog = 0.65 * logLuma(l.p50) + 0.35 * logLuma(l.p75)
+        let evKey = log2(mode.keyTarget) + biasEV - keyLog
+        let evCeil95 = log2(mode.ceilP95) + biasEV - logLuma(l.p95)
+        let evCeil98 = log2(mode.ceilP98) + biasEV - logLuma(l.p98)
+        let evCeil = smoothMin(evCeil95, evCeil98, eps: 0.12)
+        let evProtect = smoothMin(evKey, evCeil, eps: 0.14)
+        let evGuarded = smoothMax(evProtect, evKey - mode.maxPullDownEV, eps: 0.14)
+        let evFloor = log2(mode.darkFloorP50) - logLuma(l.p50)
+        // p99 intentionally does not meter sub-1% point lights. Every branch
+        // shifts by -log2(scale), so positive scene scaling has slope -1 EV/EV.
+        return smoothMax(evGuarded, evFloor, eps: 0.14)
     }
     static func step(_ error: Double) -> Double {
         error.isFinite && abs(error) >= 0.08 ? min(0.25, max(-0.25, error)) : 0
@@ -186,6 +221,7 @@ final class ExposureAEController: @unchecked Sendable {
     var onNDRecommendation: ((Bool) -> Void)?
     var onRecordingChanged: ((Bool) -> Void)?
     private var bias = 0.0
+    private var lutHeadroomBiasEV = 0.0
     private var mains: AEMainsFrequency = .hz50
     private var professional50Hz = false
     var smoothMode = false
@@ -255,6 +291,9 @@ final class ExposureAEController: @unchecked Sendable {
     func setUserExposureBiasEV(_ value: Double) {
         controlQueue.async { self.bias = value.isFinite ? min(2, max(-2, value)) : 0 }
     }
+    func setLutHeadroomBiasEV(_ value: Double) {
+        controlQueue.async { self.lutHeadroomBiasEV = value.isFinite ? min(0.25, max(-0.6, value)) : 0 }
+    }
     func setMainsFrequency(_ frequency: AEMainsFrequency, professional50Hz: Bool = false) {
         controlQueue.async { self.mains = frequency; self.professional50Hz = professional50Hz }
     }
@@ -272,14 +311,16 @@ final class ExposureAEController: @unchecked Sendable {
             self.telemetry?.update(["aeSyncTimeouts": String(self.gate.timeoutCount), "aePreSyncDrops": String(self.gate.preSyncDrops)])
             guard admitted, let l = self.meter.percentiles(counts) else { return }
             self.lastPTS = pts.seconds
-            let error = AEMeter.error(l, target: self.meter.mode.highlightTarget * exp2(self.bias))
+            let error = AEMeter.s9Error(l, mode: self.meter.mode, biasEV: self.bias + self.lutHeadroomBiasEV)
             let dt = max(0, now - (self.lastMeterTime ?? now))
             let step = self.smoothMode ? AEMeter.smoothStep(error, dt: dt) : AEMeter.step(error)
             let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
             self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),
                 "meterEpoch": String(context.epoch), "Y_p50": String(encoded.values[0]), "Y_p95": String(encoded.values[1]),
                 "Y_p99": String(encoded.values[2]), "L_p50": String(l.p50), "L_p95": String(l.p95), "L_p99": String(l.p99),
-                "deltaEV": String(error), "stepEV": String(step), "userExposureBiasEV": String(self.bias)])
+                "deltaEV": String(error), "stepEV": String(step), "userExposureBiasEV": String(self.bias),
+                "lutBiasEV": String(self.lutHeadroomBiasEV), "L_p25": String(l.p25),
+                "L_p75": String(l.p75), "L_p98": String(l.p98)])
             let motion = MotionTelemetryService.shared.snapshot(at: now)?.rotationMagnitude ?? 0
             let preferred = AEShutterPolicy.motionAdjustedSeconds(
                 AEShutterPolicy.defaultSeconds(fps: self.fps, mains: self.mains,

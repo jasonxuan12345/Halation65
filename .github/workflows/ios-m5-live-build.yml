@@ -13,6 +13,26 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Verify S9 AE contracts and standalone production math
+        run: |
+          set -euo pipefail
+          python3 tests/ios_m4_step1/verify_contracts.py
+          python3 tests/ios_m4_build_b/verify_contracts.py
+          python3 tests/ios_s9_ae/verify_contracts.py
+          swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/ExposureAEController.swift \
+            tests/ios_m4_step1/main.swift -o "$RUNNER_TEMP/h65-s9-meter-tests"
+          "$RUNNER_TEMP/h65-s9-meter-tests" | tee "$RUNNER_TEMP/h65-live-s9-meter.log"
+          swiftc -swift-version 5 -warnings-as-errors -O \
+            ios/Camera/PreviewPowerPolicyResolver.swift ios/Camera/ThermalPowerGovernor.swift \
+            ios/Camera/ExposureAEController.swift ios/Camera/IlluminanceCCTGate.swift ios/Camera/CameraWhiteBalanceSanitizer.swift \
+            ios/Camera/TripodCinemaDimController.swift ios/Camera/StreamPowerState.swift \
+            ios/Renderer/MetalRenderer.swift tests/ios_m4_build_b/main.swift -o "$RUNNER_TEMP/h65-s9-build-b-tests"
+          "$RUNNER_TEMP/h65-s9-build-b-tests" | tee "$RUNNER_TEMP/h65-live-s9-build-b.log"
+          swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/ExposureAEController.swift \
+            ios/UI/Domain/CameraUITypes.swift ios/UI/Domain/CubeLUTImporter.swift \
+            ios/Media/RecordingGeometry.swift ios/App/M5Live/LiveCapturePolicy.swift \
+            tests/ios_s9_ae/main.swift -o "$RUNNER_TEMP/h65-s9-recipe-tests"
+          "$RUNNER_TEMP/h65-s9-recipe-tests" ios/UI/Resources/LUTs | tee "$RUNNER_TEMP/h65-live-s9-scenes.log"
       - name: Generate live integration project
         run: |
           set -euo pipefail

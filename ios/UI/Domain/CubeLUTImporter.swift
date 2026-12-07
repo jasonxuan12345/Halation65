@@ -69,6 +69,26 @@ enum CubeLUTImporter {
     }
 
     static func parse(_ text: String) throws -> (size: Int, title: String?, isTechnicalLogBase: Bool) {
+        let cube = try parseCube(text)
+        let technical = curveLooksTechnicalBase(grid: cube.grid, size: cube.size,
+                                               minimum: cube.minimum, maximum: cube.maximum)
+        return (cube.size, cube.title, technical)
+    }
+
+    struct ParsedCube {
+        let size: Int
+        let title: String?
+        let grid: [SIMD3<Double>]
+        let minimum: SIMD3<Double>, maximum: SIMD3<Double>
+
+        func sample(_ point: SIMD3<Double>) -> SIMD3<Double> {
+            CubeLUTImporter.sample(grid, size: size, minimum: minimum, maximum: maximum, at: point)
+        }
+    }
+
+    // Shared validation and interpolation for import and the recipe-time AE
+    // headroom estimate. This is never called from the histogram hot path.
+    static func parseCube(_ text: String) throws -> ParsedCube {
         var size: Int?
         var title: String?
         var grid: [SIMD3<Double>] = []
@@ -128,8 +148,7 @@ enum CubeLUTImporter {
         guard minimum.x < maximum.x, minimum.y < maximum.y, minimum.z < maximum.z else {
             throw UIDataError.invalid("LUT 输入范围的最大值必须大于最小值。")
         }
-        let technical = curveLooksTechnicalBase(grid: grid, size: size, minimum: minimum, maximum: maximum)
-        return (size, title, technical)
+        return ParsedCube(size: size, title: title, grid: grid, minimum: minimum, maximum: maximum)
     }
 
     private static func curveLooksTechnicalBase(

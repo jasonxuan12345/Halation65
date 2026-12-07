@@ -8,7 +8,8 @@ struct M4TelemetryRow {
         "ndStops", "preserveAmbientWarmth", "baseOpacity", "lookOpacity", "wbAB", "wbGM", "wbR", "wbG", "wbB", "maxWhiteBalanceGain",
         "focalScale", "lensPosition", "physicalDeviceID", "autofocusSupported", "profileSource", "activeStabilizationMode",
         "thermalState", "actualThermalState", "injectedThermalState", "injectedGyroMag", "validationAccelerated", "previewDivisor", "previewDim", "hudOpacity", "edrCap", "tripodDimmed", "serious1Tap", "recordingAllowed", "idleTimerDisabled", "cameraControlSupported", "hardwareEV", "hardwareSource", "gyroMag", "buttonLatencyMs", "screenStartLatencyMs", "recording",
-        "syncPTS", "aeSyncTimeouts", "aePreSyncDrops", "ringDroppedRows", "gitCommit"]
+        "syncPTS", "aeSyncTimeouts", "aePreSyncDrops", "ringDroppedRows", "gitCommit",
+        "L_p25", "L_p75", "L_p98", "lutBiasEV"]
     static func escape(_ value: String) -> String {
         if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
             return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""

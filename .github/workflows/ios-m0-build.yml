@@ -116,6 +116,7 @@ jobs:
       - name: Verify M4 Step1 linear AE and delayed exposure feedback
         run: |
           python3 tests/ios_m4_step1/verify_contracts.py
+          python3 tests/ios_s9_ae/verify_contracts.py
           swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/ExposureAEController.swift \
             tests/ios_m4_step1/main.swift -o "$RUNNER_TEMP/m4-step1-tests"
           "$RUNNER_TEMP/m4-step1-tests"

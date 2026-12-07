@@ -13,9 +13,11 @@ check(near(AEInputMode.appleLog.linearize(0), -0.05641088), "Apple Log negative 
 let toe = 47.28711236 * pow(0.01 + 0.05641088, 2)
 check(near(AEInputMode.appleLog.linearize(toe - 1e-9), 0.01, 1e-7), "toe lower branch")
 check(near(AEInputMode.appleLog.linearize(toe + 1e-9), 0.01, 1e-7), "toe upper branch")
-check(near(AEInputMode.hlg.linearize(0.5), 1 / 12), "HLG split")
-check(near(AEInputMode.hlg.linearize(1), 1, 1e-7), "HLG white")
-check(near(AEInputMode.bt1886.linearize(0.5), 0.1894645708, 1e-9), "BT1886 2.4")
+check(near(AEInputMode.hlg.linearize(0.5), 3.7741181 / 12), "HLG split with BT.2408 kappa")
+check(near(AEInputMode.hlg.linearize(1), 3.7741181, 1e-7), "HLG peak with BT.2408 kappa")
+check(near(AEInputMode.hlg.linearize(0.75), 1, 1e-7), "HLG diffuse white")
+check(near(AEInputMode.hlg.linearize(0.378), 0.18, 0.0003), "HLG middle gray")
+check(near(AEInputMode.bt1886.linearize(0.5), pow(0.5, 2.2) * 1.283), "8-bit shared scene-linear scale")
 for mode in AEInputMode.allCases {
     let meter = AEMeter(mode: mode)
     check(meter.binToLinearLUT.count == 256, "256-entry table")
@@ -27,6 +29,15 @@ for mode in AEInputMode.allCases {
     let p = meter.percentiles(bins)!
     check(p.p50 == meter.binToLinearLUT[20] && p.p95 == meter.binToLinearLUT[140] &&
           p.p99 == meter.binToLinearLUT[240], "nearest-rank p50/p95/p99")
+    check(p.p25 == meter.binToLinearLUT[20] && p.p75 == meter.binToLinearLUT[140] &&
+          p.p98 == meter.binToLinearLUT[240], "nearest-rank p25/p75/p98")
+    bins = [UInt32](repeating: 0, count: 256)
+    for (index, count) in [(10, 25), (20, 25), (30, 25), (40, 20), (50, 3), (60, 1), (70, 1)] {
+        bins[index] = UInt32(count)
+    }
+    let six = meter.percentiles(bins)!
+    check([six.p25, six.p50, six.p75, six.p95, six.p98, six.p99] ==
+          [10, 20, 30, 40, 50, 60].map { meter.binToLinearLUT[$0] }, "six distinct percentile boundaries")
     bins = [UInt32](repeating: UInt32.max, count: 256)
     check(meter.percentiles(bins)?.p50 == meter.binToLinearLUT[127], "UInt64 accumulation avoids overflow")
 }
@@ -61,6 +72,56 @@ for scene in [AELinearPercentiles(p50: 0.0045, p95: 0.08, p99: 4),
 check(AEMeter.step(0.07999) == 0 && AEMeter.step(-0.07999) == 0, "EV deadband")
 check(AEMeter.step(0.08) == 0.08 && AEMeter.step(8) == 0.25 && AEMeter.step(-8) == -0.25, "EV step clamp")
 check(AEMeter.step(.nan) == 0 && AEMeter.step(.infinity) == 0, "nonfinite step rejected")
+
+func scaled(_ l: AELinearPercentiles, _ scale: Double) -> AELinearPercentiles {
+    AELinearPercentiles(p25: l.p25 * scale, p50: l.p50 * scale, p75: l.p75 * scale,
+                        p95: l.p95 * scale, p98: l.p98 * scale, p99: l.p99 * scale)
+}
+let daylight = AELinearPercentiles(p25: 0.09, p50: 0.18, p75: 0.23, p95: 0.50, p98: 0.70, p99: 0.90)
+let night = AELinearPercentiles(p25: 0.005, p50: 0.01, p75: 0.02, p95: 0.10, p98: 0.20, p99: 5)
+let bright = AELinearPercentiles(p25: 0.08, p50: 0.20, p75: 0.30, p95: 1.2, p98: 1.6, p99: 2)
+let backlit = AELinearPercentiles(p25: 0.005, p50: 0.01, p75: 0.03, p95: 20, p98: 60, p99: 100)
+for mode in AEInputMode.allCases {
+    let normalError = AEMeter.s9Error(daylight, mode: mode)
+    check(normalError > -0.8 && normalError < 0.1, "daylight stays near middle gray")
+    let withoutPoint = AELinearPercentiles(p25: night.p25, p50: night.p50, p75: night.p75,
+                                         p95: night.p95, p98: night.p98, p99: night.p98)
+    check(AEMeter.s9Error(night, mode: mode) > 0, "night is lifted despite point lights")
+    check(near(AEMeter.s9Error(night, mode: mode), AEMeter.s9Error(withoutPoint, mode: mode)), "p99 point lights do not meter")
+    check(AEMeter.s9Error(bright, mode: mode) < -0.4, "area highlights brake exposure")
+    for scene in [daylight, night, bright, backlit] {
+        let keyLog = 0.65 * log2(scene.p50) + 0.35 * log2(scene.p75)
+        let error = AEMeter.s9Error(scene, mode: mode)
+        check(error >= log2(mode.keyTarget) - keyLog - mode.maxPullDownEV, "backlight pull-down is bounded")
+        check(error >= log2(mode.darkFloorP50 / scene.p50), "dark subject floor is protected")
+        for bias in [-0.45, 0, 0.15] {
+            var previous = Double.infinity
+            for i in -800...800 {
+                let ev = Double(i) / 40
+                let value = AEMeter.s9Error(scaled(scene, exp2(ev)), mode: mode, biasEV: bias)
+                check(value.isFinite && value < previous, "S9 strictly decreasing over +/-20EV")
+                check(near(value, AEMeter.s9Error(scene, mode: mode, biasEV: bias) - ev, 1e-10), "S9 slope is -1 EV/EV")
+                previous = value
+            }
+            for smooth in [false, true] {
+                for initialEV in [-6.0, 0, 6] {
+                    var scale = exp2(initialEV), sign = 0.0, flips = 0
+                    for _ in 0..<400 {
+                        let value = AEMeter.s9Error(scaled(scene, scale), mode: mode, biasEV: bias)
+                        let step = smooth ? AEMeter.smoothStep(value, dt: 1 / 30) : AEMeter.step(value)
+                        if sign * step < 0 { flips += 1 }
+                        if step != 0 { sign = step }
+                        scale *= exp2(step)
+                    }
+                    let residual = AEMeter.s9Error(scaled(scene, scale), mode: mode, biasEV: bias)
+                    check(abs(residual) < (smooth ? 0.03 : 0.08) && flips == 0, "S9 closes without a limit cycle")
+                }
+            }
+        }
+    }
+    check(AEMeter.s9Error(daylight, mode: mode, biasEV: -0.3) < normalError, "negative LUT bias lowers target")
+    check(AEMeter.s9Error(daylight, mode: mode, biasEV: 0.15) > normalError, "positive user bias raises target")
+}
 for (fps, hz50, hz60) in [(24, 50.0, 48.0), (30, 50.0, 60.0), (60, 100.0, 120.0)] {
     check(near(AEShutterPolicy.defaultSeconds(fps: fps, mains: .hz50), 1 / hz50), "50Hz table")
     check(near(AEShutterPolicy.defaultSeconds(fps: fps, mains: .hz60), 1 / hz60), "60Hz table")

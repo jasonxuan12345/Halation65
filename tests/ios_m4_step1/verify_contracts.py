@@ -43,6 +43,12 @@ ae = source("ios/Camera/ExposureAEController.swift")
 check("DispatchQueue(label: \"com.halation65.camera.control\"" in ae and "OSAllocatedUnfairLock" in ae,
       "serial control math and atomic admission")
 check("lockForConfiguration(" not in ae, "controller cannot lock camera hardware")
+check("H65_LIVE_UI" not in ae and "LUTEntry" not in ae and "GradeSettings" not in ae,
+      "standalone AE math has no live UI dependency")
+check("func s9Error(" in ae and "hypot(a - b, eps)" in ae, "smooth S9 metering available to host tests")
+check("self.bias + self.lutHeadroomBiasEV" in ae, "separate user and LUT biases feed S9")
+check(all(f'"{key}"' in ae for key in ("L_p50", "L_p95", "L_p99", "deltaEV", "stepEV", "userExposureBiasEV")),
+      "M4 telemetry names preserved")
 camera = source("ios/Camera/CameraSessionManager.swift")
 sink = camera[camera.index("private func applyExposure("):camera.index("private func configure(_ selection:")]
 check("dispatchPrecondition(condition: .onQueue(queue))" in sink, "hardware sink queue ownership")

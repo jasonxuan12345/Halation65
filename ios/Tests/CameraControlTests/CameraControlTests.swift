@@ -1,7 +1,37 @@
 import XCTest
+#if H65_LIVE_UI
+@testable import Halation65UI
+#else
 @testable import Halation65M0
+#endif
 
 final class CameraControlTests: XCTestCase {
+    func testS9ScaleCovarianceAndHighlightProtection() {
+        XCTAssertEqual(AEInputMode.hlg.linearize(0.75), 1, accuracy: 1e-7)
+        XCTAssertEqual(AEInputMode.hlg.linearize(0.378), 0.18, accuracy: 0.0003)
+        XCTAssertEqual(AEInputMode.bt1886.linearize(0.5), pow(0.5, 2.2) * 1.283, accuracy: 1e-9)
+        for mode in AEInputMode.allCases {
+            let scene = AELinearPercentiles(p25: 0.08, p50: 0.18, p75: 0.23, p95: 0.5, p98: 0.7, p99: 1)
+            let baseline = AEMeter.s9Error(scene, mode: mode)
+            XCTAssertLessThan(abs(baseline), 0.8)
+            var previous = Double.infinity
+            for i in -400...400 {
+                let ev = Double(i) / 20, scale = exp2(ev)
+                let l = AELinearPercentiles(p25: scene.p25 * scale, p50: scene.p50 * scale, p75: scene.p75 * scale,
+                                           p95: scene.p95 * scale, p98: scene.p98 * scale, p99: scene.p99 * scale)
+                let error = AEMeter.s9Error(l, mode: mode)
+                XCTAssertLessThan(error, previous)
+                XCTAssertEqual(error, baseline - ev, accuracy: 1e-10)
+                previous = error
+            }
+            let night = AELinearPercentiles(p25: 0.005, p50: 0.01, p75: 0.02, p95: 0.1, p98: 0.2, p99: 5)
+            let noPoint = AELinearPercentiles(p25: 0.005, p50: 0.01, p75: 0.02, p95: 0.1, p98: 0.2, p99: 0.2)
+            XCTAssertGreaterThan(AEMeter.s9Error(night, mode: mode), 0)
+            XCTAssertEqual(AEMeter.s9Error(night, mode: mode), AEMeter.s9Error(noPoint, mode: mode))
+            let bright = AELinearPercentiles(p25: 0.08, p50: 0.2, p75: 0.3, p95: 1.2, p98: 1.6, p99: 2)
+            XCTAssertLessThan(AEMeter.s9Error(bright, mode: mode), -0.4)
+        }
+    }
     func testEpochRejectsInFlightTargetsUnderConcurrentRecordingTriggers() {
         let ae = ExposureAEController()
         ae.setActive(true)

@@ -25,11 +25,47 @@ enum LiveCapturePolicy {
     }
 
     static func usesNativeAutoExposure(_ settings: ExposureSettings) -> Bool {
-        !settings.locked && settings.autoShutter && settings.autoISO
+        false
     }
 
     static func shouldLockExposureDuringRecording(_ settings: ExposureSettings) -> Bool {
+        // setRecording(true) stops S9 metering; hold its last committed target
+        // at the trigger in every exposure mode, including full auto.
         !usesNativeAutoExposure(settings)
+    }
+
+    /// Feed-forward estimate in display-referred LUT space, evaluated only
+    /// when a grade is published. It reserves headroom rather than metering
+    /// the already graded preview (which would create another feedback loop).
+    static func lutHeadroomBiasEV(base: LUTEntry?, look: LUTEntry?, grade: GradeSettings,
+                                  comparing: Bool, directory: URL) -> Double {
+        guard !comparing else { return 0 }
+        let grade = grade.sanitized
+        func cube(_ entry: LUTEntry?, strength: Double) -> CubeLUTImporter.ParsedCube? {
+            guard let entry, entry.id != LUTEntry.noneID, strength > 0 else { return nil }
+            let data: Data?
+            if let file = entry.fileName {
+                guard file == URL(fileURLWithPath: file).lastPathComponent else { return nil }
+                data = try? Data(contentsOf: directory.appendingPathComponent(file), options: .mappedIfSafe)
+            } else {
+                data = try? LiveBuiltinLUTs.cube(id: entry.id)
+            }
+            guard let data, data.count <= CubeLUTImporter.maximumBytes,
+                  var text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16) else { return nil }
+            if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+            return try? CubeLUTImporter.parseCube(text)
+        }
+        let baseCube = cube(base, strength: grade.baseStrength)
+        let lookCube = cube(look, strength: grade.lookStrength)
+        func gainEV(_ t: Double) -> Double {
+            var color = SIMD3<Double>(repeating: t)
+            if let baseCube { color += (baseCube.sample(color) - color) * grade.baseStrength }
+            if let lookCube { color += (lookCube.sample(color) - color) * grade.lookStrength }
+            let y = 0.2126 * color.x + 0.7152 * color.y + 0.0722 * color.z
+            return log2(max(1e-6, y) / t)
+        }
+        let lift = max(gainEV(0.50), gainEV(0.75))
+        return min(0.15, max(-0.45, -lift - 0.25 * grade.halation))
     }
 
     static func exposure(_ settings: ExposureSettings, hardware: AEHardwareLimits,

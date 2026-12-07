@@ -1,0 +1,169 @@
+Halation65 S9 AE Phase 1 — local validation evidence
+Date: 2026-12-07 (Asia/Shanghai)
+Environment: Windows / PowerShell, D:\Dev_App\Halation65
+
+The exit codes below are actual exec shell exit codes. For missing python3/swiftc,
+PowerShell exits 1 before launching that program: these are NOT compiler/test exits.
+The installed python.exe runs the same requested Python scripts successfully.
+No Swift executable was produced; none of the Swift tests were run locally.
+No CI run was triggered or observed. CI changes are prepared only.
+
+1. Step1 原始命令
+Command: python3 tests/ios_m4_step1/verify_contracts.py
+Actual shell exit code: 1
+Complete output:
+python3:
+Line |
+   2 |  python3 tests/ios_m4_step1/verify_contracts.py
+     |  ~~~~~~~
+     | The term 'python3' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+
+1. Step1 使用已安装 Python
+Command: python tests/ios_m4_step1/verify_contracts.py
+Actual shell exit code: 0
+Complete output:
+M4 Step1 static integration PASS 26 checks (not Swift compilation/device evidence)
+
+2. Build B 原始命令
+Command: python3 tests/ios_m4_build_b/verify_contracts.py
+Actual shell exit code: 1
+Complete output:
+python3:
+Line |
+   2 |  python3 tests/ios_m4_build_b/verify_contracts.py
+     |  ~~~~~~~
+     | The term 'python3' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+
+2. Build B 使用已安装 Python
+Command: python tests/ios_m4_build_b/verify_contracts.py
+Actual shell exit code: 0
+Complete output:
+M4 Build B integration contracts PASS
+
+3a. Swift Step1 编译
+Command: swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/ExposureAEController.swift tests/ios_m4_step1/main.swift -o .tmp/s9-step1-tests.exe
+Actual shell exit code: 1
+Complete output:
+swiftc:
+Line |
+   2 |  swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/ExposureAEC …
+     |  ~~~~~~
+     | The term 'swiftc' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+
+3b. Swift Build B 编译（CI 源文件参数）
+Command: swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/PreviewPowerPolicyResolver.swift ios/Camera/ThermalPowerGovernor.swift ios/Camera/ExposureAEController.swift ios/Camera/IlluminanceCCTGate.swift ios/Camera/CameraWhiteBalanceSanitizer.swift ios/Camera/TripodCinemaDimController.swift ios/Camera/StreamPowerState.swift ios/Renderer/MetalRenderer.swift tests/ios_m4_build_b/main.swift -o .tmp/s9-build-b-tests.exe
+Actual shell exit code: 1
+Complete output:
+swiftc:
+Line |
+   2 |  swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/PreviewPowe …
+     |  ~~~~~~
+     | The term 'swiftc' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+
+新增 S9 集成契约
+Command: python tests/ios_s9_ae/verify_contracts.py
+Actual shell exit code: 0
+Complete output:
+S9 AE integration contracts PASS 20 checks (not Swift compilation/device evidence)
+
+新增生产 Swift 配方仿真编译
+Command: swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/ExposureAEController.swift ios/UI/Domain/CameraUITypes.swift ios/UI/Domain/CubeLUTImporter.swift ios/Media/RecordingGeometry.swift ios/App/M5Live/LiveCapturePolicy.swift tests/ios_s9_ae/main.swift -o .tmp/s9-recipe-tests.exe
+Actual shell exit code: 1
+Complete output:
+swiftc:
+Line |
+   2 |  swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/ExposureAEC …
+     |  ~~~~~~
+     | The term 'swiftc' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+
+5. Python 公式参考仿真（非 Swift/真机证据）
+Command: python tests/ios_s9_ae/simulate_reference.py --output tests/ios_s9_ae/evidence/reference-scenes.csv
+Actual shell exit code: 0
+Complete output:
+hlg,daylight,0,0.13857925,0.38494236,0.53891931,-0.37728565,-0.37728565,-0.02886442
+hlg,point_light_night,0,0.04815512,0.48155122,0.96310245,-1.90223573,2.26768927,0.0275677
+hlg,area_highlights,0,0.11487517,0.68925103,0.91900137,-0.64792989,-0.79993298,-0.023748
+hlg,vintage_warm_sun,-0.17249398,0.12213324,0.339259,0.4749626,-0.559541,-0.559541,-0.01889152
+appleLog,daylight,0,0.15420856,0.42835712,0.59969997,-0.22311403,-0.22311403,-0.0249376
+appleLog,point_light_night,0,0.06645295,0.66452947,1.32905894,-1.43759182,2.73233318,0.02543712
+appleLog,area_highlights,0,0.14124869,0.84749211,1.12998948,-0.34975947,-0.50176256,-0.02437444
+appleLog,vintage_warm_sun,-0.17249398,0.13613315,0.37814763,0.52940668,-0.40297852,-0.40297852,-0.01738544
+Python equation reference PASS 205135 checks; NOT production Swift/device evidence
+vintage warm sun LUT bias EV=-0.17249398; base=1.0 look=0.72 halation=0.48
+CSV: tests\ios_s9_ae\evidence\reference-scenes.csv
+
+M4 Step2 回归契约
+Command: python tests/ios_m4_step2/verify_contracts.py
+Actual shell exit code: 0
+Complete output:
+M4 Step2 static integration PASS 22 checks (not Swift/device evidence)
+
+M4 Step3 遥测契约
+Command: python tests/ios_m4_step3/verify_contracts.py
+Actual shell exit code: 0
+Complete output:
+M4 Step3 static integration PASS 15 checks
+
+M4 one-click 契约
+Command: python tests/ios_m4_oneclick/verify_contracts.py
+Actual shell exit code: 0
+Complete output:
+M4 one-click static integration PASS 15 checks
+
+Git diff 空白检查
+Command: git diff --check
+Actual shell exit code: 0
+Complete output:
+(no output)
+
+YAML 语法检查
+Command: python -c "import yaml; from pathlib import Path; paths=['ios/project.yml','ios/project-live.yml','.github/workflows/ios-m0-build.yml','.github/workflows/ios-m5-live-build.yml']; [yaml.safe_load(Path(p).read_text(encoding='utf-8')) for p in paths]; print('YAML parse PASS: 4 project/workflow files')"
+Actual shell exit code: 0
+Complete output:
+YAML parse PASS: 4 project/workflow files
+
+4. macOS + Xcode conditional checks
+xcodegen project generation, Halation65M0 Release build and Halation65Live simulator tests:
+NOT RUN — this host is Windows, not macOS + Xcode. Exit code: N/A (no process launched).
+CameraControlTests is now included in the live simulator model test target, along with
+CameraUIModelTests and LiveIntegrationTests. This configuration has not been built locally.
+
+5. Diff summary
+Command: git diff --stat; git ls-files --others --exclude-standard -- tests/ios_s9_ae
+Actual shell exit code: 0
+Complete output:
+ .github/workflows/ios-m0-build.yml                 |  1 +
+ .github/workflows/ios-m5-live-build.yml            | 20 ++++++
+ ios/App/M5Live/LiveCameraTransport.swift           | 11 +++
+ ios/App/M5Live/LiveCapturePolicy.swift             | 38 +++++++++-
+ ios/Camera/CameraSessionManager.swift              | 44 +++---------
+ ios/Camera/ExposureAEController.swift              | 75 +++++++++++++++-----
+ ios/Camera/M4TelemetryRecorder.swift               |  3 +-
+ .../CameraControlTests/CameraControlTests.swift    | 30 ++++++++
+ .../CameraUILiveTests/LiveIntegrationTests.swift   | 81 +++++++++++++++++++++-
+ ios/UI/Domain/CubeLUTImporter.swift                | 23 +++++-
+ ios/project-live.yml                               |  1 +
+ tests/ios_m4_step1/main.swift                      | 67 +++++++++++++++++-
+ tests/ios_m4_step1/verify_contracts.py             |  6 ++
+ 13 files changed, 338 insertions(+), 62 deletions(-)
+warning: unable to access 'C:\Users\Jackson/.config/git/ignore': Permission denied
+tests/ios_s9_ae/evidence/reference-scenes.csv
+tests/ios_s9_ae/main.swift
+tests/ios_s9_ae/simulate_reference.py
+tests/ios_s9_ae/verify_contracts.py
+
+Scene evidence: reference-scenes.csv (8 rows: four scenes x HLG / Apple Log).
+Reference model: ideal multiplicative scene scaling; smoothStep at dt=1/30 for 400 iterations,
+no hardware limits, sensor noise, histogram quantization, asynchronous hardware delay or GPU.
+The p50_relative_18pct_ev column is log2(final L_p50 / 0.18), NOT exposure change.
+exposure_change_ev is log2(final scale). All final residual magnitudes are <0.03 EV.
+The LUT estimate reads the actual bundled soft-neutral.cube / amber-fade.cube, with
+baseStrength=1.0, lookStrength=0.72, halation=0.48. It is a two-probe heuristic in LUT code
+space, not an exact simulation of downstream OKLab blending, optics or a real LUMIX camera.
+Production Swift counterpart: tests/ios_s9_ae/main.swift, compiled and run by the updated
+live CI workflow when CI is next executed. No production-Swift or device result is claimed.

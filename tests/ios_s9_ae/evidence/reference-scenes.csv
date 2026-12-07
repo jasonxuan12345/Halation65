@@ -1,0 +1,9 @@
+evidence,mode,scene,lut_bias_ev,L_p50,L_p95,L_p98,p50_relative_18pct_ev,exposure_change_ev,residual_ev
+Python equation reference (not Swift/device),hlg,daylight,0,0.13857925,0.38494236,0.53891931,-0.37728565,-0.37728565,-0.02886442
+Python equation reference (not Swift/device),hlg,point_light_night,0,0.04815512,0.48155122,0.96310245,-1.90223573,2.26768927,0.0275677
+Python equation reference (not Swift/device),hlg,area_highlights,0,0.11487517,0.68925103,0.91900137,-0.64792989,-0.79993298,-0.023748
+Python equation reference (not Swift/device),hlg,vintage_warm_sun,-0.17249398,0.12213324,0.339259,0.4749626,-0.559541,-0.559541,-0.01889152
+Python equation reference (not Swift/device),appleLog,daylight,0,0.15420856,0.42835712,0.59969997,-0.22311403,-0.22311403,-0.0249376
+Python equation reference (not Swift/device),appleLog,point_light_night,0,0.06645295,0.66452947,1.32905894,-1.43759182,2.73233318,0.02543712
+Python equation reference (not Swift/device),appleLog,area_highlights,0,0.14124869,0.84749211,1.12998948,-0.34975947,-0.50176256,-0.02437444
+Python equation reference (not Swift/device),appleLog,vintage_warm_sun,-0.17249398,0.13613315,0.37814763,0.52940668,-0.40297852,-0.40297852,-0.01738544

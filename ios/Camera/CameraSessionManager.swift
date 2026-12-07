@@ -56,15 +56,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 self.m4Telemetry.update(["hardwareEV": String(value)])
                 self.m4Telemetry.event("hardwareEVChanged")
                 #if H65_LIVE_UI
-                if let d = self.device, d.exposureMode == .continuousAutoExposure {
-                    let clamped = min(d.maxExposureTargetBias, max(d.minExposureTargetBias, value))
-                    do {
-                        try d.lockForConfiguration()
-                        defer { d.unlockForConfiguration() }
-                        d.setExposureTargetBias(clamped, completionHandler: nil)
-                    } catch { NSLog("Exposure target bias failed: %@", String(describing: error)) }
-                    self.uiExposure?.bias = Double(value)
-                }
+                self.uiExposure?.bias = Double(value)
                 #endif
             }
             bridge.onOverlay = { [weak self] in self?.onSystemControlsOverlay?($0) }
@@ -199,8 +191,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         let settings = uiExposure ?? ExposureSettings()
         if LiveCapturePolicy.shouldLockExposureDuringRecording(settings) {
             d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
-        } else if d.isExposureModeSupported(.continuousAutoExposure) {
-            d.exposureMode = .continuousAutoExposure
         }
         if !uiAutoWhiteBalance {
             d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
@@ -442,8 +432,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                     guard let d = self.device, let saved = self.savedControls else { c.resume(); return }
                     try d.lockForConfiguration()
                     defer { d.unlockForConfiguration() }
-                    if saved.exposureMode != .custom && saved.exposureMode != .locked,
-                       d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
+                    // Wake already restored the saved custom duration/ISO.
+                    // Resume S9 from that exposure without enabling system AE.
                     if saved.whiteBalanceMode != .locked, d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                         d.whiteBalanceMode = .continuousAutoWhiteBalance
                     }
@@ -495,17 +485,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         let settings = uiExposure ?? ExposureSettings()
         let configured = LiveCapturePolicy.exposure(settings, hardware: nativeLimits, current: nativeInitial)
         let limits = configured.limits, initial = configured.initial
-        if LiveCapturePolicy.usesNativeAutoExposure(settings), d.isExposureModeSupported(.continuousAutoExposure) {
-            exposureAE.setActive(false)
-            if takeOwnership {
-                try d.lockForConfiguration()
-                defer { d.unlockForConfiguration() }
-                d.exposureMode = .continuousAutoExposure
-                let clampedBias = min(d.maxExposureTargetBias, max(d.minExposureTargetBias, Float(settings.bias)))
-                d.setExposureTargetBias(clampedBias, completionHandler: nil)
-            }
-            return
-        }
         #else
         let limits = nativeLimits, initial = nativeInitial
         #endif
@@ -683,14 +662,10 @@ extension CameraSessionManager {
                 guard self.exposureAE.recordingToken == nil else { throw SetupError.staleRecordingControls }
                 let sanitized = value.sanitized
                 self.uiExposure = sanitized
-                if LiveCapturePolicy.usesNativeAutoExposure(sanitized) {
-                    try self.configureExposureAE()
-                } else {
-                    self.exposureAE.setActive(false)
-                    self.exposureAE.setActive(true)
-                    try self.configureExposureAE()
-                    self.exposureAE.setUserExposureBiasEV(value.bias)
-                }
+                self.exposureAE.setActive(false)
+                self.exposureAE.setActive(true)
+                try self.configureExposureAE()
+                self.exposureAE.setUserExposureBiasEV(sanitized.bias)
                 c.resume()
             } catch { c.resume(throwing: error) }
         } }
@@ -725,10 +700,7 @@ extension CameraSessionManager {
                     d.focusPointOfInterest = CGPoint(x: point.x, y: point.y)
                     if d.isFocusModeSupported(.autoFocus) { d.focusMode = .autoFocus }
                 }
-                if d.exposureMode == .continuousAutoExposure, d.isExposurePointOfInterestSupported {
-                    d.exposurePointOfInterest = CGPoint(x: point.x, y: point.y)
-                    d.exposureMode = .continuousAutoExposure
-                }
+                // Tap focus leaves the histogram-driven S9 exposure in custom mode.
                 c.resume()
             } catch { c.resume(throwing: error) }
         } }
