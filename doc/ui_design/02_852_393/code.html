@@ -1,0 +1,244 @@
+<!DOCTYPE html><html lang="zh-CN"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Halation65 — 横屏拍摄主页</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#111210',
+        'on-surface': '#E9E7DF',
+        'surface-panel': '#1B1D19',
+        'on-surface-panel': '#E9E7DF',
+        'surface-elevated': '#242721',
+        'on-surface-elevated': '#E9E7DF',
+        'on-surface-muted': '#B5B4AC',
+        'outline': '#484B41',
+        'outline-subtle': '#32352D',
+        'accent': '#C9D49A',
+        'on-accent': '#181E00',
+        'record': '#D6382E',
+        'on-record': '#FFFFFF',
+      },
+      borderRadius: {
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'title': ['"Noto Sans SC"', 'sans-serif'],
+        'body': ['"Noto Sans SC"', 'sans-serif'],
+        'label': ['"Noto Sans SC"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '400' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'detent': '100ms',
+        'drawer-enter': '220ms',
+        'drawer-exit': '160ms',
+      },
+      transitionDelay: {
+        'detent': '0ms',
+        'drawer-enter': '0ms',
+        'drawer-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'detent': 'ease-out',
+        'drawer-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'drawer-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+SC:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-accent selection:text-on-accent">
+  <main class="min-h-[1024px] w-full bg-surface flex items-center justify-center" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- 852 × 393 Landscape Cinema Camera Shell -->
+    <div class="w-full max-w-[852px] h-[393px] bg-surface flex flex-row overflow-hidden border border-outline-subtle">
+
+      <!-- Left & Center: Widescreen Live Viewfinder -->
+      <section aria-label="横向实时取景画面" class="relative flex-1 h-full bg-surface overflow-hidden">
+        <img id="landscape-viewfinder-img" src="https://lh3.googleusercontent.com/aida/ALJJyrAW9o1pwCfzuVTrWv3e5RF8IJFNONGDP48b37rQS4gRrncUk7tWuvlSSclcNHjxfGWudTX_ULzbOPkz-vCgsdN6UtxOjQL717GXJ2HNk5dOzBcAsPDtW96i4VDeWrmRqlCJP5_MAZfYa8g8fR48wzoX4Q4oVXzXgV6sZmYi8qIf9sHiyahChs7LSEI7Wx12lZtKX5WYXz1bFaw0d3F7e2vWPazQE014P0iKEpLkc9i5AFBT-WJ8wicXoFItTA" alt="傍晚街角暖色店铺灯光横向取景" class="w-full h-full object-cover transition-transform duration-drawer-enter ease-drawer-enter">
+
+        <!-- Minimal top edge scrim for telemetry legibility -->
+        <div class="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-surface/75 to-transparent pointer-events-none"></div>
+        <!-- Minimal bottom edge scrim for focal & exposure legibility -->
+        <div class="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-surface/80 to-transparent pointer-events-none"></div>
+
+        <!-- Top Edge: 4K / 24 + BURN LUT & Audio Meter + Current Recipe (Dynamic Island safe inset pl-14) -->
+        <header class="absolute inset-x-0 top-0 pt-gutter-md pl-14 pr-gutter-lg flex items-center justify-between">
+          <div class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded-full bg-surface/90">
+            <span data-component-id="typography-label" data-component-type="typography" data-component-variant="label" data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface tabular-nums tracking-wider [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">4K / 24</span>
+            <span class="text-outline">|</span>
+            <span class="font-mono text-mono-sm text-on-surface-muted">BURN LUT</span>
+          </div>
+
+          <div class="flex items-center gap-gutter-md">
+            <!-- Micro Stereo Audio Level Meter -->
+            <div aria-label="音频电平" class="flex flex-col gap-0.5 px-gutter-sm py-1.5 rounded-full bg-surface/85" title="立体声电平">
+              <div class="flex items-center gap-0.5">
+                <span class="w-1.5 h-1 rounded-xs bg-on-surface"></span>
+                <span class="w-1.5 h-1 rounded-xs bg-on-surface"></span>
+                <span class="w-1.5 h-1 rounded-xs bg-on-surface"></span>
+                <span class="w-1.5 h-1 rounded-xs bg-accent"></span>
+                <span class="w-1.5 h-1 rounded-xs bg-outline"></span>
+              </div>
+              <div class="flex items-center gap-0.5">
+                <span class="w-1.5 h-1 rounded-xs bg-on-surface"></span>
+                <span class="w-1.5 h-1 rounded-xs bg-on-surface"></span>
+                <span class="w-1.5 h-1 rounded-xs bg-on-surface"></span>
+                <span class="w-1.5 h-1 rounded-xs bg-outline"></span>
+                <span class="w-1.5 h-1 rounded-xs bg-outline"></span>
+              </div>
+            </div>
+
+            <button type="button" class="min-h-[36px] px-gutter-sm rounded-full bg-surface/90 inline-flex items-center gap-gutter-xs text-on-surface hover:text-accent [text-shadow:0_1px_2px_rgba(0,0,0,0.85)] transition-colors duration-detent ease-detent">
+              <span data-design-text-token="label-md" class="font-label text-label-md">Evening 02</span>
+              <span class="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">chevron_right</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Bottom Edge: Focal Length Selector (left, safe inset pl-14) & Monitoring + Telemetry (right) -->
+        <div class="absolute inset-x-0 bottom-0 pb-gutter-md pl-14 pr-gutter-lg flex items-center justify-between gap-gutter-sm">
+          <!-- Focal Length Selector -->
+          <div role="radiogroup" aria-label="焦段选择" class="flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-surface/90 border border-outline-subtle">
+            <button type="button" role="radio" aria-checked="false" data-focal="0.5" class="focal-btn min-w-[36px] min-h-[32px] px-gutter-xs rounded-full font-mono text-mono-sm text-on-surface-muted hover:text-on-surface tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.85)] transition-colors duration-detent ease-detent">0.5</button>
+            <button type="button" role="radio" aria-checked="true" data-focal="1×" class="focal-btn min-w-[36px] min-h-[32px] px-gutter-xs rounded-full font-mono text-mono-md text-accent bg-surface-panel tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.85)] transition-colors duration-detent ease-detent">1×</button>
+            <button type="button" role="radio" aria-checked="false" data-focal="2" class="focal-btn min-w-[36px] min-h-[32px] px-gutter-xs rounded-full font-mono text-mono-sm text-on-surface-muted hover:text-on-surface tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.85)] transition-colors duration-detent ease-detent">2</button>
+          </div>
+
+          <div class="flex items-center gap-gutter-sm shrink-0">
+            <!-- Quiet Histogram / Zebra Quick Toggle -->
+            <button type="button" aria-label="直方图与斑马纹" aria-pressed="false" class="w-9 h-9 rounded-full bg-surface/90 border border-outline-subtle inline-flex items-center justify-center text-on-surface-muted hover:text-on-surface transition-colors duration-detent ease-detent">
+              <span class="material-symbols-outlined text-[18px]">bar_chart</span>
+            </button>
+
+            <!-- Quiet Exposure Telemetry -->
+            <div class="flex items-center gap-gutter-md px-gutter-md py-gutter-xs rounded-full bg-surface/90 shrink-0">
+              <button type="button" class="min-h-[32px] whitespace-nowrap font-mono text-mono-sm text-on-surface-muted hover:text-on-surface tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.85)] transition-colors duration-detent ease-detent">1/48</button>
+              <button type="button" class="min-h-[32px] whitespace-nowrap font-mono text-mono-sm text-on-surface-muted hover:text-on-surface tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.85)] transition-colors duration-detent ease-detent">ISO 100</button>
+              <button type="button" class="min-h-[32px] whitespace-nowrap font-mono text-mono-sm text-on-surface-muted hover:text-on-surface tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.85)] transition-colors duration-detent ease-detent">WB AUTO</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Narrow Operation Zone (Ergonomic right-thumb grip) -->
+      <aside aria-label="右侧拍摄操作区" class="w-[132px] h-full bg-surface border-l border-outline-subtle flex flex-col items-center justify-between py-gutter-md px-gutter-sm pr-gutter-lg shrink-0">
+
+        <!-- Top: Quiet Settings Entry -->
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="设置" class="w-11 h-11 rounded-full inline-flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-panel transition-colors duration-detent ease-detent">
+          <span class="material-symbols-outlined text-[20px]">settings</span>
+        </button>
+
+        <!-- Middle Thumb Cluster: Recipe Library | Record Trigger | Color Adjust -->
+        <div class="flex flex-col items-center gap-gutter-lg">
+          <button type="button" aria-label="配方库" class="min-w-[44px] min-h-[44px] inline-flex flex-col items-center justify-center gap-gutter-xs text-on-surface-muted hover:text-on-surface transition-colors duration-detent ease-detent">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">filter_none</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">配方库</span>
+          </button>
+
+          <!-- Prominent Red Record Button -->
+          <button type="button" aria-label="开始录制" class="w-[64px] h-[64px] rounded-full border border-outline flex items-center justify-center active:scale-95 transition-transform duration-detent ease-detent">
+            <span class="w-12 h-12 rounded-full bg-record block"></span>
+          </button>
+
+          <button type="button" aria-label="调节" class="min-w-[44px] min-h-[44px] inline-flex flex-col items-center justify-center gap-gutter-xs text-on-surface-muted hover:text-on-surface transition-colors duration-detent ease-detent">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">tune</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">调节</span>
+          </button>
+        </div>
+
+        <!-- Bottom Spacer to keep thumb cluster centered -->
+        <div class="h-11" aria-hidden="true"></div>
+
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    const focalBtns = document.querySelectorAll('.focal-btn');
+    const viewfinderImg = document.getElementById('landscape-viewfinder-img');
+    const scaleMap = { '0.5': 'scale-100', '1×': 'scale-105', '2': 'scale-125' };
+
+    focalBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        focalBtns.forEach(b => {
+          b.setAttribute('aria-checked', 'false');
+          b.className = 'focal-btn min-w-[40px] min-h-[32px] px-gutter-sm rounded-full font-mono text-mono-sm text-on-surface-muted hover:text-on-surface tabular-nums transition-colors duration-detent ease-detent';
+        });
+        btn.setAttribute('aria-checked', 'true');
+        btn.className = 'focal-btn min-w-[40px] min-h-[32px] px-gutter-sm rounded-full font-mono text-mono-md text-accent bg-surface-panel tabular-nums transition-colors duration-detent ease-detent';
+
+        const focal = btn.dataset.focal;
+        viewfinderImg.classList.remove('scale-100', 'scale-105', 'scale-125');
+        viewfinderImg.classList.add(scaleMap[focal] || 'scale-105');
+      });
+    });
+
+    document.querySelector('[aria-label="设置"]')?.addEventListener('click', () => {
+      window.location.href = '../camera-settings/CameraSettings.html';
+    });
+    document.querySelector('[aria-label="配方库"]')?.addEventListener('click', () => {
+      window.location.href = '../landscape-recipe-library/LandscapeRecipeLibrary.html';
+    });
+    document.querySelector('[aria-label="调节"]')?.addEventListener('click', () => {
+      window.location.href = '../landscape-lut-drawer/LandscapeLutDrawer.html';
+    });
+    document.querySelector('[aria-label="开始录制"]')?.addEventListener('click', () => {
+      window.location.href = '../recording-state/RecordingState.html';
+    });
+    document.querySelectorAll('header button, section button').forEach(btn => {
+      const txt = btn.textContent.trim();
+      if (txt.includes('Evening 02')) {
+        btn.addEventListener('click', () => { window.location.href = '../landscape-recipe-library/LandscapeRecipeLibrary.html'; });
+      } else if (txt === '1/48' || txt === 'ISO 100' || txt === 'WB AUTO') {
+        btn.addEventListener('click', () => { window.location.href = '../exposure-panel/ExposurePanel.html'; });
+      }
+    });
+  </script>
+
+
+</body></html>

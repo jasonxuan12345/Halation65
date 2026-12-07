@@ -1,0 +1,232 @@
+<!DOCTYPE html><html lang="zh-CN"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Halation65 — 拍摄设置页</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#111210',
+        'on-surface': '#E9E7DF',
+        'surface-panel': '#1B1D19',
+        'on-surface-panel': '#E9E7DF',
+        'surface-elevated': '#242721',
+        'on-surface-elevated': '#E9E7DF',
+        'on-surface-muted': '#B5B4AC',
+        'outline': '#484B41',
+        'outline-subtle': '#32352D',
+        'accent': '#C9D49A',
+        'on-accent': '#181E00',
+        'record': '#D6382E',
+        'on-record': '#FFFFFF',
+      },
+      borderRadius: {
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'title': ['"Noto Sans SC"', 'sans-serif'],
+        'body': ['"Noto Sans SC"', 'sans-serif'],
+        'label': ['"Noto Sans SC"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '400' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'detent': '100ms',
+        'drawer-enter': '220ms',
+        'drawer-exit': '160ms',
+      },
+      transitionDelay: {
+        'detent': '0ms',
+        'drawer-enter': '0ms',
+        'drawer-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'detent': 'ease-out',
+        'drawer-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'drawer-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+SC:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-accent selection:text-on-accent">
+  <main class="min-h-[884px] w-full bg-surface flex items-center justify-center" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- 393 × 852 Portrait Camera Settings Page -->
+    <div class="w-full max-w-[393px] h-[852px] bg-surface flex flex-col overflow-hidden">
+
+      <!-- Top Navigation Bar (iPhone Safe Area) -->
+      <header class="pt-12 pb-gutter-md px-gutter-lg flex items-center justify-between border-b border-outline-subtle">
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="返回取景" class="w-11 h-11 -ml-gutter-sm rounded-full inline-flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-panel transition-colors duration-detent ease-detent">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </button>
+
+        <h1 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">设置</h1>
+
+        <div class="w-11 h-11" aria-hidden="true"></div>
+      </header>
+
+      <!-- Settings Sections (Restrained, hairline-divided, zero decorative cards) -->
+      <div class="flex-1 overflow-y-auto px-gutter-lg py-gutter-xl flex flex-col gap-gutter-xl">
+
+        <!-- Section 1: Video Format -->
+        <section class="flex flex-col gap-gutter-sm">
+          <h2 class="font-mono text-mono-md text-on-surface-muted">视频格式</h2>
+
+          <div class="flex flex-col divide-y divide-outline-subtle border-y border-outline-subtle">
+            <button type="button" class="min-h-[52px] flex items-center justify-between text-left">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">分辨率与帧率</span>
+              <span class="inline-flex items-center gap-gutter-xs font-mono text-mono-sm text-accent tabular-nums">
+                4K / 24
+                <span class="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">chevron_right</span>
+              </span>
+            </button>
+
+            <button type="button" class="min-h-[52px] flex items-center justify-between text-left">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">视频编码</span>
+              <span class="inline-flex items-center gap-gutter-xs font-mono text-mono-sm text-on-surface-muted">
+                ProRes 422 LT
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
+              </span>
+            </button>
+
+            <button type="button" class="min-h-[52px] flex items-center justify-between text-left">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">色彩空间</span>
+              <span class="inline-flex items-center gap-gutter-xs font-mono text-mono-sm text-on-surface-muted">
+                Apple Log
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Section 2: Monitoring Tools (Hidden by default on Home) -->
+        <section class="flex flex-col gap-gutter-sm">
+          <h2 class="font-mono text-mono-md text-on-surface-muted">监看辅助</h2>
+
+          <div class="flex flex-col divide-y divide-outline-subtle border-y border-outline-subtle">
+            <div class="min-h-[52px] flex items-center justify-between">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">构图网格</span>
+              <button type="button" role="switch" aria-checked="false" aria-label="构图网格" class="toggle-btn w-11 h-6 rounded-full bg-surface-panel border border-outline relative transition-colors duration-detent ease-detent">
+                <span class="toggle-dot absolute left-1 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-on-surface-muted transition-transform duration-detent ease-detent"></span>
+              </button>
+            </div>
+
+            <div class="min-h-[52px] flex items-center justify-between">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">直方图</span>
+              <button type="button" role="switch" aria-checked="false" aria-label="直方图" class="toggle-btn w-11 h-6 rounded-full bg-surface-panel border border-outline relative transition-colors duration-detent ease-detent">
+                <span class="toggle-dot absolute left-1 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-on-surface-muted transition-transform duration-detent ease-detent"></span>
+              </button>
+            </div>
+
+            <div class="min-h-[52px] flex items-center justify-between">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">峰值对焦</span>
+              <button type="button" role="switch" aria-checked="true" aria-label="峰值对焦" class="toggle-btn w-11 h-6 rounded-full bg-accent relative transition-colors duration-detent ease-detent">
+                <span class="toggle-dot absolute right-1 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-on-accent transition-transform duration-detent ease-detent"></span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Section 3: Tactile & Audio -->
+        <section class="flex flex-col gap-gutter-sm">
+          <h2 class="font-mono text-mono-md text-on-surface-muted">触感与音频</h2>
+
+          <div class="flex flex-col divide-y divide-outline-subtle border-y border-outline-subtle">
+            <div class="min-h-[52px] flex items-center justify-between">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">刻度触觉反馈</span>
+              <button type="button" role="switch" aria-checked="true" aria-label="刻度触觉反馈" class="toggle-btn w-11 h-6 rounded-full bg-accent relative transition-colors duration-detent ease-detent">
+                <span class="toggle-dot absolute right-1 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-on-accent transition-transform duration-detent ease-detent"></span>
+              </button>
+            </div>
+
+            <button type="button" class="min-h-[52px] flex items-center justify-between text-left">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">麦克风输入</span>
+              <span class="inline-flex items-center gap-gutter-xs font-mono text-mono-sm text-on-surface-muted">
+                内置立体声
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
+              </span>
+            </button>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Quiet Footer Version -->
+      <footer class="pb-8 px-gutter-lg flex items-center justify-center">
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Halation65 · v1.0</span>
+      </footer>
+
+    </div>
+  </main>
+
+  <script>
+    document.querySelectorAll('.toggle-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const checked = btn.getAttribute('aria-checked') === 'true';
+        const next = !checked;
+        btn.setAttribute('aria-checked', String(next));
+        const dot = btn.querySelector('.toggle-dot');
+        if (next) {
+          btn.className = 'toggle-btn w-11 h-6 rounded-full bg-accent relative transition-colors duration-detent ease-detent';
+          dot.className = 'toggle-dot absolute right-1 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-on-accent transition-transform duration-detent ease-detent';
+        } else {
+          btn.className = 'toggle-btn w-11 h-6 rounded-full bg-surface-panel border border-outline relative transition-colors duration-detent ease-detent';
+          dot.className = 'toggle-dot absolute left-1 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-on-surface-muted transition-transform duration-detent ease-detent';
+        }
+      });
+    });
+
+    document.querySelector('[aria-label="返回取景"]')?.addEventListener('click', () => {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.location.href = '../portrait-home/PortraitHome.html';
+      }
+    });
+  </script>
+
+
+</body></html>

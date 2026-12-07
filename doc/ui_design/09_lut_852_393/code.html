@@ -1,0 +1,327 @@
+<!DOCTYPE html><html lang="zh-CN"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Halation65 — 横屏双 LUT 调节展开页</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#111210',
+        'on-surface': '#E9E7DF',
+        'surface-panel': '#1B1D19',
+        'on-surface-panel': '#E9E7DF',
+        'surface-elevated': '#242721',
+        'on-surface-elevated': '#E9E7DF',
+        'on-surface-muted': '#B5B4AC',
+        'outline': '#484B41',
+        'outline-subtle': '#32352D',
+        'accent': '#C9D49A',
+        'on-accent': '#181E00',
+        'record': '#D6382E',
+        'on-record': '#FFFFFF',
+      },
+      borderRadius: {
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'title': ['"Noto Sans SC"', 'sans-serif'],
+        'body': ['"Noto Sans SC"', 'sans-serif'],
+        'label': ['"Noto Sans SC"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '400' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'detent': '100ms',
+        'drawer-enter': '220ms',
+        'drawer-exit': '160ms',
+      },
+      transitionDelay: {
+        'detent': '0ms',
+        'drawer-enter': '0ms',
+        'drawer-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'detent': 'ease-out',
+        'drawer-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'drawer-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+SC:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-accent selection:text-on-accent">
+  <main class="min-h-[1024px] w-full bg-surface flex items-center justify-center" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- 852 × 393 Landscape Dual-LUT Drawer Shell -->
+    <div class="w-full max-w-[852px] h-[393px] bg-surface flex flex-row overflow-hidden border border-outline-subtle">
+
+      <!-- Left: Unobstructed Live Viewfinder (Press & hold anywhere to compare original) -->
+      <section id="l-lut-preview-section" aria-label="横向实时调色预览" class="relative flex-1 h-full bg-surface overflow-hidden select-none">
+        <img id="landscape-lut-img" src="https://lh3.googleusercontent.com/aida/ALJJyrAW9o1pwCfzuVTrWv3e5RF8IJFNONGDP48b37rQS4gRrncUk7tWuvlSSclcNHjxfGWudTX_ULzbOPkz-vCgsdN6UtxOjQL717GXJ2HNk5dOzBcAsPDtW96i4VDeWrmRqlCJP5_MAZfYa8g8fR48wzoX4Q4oVXzXgV6sZmYi8qIf9sHiyahChs7LSEI7Wx12lZtKX5WYXz1bFaw0d3F7e2vWPazQE014P0iKEpLkc9i5AFBT-WJ8wicXoFItTA" alt="傍晚街角横向双 LUT 实时调色预览" class="w-full h-full object-cover transition-opacity duration-detent ease-detent">
+
+        <!-- Top-left 4K / 24 Pill (Dynamic Island safe inset pl-14) -->
+        <header class="absolute inset-x-0 top-0 pt-gutter-md pl-14 pr-gutter-lg flex items-center justify-between">
+          <div class="px-gutter-sm py-gutter-xs rounded-full bg-surface/85">
+            <span data-component-id="typography-label" data-component-type="typography" data-component-variant="label" data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface tabular-nums tracking-wider">4K / 24</span>
+          </div>
+        </header>
+
+        <!-- Compare Indicator / Toggle Pill at preview corner -->
+        <button id="landscape-compare-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="absolute right-gutter-lg bottom-gutter-md min-h-[40px] px-gutter-md rounded-full bg-surface-panel border border-outline text-on-surface inline-flex items-center gap-gutter-xs hover:border-on-surface-muted active:scale-95 transition-colors duration-detent ease-detent">
+          <span class="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">compare</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">按住对比</span>
+        </button>
+      </section>
+
+      <!-- Right Docked Dual-LUT Panel (~33% width to preserve 67% cinema viewfinder) -->
+      <aside aria-label="横向双 LUT 色彩调节面板" class="w-[280px] h-full bg-surface-panel border-l border-outline px-gutter-md py-gutter-sm flex flex-col justify-between shrink-0">
+
+        <!-- Header + Compact Category Switch -->
+        <div class="flex flex-col gap-gutter-xs border-b border-outline-subtle pb-gutter-xs">
+          <div class="flex items-center justify-between">
+            <h1 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">色彩</h1>
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="收起调节面板" class="w-11 h-11 -mr-gutter-sm rounded-full inline-flex items-center justify-center text-on-surface-muted hover:text-on-surface transition-colors duration-detent ease-detent">
+              <span class="material-symbols-outlined text-[20px]">chevron_right</span>
+            </button>
+          </div>
+
+          <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+            <div role="tablist" aria-label="调色分类" class="flex items-center gap-gutter-lg">
+              <button role="tab" id="tab-color" aria-selected="true" aria-controls="panel-color" tabindex="0" class="min-h-[32px] pb-gutter-xs border-b border-accent text-accent inline-flex items-center">
+                <span data-design-text-token="label-md" class="font-label text-label-md">色彩</span>
+              </button>
+              <button role="tab" id="tab-texture" aria-selected="false" aria-controls="panel-texture" tabindex="-1" class="min-h-[32px] pb-gutter-xs border-b border-transparent text-on-surface-muted hover:text-on-surface inline-flex items-center">
+                <span data-design-text-token="label-md" class="font-label text-label-md">质感</span>
+              </button>
+              <button role="tab" id="tab-wb" aria-selected="false" aria-controls="panel-wb" tabindex="-1" class="min-h-[32px] pb-gutter-xs border-b border-transparent text-on-surface-muted hover:text-on-surface inline-flex items-center">
+                <span data-design-text-token="label-md" class="font-label text-label-md">白平衡</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dual Stacked Identical Tactile Dial Controls -->
+        <div role="tabpanel" id="panel-color" aria-labelledby="tab-color" class="flex flex-col gap-gutter-sm py-gutter-xs">
+
+          <!-- Group 1: BASE / 基础 -->
+          <div class="flex flex-col gap-0.5">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted tracking-wider">BASE / 基础</span>
+              <span id="l-base-val" data-design-text-token="mono-md" class="font-mono text-mono-md text-accent tabular-nums">100%</span>
+            </div>
+
+            <div class="flex items-center justify-between">
+              <button type="button" class="min-h-[28px] inline-flex items-center gap-gutter-xs text-on-surface hover:text-accent transition-colors duration-detent ease-detent">
+                <span data-design-text-token="body-md" class="font-body text-body-md">Soft Neutral</span>
+                <span class="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">chevron_right</span>
+              </button>
+            </div>
+
+            <label data-component-id="slider-continuous" data-component-type="slider" data-component-variant="continuous" class="block w-full">
+              <span class="sr-only">BASE LUT 强度</span>
+              <div class="relative h-9 rounded-DEFAULT bg-surface border border-outline-subtle px-gutter-sm flex items-center">
+                <div class="w-full flex items-end justify-between pointer-events-none" aria-hidden="true">
+                  <span class="w-px h-3 bg-on-surface-muted"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-2.5 bg-on-surface-muted"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-3 bg-on-surface-muted"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-2.5 bg-on-surface-muted"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-3 bg-on-surface-muted"></span>
+                </div>
+                <div id="l-base-needle" class="absolute left-[100%] inset-y-1 -translate-x-1/2 w-0.5 bg-accent pointer-events-none">
+                  <span class="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-1.5 rounded-xs bg-accent"></span>
+                </div>
+                <input id="l-base-slider" type="range" min="0" max="100" value="100" step="1" class="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize">
+              </div>
+            </label>
+          </div>
+
+          <!-- Group 2: LOOK / 风格 -->
+          <div class="flex flex-col gap-0.5">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted tracking-wider">LOOK / 风格</span>
+              <span id="l-look-val" data-design-text-token="mono-md" class="font-mono text-mono-md text-accent tabular-nums">65%</span>
+            </div>
+
+            <div class="flex items-center justify-between">
+              <button type="button" class="min-h-[28px] inline-flex items-center gap-gutter-xs text-on-surface hover:text-accent transition-colors duration-detent ease-detent">
+                <span data-design-text-token="body-md" class="font-body text-body-md">Amber Fade</span>
+                <span class="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">chevron_right</span>
+              </button>
+            </div>
+
+            <label data-component-id="slider-continuous" data-component-type="slider" data-component-variant="continuous" class="block w-full">
+              <span class="sr-only">LOOK LUT 强度</span>
+              <div class="relative h-9 rounded-DEFAULT bg-surface border border-outline-subtle px-gutter-sm flex items-center">
+                <div class="w-full flex items-end justify-between pointer-events-none" aria-hidden="true">
+                  <span class="w-px h-3 bg-on-surface-muted"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-2.5 bg-on-surface-muted"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-3 bg-on-surface-muted"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-2.5 bg-on-surface-muted"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-1.5 bg-outline"></span>
+                  <span class="w-px h-3 bg-on-surface-muted"></span>
+                </div>
+                <div id="l-look-needle" class="absolute left-[65%] inset-y-1 -translate-x-1/2 w-0.5 bg-accent pointer-events-none">
+                  <span class="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-1.5 rounded-xs bg-accent"></span>
+                </div>
+                <input id="l-look-slider" type="range" min="0" max="100" value="65" step="1" class="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize">
+              </div>
+            </label>
+          </div>
+
+        </div>
+
+        <!-- Footer -->
+        <div class="flex items-center justify-between pt-gutter-xs border-t border-outline-subtle">
+          <button id="l-reset-btn" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="min-h-[40px] px-gutter-sm -ml-gutter-sm rounded-full text-on-surface-muted hover:text-on-surface inline-flex items-center transition-colors duration-detent ease-detent">
+            <span data-design-text-token="label-md" class="font-label text-label-md">重置</span>
+          </button>
+
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="min-h-[40px] px-gutter-lg rounded-full bg-surface-elevated border border-outline text-on-surface inline-flex items-center justify-center hover:border-accent hover:text-accent active:scale-95 transition-colors duration-detent ease-detent">
+            <span data-design-text-token="label-md" class="font-label text-label-md">保存配方</span>
+          </button>
+        </div>
+
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    const baseSlider = document.getElementById('l-base-slider');
+    const lookSlider = document.getElementById('l-look-slider');
+    const baseVal = document.getElementById('l-base-val');
+    const lookVal = document.getElementById('l-look-val');
+    const baseNeedle = document.getElementById('l-base-needle');
+    const lookNeedle = document.getElementById('l-look-needle');
+    const previewImg = document.getElementById('landscape-lut-img');
+    const compareBtn = document.getElementById('landscape-compare-btn');
+    const resetBtn = document.getElementById('l-reset-btn');
+
+    function applyLutPreview() {
+      const b = Number(baseSlider.value) / 100;
+      const l = Number(lookSlider.value) / 100;
+      const contrast = 1 + b * 0.06;
+      const sepia = l * 0.16;
+      const saturate = 1 - b * 0.08 + l * 0.06;
+      previewImg.style.filter = `contrast(${contrast.toFixed(2)}) sepia(${sepia.toFixed(2)}) saturate(${saturate.toFixed(2)})`;
+    }
+
+    baseSlider.addEventListener('input', () => {
+      baseVal.textContent = `${baseSlider.value}%`;
+      baseNeedle.style.left = `${baseSlider.value}%`;
+      applyLutPreview();
+    });
+
+    lookSlider.addEventListener('input', () => {
+      lookVal.textContent = `${lookSlider.value}%`;
+      lookNeedle.style.left = `${lookSlider.value}%`;
+      applyLutPreview();
+    });
+
+    const previewSection = document.getElementById('l-lut-preview-section');
+    function showOriginal() {
+      previewImg.style.filter = 'none';
+      compareBtn.classList.add('border-accent', 'text-accent');
+    }
+    function restoreGraded() {
+      applyLutPreview();
+      compareBtn.classList.remove('border-accent', 'text-accent');
+    }
+    previewSection.addEventListener('pointerdown', showOriginal);
+    previewSection.addEventListener('pointerup', restoreGraded);
+    previewSection.addEventListener('pointerleave', restoreGraded);
+
+    resetBtn.addEventListener('click', () => {
+      baseSlider.value = 100;
+      lookSlider.value = 65;
+      baseVal.textContent = '100%';
+      lookVal.textContent = '65%';
+      baseNeedle.style.left = '100%';
+      lookNeedle.style.left = '65%';
+      applyLutPreview();
+    });
+
+    applyLutPreview();
+
+    document.querySelector('[aria-label="收起调节面板"]')?.addEventListener('click', () => {
+      window.location.href = '../landscape-home/LandscapeHome.html';
+    });
+    document.querySelector('[data-component-id="button-primary"]')?.addEventListener('click', () => {
+      window.location.href = '../landscape-home/LandscapeHome.html';
+    });
+  </script>
+
+
+</body></html>

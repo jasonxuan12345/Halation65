@@ -1,0 +1,175 @@
+<!DOCTYPE html><html lang="zh-CN"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Halation65 — 录制中状态页</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#111210',
+        'on-surface': '#E9E7DF',
+        'surface-panel': '#1B1D19',
+        'on-surface-panel': '#E9E7DF',
+        'surface-elevated': '#242721',
+        'on-surface-elevated': '#E9E7DF',
+        'on-surface-muted': '#B5B4AC',
+        'outline': '#484B41',
+        'outline-subtle': '#32352D',
+        'accent': '#C9D49A',
+        'on-accent': '#181E00',
+        'record': '#D6382E',
+        'on-record': '#FFFFFF',
+      },
+      borderRadius: {
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'title': ['"Noto Sans SC"', 'sans-serif'],
+        'body': ['"Noto Sans SC"', 'sans-serif'],
+        'label': ['"Noto Sans SC"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '400' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'detent': '100ms',
+        'drawer-enter': '220ms',
+        'drawer-exit': '160ms',
+      },
+      transitionDelay: {
+        'detent': '0ms',
+        'drawer-enter': '0ms',
+        'drawer-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'detent': 'ease-out',
+        'drawer-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'drawer-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+SC:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-accent selection:text-on-accent">
+  <main class="min-h-[884px] w-full bg-surface flex items-center justify-center" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- 393 × 852 Portrait Active Recording State -->
+    <div class="w-full max-w-[393px] h-[852px] bg-surface flex flex-col justify-between overflow-hidden">
+
+      <!-- Top Bar: Active Recording Timecode (Micro-pill for bright highlight legibility) -->
+      <header class="pt-12 pb-gutter-sm px-gutter-lg flex items-center justify-between bg-surface">
+        <div class="min-h-[36px] px-gutter-sm rounded-full bg-surface-panel border border-outline-subtle flex items-center gap-gutter-sm">
+          <span class="w-2 h-2 rounded-full bg-record inline-block" aria-hidden="true"></span>
+          <span class="font-mono text-mono-md text-on-surface tabular-nums tracking-wider">00:14:08</span>
+        </div>
+
+        <div class="min-h-[44px] flex items-center gap-gutter-sm">
+          <!-- Live Stereo Audio Meter -->
+          <div aria-label="音频电平" class="flex flex-col gap-0.5 pr-gutter-xs">
+            <div class="flex items-center gap-0.5">
+              <span class="w-1.5 h-1 rounded-xs bg-on-surface"></span>
+              <span class="w-1.5 h-1 rounded-xs bg-on-surface"></span>
+              <span class="w-1.5 h-1 rounded-xs bg-on-surface"></span>
+              <span class="w-1.5 h-1 rounded-xs bg-accent"></span>
+              <span class="w-1.5 h-1 rounded-xs bg-outline"></span>
+            </div>
+            <div class="flex items-center gap-0.5">
+              <span class="w-1.5 h-1 rounded-xs bg-on-surface"></span>
+              <span class="w-1.5 h-1 rounded-xs bg-on-surface"></span>
+              <span class="w-1.5 h-1 rounded-xs bg-on-surface"></span>
+              <span class="w-1.5 h-1 rounded-xs bg-outline"></span>
+              <span class="w-1.5 h-1 rounded-xs bg-outline"></span>
+            </div>
+          </div>
+          <span class="px-1.5 py-0.5 rounded-xs border border-outline text-on-surface-muted font-mono text-mono-sm">BURN LUT</span>
+          <span data-component-id="typography-label" data-component-type="typography" data-component-variant="label" data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface tabular-nums tracking-wider">4K / 24</span>
+        </div>
+      </header>
+
+      <!-- Center: Unobstructed Live Viewfinder during Recording -->
+      <section aria-label="录制中取景画面" class="relative flex-1 w-full bg-surface overflow-hidden">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrAW9o1pwCfzuVTrWv3e5RF8IJFNONGDP48b37rQS4gRrncUk7tWuvlSSclcNHjxfGWudTX_ULzbOPkz-vCgsdN6UtxOjQL717GXJ2HNk5dOzBcAsPDtW96i4VDeWrmRqlCJP5_MAZfYa8g8fR48wzoX4Q4oVXzXgV6sZmYi8qIf9sHiyahChs7LSEI7Wx12lZtKX5WYXz1bFaw0d3F7e2vWPazQE014P0iKEpLkc9i5AFBT-WJ8wicXoFItTA" alt="傍晚街角正在录制取景画面" class="w-full h-full object-cover">
+        <div class="absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-surface/60 to-transparent pointer-events-none" aria-hidden="true"></div>
+
+        <!-- Minimal Corner Framing Brackets -->
+        <div class="absolute top-gutter-md left-gutter-md w-4 h-4 border-t border-l border-on-surface/50 pointer-events-none" aria-hidden="true"></div>
+        <div class="absolute top-gutter-md right-gutter-md w-4 h-4 border-t border-r border-on-surface/50 pointer-events-none" aria-hidden="true"></div>
+        <div class="absolute bottom-gutter-md left-gutter-md w-4 h-4 border-b border-l border-on-surface/50 pointer-events-none" aria-hidden="true"></div>
+        <div class="absolute bottom-gutter-md right-gutter-md w-4 h-4 border-b border-r border-on-surface/50 pointer-events-none" aria-hidden="true"></div>
+      </section>
+
+      <!-- Bottom Recording Control Deck (Focused, distractions locked) -->
+      <footer class="bg-surface pt-gutter-md pb-10 px-gutter-lg flex flex-col items-center gap-gutter-sm">
+
+        <!-- Locked Recipe Indicator -->
+        <div class="min-h-[40px] px-gutter-md inline-flex items-center gap-gutter-xs text-on-surface-muted">
+          <span data-design-text-token="label-md" class="font-label text-label-md tracking-wide">Evening 02</span>
+        </div>
+
+        <!-- Stop Recording Trigger -->
+        <div class="w-full flex items-center justify-center">
+          <button type="button" aria-label="停止录制" class="w-[68px] h-[68px] rounded-full border border-record flex items-center justify-center active:scale-95 transition-transform duration-detent ease-detent">
+            <span class="w-7 h-7 rounded-sm bg-record block"></span>
+          </button>
+        </div>
+
+        <!-- Locked Telemetry Readout -->
+        <div class="flex items-center justify-center gap-gutter-lg pt-gutter-xs pb-gutter-xs">
+          <span class="min-h-[44px] inline-flex items-center font-mono text-mono-sm text-on-surface-muted tabular-nums">1/48</span>
+          <span class="min-h-[44px] inline-flex items-center font-mono text-mono-sm text-on-surface-muted tabular-nums">ISO 100</span>
+          <span class="min-h-[44px] inline-flex items-center font-mono text-mono-sm text-on-surface-muted tabular-nums">WB AUTO</span>
+        </div>
+
+      </footer>
+    </div>
+  </main>
+
+  <script>
+    document.querySelector('[aria-label="停止录制"]')?.addEventListener('click', () => {
+      window.location.href = '../portrait-home/PortraitHome.html';
+    });
+  </script>
+
+
+</body></html>

@@ -1,0 +1,236 @@
+<!DOCTYPE html><html lang="zh-CN"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Halation65 — 曝光与白平衡调节页</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#111210',
+        'on-surface': '#E9E7DF',
+        'surface-panel': '#1B1D19',
+        'on-surface-panel': '#E9E7DF',
+        'surface-elevated': '#242721',
+        'on-surface-elevated': '#E9E7DF',
+        'on-surface-muted': '#B5B4AC',
+        'outline': '#484B41',
+        'outline-subtle': '#32352D',
+        'accent': '#C9D49A',
+        'on-accent': '#181E00',
+        'record': '#D6382E',
+        'on-record': '#FFFFFF',
+      },
+      borderRadius: {
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'title': ['"Noto Sans SC"', 'sans-serif'],
+        'body': ['"Noto Sans SC"', 'sans-serif'],
+        'label': ['"Noto Sans SC"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '400' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'detent': '100ms',
+        'drawer-enter': '220ms',
+        'drawer-exit': '160ms',
+      },
+      transitionDelay: {
+        'detent': '0ms',
+        'drawer-enter': '0ms',
+        'drawer-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'detent': 'ease-out',
+        'drawer-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'drawer-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+SC:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-accent selection:text-on-accent">
+  <main class="min-h-[884px] w-full bg-surface flex items-center justify-center" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- 393 × 852 Portrait Exposure & WB Adjustment Shell -->
+    <div class="w-full max-w-[393px] h-[852px] bg-surface flex flex-col justify-between overflow-hidden">
+
+      <!-- Top Bar -->
+      <header class="pt-12 pb-gutter-sm px-gutter-lg flex items-center justify-between bg-surface">
+        <div class="min-h-[44px] flex items-center">
+          <span data-component-id="typography-label" data-component-type="typography" data-component-variant="label" data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface tabular-nums tracking-wider">4K / 24</span>
+        </div>
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="设置" class="w-11 h-11 rounded-full inline-flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-panel transition-colors duration-detent ease-detent">
+          <span class="material-symbols-outlined text-[20px]">settings</span>
+        </button>
+      </header>
+
+      <!-- Upper Live Viewfinder -->
+      <section aria-label="实时曝光预览" class="relative flex-1 w-full bg-surface overflow-hidden">
+        <img id="exp-preview-img" src="https://lh3.googleusercontent.com/aida/ALJJyrAW9o1pwCfzuVTrWv3e5RF8IJFNONGDP48b37rQS4gRrncUk7tWuvlSSclcNHjxfGWudTX_ULzbOPkz-vCgsdN6UtxOjQL717GXJ2HNk5dOzBcAsPDtW96i4VDeWrmRqlCJP5_MAZfYa8g8fR48wzoX4Q4oVXzXgV6sZmYi8qIf9sHiyahChs7LSEI7Wx12lZtKX5WYXz1bFaw0d3F7e2vWPazQE014P0iKEpLkc9i5AFBT-WJ8wicXoFItTA" alt="傍晚街角曝光与白平衡实时预览" class="w-full h-full object-cover transition-opacity duration-detent ease-detent">
+      </section>
+
+      <!-- Bottom Exposure & WB Panel -->
+      <section aria-label="曝光与白平衡调节" class="w-full bg-surface-panel border-t border-outline rounded-t-lg px-gutter-lg pt-gutter-sm pb-8 flex flex-col gap-gutter-md">
+        <!-- Pull-down Drag Handle -->
+        <div class="w-8 h-1 rounded-full bg-outline mx-auto" aria-hidden="true"></div>
+
+        <!-- Header + Compact Tab Switch -->
+        <div class="flex flex-col gap-gutter-xs border-b border-outline-subtle pb-gutter-sm">
+          <div class="flex items-center justify-between">
+            <h1 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">曝光与白平衡</h1>
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="收起调节面板" class="w-11 h-11 -mr-gutter-sm rounded-full inline-flex items-center justify-center text-on-surface-muted hover:text-on-surface transition-colors duration-detent ease-detent">
+              <span class="material-symbols-outlined text-[22px]">keyboard_arrow_down</span>
+            </button>
+          </div>
+
+          <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+            <div role="tablist" aria-label="参数分类" class="flex items-center gap-gutter-xl">
+              <button role="tab" id="tab-shutter" aria-selected="true" tabindex="0" class="exp-tab min-h-[36px] pb-gutter-xs border-b border-accent text-accent inline-flex items-center gap-1">
+                <span class="material-symbols-outlined text-[14px]" aria-hidden="true">lock</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md">快门 1/48</span>
+              </button>
+              <button role="tab" id="tab-iso" aria-selected="false" tabindex="-1" class="exp-tab min-h-[36px] pb-gutter-xs border-b border-transparent text-on-surface-muted hover:text-on-surface inline-flex items-center">
+                <span data-design-text-token="label-md" class="font-label text-label-md">ISO 100</span>
+              </button>
+              <button role="tab" id="tab-wb" aria-selected="false" tabindex="-1" class="exp-tab min-h-[36px] pb-gutter-xs border-b border-transparent text-on-surface-muted hover:text-on-surface inline-flex items-center">
+                <span data-design-text-token="label-md" class="font-label text-label-md">WB AUTO</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Control: Tactile Shutter Dial Wheel + 180° Rule Note -->
+        <div class="flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">SHUTTER · 180° (已锁定)</span>
+            <span id="shutter-readout" data-design-text-token="mono-md" class="font-mono text-mono-md text-accent tabular-nums">1/48</span>
+          </div>
+
+          <!-- Stepped Shutter Values -->
+          <div class="flex items-center justify-between text-on-surface-muted font-mono text-mono-sm tabular-nums">
+            <span>1/24</span>
+            <span class="text-accent">1/48</span>
+            <span>1/96</span>
+            <span>1/120</span>
+            <span>1/240</span>
+          </div>
+
+          <!-- Tactile Recessed Horizontal Dial Wheel -->
+          <label data-component-id="slider-continuous" data-component-type="slider" data-component-variant="continuous" class="block w-full">
+            <span class="sr-only">快门速度</span>
+            <div class="relative h-11 rounded-DEFAULT bg-surface border border-outline-subtle px-gutter-sm flex items-center">
+              <div class="w-full flex items-end justify-between pointer-events-none" aria-hidden="true">
+                <span class="w-px h-4 bg-on-surface-muted"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-4 bg-on-surface-muted"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-4 bg-on-surface-muted"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-4 bg-on-surface-muted"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-2 bg-outline"></span>
+                <span class="w-px h-4 bg-on-surface-muted"></span>
+              </div>
+              <div id="shutter-needle" class="absolute left-[25%] inset-y-1 -translate-x-1/2 w-0.5 bg-accent pointer-events-none">
+                <span class="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-1.5 rounded-xs bg-accent"></span>
+              </div>
+              <input id="shutter-slider" type="range" min="0" max="4" value="1" step="1" class="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize">
+            </div>
+          </label>
+        </div>
+
+        <!-- Footer: Single-parameter Auto & Lock -->
+        <div class="flex items-center justify-between pt-gutter-xs">
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="min-h-[40px] px-gutter-sm -ml-gutter-sm rounded-full text-on-surface-muted hover:text-on-surface inline-flex items-center transition-colors duration-detent ease-detent">
+            <span data-design-text-token="label-md" class="font-label text-label-md">快门自动</span>
+          </button>
+
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="min-h-[40px] px-gutter-lg rounded-full bg-surface-elevated border border-outline text-on-surface inline-flex items-center justify-center hover:border-accent hover:text-accent active:scale-95 transition-colors duration-detent ease-detent">
+            <span data-design-text-token="label-md" class="font-label text-label-md">锁定快门</span>
+          </button>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <script>
+    const shutterStops = ['1/24', '1/48', '1/96', '1/120', '1/240'];
+    const shutterSlider = document.getElementById('shutter-slider');
+    const shutterReadout = document.getElementById('shutter-readout');
+    const shutterNeedle = document.getElementById('shutter-needle');
+
+    shutterSlider.addEventListener('input', () => {
+      const idx = Number(shutterSlider.value);
+      shutterReadout.textContent = shutterStops[idx];
+      shutterNeedle.style.left = `${idx * 25}%`;
+    });
+
+    document.querySelector('[aria-label="设置"]')?.addEventListener('click', () => {
+      window.location.href = '../camera-settings/CameraSettings.html';
+    });
+    document.querySelector('[aria-label="收起调节面板"]')?.addEventListener('click', () => {
+      window.location.href = '../portrait-home/PortraitHome.html';
+    });
+    document.querySelector('[data-component-id="button-primary"]')?.addEventListener('click', () => {
+      window.location.href = '../portrait-home/PortraitHome.html';
+    });
+  </script>
+
+
+</body></html>

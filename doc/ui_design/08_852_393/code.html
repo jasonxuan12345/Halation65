@@ -1,0 +1,202 @@
+<!DOCTYPE html><html lang="zh-CN"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Halation65 — 横屏配方库展开页</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#111210',
+        'on-surface': '#E9E7DF',
+        'surface-panel': '#1B1D19',
+        'on-surface-panel': '#E9E7DF',
+        'surface-elevated': '#242721',
+        'on-surface-elevated': '#E9E7DF',
+        'on-surface-muted': '#B5B4AC',
+        'outline': '#484B41',
+        'outline-subtle': '#32352D',
+        'accent': '#C9D49A',
+        'on-accent': '#181E00',
+        'record': '#D6382E',
+        'on-record': '#FFFFFF',
+      },
+      borderRadius: {
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'title': ['"Noto Sans SC"', 'sans-serif'],
+        'body': ['"Noto Sans SC"', 'sans-serif'],
+        'label': ['"Noto Sans SC"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '400' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'detent': '100ms',
+        'drawer-enter': '220ms',
+        'drawer-exit': '160ms',
+      },
+      transitionDelay: {
+        'detent': '0ms',
+        'drawer-enter': '0ms',
+        'drawer-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'detent': 'ease-out',
+        'drawer-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'drawer-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+SC:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-accent selection:text-on-accent">
+  <main class="min-h-[1024px] w-full bg-surface flex items-center justify-center" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- 852 × 393 Landscape Recipe Library Shell -->
+    <div class="w-full max-w-[852px] h-[393px] bg-surface flex flex-row overflow-hidden border border-outline-subtle">
+
+      <!-- Left: Unobstructed Live Viewfinder -->
+      <section aria-label="横向实时配方预览" class="relative flex-1 h-full bg-surface overflow-hidden">
+        <img id="landscape-recipe-img" src="https://lh3.googleusercontent.com/aida/ALJJyrAW9o1pwCfzuVTrWv3e5RF8IJFNONGDP48b37rQS4gRrncUk7tWuvlSSclcNHjxfGWudTX_ULzbOPkz-vCgsdN6UtxOjQL717GXJ2HNk5dOzBcAsPDtW96i4VDeWrmRqlCJP5_MAZfYa8g8fR48wzoX4Q4oVXzXgV6sZmYi8qIf9sHiyahChs7LSEI7Wx12lZtKX5WYXz1bFaw0d3F7e2vWPazQE014P0iKEpLkc9i5AFBT-WJ8wicXoFItTA" alt="傍晚街角胶片配方横向实时预览" class="w-full h-full object-cover transition-opacity duration-detent ease-detent">
+
+        <!-- Top-left 4K / 24 Pill (Dynamic Island safe inset pl-14) -->
+        <header class="absolute inset-x-0 top-0 pt-gutter-md pl-14 pr-gutter-lg flex items-center justify-between">
+          <div class="px-gutter-sm py-gutter-xs rounded-full bg-surface/85">
+            <span data-component-id="typography-label" data-component-type="typography" data-component-variant="label" data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface tabular-nums tracking-wider">4K / 24</span>
+          </div>
+        </header>
+      </section>
+
+      <!-- Right Docked Recipe Library Panel (~32% width to preserve 68% cinema viewfinder) -->
+      <aside aria-label="横向胶片配方库" class="w-[276px] h-full bg-surface-panel border-l border-outline px-gutter-md py-gutter-sm flex flex-col justify-between shrink-0">
+
+        <!-- Header -->
+        <div class="flex items-center justify-between border-b border-outline-subtle pb-gutter-xs">
+          <h1 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">配方库</h1>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="收起配方库" class="w-11 h-11 -mr-gutter-sm rounded-full inline-flex items-center justify-center text-on-surface-muted hover:text-on-surface transition-colors duration-detent ease-detent">
+            <span class="material-symbols-outlined text-[20px]">chevron_right</span>
+          </button>
+        </div>
+
+        <!-- Recipe List -->
+        <div role="radiogroup" aria-label="选择胶片配方" class="flex-1 overflow-y-auto flex flex-col divide-y divide-outline-subtle py-gutter-xs">
+          <button type="button" role="radio" aria-checked="true" data-filter="contrast(1.06) sepia(0.10) saturate(0.96)" class="recipe-row min-h-[48px] py-gutter-xs flex items-center justify-between text-left">
+            <span data-design-text-token="body-md" class="recipe-name font-body text-body-md text-accent">Evening 02</span>
+            <span class="inline-flex items-center gap-gutter-xs">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted tabular-nums">65%</span>
+              <span class="recipe-check material-symbols-outlined text-[18px] text-accent" aria-hidden="true">check</span>
+            </span>
+          </button>
+
+          <button type="button" role="radio" aria-checked="false" data-filter="contrast(1.02) saturate(1.08) brightness(1.03)" class="recipe-row min-h-[48px] py-gutter-xs flex items-center justify-between text-left">
+            <span data-design-text-token="body-md" class="recipe-name font-body text-body-md text-on-surface">Daylight 65</span>
+            <span class="inline-flex items-center gap-gutter-xs">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted tabular-nums">50%</span>
+              <span class="recipe-check material-symbols-outlined text-[18px] text-accent opacity-0" aria-hidden="true">check</span>
+            </span>
+          </button>
+
+          <button type="button" role="radio" aria-checked="false" data-filter="contrast(1.08) sepia(0.06) hue-rotate(-8deg)" class="recipe-row min-h-[48px] py-gutter-xs flex items-center justify-between text-left">
+            <span data-design-text-token="body-md" class="recipe-name font-body text-body-md text-on-surface">Muted Pine</span>
+            <span class="inline-flex items-center gap-gutter-xs">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted tabular-nums">75%</span>
+              <span class="recipe-check material-symbols-outlined text-[18px] text-accent opacity-0" aria-hidden="true">check</span>
+            </span>
+          </button>
+
+          <button type="button" role="radio" aria-checked="false" data-filter="grayscale(1) contrast(1.16)" class="recipe-row min-h-[48px] py-gutter-xs flex items-center justify-between text-left">
+            <span data-design-text-token="body-md" class="recipe-name font-body text-body-md text-on-surface">Silver 400</span>
+            <span class="inline-flex items-center gap-gutter-xs">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted tabular-nums">80%</span>
+              <span class="recipe-check material-symbols-outlined text-[18px] text-accent opacity-0" aria-hidden="true">check</span>
+            </span>
+          </button>
+        </div>
+
+        <!-- Footer -->
+        <div class="flex items-center justify-between pt-gutter-xs border-t border-outline-subtle">
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="min-h-[40px] px-gutter-sm -ml-gutter-sm rounded-full text-on-surface-muted hover:text-on-surface inline-flex items-center transition-colors duration-detent ease-detent">
+            <span data-design-text-token="label-md" class="font-label text-label-md">新建配方</span>
+          </button>
+
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="min-h-[40px] px-gutter-lg rounded-full bg-surface-elevated border border-outline text-on-surface inline-flex items-center justify-center hover:border-accent hover:text-accent active:scale-95 transition-colors duration-detent ease-detent">
+            <span data-design-text-token="label-md" class="font-label text-label-md">调节当前</span>
+          </button>
+        </div>
+
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    const rows = document.querySelectorAll('.recipe-row');
+    const previewImg = document.getElementById('landscape-recipe-img');
+
+    rows.forEach(row => {
+      row.addEventListener('click', () => {
+        rows.forEach(r => {
+          r.setAttribute('aria-checked', 'false');
+          r.querySelector('.recipe-name').classList.remove('text-accent');
+          r.querySelector('.recipe-name').classList.add('text-on-surface');
+          r.querySelector('.recipe-check').classList.add('opacity-0');
+        });
+        row.setAttribute('aria-checked', 'true');
+        row.querySelector('.recipe-name').classList.remove('text-on-surface');
+        row.querySelector('.recipe-name').classList.add('text-accent');
+        row.querySelector('.recipe-check').classList.remove('opacity-0');
+        previewImg.style.filter = row.dataset.filter || 'none';
+      });
+    });
+
+    document.querySelector('[aria-label="收起配方库"]')?.addEventListener('click', () => {
+      window.location.href = '../landscape-home/LandscapeHome.html';
+    });
+    document.querySelector('[data-component-id="button-primary"]')?.addEventListener('click', () => {
+      window.location.href = '../landscape-lut-drawer/LandscapeLutDrawer.html';
+    });
+  </script>
+
+
+</body></html>
