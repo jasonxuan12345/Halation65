@@ -31,6 +31,7 @@ jobs:
           swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/ExposureAEController.swift \
             ios/UI/Domain/CameraUITypes.swift ios/UI/Domain/CubeLUTImporter.swift \
             ios/Media/RecordingGeometry.swift ios/App/M5Live/LiveCapturePolicy.swift \
+            ios/Tests/CameraUILiveTests/S9AEFixtures.swift \
             tests/ios_s9_ae/main.swift -o "$RUNNER_TEMP/h65-s9-recipe-tests"
           "$RUNNER_TEMP/h65-s9-recipe-tests" ios/UI/Resources/LUTs | tee "$RUNNER_TEMP/h65-live-s9-scenes.log"
       - name: Generate live integration project

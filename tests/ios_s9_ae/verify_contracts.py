@@ -29,6 +29,12 @@ check("waitForInitialSync: true" in camera and "initialExposureDidApply" in came
 check("let evCeil98" in ae and "logLuma(l.p98)" in ae, "area highlights meter p98")
 meter_body = ae.split("static func s9Error", 1)[1].split("static func step", 1)[0]
 check("logLuma(l.p99)" not in meter_body, "p99 point lights do not drive S9")
+check("log2(max(value, 1e-12))" in meter_body and "max(target, 1e-12)" in ae
+      and "Double.leastNormalMagnitude" not in ae, "bounded dark-frame and legacy-target log floors")
+importer = read("ios/UI/Domain/CubeLUTImporter.swift")
+check("var isTechnicalLogBase: Bool" in importer and "return (cube.size, cube.title, cube.isTechnicalLogBase)" in importer
+      and "baseCube?.isTechnicalLogBase == true ? nil : baseCube" in policy
+      and "if let displayBaseCube" in policy, "reuse technical classification and skip Log-domain base probes")
 check("self.bias + self.lutHeadroomBiasEV" in ae, "submit combines biases")
 check("value.isFinite ? min(0.25, max(-0.6, value)) : 0" in ae, "LUT setter clamps finite values")
 check("guard !comparing else { return 0 }" in policy and "max(-0.45" in policy, "comparison reset and policy clamp")
@@ -44,5 +50,6 @@ check("Tests/CameraControlTests" in read("ios/project-live.yml"), "live simulato
 workflow = read(".github/workflows/ios-m5-live-build.yml")
 check("tests/ios_s9_ae/verify_contracts.py" in workflow and "tests/ios_m4_step1/main.swift" in workflow,
       "live CI verifies S9 contracts and standalone AE")
-check("tests/ios_s9_ae/main.swift" in workflow, "live CI runs production LUT headroom simulation")
+check("tests/ios_s9_ae/main.swift" in workflow and "ios/Tests/CameraUILiveTests/S9AEFixtures.swift" in workflow,
+      "live CI runs production LUT headroom simulation with shared technical fixture")
 print(f"S9 AE integration contracts PASS {checks} checks (not Swift compilation/device evidence)")

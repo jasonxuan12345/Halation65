@@ -70,9 +70,7 @@ enum CubeLUTImporter {
 
     static func parse(_ text: String) throws -> (size: Int, title: String?, isTechnicalLogBase: Bool) {
         let cube = try parseCube(text)
-        let technical = curveLooksTechnicalBase(grid: cube.grid, size: cube.size,
-                                               minimum: cube.minimum, maximum: cube.maximum)
-        return (cube.size, cube.title, technical)
+        return (cube.size, cube.title, cube.isTechnicalLogBase)
     }
 
     struct ParsedCube {
@@ -80,6 +78,10 @@ enum CubeLUTImporter {
         let title: String?
         let grid: [SIMD3<Double>]
         let minimum: SIMD3<Double>, maximum: SIMD3<Double>
+
+        var isTechnicalLogBase: Bool {
+            CubeLUTImporter.curveLooksTechnicalBase(grid: grid, size: size, minimum: minimum, maximum: maximum)
+        }
 
         func sample(_ point: SIMD3<Double>) -> SIMD3<Double> {
             CubeLUTImporter.sample(grid, size: size, minimum: minimum, maximum: maximum, at: point)

@@ -68,7 +68,7 @@ struct AEMeter {
         // Compatibility: target denotes the Log highlight ceiling, not a key
         // to expose toward. Scale the entire profile with it as an EV bias.
         s9Error(l, mode: .appleLog,
-                biasEV: log2(max(target, Double.leastNormalMagnitude) / AEInputMode.appleLog.highlightTarget))
+                biasEV: log2(max(target, 1e-12) / AEInputMode.appleLog.highlightTarget))
     }
     private static func smoothMin(_ a: Double, _ b: Double, eps: Double) -> Double {
         0.5 * (a + b - hypot(a - b, eps))
@@ -77,9 +77,9 @@ struct AEMeter {
         0.5 * (a + b + hypot(a - b, eps))
     }
     static func s9Error(_ l: AELinearPercentiles, mode: AEInputMode, biasEV: Double = 0) -> Double {
-        // Keep all positive samples proportional under scene scaling. Only
-        // nonpositive Log toe/black samples need a numerical log floor.
-        func logLuma(_ value: Double) -> Double { log2(max(value, Double.leastNormalMagnitude)) }
+        // The floor bounds dark-frame telemetry while preserving proportional
+        // scaling above 1e-12, well below the +/-20 EV regression range.
+        func logLuma(_ value: Double) -> Double { log2(max(value, 1e-12)) }
         let keyLog = 0.65 * logLuma(l.p50) + 0.35 * logLuma(l.p75)
         let evKey = log2(mode.keyTarget) + biasEV - keyLog
         let evCeil95 = log2(mode.ceilP95) + biasEV - logLuma(l.p95)
@@ -89,7 +89,7 @@ struct AEMeter {
         let evGuarded = smoothMax(evProtect, evKey - mode.maxPullDownEV, eps: 0.14)
         let evFloor = log2(mode.darkFloorP50) - logLuma(l.p50)
         // p99 intentionally does not meter sub-1% point lights. Every branch
-        // shifts by -log2(scale), so positive scene scaling has slope -1 EV/EV.
+        // shifts by -log2(scale) above the log floor, giving slope -1 EV/EV.
         return smoothMax(evGuarded, evFloor, eps: 0.14)
     }
     static func step(_ error: Double) -> Double {

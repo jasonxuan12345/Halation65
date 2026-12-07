@@ -82,6 +82,17 @@ let night = AELinearPercentiles(p25: 0.005, p50: 0.01, p75: 0.02, p95: 0.10, p98
 let bright = AELinearPercentiles(p25: 0.08, p50: 0.20, p75: 0.30, p95: 1.2, p98: 1.6, p99: 2)
 let backlit = AELinearPercentiles(p25: 0.005, p50: 0.01, p75: 0.03, p95: 20, p98: 60, p99: 100)
 for mode in AEInputMode.allCases {
+    for p50 in [0.0, -0.05641088] {
+        let dark = AELinearPercentiles(p25: -0.05, p50: p50, p75: 0.001, p95: 0.01, p98: 0.02, p99: 0.05)
+        let error = AEMeter.s9Error(dark, mode: mode)
+        check(error.isFinite && error > 0 && error < 45, "black/negative Log toe has bounded positive EV")
+    }
+    let black = AELinearPercentiles(p50: 0, p95: 0, p99: 0)
+    let blackError = AEMeter.s9Error(black, mode: mode)
+    check(blackError.isFinite && blackError > 0 && blackError < 45, "all-black histogram has bounded positive EV")
+    for target in [0.0, -1] {
+        check(AEMeter.error(black, target: target).isFinite, "legacy nonpositive target remains finite")
+    }
     let normalError = AEMeter.s9Error(daylight, mode: mode)
     check(normalError > -0.8 && normalError < 0.1, "daylight stays near middle gray")
     let withoutPoint = AELinearPercentiles(p25: night.p25, p50: night.p50, p75: night.p75,

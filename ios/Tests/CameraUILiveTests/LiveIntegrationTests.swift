@@ -108,6 +108,37 @@ final class LiveIntegrationTests: XCTestCase {
                                                         comparing: false, directory: directory), -0.12, accuracy: 1e-8)
     }
 
+    func testTechnicalLogBaseDoesNotConsumeDisplayHeadroom() throws {
+        let text = S9AEFixtures.technicalLogBaseCube
+        let cube = try CubeLUTImporter.parseCube(text)
+        XCTAssertTrue(cube.isTechnicalLogBase)
+        XCTAssertEqual(try CubeLUTImporter.parse(text).isTechnicalLogBase, cube.isTechnicalLogBase)
+        XCTAssertGreaterThan(cube.sample(SIMD3(repeating: 0.50)).x, 0.60)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try Data(text.utf8).write(to: directory.appendingPathComponent("technical.cube"))
+        // Classify the cube contents rather than relying on entry metadata.
+        let base = LUTEntry(id: "technical", name: "Technical Base", slot: .base, fileName: "technical.cube")
+        let look = try XCTUnwrap(LUTEntry.builtIns.first { $0.id == "amber-fade" })
+        var grade = GradeSettings()
+        grade.halation = 0
+        XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: nil, grade: grade,
+                                                        comparing: false, directory: directory), 0)
+        for halation in [0.0, 0.48] {
+            grade.halation = halation
+            let lookOnly = LiveCapturePolicy.lutHeadroomBiasEV(base: nil, look: look, grade: grade,
+                                                             comparing: false, directory: directory)
+            XCTAssertLessThan(lookOnly, 0)
+            XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: grade,
+                                                            comparing: false, directory: directory), lookOnly, accuracy: 1e-10)
+            XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: grade,
+                                                            comparing: true, directory: directory), 0)
+        }
+        XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: nil, grade: grade,
+                                                        comparing: false, directory: directory), -0.12, accuracy: 1e-10)
+    }
+
     func testControllerAppliesAndClampsLUTBiasWithoutChangingUserBias() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

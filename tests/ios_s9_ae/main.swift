@@ -15,6 +15,39 @@ let lutBias = LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade:
 require(lutBias >= -0.45 && lutBias < -0.02, "vintage warm sun reserves headroom")
 require(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: recipe.grade,
                                          comparing: true, directory: directory) == 0, "comparison clears LUT bias")
+func testTechnicalLogBase() throws {
+    let text = S9AEFixtures.technicalLogBaseCube
+    let cube = try CubeLUTImporter.parseCube(text)
+    require(cube.isTechnicalLogBase, "fixture meets technical Log base classification")
+    let parsed = try CubeLUTImporter.parse(text)
+    require(parsed.isTechnicalLogBase == cube.isTechnicalLogBase, "parser reuses cube classification")
+    require(cube.sample(SIMD3(repeating: 0.50)).x > 0.60, "technical base visibly lifts display-domain gray")
+    let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: temporary) }
+    try Data(text.utf8).write(to: temporary.appendingPathComponent("technical.cube"))
+    // Use real look data with the imported technical base in the same directory.
+    try FileManager.default.copyItem(at: directory.appendingPathComponent("amber-fade.cube"),
+                                     to: temporary.appendingPathComponent("amber-fade.cube"))
+    let technical = LUTEntry(id: "technical", name: "Technical Base", slot: .base, fileName: "technical.cube")
+    var grade = recipe.grade
+    grade.halation = 0
+    require(LiveCapturePolicy.lutHeadroomBiasEV(base: technical, look: nil, grade: grade,
+                                             comparing: false, directory: temporary) == 0, "technical base alone reserves no display headroom")
+    for halation in [0.0, 0.48] {
+        grade.halation = halation
+        let lookOnly = LiveCapturePolicy.lutHeadroomBiasEV(base: nil, look: look, grade: grade,
+                                                         comparing: false, directory: temporary)
+        let combined = LiveCapturePolicy.lutHeadroomBiasEV(base: technical, look: look, grade: grade,
+                                                         comparing: false, directory: temporary)
+        require(lookOnly < 0 && abs(combined - lookOnly) < 1e-10, "technical base preserves look/halation estimate")
+        require(LiveCapturePolicy.lutHeadroomBiasEV(base: technical, look: look, grade: grade,
+                                                 comparing: true, directory: temporary) == 0, "technical base comparison clears bias")
+    }
+    require(abs(LiveCapturePolicy.lutHeadroomBiasEV(base: technical, look: nil, grade: grade,
+                                                 comparing: false, directory: temporary) + 0.12) < 1e-10, "halation still reserves headroom")
+}
+try testTechnicalLogBase()
 for autoShutter in [false, true] { for autoISO in [false, true] { for locked in [false, true] {
     var settings = ExposureSettings()
     settings.autoShutter = autoShutter; settings.autoISO = autoISO; settings.locked = locked

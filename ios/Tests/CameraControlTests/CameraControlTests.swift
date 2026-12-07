@@ -6,6 +6,20 @@ import XCTest
 #endif
 
 final class CameraControlTests: XCTestCase {
+    func testS9BlackAndNegativeLogToeHaveBoundedError() {
+        for mode in AEInputMode.allCases {
+            let scenes = [0.0, -0.05641088].map {
+                AELinearPercentiles(p25: -0.05, p50: $0, p75: 0.001, p95: 0.01, p98: 0.02, p99: 0.05)
+            } + [AELinearPercentiles(p50: 0, p95: 0, p99: 0)]
+            for scene in scenes {
+                let error = AEMeter.s9Error(scene, mode: mode)
+                XCTAssertTrue(error.isFinite)
+                XCTAssertGreaterThan(error, 0)
+                XCTAssertLessThan(error, 45)
+            }
+        }
+    }
+
     func testS9ScaleCovarianceAndHighlightProtection() {
         XCTAssertEqual(AEInputMode.hlg.linearize(0.75), 1, accuracy: 1e-7)
         XCTAssertEqual(AEInputMode.hlg.linearize(0.378), 0.18, accuracy: 0.0003)

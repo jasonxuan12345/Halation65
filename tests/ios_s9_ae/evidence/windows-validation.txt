@@ -167,3 +167,54 @@ baseStrength=1.0, lookStrength=0.72, halation=0.48. It is a two-probe heuristic 
 space, not an exact simulation of downstream OKLab blending, optics or a real LUMIX camera.
 Production Swift counterpart: tests/ios_s9_ae/main.swift, compiled and run by the updated
 live CI workflow when CI is next executed. No production-Swift or device result is claimed.
+
+
+Boundary protection follow-up (base: 6308ef8; 2026-12-07 Asia/Shanghai)
+The results above are historical Phase 1 evidence. The following checks were
+run after adding the technical Log Base filter and 1e-12 logarithm floors.
+Host: Windows / PowerShell. swiftc, Xcode and device tests were NOT RUN for
+this follow-up; exit code: N/A. No compiler/Swift zero-warning claim is made.
+The live CI compile command now also includes S9AEFixtures.swift, shared by
+the standalone policy tests and LiveIntegrationTests.
+
+Command: python tests/ios_m4_step1/verify_contracts.py
+Actual exit code: 0
+Complete output:
+M4 Step1 static integration PASS 26 checks (not Swift compilation/device evidence)
+
+Command: python tests/ios_m4_build_b/verify_contracts.py
+Actual exit code: 0
+Complete output:
+M4 Build B integration contracts PASS
+
+Command: python tests/ios_s9_ae/verify_contracts.py
+Actual exit code: 0
+Complete output:
+S9 AE integration contracts PASS 22 checks (not Swift compilation/device evidence)
+
+Command: python tests/ios_s9_ae/simulate_reference.py --output tests/ios_s9_ae/evidence/reference-scenes.csv
+Actual exit code: 0
+Complete output:
+hlg,daylight,0,0.13857925,0.38494236,0.53891931,-0.37728565,-0.37728565,-0.02886442
+hlg,point_light_night,0,0.04815512,0.48155122,0.96310245,-1.90223573,2.26768927,0.0275677
+hlg,area_highlights,0,0.11487517,0.68925103,0.91900137,-0.64792989,-0.79993298,-0.023748
+hlg,vintage_warm_sun,-0.17249398,0.12213324,0.339259,0.4749626,-0.559541,-0.559541,-0.01889152
+appleLog,daylight,0,0.15420856,0.42835712,0.59969997,-0.22311403,-0.22311403,-0.0249376
+appleLog,point_light_night,0,0.06645295,0.66452947,1.32905894,-1.43759182,2.73233318,0.02543712
+appleLog,area_highlights,0,0.14124869,0.84749211,1.12998948,-0.34975947,-0.50176256,-0.02437444
+appleLog,vintage_warm_sun,-0.17249398,0.13613315,0.37814763,0.52940668,-0.40297852,-0.40297852,-0.01738544
+Python equation reference PASS 205144 checks; NOT production Swift/device evidence
+black/negative toe reference EV range=[34.89786301, 37.26736243] (log floor=1e-12)
+vintage warm sun LUT bias EV=-0.17249398; base=1.0 look=0.72 halation=0.48
+CSV: tests\ios_s9_ae\evidence\reference-scenes.csv
+
+reference-scenes.csv was regenerated; its eight rounded scenario rows are
+unchanged from 6308ef8. These are Python equation references, not Swift or
+physical-camera measurements. New boundary checks cover zero/negative p50
+and all-zero percentiles; positive-scene scale covariance remains covered.
+
+Additional fixture mathematical sanity (Python reference, exit code 0):
+Technical fixture mathematical sanity PASS: gainMid=2.60133333, gainHighlight=0.30000000, chromaExpansion=2.67500000, gray0.50=0.66000000
+Look-only equation reference: halation=0, biasEV=-0.03218734
+Look-only equation reference: halation=0.48, biasEV=-0.15218734
+Reference sanity only; Swift fixture/parser/policy were not executed

@@ -56,10 +56,13 @@ enum LiveCapturePolicy {
             return try? CubeLUTImporter.parseCube(text)
         }
         let baseCube = cube(base, strength: grade.baseStrength)
+        // Technical bases take Log coordinates; only display-domain bases
+        // can contribute to the gray probes used by this headroom estimate.
+        let displayBaseCube = baseCube?.isTechnicalLogBase == true ? nil : baseCube
         let lookCube = cube(look, strength: grade.lookStrength)
         func gainEV(_ t: Double) -> Double {
             var color = SIMD3<Double>(repeating: t)
-            if let baseCube { color += (baseCube.sample(color) - color) * grade.baseStrength }
+            if let displayBaseCube { color += (displayBaseCube.sample(color) - color) * grade.baseStrength }
             if let lookCube { color += (lookCube.sample(color) - color) * grade.lookStrength }
             let y = 0.2126 * color.x + 0.7152 * color.y + 0.0722 * color.z
             return log2(max(1e-6, y) / t)

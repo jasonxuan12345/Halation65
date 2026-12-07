@@ -73,14 +73,18 @@ def smooth(a, b, eps, maximum=False):
     return (a + b + (1 if maximum else -1) * math.hypot(a - b, eps)) / 2
 
 
+def log_luma(value):
+    return math.log2(max(value, 1e-12))
+
+
 def error(scene, mode, bias=0):
     p50, p75, p95, p98, _ = scene
     key, ceil95, ceil98 = PROFILES[mode]
-    ev_key = math.log2(key) + bias - (0.65 * math.log2(p50) + 0.35 * math.log2(p75))
-    ceil = smooth(math.log2(ceil95 / p95) + bias, math.log2(ceil98 / p98) + bias, 0.12)
+    ev_key = math.log2(key) + bias - (0.65 * log_luma(p50) + 0.35 * log_luma(p75))
+    ceil = smooth(math.log2(ceil95) + bias - log_luma(p95), math.log2(ceil98) + bias - log_luma(p98), 0.12)
     protect = smooth(ev_key, ceil, 0.14)
     guarded = smooth(protect, ev_key - 1.35, 0.14, maximum=True)
-    return smooth(guarded, math.log2(0.032 / p50), 0.14, maximum=True)
+    return smooth(guarded, math.log2(0.032) - log_luma(p50), 0.14, maximum=True)
 
 
 def step(value, smooth_mode=True):
@@ -118,7 +122,12 @@ def main():
     night = (0.01, 0.02, 0.10, 0.20, 5)
     bright = (0.20, 0.30, 1.2, 1.6, 2)
     backlit = (0.01, 0.03, 20, 60, 100)
+    dark_errors = []
     for mode in PROFILES:
+        for scene in [(0, 0.001, 0.01, 0.02, 0.05), (-0.05641088, 0.001, 0.01, 0.02, 0.05), (0, 0, 0, 0, 0)]:
+            value = error(scene, mode)
+            check(math.isfinite(value) and 0 < value < 45, "reference black/negative toe EV is bounded")
+            dark_errors.append(value)
         check(-0.8 < error(daylight, mode) < 0.1, "daylight gray anchor")
         check(error(bright, mode) < -0.4, "large highlight brake")
         check(error(night, mode) > 0, "night lift")
@@ -153,6 +162,7 @@ def main():
                 writer.writerow(row)
                 print(",".join(map(str, row[1:])))
     print(f"Python equation reference PASS {checks} checks; NOT production Swift/device evidence")
+    print(f"black/negative toe reference EV range=[{min(dark_errors):.8f}, {max(dark_errors):.8f}] (log floor=1e-12)")
     print(f"vintage warm sun LUT bias EV={bias:.8f}; base=1.0 look=0.72 halation=0.48")
     print(f"CSV: {args.output}")
 
