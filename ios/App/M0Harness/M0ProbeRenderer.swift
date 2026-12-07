@@ -11,6 +11,12 @@ final class M0ProbeRenderer: @unchecked Sendable {
     let quadValidation: M0QuadValidation
     private let frameFlow = MetalRenderer()
     // Installed before the first capture frame, like the camera callbacks.
+    #if H65_LIVE_UI
+    private var uiHistogramHandler: (([UInt32]) -> Void)?
+    func installUIHistogramHandler(_ handler: @escaping ([UInt32]) -> Void) {
+        queue.async { self.uiHistogramHandler = handler }
+    }
+    #endif
     var exposureAE: ExposureAEController?
     var opticalSync: StabilizationOpticalSync?
     weak var m4Telemetry: M4TelemetryRecorder?
@@ -1046,6 +1052,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         }
                         self.telemetry.rendered += 1
                         if let histogramCounts {
+                            #if H65_LIVE_UI
+                            self.uiHistogramHandler?(histogramCounts)
+                            #endif
                             let summary = histogramCounts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
                             let histogram = HistogramSnapshot(frameSequenceId: seq, slotIndex: histSlot,
                                 totalPixels: summary.total, yP50: summary.values[0], yP95: summary.values[1],
