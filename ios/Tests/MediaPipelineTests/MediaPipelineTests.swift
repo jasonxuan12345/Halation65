@@ -94,9 +94,9 @@ final class MediaPipelineTests: XCTestCase {
         XCTAssertNil(DeviceTierPolicy.select(lens: lens, fps: 24, requested: .s, resolution: .fhd1080p))
         let route = DeviceTierPolicy.select(lens: lens, fps: 24, resolution: .fhd1080p)
         XCTAssertEqual(route?.tier, .a)
-        XCTAssertEqual(route?.width, 1920)
-        XCTAssertEqual(route?.height, 1080)
-        XCTAssertNotEqual(route?.width, 3840)
+        XCTAssertEqual(route?.width, Int32(1920))
+        XCTAssertEqual(route?.height, Int32(1080))
+        XCTAssertNotEqual(route?.width, Int32(3840))
     }
     func testSixBufferCeilingAndMetalMapping() throws {
         for tenBit in [true, false] {

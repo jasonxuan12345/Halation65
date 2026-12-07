@@ -79,6 +79,12 @@ jobs:
             -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/h65-live-simulator" \
             -resultBundlePath "$RUNNER_TEMP/h65-live-tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/h65-live-tests.log"
+      - name: Surface test errors
+        if: failure()
+        run: |
+          grep -E 'error:|fatal error:|Test Case.*failed' "$RUNNER_TEMP/h65-live-tests.log" 2>/dev/null \
+            | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+          exit 0
       - name: Export UI screenshots
         if: always()
         run: |
