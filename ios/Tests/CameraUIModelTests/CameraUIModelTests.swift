@@ -13,8 +13,8 @@ private final class TestCameraTransport: CameraUITransport {
         switch command {
         case .startRecording: starts += 1
         case .stopRecording: stops += 1
-        case .focus: focused += 1
-        case .configure: configures += 1
+        case .focus(_): focused += 1
+        case .configure(_): configures += 1
         default: break
         }
     }
@@ -313,8 +313,8 @@ final class CameraUIModelTests: XCTestCase {
         let model = CameraUIModel(transport: transport, storageDirectory: try directory())
         XCTAssertEqual(model.preferences.captureColor, .hlg)
         XCTAssertEqual(model.preferences.codec, .hevc10)
-        XCTAssertEqual(model.qualityPreset, .standard)
-        XCTAssertEqual(model.availableQualityPresets, VideoQualityPreset.allCases)
+        XCTAssertEqual(model.qualityPreset, VideoQualityPreset.standard)
+        XCTAssertEqual(model.availableQualityPresets, Array(VideoQualityPreset.allCases))
         let afterInit = transport.configures
         model.setQualityPreset(.appleLog)
         XCTAssertEqual(model.preferences.captureColor, .appleLog)
@@ -332,13 +332,13 @@ final class CameraUIModelTests: XCTestCase {
         var caps = CameraUICapabilities()
         caps.captureColors = [.hlg, .standard]
         model.receive(.capabilities(caps))
-        XCTAssertEqual(model.availableQualityPresets, [.standard, .eco])
+        XCTAssertEqual(model.availableQualityPresets, [VideoQualityPreset.standard, .eco])
         model.setQualityPreset(.appleLog)
         XCTAssertEqual(model.preferences.captureColor, .hlg)
         XCTAssertEqual(model.preferences.codec, .hevc10)
         caps.captureColors = [.standard]
         model.receive(.capabilities(caps))
-        XCTAssertEqual(model.availableQualityPresets, [.eco])
+        XCTAssertEqual(model.availableQualityPresets, [VideoQualityPreset.eco])
     }
 
     @MainActor func testSetAudioRecordingTogglesMuteAndMicrophone() throws {

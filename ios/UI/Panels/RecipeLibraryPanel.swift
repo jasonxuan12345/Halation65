@@ -32,6 +32,7 @@ struct RecipeLibraryPanel: View {
                 CameraIconButton(symbol: "square.and.arrow.down", label: "导入配方") { importing = true }
                 Button("管理 LUT") { model.showingLUTManager = true }
                     .font(.system(size: 13, weight: .medium)).frame(minHeight: 44)
+                    .accessibilityIdentifier("管理 LUT")
             }
             List {
                 ForEach(model.recipes) { recipe in
@@ -87,6 +88,7 @@ struct RecipeLibraryPanel: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(recipe.name).font(.system(size: 14))
                             .foregroundStyle(model.selectedRecipeID == recipe.id ? CameraUITheme.accent : CameraUITheme.text)
+                            .accessibilityIdentifier(recipe.name)
                         Text(landscape ? "风格 \(Int(recipe.grade.lookStrength * 100))%" :
                              "\(model.lutName(recipe.grade.baseID)) · \(model.lutName(recipe.grade.lookID)) \(Int(recipe.grade.lookStrength * 100))%")
                             .font(CameraUITheme.mono(10)).foregroundStyle(CameraUITheme.muted).lineLimit(1)

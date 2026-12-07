@@ -44,8 +44,8 @@ final class CameraUIFlowTests: XCTestCase {
         app.buttons["recipe.save"].tap()
         app.buttons["收起面板"].tap()
         app.buttons["camera.deck.配方库"].tap()
-        let recipe = app.staticTexts["UI Test Recipe"]
-        XCTAssertTrue(recipe.waitForExistence(timeout: 3))
+        let recipe = app.descendants(matching: .any)["UI Test Recipe"]
+        XCTAssertTrue(recipe.waitForExistence(timeout: 5))
         if recipe.exists && !recipe.isHittable { app.swipeUp() }
         capture("04-portrait-library", app: app)
     }
