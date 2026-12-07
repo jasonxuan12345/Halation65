@@ -81,21 +81,30 @@ struct ExposureReadout: View {
 struct RecordTrigger: View {
     var model: CameraUIModel
     var body: some View {
-        Button { model.toggleRecording() } label: {
+        Button { model.triggerShutter() } label: {
             ZStack {
-                Circle().stroke(model.phase == .idle ? CameraUITheme.outline : CameraUITheme.record, lineWidth: 1)
-                if model.phase == .starting || model.phase == .stopping {
-                    ProgressView().tint(CameraUITheme.record)
+                if model.captureMode == .photo {
+                    Circle().stroke(Color.white, lineWidth: 4)
+                    Circle().fill(Color.white).frame(width: 52, height: 52)
                 } else {
-                    RoundedRectangle(cornerRadius: model.isRecording ? 4 : 28)
-                        .fill(CameraUITheme.record).frame(width: model.isRecording ? 25 : 56, height: model.isRecording ? 25 : 56)
+                    Circle().stroke(model.phase == .idle ? CameraUITheme.outline : CameraUITheme.record, lineWidth: 1)
+                    if model.phase == .starting || model.phase == .stopping {
+                        ProgressView().tint(CameraUITheme.record)
+                    } else {
+                        RoundedRectangle(cornerRadius: model.isRecording ? 4 : 28)
+                            .fill(CameraUITheme.record).frame(width: model.isRecording ? 25 : 56, height: model.isRecording ? 25 : 56)
+                    }
                 }
             }.frame(width: 68, height: 68).contentShape(Circle())
+                .scaleEffect(model.isCapturingPhoto ? 0.92 : 1)
         }
-        .disabled(model.phase == .starting || model.phase == .stopping || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
-        .accessibilityLabel(model.isRecording ? "停止录制" : "开始录制")
+        .disabled(model.isCapturingPhoto || model.phase == .starting || model.phase == .stopping || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
+        .accessibilityLabel(model.captureMode == .photo ? "拍照" : (model.isRecording ? "停止录制" : "开始录制"))
         .accessibilityHint(model.isDemo ? "演示模式，不会生成视频文件" : "")
         .accessibilityIdentifier("camera.record")
         .sensoryFeedback(.impact(weight: .medium), trigger: model.phase) { _, _ in model.preferences.haptics }
+        .sensoryFeedback(.impact(weight: .medium), trigger: model.photoFlashCount) { _, _ in
+            model.preferences.haptics && model.captureMode == .photo
+        }
     }
 }

@@ -106,8 +106,10 @@ struct LUTLibrarySheet: View {
             Spacer(minLength: 0)
             Menu {
                 Button("重命名", systemImage: "pencil") { renameText = entry.name; renaming = entry }
-                Button(entry.slot == .base ? "移至风格" : "移至底色") {
-                    model.setLUTSlot(entry, to: entry.slot == .base ? .look : .base)
+                if !entry.isTechnicalLogBase {
+                    Button(entry.slot == .base ? "移至风格" : "移至底色") {
+                        model.setLUTSlot(entry, to: entry.slot == .base ? .look : .base)
+                    }
                 }
                 Button("删除", systemImage: "trash", role: .destructive) { deleting = entry }
             } label: {
@@ -125,6 +127,10 @@ struct LUTLibrarySheet: View {
     }
 
     private func importedDetail(_ entry: LUTEntry) -> String {
+        if entry.isTechnicalLogBase {
+            if let size = entry.cubeSize { return "\(size)³ · Log 还原（锁定底色）" }
+            return "Log 还原（锁定底色）"
+        }
         if let size = entry.cubeSize { return "\(size)³ · \(entry.slot.shortTag)" }
         return entry.slot.shortTag
     }

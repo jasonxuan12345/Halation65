@@ -8,6 +8,15 @@ assert "runM4BuildBValidation" in panel
 assert "seq % UInt32(max(1, divisor)) == 0" in renderer
 assert "effectivePower.minimumPresentDuration" in renderer
 assert renderer.index("if needsDrawable {") < renderer.index("drawable = layer?.nextDrawable()")
+assert "RecordingPreviewGate.shouldSkipPreview" in renderer
+assert "shouldDropCameraFrame(recording: isRecordingLive(), admitted: admitted)" in renderer
+assert "waitForRecordingSlot" in renderer
+assert "holdingPermit" in renderer
+flow = read("ios/Renderer/MetalRenderer.swift")
+assert "struct RecordingPreviewGate" in flow and "waitForRecordingSlot" in flow
+assert "pendingPresentations >= 1" in flow and "previousDivisor > 1 && currentDivisor == 1" in flow
+completion = renderer[renderer.index("command.addCompletedHandler { completed in"):]
+assert completion.index("self.recycleGPUSlot(bufferIndex)") < completion.index("self.queue.async {")
 assert "m4PowerEnabled ? effectivePower.serious1Tap" in renderer
 assert "CAFrameRateRange(" not in read("ios/Renderer/DisplayRefreshController.swift")
 assert "for (index, fps) in [60, 30, 24].enumerated()" in runner

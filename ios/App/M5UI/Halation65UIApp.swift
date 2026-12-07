@@ -23,7 +23,7 @@ struct Halation65UIApp: App {
         #endif
         let transport = LiveCameraTransport()
         let ui = CameraUIModel(transport: transport, storageDirectory: directory)
-        transport.requestShutter = { [weak ui] in ui?.toggleRecording() }
+        transport.requestShutter = { [weak ui] in ui?.triggerShutter() }
         transport.lutResolver = { [weak ui] in
             guard let ui else { return ([], FileManager.default.temporaryDirectory) }
             return (ui.allLUTs, ui.lutDirectory)

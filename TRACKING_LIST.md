@@ -1,8 +1,8 @@
 # Halation65 项目开发与问题跟踪清单 (Tracking List)
 
-> **版本**：v2.3（M3阶段结项，实测与用户指定验收分列）
+> **版本**：v2.4（M4/M5 合入 main；M4 代码与契约通过，真机复验待补）
 > **基准文档**：`doc/节点 M1 开发指导书_纯 C++17 确定性双 LUT 色彩科学引擎.md`  
-> **状态更新日期**：2026-12-06
+> **状态更新日期**：2026-12-07
 
 ---
 
@@ -14,8 +14,8 @@
 | **M1** | 纯 C++17 确定性双 LUT 色彩科学引擎 | 阶段 A (色彩算法) | 收口待真机复验 | **Step 1~5 研发与红蓝对抗收口完成（精度/接缝/零分配/Debug 10/10 / ASan 9/9 全绿；Release AVX2+LTO 8/10 正确性全过，两项耗时用例受笔记本当前 2.50GHz/34%负载尾部抖动影响，`dual LUT 100%` 0.931ms 过线，`dual LUT 70%` P50=1.098ms/mean=1.326ms 待静置或 ARM64 真机复验）** |
 | **M2** | GPU 空间三频段渲染管线与零旋转录制 | 阶段 B (渲染/系统) | 开发与真机验证已有记录 | Step1–6开发/CI及功能验证见下文；性能、呈现节奏与Trace/SLC等正式门禁保留跟踪，本轮不改写其验收来源。 |
 | **M3** | iOS本机预热编码、Pure Cinema与防丢片录制 | 阶段 C (音视频媒体) | 阶段完成 | Step1–5实现/CI收口，按实测＋用户指定验收结项，未实测项保留。见[M3阶段结项记录](doc/M3阶段结项记录.md)。 |
-| **M4** | 高光优先AE、白平衡、防抖与热控 | 阶段 D (相机控制) | Step1–3开发/CI完成，一键版待真机 | 最新一键版Actions #90三Job全绿；原M4 Swift检查25,540/4,543/1,017项及一键作用域/反例/真实ZIP20项通过，iOS Release及设备XCTest零告警编译，IPA已核验。用户只需点一次，自动配置、采集、录制及打包；Step4–5尚未实现。 |
-| **M5** | 松下 S9 极简风 120fps UI 与整机联调 | 阶段 E (UI/体验) | 待启动 | - |
+| **M4** | 高光优先AE、白平衡、防抖与热控 | 阶段 D (相机控制) | **通过**（代码/契约/自动化；真机复验待补） | Build B 已合入 main。第四轮真机 4K60 吞吐已恢复 60fps；3 帧 inFlightDrops 已在代码侧按预览/母片解耦修复，本地契约与门禁回归已覆盖，**尚未重跑真机 Build B，不把旧 50ms 缺口改写成新真机 PASS**。实体按键/拿起/触觉/屏幕观感仍 PENDING。 |
+| **M5** | 松下 S9 极简风 120fps UI 与整机联调 | 阶段 E (UI/体验) | UI/Live 已合入 main | `origin/codex/ios-m5-live` 已合入；共同文件保留 M4 Build B 热控/VT/六帧池/诊断修复，并完整收进独立 Live/UI 工程与工作流。整机真机联调未在本轮执行。 |
 
 ---
 
@@ -525,5 +525,7 @@ WB范围及设备锁依据：[Apple setWhiteBalanceModeLocked](https://developer
 - [x] Step4–6代码和一键Build B入口已提交至`codex/ios-m4-build-b`。生产初始化不写DataRateLimits及速度false，正常开录不额外probe(false)；serious提示按录像UUID去重。分类丢帧保留，默认关闭逐帧大日志，六帧输出池和账本不变。M4专用母片门禁校验零编码前/晚到丢帧、平均帧率和最大间隔<=1.5帧周期，不改变M3通用clip.passed。
 - [x] 受测提交`8c7230f5f2d4600955b06e93f6f15f467026edd0`，[Actions #103](https://github.com/jasonxuan12345/Halation65/actions/runs/47674617036)三个任务全绿，原生回归、Release App及设备XCTest编译通过；IPA提交号、arm64、ZIP完整性和PNG AppIcon已核验。
 - [x] 第四轮13段MOV全部完整音视频解码与封包/时序核验通过，手机159项PASS、2项FAIL。4K30/24及十次30fps启停通过；4K60平均约59.8795fps，编码前/晚到及poolExhausted均为0，编码峰值4/6，持续约45fps的问题本轮未重现。
-- [ ] 4K60仍有3次三票渲染门控拒绝，形成50ms与33.334ms两个缺口，严格母片门禁失败。下一步区分GPU/预览/完成队列释放延迟；当前没有扩编码池的耗尽证据。不将此短片当作长录、主观画质或实体硬件验收。
+- [x] 2026-12-07 将 `origin/codex/ios-m4-build-b` 与 `origin/codex/ios-m5-live` 合入 main：保留 main 三份架构/规范文档，共同文件保留 M4 Build B 热控/VT/六帧池/诊断，并收进 M5 UI/Live。
+- [x] 4K60 瞬态 inFlightDrops 已按根因修复（代码/契约通过）：录制期预览 drawable 背压或 divisor 3→1 时降级为 `recNoPreviewWrite`，不拒收母片；GPU 完成在串行 hop 前归还三票槽位。详见 `doc/record/M4-BuildB第四轮真机复核.md`。
+- [ ] 修复后的 4K60 零 inFlightDrops / maxGap≤25ms **尚未用新包重跑真机**，第四轮 `tests/m4/4/` 仍是旧缺口证据。实体按键、真实拿起、触觉和屏幕观感仍 PENDING。
 - [x] 复核证据与边界见`tests/m4/4/device_review.json`和`doc/record/M4-BuildB第四轮真机复核.md`；前三轮复核JSON同步留档，原始MOV、结果ZIP和临时编译包保留本地。

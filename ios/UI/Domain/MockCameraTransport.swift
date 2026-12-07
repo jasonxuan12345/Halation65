@@ -22,6 +22,12 @@ final class MockCameraTransport: CameraUITransport {
             }
         case .wake, .suppressDimming:
             onEvent?(.dimmed(false))
+        case .capturePhoto:
+            pending?.cancel()
+            pending = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+                self?.onEvent?(.photoCaptured(nil, message: "演示模式 · 已模拟拍照"))
+            }
         default:
             break
         }

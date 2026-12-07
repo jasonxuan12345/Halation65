@@ -9,6 +9,7 @@ private struct UIArchive: Codable {
     var importedLUTs: [LUTEntry]
     var recipes: [CameraRecipe]
     var selectedRecipeID: UUID?
+    var captureMode: CaptureMode?
 }
 
 /// High-frequency observations live in a separate leaf model, never in the
@@ -42,6 +43,10 @@ final class CameraUIModel {
     private(set) var thermal = MonitorThermalState.nominal
     private(set) var isDimmed = false
     private(set) var isSystemOverlayActive = false
+    private(set) var captureMode = CaptureMode.video
+    private(set) var isCapturingPhoto = false
+    private(set) var photoFlashCount = 0
+    private(set) var lastPhotoURL: URL?
     private(set) var isImporting = false
     private(set) var isComparing = false
     private(set) var isDimmingSuppressed = false
@@ -72,9 +77,10 @@ final class CameraUIModel {
         transport.submit(.configure(preferences))
         transport.submit(.applyGrade(grade))
         transport.submit(.setExposure(exposure))
+        transport.submit(.setCaptureMode(captureMode))
     }
 
-    var canAdjust: Bool { phase == .idle && !isImporting && isReady }
+    var canAdjust: Bool { phase == .idle && !isImporting && isReady && !isCapturingPhoto }
     var isRecording: Bool { phase == .recording }
     var isDemo: Bool { transport.isDemo }
     var allLUTs: [LUTEntry] { LUTEntry.builtIns + importedLUTs }
@@ -154,6 +160,10 @@ final class CameraUIModel {
 
     func selectLUT(_ entry: LUTEntry, for slot: LUTSlot) {
         guard canAdjust, allLUTs.contains(where: { $0.id == entry.id }) else { return }
+        if slot == .look && entry.isTechnicalLogBase {
+            errorMessage = "该 LUT 为 Log 还原型，只能用于底色（还原），不能叠加在风格层。"
+            return
+        }
         if slot == .base { setGrade(\.baseID, entry.id) } else { setGrade(\.lookID, entry.id) }
     }
 
@@ -173,6 +183,41 @@ final class CameraUIModel {
         setComparing(false)
         panel = destination
         transport.submit(.setViewfinderActive(destination != .settings))
+    }
+
+    func setCaptureMode(_ mode: CaptureMode) {
+        guard phase == .idle, !isCapturingPhoto else { return }
+        captureMode = mode
+        transport.submit(.setCaptureMode(mode))
+        scheduleSave()
+    }
+
+    func toggleLivePhoto() {
+        guard canAdjust else { return }
+        var next = preferences
+        next.livePhoto.toggle()
+        preferences = next.sanitized
+        transport.submit(.configure(preferences))
+        scheduleSave()
+    }
+
+    func triggerShutter() {
+        if captureMode == .photo { capturePhoto() } else { toggleRecording() }
+    }
+
+    func capturePhoto() {
+        if isDimmed { wake(); return }
+        guard !isCapturingPhoto else { return }
+        guard phase == .idle, panel != .settings, !showingRecentMovie, isReady, !isImporting,
+              thermal != .critical, !isLUTPickerPresented, !showingLUTManager, recipeNamePrompt == nil else {
+            notice = thermal == .critical ? "设备过热，冷却后再拍照" : "请等待导入完成"
+            return
+        }
+        panel = nil
+        setComparing(false)
+        isCapturingPhoto = true
+        photoFlashCount += 1
+        transport.submit(.capturePhoto)
     }
 
     func toggleRecording() {
@@ -212,6 +257,7 @@ final class CameraUIModel {
             phase = .idle
             recordingStartedAt = nil
             isDimmed = false
+            isCapturingPhoto = false
             errorMessage = message
         case .thermal(let state):
             thermal = state
@@ -241,6 +287,10 @@ final class CameraUIModel {
             if temperature.isFinite { telemetry.actualTemperature = GradeSettings.clamp(temperature, to: 2000...10000, fallback: 5500) }
         case .movieAvailable(let url): lastMovieURL = url
         case .message(let message): notice = message
+        case .photoCaptured(let url, let message):
+            isCapturingPhoto = false
+            if let url { lastPhotoURL = url }
+            notice = message
         case .histogram(let bins):
             telemetry.histogram = bins.prefix(256).map { GradeSettings.clamp($0, to: 0...1, fallback: 0) }
         }
@@ -393,10 +443,10 @@ final class CameraUIModel {
             var entry = try await Task.detached(priority: .userInitiated) {
                 try CubeLUTImporter.importFile(url, slot: slot, directory: directory)
             }.value
-            entry.name = uniqueLUTName(entry.name, slot: slot)
+            entry.name = uniqueLUTName(entry.name, slot: entry.slot)
             importedLUTs.append(entry)
             // Use direct mutation while the import guard still owns the operation.
-            if slot == .base { grade.baseID = entry.id } else { grade.lookID = entry.id }
+            if entry.slot == .base { grade.baseID = entry.id } else { grade.lookID = entry.id }
             transport.submit(.applyGrade(grade))
             flushSave()
             notice = "已导入「\(entry.name)」"
@@ -444,6 +494,10 @@ final class CameraUIModel {
 
     func setLUTSlot(_ entry: LUTEntry, to slot: LUTSlot) {
         guard canAdjust, entry.isImported, let index = importedLUTs.firstIndex(where: { $0.id == entry.id }) else { return }
+        if entry.isTechnicalLogBase && slot == .look {
+            errorMessage = "Log 还原型 LUT 仅支持作为底色（还原）。"
+            return
+        }
         importedLUTs[index].slot = slot
         flushSave()
     }
@@ -523,7 +577,7 @@ final class CameraUIModel {
             try FileManager.default.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
             let archive = UIArchive(grade: grade, exposure: exposure, preferences: preferences,
                                     importedLUTs: importedLUTs, recipes: recipes.filter { !$0.isBuiltIn },
-                                    selectedRecipeID: selectedRecipeID)
+                                    selectedRecipeID: selectedRecipeID, captureMode: captureMode)
             try JSONEncoder().encode(archive).write(to: storageDirectory.appendingPathComponent("ui-state.json"), options: .atomic)
         } catch { errorMessage = "未能保存配置：\(error.localizedDescription)" }
     }
@@ -546,6 +600,9 @@ final class CameraUIModel {
                 guard let name = entry.fileName, name == URL(fileURLWithPath: name).lastPathComponent else { return false }
                 return FileManager.default.fileExists(atPath: lutDirectory.appendingPathComponent(name).path)
             }
+            for index in importedLUTs.indices where importedLUTs[index].isTechnicalLogBase && importedLUTs[index].slot == .look {
+                importedLUTs[index].slot = .base
+            }
             var identifiers = Set(recipes.map(\.id))
             for var recipe in archive.recipes where identifiers.insert(recipe.id).inserted {
                 recipe.isBuiltIn = false
@@ -560,12 +617,16 @@ final class CameraUIModel {
             if grade.lookID != LUTEntry.noneID, !allLUTs.contains(where: { $0.id == grade.lookID }) {
                 grade.lookID = "amber-fade"; missingLUT = true
             }
+            if importedLUTs.contains(where: { $0.id == grade.lookID && $0.isTechnicalLogBase }) {
+                grade.lookID = "amber-fade"
+            }
             exposure = archive.exposure.sanitized
             preferences = archive.preferences.sanitized
             if exposure.shutter < preferences.frameRate {
                 exposure.shutter = ExposureSettings.shutters.first { $0 >= preferences.frameRate * 2 } ?? 120
             }
             selectedRecipeID = archive.selectedRecipeID
+            captureMode = archive.captureMode ?? .video
             if missingLUT { notice = "部分 LUT 文件缺失，当前配置已恢复内置 LUT" }
         } catch { errorMessage = "无法读取上次配置，已使用默认值：\(error.localizedDescription)" }
     }

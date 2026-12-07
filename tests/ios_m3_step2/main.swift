@@ -1,13 +1,15 @@
 import Foundation
 var checks=0
 func check(_ v: Bool,_ s: String) { checks+=1; if !v { fatalError(s) } }
+for (w,h) in [(3840.0,2160.0),(1920.0,1080.0)] {
 for o in RecordingOrientation.allCases {
-    let m=o.matrix(), w=3840.0, h=2160.0
+    let m=o.matrix(width:w,height:h)
     let points=[(0.0,0.0),(w,0),(0,h),(w,h)].map { (m[0]*$0.0+m[2]*$0.1+m[4],m[1]*$0.0+m[3]*$0.1+m[5]) }
     check(points.map(\.0).min()==0 && points.map(\.1).min()==0,"tkhd translated bounds")
     let width=points.map(\.0).max()!, height=points.map(\.1).max()!
     check(width*height==w*h && m[0]*m[3]-m[1]*m[2]==1,"proper rotation, no mirror/crop")
     check(width == (o == .portrait || o == .portraitUpsideDown ? h:w),"orientation dimensions")
+}
 }
 // Independent enumeration of hardware quad/lane -> logical apron coordinates.
 // Each valid luma pixel is written once; aprons clamp and never duplicate writes.

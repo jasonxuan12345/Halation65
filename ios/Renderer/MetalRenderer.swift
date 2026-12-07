@@ -39,9 +39,38 @@ struct DisplayPowerState {
     }
 }
 
+// Recording master admission is independent of preview drawable backpressure.
+// Preview-only still uses the zero-timeout 3-slot gate; a recording frame
+// never spends an inFlightDrop on nextDrawable or a divisor 3→1 burst.
+struct RecordingPreviewGate {
+    static let slotCount = 3
+    static let recordingSlotWaitMS = 20
+
+    static func shouldDropCameraFrame(recording: Bool, admitted: Bool) -> Bool {
+        !admitted && !recording
+    }
+
+    static func shouldSkipPreview(
+        recording: Bool,
+        previewDue: Bool,
+        occupiedSlots: Int,
+        pendingPresentations: Int,
+        previousDivisor: Int,
+        currentDivisor: Int
+    ) -> Bool {
+        guard recording, previewDue else { return false }
+        if occupiedSlots >= 2 { return true }
+        if pendingPresentations >= 1 { return true }
+        if previousDivisor > 1 && currentDivisor == 1 { return true }
+        return false
+    }
+}
+
 // Flow-control foundation used directly by the live Metal encoder. M3's
 // recording admission is independent: dropping an encode lease must not spend
-// a preview permit or clear forceNextIDR. The actual GPU/VT lease handoff is
+// a preview permit or clear forceNextIDR. GPU completions must signal the
+// in-flight gate without hopping onto the serial render queue, so a blocked
+// nextDrawable cannot pin the three slots. The actual GPU/VT lease handoff is
 // M3VideoRenderHandoff, called by M0ProbeRenderer's command completion handler.
 final class MetalRenderer: @unchecked Sendable {
 #if os(iOS)
@@ -56,9 +85,12 @@ final class MetalRenderer: @unchecked Sendable {
         return counts
     }
 #endif
-    private let inFlightSemaphore = DispatchSemaphore(value: 3)
+    private let inFlightSemaphore = DispatchSemaphore(value: RecordingPreviewGate.slotCount)
     // Access on the renderer's serial encoding/completion queue only.
     var wakeGate = WakePresentationGate()
     func tryBeginFrame() -> Bool { inFlightSemaphore.wait(timeout: .now()) == .success }
+    func waitForRecordingSlot() -> Bool {
+        inFlightSemaphore.wait(timeout: .now() + .milliseconds(RecordingPreviewGate.recordingSlotWaitMS)) == .success
+    }
     func endFrame() { inFlightSemaphore.signal() }
 }

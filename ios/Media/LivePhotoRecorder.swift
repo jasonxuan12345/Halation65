@@ -1,0 +1,371 @@
+import AVFoundation
+import CoreMedia
+import CoreVideo
+import VideoToolbox
+
+struct LivePhotoRingPolicy {
+    static let preRollSeconds = 1.5
+    static let postRollSeconds = 1.5
+    static let maxBufferSeconds = 4.0
+
+    static func trimToKeyFrame(_ samples: [(pts: Double, isIDR: Bool)], cutoff: Double) -> Int? {
+        var lastIDR: Int?
+        var firstIDR: Int?
+        for (index, sample) in samples.enumerated() where sample.isIDR {
+            if firstIDR == nil { firstIDR = index }
+            if sample.pts <= cutoff { lastIDR = index }
+        }
+        return lastIDR ?? firstIDR
+    }
+}
+
+final class LivePhotoRecorder: @unchecked Sendable {
+    private struct EncodedFrame {
+        let sample: CMSampleBuffer
+        let pts: Double
+        let isIDR: Bool
+    }
+
+    private struct PendingCapture {
+        let assetIdentifier: String
+        let shutterPTS: CMTime
+        let orientation: RecordingOrientation
+        let directory: URL
+        let reply: CheckedContinuation<URL, Error>
+        let deadline: Double
+        let timeoutAt: Double
+    }
+
+    private let queue = DispatchQueue(label: "com.halation65.livephoto", qos: .userInitiated)
+    private let lock = NSLock()
+    private var active = false
+    private var fps = 30
+    private var pool: CVPixelBufferPool?
+    private var session: VTCompressionSession?
+    private var video: [EncodedFrame] = []
+    private var audio: [CMSampleBuffer] = []
+    private var pending: PendingCapture?
+
+    func setActive(_ enabled: Bool, fps: Int) {
+        queue.sync {
+            if enabled {
+                if active { return }
+                self.fps = min(max(fps, 1), 30)
+                createSession()
+            } else {
+                tearDown()
+            }
+        }
+    }
+
+    func acquirePixelBuffer() -> CVPixelBuffer? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard active, let pool else { return nil }
+        var buffer: CVPixelBuffer?
+        let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
+            nil, pool, [kCVPixelBufferPoolAllocationThresholdKey: 4] as CFDictionary, &buffer)
+        return status == kCVReturnSuccess ? buffer : nil
+    }
+
+    func appendVideo(_ buffer: CVPixelBuffer, pts: CMTime, duration: CMTime) {
+        queue.async { [weak self] in
+            guard let self, self.active, let session = self.session else { return }
+            let frameDuration = duration.isValid && duration.seconds > 0
+                ? duration : CMTime(value: 1, timescale: Int32(self.fps))
+            _ = VTCompressionSessionEncodeFrame(session, imageBuffer: buffer, presentationTimeStamp: pts,
+                duration: frameDuration, frameProperties: nil, infoFlagsOut: nil) { [weak self] status, _, sample in
+                guard let self, status == noErr, let sample else { return }
+                self.storeVideo(sample)
+            }
+        }
+    }
+
+    func appendAudio(_ sampleBuffer: CMSampleBuffer) {
+        queue.async { [weak self] in
+            guard let self, self.active else { return }
+            var copy: CMSampleBuffer?
+            _ = CMSampleBufferCreateCopy(allocator: kCFAllocatorDefault, sampleBuffer: sampleBuffer, sampleBufferOut: &copy)
+            guard let copy else { return }
+            self.lock.lock()
+            self.audio.append(copy)
+            self.trimAudioLocked()
+            self.lock.unlock()
+        }
+    }
+
+    func capturePairedMovie(assetIdentifier: String, shutterPTS: CMTime, orientation: RecordingOrientation, directory: URL) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                guard self.active, self.pending == nil else {
+                    continuation.resume(throwing: NSError(domain: "Halation65.LivePhoto", code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: "实况照片缓冲未就绪"]))
+                    return
+                }
+                let now = shutterPTS.seconds
+                self.pending = PendingCapture(
+                    assetIdentifier: assetIdentifier, shutterPTS: shutterPTS, orientation: orientation,
+                    directory: directory, reply: continuation,
+                    deadline: now + LivePhotoRingPolicy.postRollSeconds,
+                    timeoutAt: now + 2.5)
+                self.queue.asyncAfter(deadline: .now() + LivePhotoRingPolicy.postRollSeconds) {
+                    self.finishPendingIfNeeded(force: false)
+                }
+                self.queue.asyncAfter(deadline: .now() + 2.5) {
+                    self.finishPendingIfNeeded(force: true)
+                }
+            }
+        }
+    }
+
+    private func createSession() {
+        let attributes: [CFString: Any] = [
+            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey: 1920,
+            kCVPixelBufferHeightKey: 1080,
+            kCVPixelBufferMetalCompatibilityKey: true,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]
+        ]
+        var createdPool: CVPixelBufferPool?
+        let poolStatus = CVPixelBufferPoolCreate(nil,
+            [kCVPixelBufferPoolMinimumBufferCountKey: 4] as CFDictionary,
+            attributes as CFDictionary, &createdPool)
+        var createdSession: VTCompressionSession?
+        let sessionStatus = VTCompressionSessionCreate(
+            allocator: kCFAllocatorDefault, width: 1920, height: 1080,
+            codecType: kCMVideoCodecType_HEVC, encoderSpecification: nil,
+            imageBufferAttributes: attributes as CFDictionary, compressedDataAllocator: nil,
+            outputCallback: nil, refcon: nil, compressionSessionOut: &createdSession)
+        guard poolStatus == kCVReturnSuccess, let createdPool,
+              sessionStatus == noErr, let createdSession else { return }
+        _ = VTSessionSetProperty(createdSession, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
+        _ = VTSessionSetProperty(createdSession, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
+        _ = VTSessionSetProperty(createdSession, key: kVTCompressionPropertyKey_AverageBitRate, value: 6_000_000 as CFNumber)
+        _ = VTSessionSetProperty(createdSession, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: 15 as CFNumber)
+        _ = VTSessionSetProperty(createdSession, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: 0.5 as CFNumber)
+        _ = VTSessionSetProperty(createdSession, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: fps as CFNumber)
+        _ = VTSessionSetProperty(createdSession, key: kVTCompressionPropertyKey_ColorPrimaries, value: kCVImageBufferColorPrimaries_ITU_R_709_2)
+        _ = VTSessionSetProperty(createdSession, key: kVTCompressionPropertyKey_TransferFunction, value: kCVImageBufferTransferFunction_ITU_R_709_2)
+        _ = VTSessionSetProperty(createdSession, key: kVTCompressionPropertyKey_YCbCrMatrix, value: kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+        _ = VTCompressionSessionPrepareToEncodeFrames(createdSession)
+        lock.lock()
+        pool = createdPool
+        session = createdSession
+        active = true
+        video.removeAll()
+        audio.removeAll()
+        lock.unlock()
+    }
+
+    private func tearDown() {
+        if let pending {
+            self.pending = nil
+            pending.reply.resume(throwing: NSError(domain: "Halation65.LivePhoto", code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "实况照片已取消"]))
+        }
+        lock.lock()
+        active = false
+        if let session {
+            VTCompressionSessionInvalidate(session)
+        }
+        session = nil
+        if let pool {
+            CVPixelBufferPoolFlush(pool, .excessBuffers)
+        }
+        pool = nil
+        video.removeAll()
+        audio.removeAll()
+        lock.unlock()
+    }
+
+    private func storeVideo(_ sample: CMSampleBuffer) {
+        var copy: CMSampleBuffer?
+        _ = CMSampleBufferCreateCopy(allocator: kCFAllocatorDefault, sampleBuffer: sample, sampleBufferOut: &copy)
+        guard let copy else { return }
+        let pts = CMSampleBufferGetPresentationTimeStamp(copy).seconds
+        lock.lock()
+        guard active else { lock.unlock(); return }
+        video.append(EncodedFrame(sample: copy, pts: pts, isIDR: Self.isIDR(copy)))
+        let cutoff = pts - LivePhotoRingPolicy.maxBufferSeconds
+        if let start = LivePhotoRingPolicy.trimToKeyFrame(video.map { ($0.pts, $0.isIDR) }, cutoff: cutoff), start > 0 {
+            video.removeFirst(start)
+        }
+        trimAudioLocked()
+        lock.unlock()
+        queue.async { self.finishPendingIfNeeded(force: false) }
+    }
+
+    private func trimAudioLocked() {
+        guard let last = video.last?.pts ?? audio.last.map({ CMSampleBufferGetPresentationTimeStamp($0).seconds }) else { return }
+        let cutoff = last - LivePhotoRingPolicy.maxBufferSeconds
+        audio.removeAll { CMSampleBufferGetPresentationTimeStamp($0).seconds < cutoff }
+    }
+
+    private func finishPendingIfNeeded(force: Bool) {
+        guard let pending else { return }
+        lock.lock()
+        let lastPTS = video.last?.pts ?? pending.shutterPTS.seconds
+        lock.unlock()
+        guard force || lastPTS >= pending.deadline || lastPTS >= pending.timeoutAt else { return }
+        self.pending = nil
+        if let session {
+            _ = VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
+        }
+        do {
+            pending.reply.resume(returning: try mux(pending))
+        } catch {
+            pending.reply.resume(throwing: error)
+        }
+    }
+
+    private func mux(_ pending: PendingCapture) throws -> URL {
+        let shutter = pending.shutterPTS.seconds
+        let startTime = shutter - LivePhotoRingPolicy.preRollSeconds
+        let endTime = shutter + LivePhotoRingPolicy.postRollSeconds
+        lock.lock()
+        let videoSnapshot = video
+        let audioSnapshot = audio
+        lock.unlock()
+        let window = videoSnapshot.filter { $0.pts <= endTime + 0.05 }
+        let start = LivePhotoRingPolicy.trimToKeyFrame(window.map { ($0.pts, $0.isIDR) }, cutoff: startTime) ?? 0
+        let frames = Array(window.dropFirst(start)).filter { $0.pts <= endTime + 0.05 }
+        guard let first = frames.first, let last = frames.last,
+              let format = CMSampleBufferGetFormatDescription(first.sample) else {
+            throw NSError(domain: "Halation65.LivePhoto", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "实况视频缓冲不足"])
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd_HHmmss_SSS"
+        let url = pending.directory.appendingPathComponent("H65_LIVE_\(formatter.string(from: Date())).mov")
+        if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let contentID = AVMutableMetadataItem()
+        contentID.key = "com.apple.quicktime.content.identifier" as NSString
+        contentID.keySpace = AVMetadataKeySpace(rawValue: "mdta")
+        contentID.value = pending.assetIdentifier as NSString
+        contentID.dataType = kCMMetadataBaseDataType_UTF8 as String
+        writer.metadata = [contentID]
+        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
+        videoInput.expectsMediaDataInRealTime = false
+        let matrix = pending.orientation.matrix(width: 1920, height: 1080)
+        videoInput.transform = CGAffineTransform(a: CGFloat(matrix[0]), b: CGFloat(matrix[1]),
+                                                 c: CGFloat(matrix[2]), d: CGFloat(matrix[3]),
+                                                 tx: CGFloat(matrix[4]), ty: CGFloat(matrix[5]))
+        guard writer.canAdd(videoInput) else {
+            throw NSError(domain: "Halation65.LivePhoto", code: 4,
+                userInfo: [NSLocalizedDescriptionKey: "无法创建实况视频"])
+        }
+        writer.add(videoInput)
+        var audioInput: AVAssetWriterInput?
+        let audioSamples = audioSnapshot.filter {
+            let pts = CMSampleBufferGetPresentationTimeStamp($0).seconds
+            return pts >= first.pts - 0.05 && pts <= last.pts + 0.05
+        }
+        if let firstAudio = audioSamples.first, let audioFormat = CMSampleBufferGetFormatDescription(firstAudio) {
+            let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(audioFormat)?.pointee
+            let settings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: asbd?.mSampleRate ?? 48_000,
+                AVNumberOfChannelsKey: Int(asbd?.mChannelsPerFrame ?? 1),
+                AVEncoderBitRateKey: 128_000
+            ]
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings, sourceFormatHint: audioFormat)
+            input.expectsMediaDataInRealTime = false
+            if writer.canAdd(input) {
+                writer.add(input)
+                audioInput = input
+            }
+        }
+        var metadataInput: AVAssetWriterInput?
+        var metadataAdaptor: AVAssetWriterInputMetadataAdaptor?
+        if let metaFormat = Self.stillImageTimeFormat() {
+            let input = AVAssetWriterInput(mediaType: .metadata, outputSettings: nil, sourceFormatHint: metaFormat)
+            input.expectsMediaDataInRealTime = false
+            if writer.canAdd(input) {
+                writer.add(input)
+                metadataInput = input
+                metadataAdaptor = AVAssetWriterInputMetadataAdaptor(assetWriterInput: input)
+            }
+        }
+        guard writer.startWriting() else {
+            throw writer.error ?? NSError(domain: "Halation65.LivePhoto", code: 4,
+                userInfo: [NSLocalizedDescriptionKey: "无法创建实况视频"])
+        }
+        let sourceStart = CMSampleBufferGetPresentationTimeStamp(first.sample)
+        writer.startSession(atSourceTime: sourceStart)
+        Self.appendInterleaved(video: frames.map(\.sample), videoInput: videoInput,
+                               audio: audioSamples, audioInput: audioInput, writer: writer)
+        if let metadataInput, let metadataAdaptor {
+            let stillItem = AVMutableMetadataItem()
+            stillItem.key = "com.apple.quicktime.still-image-time" as NSString
+            stillItem.keySpace = AVMetadataKeySpace(rawValue: "mdta")
+            stillItem.value = 0 as NSNumber
+            stillItem.dataType = kCMMetadataBaseDataType_SInt8 as String
+            let stillSeconds = min(max(shutter, first.pts), last.pts)
+            let stillTime = CMTime(seconds: stillSeconds, preferredTimescale: 600)
+            let group = AVTimedMetadataGroup(
+                items: [stillItem],
+                timeRange: CMTimeRange(start: stillTime, duration: CMTime(value: 1, timescale: 30)))
+            _ = metadataAdaptor.append(group)
+            metadataInput.markAsFinished()
+        }
+        let finished = DispatchSemaphore(value: 0)
+        writer.finishWriting { finished.signal() }
+        finished.wait()
+        guard writer.status == .completed else {
+            throw writer.error ?? NSError(domain: "Halation65.LivePhoto", code: 5,
+                userInfo: [NSLocalizedDescriptionKey: "实况视频封装失败"])
+        }
+        return url
+    }
+
+    private static func appendInterleaved(
+        video: [CMSampleBuffer], videoInput: AVAssetWriterInput,
+        audio: [CMSampleBuffer], audioInput: AVAssetWriterInput?,
+        writer: AVAssetWriter
+    ) {
+        var vi = 0
+        var ai = 0
+        while writer.status == .writing {
+            let hasVideo = vi < video.count
+            let hasAudio = audioInput != nil && ai < audio.count
+            if !hasVideo && !hasAudio { break }
+            let writeAudio = hasAudio && (!hasVideo
+                || CMSampleBufferGetPresentationTimeStamp(audio[ai])
+                    <= CMSampleBufferGetPresentationTimeStamp(video[vi]))
+            let input = writeAudio ? audioInput! : videoInput
+            let sample = writeAudio ? audio[ai] : video[vi]
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing else { break }
+                Thread.sleep(forTimeInterval: 0.001)
+            }
+            guard writer.status == .writing else { break }
+            _ = input.append(sample)
+            if writeAudio { ai += 1 } else { vi += 1 }
+        }
+        videoInput.markAsFinished()
+        audioInput?.markAsFinished()
+    }
+
+    private static func isIDR(_ sample: CMSampleBuffer) -> Bool {
+        guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]],
+              let first = attachments.first else { return true }
+        if let notSync = first[kCMSampleAttachmentKey_NotSync] as? Bool { return !notSync }
+        return true
+    }
+
+    private static func stillImageTimeFormat() -> CMFormatDescription? {
+        let spec: [CFString: Any] = [
+            kCMMetadataFormatDescriptionMetadataSpecificationKey_Identifier: kCMMetadataIdentifier_QuickTimeMetadataStillImageTime,
+            kCMMetadataFormatDescriptionMetadataSpecificationKey_DataType: kCMMetadataBaseDataType_SInt8
+        ]
+        var description: CMFormatDescription?
+        _ = CMMetadataFormatDescriptionCreateWithMetadataSpecifications(
+            allocator: kCFAllocatorDefault, metadataType: kCMMetadataFormatType_Boxed,
+            metadataSpecifications: [spec] as CFArray, formatDescriptionOut: &description)
+        return description
+    }
+}

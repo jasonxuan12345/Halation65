@@ -47,38 +47,12 @@ enum LiveCapturePolicy {
     }
 }
 
-/// Original lightweight Rec.709 presets for the first live build. These are not
-/// film-stock emulations; external .cube assets retain their original name hints.
+/// Bundled 33^3 Rec.709 .cube LUTs located in `ios/UI/Resources/LUTs/`.
 enum LiveBuiltinLUTs {
-    static func cube(id: String) -> Data {
-        var lines = ["TITLE \"Halation65 \(id) Rec709\"", "LUT_3D_SIZE 17", "DOMAIN_MIN 0 0 0", "DOMAIN_MAX 1 1 1"]
-        lines.reserveCapacity(4917)
-        for b in 0..<17 {
-            for g in 0..<17 {
-                for r in 0..<17 {
-                    let x = SIMD3<Double>(Double(r) / 16, Double(g) / 16, Double(b) / 16)
-                    let y = transform(x, id: id)
-                    lines.append(String(format: "%.6f %.6f %.6f", locale: Locale(identifier: "en_US_POSIX"),
-                                        y.x, y.y, y.z))
-                }
-            }
+    static func cube(id: String) throws -> Data {
+        guard let url = Bundle.main.url(forResource: id, withExtension: "cube") else {
+            throw UIDataError.invalid("内置 LUT 资源缺失：\(id).cube")
         }
-        return Data(lines.joined(separator: "\n").utf8)
-    }
-
-    static func transform(_ x: SIMD3<Double>, id: String) -> SIMD3<Double> {
-        let luma = x.x * 0.2126 + x.y * 0.7152 + x.z * 0.0722
-        var y = x
-        switch id {
-        case "soft-neutral": y = x * 0.97 + SIMD3(repeating: 0.015)
-        case "kodak-2383": y = (x - SIMD3(repeating: 0.5)) * 1.04 + SIMD3(repeating: 0.5)
-        case "mono-base": y = SIMD3(repeating: luma)
-        case "amber-fade": y = x * SIMD3(1.035, 1.0, 0.95) + SIMD3(0.012, 0.008, 0.004)
-        case "clean-crisp": y = (x - SIMD3(repeating: 0.5)) * 1.06 + SIMD3(repeating: 0.5)
-        case "cool-sage": y = x * SIMD3(0.96, 1.018, 1.015) + SIMD3(repeating: 0.008)
-        case "fine-grain": y = x * 0.96 + SIMD3(repeating: 0.02)
-        default: break
-        }
-        return SIMD3(min(1, max(0, y.x)), min(1, max(0, y.y)), min(1, max(0, y.z)))
+        return try Data(contentsOf: url, options: .mappedIfSafe)
     }
 }

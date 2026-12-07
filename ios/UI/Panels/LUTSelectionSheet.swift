@@ -7,8 +7,12 @@ struct LUTSelectionSheet: View {
     @State private var openManagerOnDismiss = false
 
     private var selectedID: String { slot == .base ? model.grade.baseID : model.grade.lookID }
-    private var imported: [LUTEntry] { model.importedLUTs.filter { $0.slot == slot } }
-    private var otherImported: [LUTEntry] { model.importedLUTs.filter { $0.slot != slot } }
+    private var imported: [LUTEntry] {
+        model.importedLUTs.filter { $0.slot == slot && (slot != .look || !$0.isTechnicalLogBase) }
+    }
+    private var otherImported: [LUTEntry] {
+        model.importedLUTs.filter { $0.slot != slot && (slot != .look || !$0.isTechnicalLogBase) }
+    }
 
     var body: some View {
         NavigationStack {

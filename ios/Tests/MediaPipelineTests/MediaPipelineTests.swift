@@ -52,6 +52,13 @@ final class MediaPipelineTests: XCTestCase {
         XCTAssertEqual(VideoEncodingProfile.hevc8BitSDR_1_1_1(width: 1920, height: 1080, fps: 60).baseBitRate, 22_500_000)
     }
 
+    func testOrientationMatrixUsesEncodedBufferSize() {
+        XCTAssertEqual(RecordingOrientation.portrait.matrix(), [0, 1, -1, 0, 2160, 0])
+        XCTAssertEqual(RecordingOrientation.portrait.matrix(width: 1920, height: 1080), [0, 1, -1, 0, 1080, 0])
+        XCTAssertEqual(RecordingOrientation.landscapeRight.matrix(width: 1920, height: 1080), [-1, 0, 0, -1, 1920, 1080])
+        XCTAssertEqual(RecordingOrientation.portraitUpsideDown.matrix(width: 1920, height: 1080), [0, -1, 1, 0, 0, 1920])
+    }
+
     func test1080pMakeUniformsSourceScale() {
         let params = OpticalControlParams.defaults(for: .s)
         let u4k = OpticalModulator().makeUniforms(tier: .s, topLeftChroma: true, params: params,

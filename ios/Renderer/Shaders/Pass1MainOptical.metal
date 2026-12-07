@@ -208,7 +208,7 @@ kernel void pass1MainOptical(
     uint camH = texCamY.get_height();
     uint2 outSize;
     if (kPipelineWorkMode == 0u) {
-        outSize = uint2(1920u, 1080u);
+        outSize = uint2(texPreview1080.get_width(), texPreview1080.get_height());
     } else {
         outSize = uint2(texOutY.get_width(), texOutY.get_height());
     }
@@ -216,7 +216,7 @@ kernel void pass1MainOptical(
     uint2 gid = kPipelineWorkMode == 0u ? grid : (kOutputChromaLeft ?
         m3LeftGid(group, local, outSize) :
         group * 16u + uint2((quad % 8u) * 2u + (lane & 1u), (quad / 8u) * 2u + (lane >> 1u)));
-    if (kPipelineWorkMode == 0u && (gid.x >= 1920u || gid.y >= 1080u)) return;
+    if (kPipelineWorkMode == 0u && (gid.x >= outSize.x || gid.y >= outSize.y)) return;
     constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
     constexpr sampler noiseRepeat(coord::normalized, address::repeat, filter::nearest);
 
@@ -225,7 +225,7 @@ kernel void pass1MainOptical(
     float2 uvNorm;
     if (kPipelineWorkMode == 0u) {
         // IDLE: 1080p preview UV. 4K source lands on 2x2 box-filter centers; 1080p source is 1:1.
-        uvNorm = (float2(gid) + 0.5f) * float2(1.0f / 1920.0f, 1.0f / 1080.0f);
+        uvNorm = (float2(gid) + 0.5f) / float2(float(outSize.x), float(outSize.y));
         uvY = uvNorm;
         uvC = uvNorm + (kChromaSampleTopLeft ? uniforms.chromaPhaseOffset : float2(0.0f));
     } else {
@@ -301,7 +301,7 @@ kernel void pass1MainOptical(
 
     // 6. Gate-Anchored Blue-Noise Grain (or +/-0.5 LSB TPDF dither when grainSigma <= 0)
     float2 uvGate = (uvNorm - uniforms.cropGateMinUV) / max(uniforms.cropGateMaxUV - uniforms.cropGateMinUV, float2(1e-6f));
-    float2 grainRes = kPipelineWorkMode == 0u ? float2(1920.0f, 1080.0f) : float2(float(outSize.x), float(outSize.y));
+    float2 grainRes = float2(float(outSize.x), float(outSize.y));
     float2 noiseUV = uvGate * (grainRes / 64.0f) + uniforms.grainPhaseOffset;
     half n1 = texBlueNoise.sample(noiseRepeat, noiseUV).r - 0.5h;
     half grainDelta;
@@ -317,7 +317,7 @@ kernel void pass1MainOptical(
     half3 rgbMaster = saturate(rgbClean + grainDelta);
 
     if (kPipelineWorkMode == 0u) {
-        if (gid.x < 1920u && gid.y < 1080u) {
+        if (gid.x < outSize.x && gid.y < outSize.y) {
             texPreview1080.write(half4(rgbMaster, 1.0h), gid);
         }
         return;

@@ -16,6 +16,10 @@ check(!MediaThroughputGate.passed(frames: 1099, span: 24.465839, fps: 60, maxGap
     preDrops: 368, lateDrops: 0), "known device regression must FAIL")
 check(MediaThroughputGate.passed(frames: 1800, span: 30, fps: 60, maxGap: 1/60,
     preDrops: 0, lateDrops: 0), "true 60fps control")
+check(MediaThroughputGate.passed(frames: 1469, span: 24.48, fps: 60, maxGap: 1.5 / 60,
+    preDrops: 0, lateDrops: 0), "4K60 master with zero inFlightDrops meets the 25ms gap gate")
+check(!MediaThroughputGate.passed(frames: 1466, span: 24.48, fps: 60, maxGap: 0.050,
+    preDrops: 0, lateDrops: 0), "fourth-round 50ms inFlight gap remains a machine fail")
 check(!MediaThroughputGate.passed(frames: 1800, span: 30, fps: 60, maxGap: 1/30,
     preDrops: 0, lateDrops: 0), "average alone cannot hide gaps")
 check(!MediaThroughputGate.passed(frames: 1800, span: .nan, fps: 60, maxGap: 1/60,

@@ -9,12 +9,16 @@ private final class TestCameraTransport: CameraUITransport {
     var stops = 0
     var focused = 0
     var configures = 0
+    var photos = 0
+    var captureModes: [CaptureMode] = []
     func submit(_ command: CameraUICommand) {
         switch command {
         case .startRecording: starts += 1
         case .stopRecording: stops += 1
         case .focus(_): focused += 1
         case .configure(_): configures += 1
+        case .capturePhoto: photos += 1
+        case .setCaptureMode(let mode): captureModes.append(mode)
         default: break
         }
     }
@@ -102,11 +106,11 @@ final class CameraUIModelTests: XCTestCase {
         model.setGrade(\.grain, 0.73)
         model.saveRecipe(named: "自己的配方")
         model.deleteRecipe(model.recipes[0])
-        XCTAssertEqual(model.recipes.count, 5)
+        XCTAssertEqual(model.recipes.count, CameraRecipe.builtIns.count + 1)
         let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
         XCTAssertEqual(restored.recipeName, "自己的配方")
         XCTAssertEqual(restored.grade.grain, 0.73)
-        XCTAssertEqual(restored.recipes.count, 5)
+        XCTAssertEqual(restored.recipes.count, CameraRecipe.builtIns.count + 1)
         let data = try restored.exportRecipe(restored.recipes.last!)
         let transfer = try JSONDecoder().decode(RecipeTransfer.self, from: data)
         XCTAssertEqual(transfer.grade.grain, 0.73)
@@ -274,39 +278,153 @@ final class CameraUIModelTests: XCTestCase {
     @MainActor func testRenameLUTAndSetLUTSlotPersistWithoutBreakingRecipes() async throws {
         let storage = try directory()
         let cube = "TITLE \"Identity\"\nLUT_3D_SIZE 17\n" + String(repeating: "0 0 0\n", count: 4913)
-        let source = storage.appendingPathComponent("AppleLog_to_Rec709.cube")
-        try cube.write(to: source, atomically: true, encoding: .utf8)
+        let kodak = storage.appendingPathComponent("Kodak_Warm.cube")
+        let apple = storage.appendingPathComponent("AppleLog_to_Rec709.cube")
+        try cube.write(to: kodak, atomically: true, encoding: .utf8)
+        try cube.write(to: apple, atomically: true, encoding: .utf8)
         let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
-        let imported = await model.importLUTs([source])
-        XCTAssertEqual(imported, 1)
-        let entry = try XCTUnwrap(model.importedLUTs.first)
-        XCTAssertEqual(entry.slot, .base)
+        let imported = await model.importLUTs([kodak, apple])
+        XCTAssertEqual(imported, 2)
+        let entry = try XCTUnwrap(model.importedLUTs.first { $0.name == "Kodak_Warm" })
+        XCTAssertFalse(entry.isTechnicalLogBase)
+        XCTAssertEqual(entry.slot, .look)
         model.selectLUT(entry, for: .base)
         model.saveRecipe(named: "Uses Reclassified LUT")
         let recipe = try XCTUnwrap(model.recipes.last)
         model.renameLUT(entry, to: "  Custom Name  ")
-        XCTAssertEqual(model.importedLUTs.first?.name, "Custom Name")
-        model.renameLUT(try XCTUnwrap(model.importedLUTs.first), to: "Soft Neutral")
+        XCTAssertEqual(model.importedLUTs.first { $0.id == entry.id }?.name, "Custom Name")
+        model.renameLUT(try XCTUnwrap(model.importedLUTs.first { $0.id == entry.id }), to: "Soft Neutral")
         XCTAssertEqual(model.errorMessage, "已有同名 LUT，请使用其他名称。")
-        XCTAssertEqual(model.importedLUTs.first?.name, "Custom Name")
-        model.renameLUT(try XCTUnwrap(model.importedLUTs.first), to: "   ")
+        XCTAssertEqual(model.importedLUTs.first { $0.id == entry.id }?.name, "Custom Name")
+        model.renameLUT(try XCTUnwrap(model.importedLUTs.first { $0.id == entry.id }), to: "   ")
         XCTAssertEqual(model.errorMessage, "请输入 LUT 名称。")
-        model.setLUTSlot(try XCTUnwrap(model.importedLUTs.first), to: .look)
-        XCTAssertEqual(model.importedLUTs.first?.slot, .look)
+        model.setLUTSlot(try XCTUnwrap(model.importedLUTs.first { $0.id == entry.id }), to: .base)
+        XCTAssertEqual(model.importedLUTs.first { $0.id == entry.id }?.slot, .base)
+        model.setLUTSlot(try XCTUnwrap(model.importedLUTs.first { $0.id == entry.id }), to: .look)
+        XCTAssertEqual(model.importedLUTs.first { $0.id == entry.id }?.slot, .look)
         model.errorMessage = nil
         model.newRecipe()
         model.applyRecipe(recipe)
         XCTAssertNil(model.errorMessage)
         XCTAssertEqual(model.grade.baseID, entry.id)
+        let technical = try XCTUnwrap(model.importedLUTs.first { $0.name == "AppleLog_to_Rec709" })
+        XCTAssertTrue(technical.isTechnicalLogBase)
+        XCTAssertEqual(technical.slot, .base)
+        model.setLUTSlot(technical, to: .look)
+        XCTAssertEqual(model.errorMessage, "Log 还原型 LUT 仅支持作为底色（还原）。")
+        XCTAssertEqual(model.importedLUTs.first { $0.id == technical.id }?.slot, .base)
+        model.selectLUT(technical, for: .look)
+        XCTAssertEqual(model.errorMessage, "该 LUT 为 Log 还原型，只能用于底色（还原），不能叠加在风格层。")
+        XCTAssertNotEqual(model.grade.lookID, technical.id)
         model.flushSave()
         let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
-        XCTAssertEqual(restored.importedLUTs.first?.name, "Custom Name")
-        XCTAssertEqual(restored.importedLUTs.first?.slot, .look)
+        XCTAssertEqual(restored.importedLUTs.first { $0.id == entry.id }?.name, "Custom Name")
+        XCTAssertEqual(restored.importedLUTs.first { $0.id == entry.id }?.slot, .look)
+        XCTAssertEqual(restored.importedLUTs.first { $0.id == entry.id }?.isTechnicalLogBase, false)
+        XCTAssertEqual(restored.importedLUTs.first { $0.id == technical.id }?.slot, .base)
+        XCTAssertEqual(restored.importedLUTs.first { $0.id == technical.id }?.isTechnicalLogBase, true)
         XCTAssertEqual(restored.grade.baseID, entry.id)
         XCTAssertNotEqual(restored.notice, "部分 LUT 文件缺失，当前配置已恢复内置 LUT")
         restored.applyRecipe(try XCTUnwrap(restored.recipes.first { $0.id == recipe.id }))
         XCTAssertEqual(restored.grade.baseID, entry.id)
         XCTAssertNil(restored.errorMessage)
+    }
+
+    @MainActor func testUnnamedLogCurveIsSniffedAndLockedToBase() async throws {
+        let storage = try directory()
+        let source = storage.appendingPathComponent("Unnamed_01.cube")
+        try technicalLogCube().write(to: source, atomically: true, encoding: .utf8)
+        XCTAssertEqual(CubeLUTImporter.suggestedSlot(fileName: "Unnamed_01", title: nil), .look)
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertEqual(await model.importLUTs([source]), 1)
+        let entry = try XCTUnwrap(model.importedLUTs.first)
+        XCTAssertEqual(entry.name, "Unnamed_01")
+        XCTAssertTrue(entry.isTechnicalLogBase)
+        XCTAssertEqual(entry.slot, .base)
+        model.setLUTSlot(entry, to: .look)
+        XCTAssertEqual(model.errorMessage, "Log 还原型 LUT 仅支持作为底色（还原）。")
+        XCTAssertEqual(model.importedLUTs.first?.slot, .base)
+        model.selectLUT(entry, for: .look)
+        XCTAssertEqual(model.errorMessage, "该 LUT 为 Log 还原型，只能用于底色（还原），不能叠加在风格层。")
+        XCTAssertNotEqual(model.grade.lookID, entry.id)
+    }
+
+    func testLegacyLUTEntryDefaultsTechnicalFlagToFalse() throws {
+        let json = """
+        {"cubeSize":17,"fileName":"old.cube","id":"legacy","name":"Old Look","slot":"look"}
+        """
+        let entry = try JSONDecoder().decode(LUTEntry.self, from: Data(json.utf8))
+        XCTAssertEqual(entry.id, "legacy")
+        XCTAssertEqual(entry.name, "Old Look")
+        XCTAssertEqual(entry.slot, .look)
+        XCTAssertEqual(entry.fileName, "old.cube")
+        XCTAssertEqual(entry.cubeSize, 17)
+        XCTAssertFalse(entry.isTechnicalLogBase)
+    }
+
+    @MainActor func testRestoreDemotesTechnicalLogLeftInLookSlot() async throws {
+        let storage = try directory()
+        let source = storage.appendingPathComponent("Kodak_Warm.cube")
+        let cube = "TITLE \"Identity\"\nLUT_3D_SIZE 17\n" + String(repeating: "0 0 0\n", count: 4913)
+        try cube.write(to: source, atomically: true, encoding: .utf8)
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertEqual(await model.importLUTs([source]), 1)
+        let entry = try XCTUnwrap(model.importedLUTs.first)
+        model.selectLUT(entry, for: .look)
+        model.flushSave()
+        let url = storage.appendingPathComponent("ui-state.json")
+        var archive = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+        var grade = archive["grade"] as! [String: Any]
+        grade["lookID"] = entry.id
+        archive["grade"] = grade
+        var luts = archive["importedLUTs"] as! [[String: Any]]
+        luts[0]["slot"] = "look"
+        luts[0]["isTechnicalLogBase"] = true
+        archive["importedLUTs"] = luts
+        try JSONSerialization.data(withJSONObject: archive).write(to: url)
+        let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertNil(restored.errorMessage)
+        XCTAssertEqual(restored.importedLUTs.first?.isTechnicalLogBase, true)
+        XCTAssertEqual(restored.importedLUTs.first?.slot, .base)
+        XCTAssertEqual(restored.grade.lookID, "amber-fade")
+    }
+
+    private func technicalLogCube() -> String {
+        let size = 17
+        let nodes = [0.0, 0.02, 0.05, 0.08, 0.12, 0.28, 0.46, 0.62, 0.74, 0.82, 0.86, 0.89, 0.91, 0.93, 0.945, 0.955, 0.965]
+        let saturation = 1.4
+        func tone(_ x: Double) -> Double {
+            let clamped = min(max(x, 0), 1)
+            let position = clamped * Double(size - 1)
+            let lower = min(Int(position), size - 1)
+            let upper = min(lower + 1, size - 1)
+            let fraction = position - Double(lower)
+            return nodes[lower] + (nodes[upper] - nodes[lower]) * fraction
+        }
+        func luma(_ r: Double, _ g: Double, _ b: Double) -> Double {
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        var lines = ["LUT_3D_SIZE 17"]
+        let denom = Double(size - 1)
+        for blue in 0..<size {
+            for green in 0..<size {
+                for red in 0..<size {
+                    let r = Double(red) / denom
+                    let g = Double(green) / denom
+                    let b = Double(blue) / denom
+                    let y = luma(r, g, b)
+                    let yOut = tone(y)
+                    lines.append(String(
+                        format: "%.6f %.6f %.6f",
+                        locale: Locale(identifier: "en_US_POSIX"),
+                        yOut + saturation * (r - y),
+                        yOut + saturation * (g - y),
+                        yOut + saturation * (b - y)
+                    ))
+                }
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
     }
 
     @MainActor func testSetQualityPresetMapsCaptureColorAndCodecOnce() throws {
@@ -374,5 +492,79 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(restored.selectedRecipe?.grade.baseID, LUTEntry.noneID)
         XCTAssertEqual(restored.lutName(restored.grade.baseID), "无")
         XCTAssertNotEqual(restored.notice, "部分 LUT 文件缺失，当前配置已恢复内置 LUT")
+    }
+
+    @MainActor func testCaptureModeSwitchPersistsAndBlocksWhileRecording() throws {
+        let storage = try directory()
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertEqual(model.captureMode, .video)
+        model.setCaptureMode(.photo)
+        XCTAssertEqual(model.captureMode, .photo)
+        model.flushSave()
+        let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertEqual(restored.captureMode, .photo)
+        restored.setCaptureMode(.video)
+        restored.flushSave()
+        restored.toggleRecording()
+        restored.setCaptureMode(.photo)
+        XCTAssertEqual(restored.captureMode, .video)
+        let url = storage.appendingPathComponent("ui-state.json")
+        var archive = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+        archive.removeValue(forKey: "captureMode")
+        try JSONSerialization.data(withJSONObject: archive).write(to: url)
+        let legacy = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertEqual(legacy.captureMode, .video)
+    }
+
+    @MainActor func testPhotoShutterSendsCapturePhotoAndRestores() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.setCaptureMode(.photo)
+        model.triggerShutter()
+        XCTAssertEqual(transport.photos, 1)
+        XCTAssertEqual(transport.starts, 0)
+        XCTAssertTrue(model.isCapturingPhoto)
+        XCTAssertFalse(model.canAdjust)
+        XCTAssertEqual(model.photoFlashCount, 1)
+        model.triggerShutter()
+        XCTAssertEqual(transport.photos, 1)
+        let url = URL(fileURLWithPath: "/tmp/H65_test.heic")
+        transport.onEvent?(.photoCaptured(url, message: "照片已保存到相册"))
+        XCTAssertFalse(model.isCapturingPhoto)
+        XCTAssertTrue(model.canAdjust)
+        XCTAssertEqual(model.notice, "照片已保存到相册")
+        XCTAssertEqual(model.lastPhotoURL, url)
+        model.triggerShutter()
+        XCTAssertEqual(transport.photos, 2)
+        transport.onEvent?(.failure("拍照失败"))
+        XCTAssertFalse(model.isCapturingPhoto)
+        XCTAssertEqual(model.errorMessage, "拍照失败")
+    }
+
+    @MainActor func testToggleLivePhotoPersistsAndLegacyDefaultsFalse() throws {
+        let storage = try directory()
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertFalse(model.preferences.livePhoto)
+        model.toggleLivePhoto()
+        XCTAssertTrue(model.preferences.livePhoto)
+        model.flushSave()
+        let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertTrue(restored.preferences.livePhoto)
+        let url = storage.appendingPathComponent("ui-state.json")
+        var archive = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+        var prefs = archive["preferences"] as! [String: Any]
+        prefs.removeValue(forKey: "livePhoto")
+        archive["preferences"] = prefs
+        try JSONSerialization.data(withJSONObject: archive).write(to: url)
+        let legacy = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertFalse(legacy.preferences.livePhoto)
+    }
+
+    @MainActor func testSetCaptureModeSubmitsTransportCommand() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        XCTAssertEqual(transport.captureModes.last, .video)
+        model.setCaptureMode(.photo)
+        XCTAssertEqual(transport.captureModes.last, .photo)
     }
 }

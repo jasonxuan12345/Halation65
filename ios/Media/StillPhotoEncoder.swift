@@ -1,0 +1,91 @@
+import CoreImage
+import ImageIO
+import Metal
+import UniformTypeIdentifiers
+
+enum StillPhotoEncoder {
+    static let xpanAspect = 2.39
+    private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+
+    static func cropRectForXPAN(width: Int, height: Int) -> CGRect {
+        if Double(width) >= Double(height) * xpanAspect {
+            let cropW = min(width, Int((Double(height) * xpanAspect).rounded()))
+            return CGRect(x: (width - cropW) / 2, y: 0, width: cropW, height: height)
+        }
+        let cropH = min(height, Int((Double(width) / xpanAspect).rounded()))
+        return CGRect(x: 0, y: (height - cropH) / 2, width: width, height: cropH)
+    }
+
+    static func encodeAndSave(texture: MTLTexture, orientation: RecordingOrientation, xpan: Bool, directory: URL, assetIdentifier: String? = nil) throws -> URL {
+        let image = try rotate(try makeCGImage(texture), orientation: orientation)
+        let cropped: CGImage
+        if xpan {
+            let rect = cropRectForXPAN(width: image.width, height: image.height)
+            guard let sliced = image.cropping(to: rect) else {
+                throw NSError(domain: "Halation65.StillPhoto", code: 5,
+                              userInfo: [NSLocalizedDescriptionKey: "XPAN 裁切失败"])
+            }
+            cropped = sliced
+        } else {
+            cropped = image
+        }
+        let types = CGImageDestinationCopyTypeIdentifiers() as! [String]
+        let utType: UTType = types.contains(UTType.heic.identifier) ? .heic : .jpeg
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd_HHmmss_SSS"
+        let url = directory.appendingPathComponent("H65_\(formatter.string(from: Date())).\(utType == .heic ? "heic" : "jpg")")
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, utType.identifier as CFString, 1, nil) else {
+            throw NSError(domain: "Halation65.StillPhoto", code: 6,
+                          userInfo: [NSLocalizedDescriptionKey: "无法创建图片编码器"])
+        }
+        var properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.92]
+        if let assetIdentifier {
+            properties[kCGImagePropertyMakerAppleDictionary] = ["17": assetIdentifier]
+        }
+        CGImageDestinationAddImage(destination, cropped, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else {
+            throw NSError(domain: "Halation65.StillPhoto", code: 7,
+                          userInfo: [NSLocalizedDescriptionKey: "图片编码失败"])
+        }
+        try (data as Data).write(to: url, options: .atomic)
+        return url
+    }
+
+    private static func makeCGImage(_ texture: MTLTexture) throws -> CGImage {
+        let row = texture.width * 4
+        var bytes = [UInt8](repeating: 0, count: row * texture.height)
+        texture.getBytes(&bytes, bytesPerRow: row,
+                         from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
+        let data = Data(bytes) as CFData
+        guard let provider = CGDataProvider(data: data),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let image = CGImage(
+                  width: texture.width, height: texture.height,
+                  bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row, space: space,
+                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
+                      .union(.byteOrder32Little),
+                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else {
+            throw NSError(domain: "Halation65.StillPhoto", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "无法从纹理生成图像"])
+        }
+        return image
+    }
+
+    private static func rotate(_ image: CGImage, orientation: RecordingOrientation) throws -> CGImage {
+        let ci = CIImage(cgImage: image)
+        let rotated: CIImage
+        switch orientation {
+        case .landscapeLeft: return image
+        case .portrait: rotated = ci.oriented(.right)
+        case .portraitUpsideDown: rotated = ci.oriented(.left)
+        case .landscapeRight: rotated = ci.oriented(.down)
+        }
+        guard let out = ciContext.createCGImage(rotated, from: rotated.extent) else {
+            throw NSError(domain: "Halation65.StillPhoto", code: 8,
+                          userInfo: [NSLocalizedDescriptionKey: "照片旋转失败"])
+        }
+        return out
+    }
+}

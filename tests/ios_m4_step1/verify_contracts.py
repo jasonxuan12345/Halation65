@@ -31,8 +31,8 @@ renderer = source("ios/App/M0Harness/M0ProbeRenderer.swift")
 completion = renderer[renderer.index("command.addCompletedHandler { completed in"):]
 copy_at = completion.index("self.frameFlow.copyHistogram(")
 hop_at = completion.index("self.queue.async {")
-release_at = completion.index("self.freeBuffers.append(bufferIndex)")
-check(copy_at < hop_at < release_at, "histogram value copy precedes asynchronous hop and slot reuse")
+release_at = completion.index("self.recycleGPUSlot(bufferIndex)")
+check(copy_at < release_at < hop_at, "histogram copy and GPU slot return precede serial hop")
 check("self.pyramid.readHistogram(slot:" not in completion[:release_at], "no deferred ring dereference")
 check("let enableHist = workMode == .idle1080p && currentRecording == nil && currentMedia == nil" in renderer,
       "recording disables histogram PSO even when raw recording admission drops a frame")

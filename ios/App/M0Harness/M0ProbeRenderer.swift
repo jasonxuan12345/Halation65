@@ -17,6 +17,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         queue.async { self.uiHistogramHandler = handler }
     }
     #endif
+    var livePhotoSink: LivePhotoRecorder?
     var exposureAE: ExposureAEController?
     var opticalSync: StabilizationOpticalSync?
     weak var m4Telemetry: M4TelemetryRecorder?
@@ -88,8 +89,21 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private let mockAuditBuffers: [MTLBuffer]
     private var freeBuffers = [0, 1, 2]
     private var activeInFlight = 0
+    private let slotLock = NSLock()
+    private let recordingLiveLock = NSLock()
+    private var recordingLive = false
     private var drainWaiters: [CheckedContinuation<Void, Never>] = []
     private var screenshot: ((Result<URL, Error>) -> Void)?
+    private struct StillPhotoRequest {
+        let id: UUID
+        let orientation: RecordingOrientation
+        let xpan: Bool
+        let directory: URL
+        let assetIdentifier: String?
+        let reply: CheckedContinuation<(url: URL, pts: CMTime), Error>
+    }
+    private var stillPhotoRequest: StillPhotoRequest?
+    private var livePhotoEnabled = false
     private var profileFrameRequest: (id: UUID, reply: CheckedContinuation<Bool, Never>)?
     private var profileFrame: MappedCameraFrame?
     private var activeWindow: ActiveWindow?
@@ -290,6 +304,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     func setRecording(_ probe: M0RecordingProbe?) async {
+        setRecordingLive(probe != nil)
         exposureAE?.setRecording(probe != nil)
         await withCheckedContinuation { continuation in
             queue.async { self.recording = probe; continuation.resume() }
@@ -297,10 +312,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     func setMediaRecording(_ session: M3VideoRenderHandoff?) async {
+        setRecordingLive(session != nil)
         exposureAE?.setRecording(session != nil)
         await withCheckedContinuation { c in
             queue.async {
-                precondition(self.activeInFlight == 0 && self.recording == nil, "Detach capture and drain before changing media ownership")
+                precondition(self.gpuSlotsIdle() && self.recording == nil, "Detach capture and drain before changing media ownership")
                 self.mediaRecording = session
                 c.resume()
             }
@@ -326,8 +342,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
     func installRecordingSynchronously(_ media: M3VideoRenderHandoff?) {
         // Production admission/release belongs to VideoRecorderCoordinator;
         // detaching a GPU sink must not release the recording control lease.
+        setRecordingLive(media != nil)
         queue.sync {
-            precondition(activeInFlight == 0 && recording == nil)
+            precondition(gpuSlotsIdle() && recording == nil)
             mediaRecording = media
         }
     }
@@ -375,7 +392,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     func configureDisplaySurface(_ mode: DisplaySurfaceMode) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             queue.async {
-                guard self.sleeping, self.activeInFlight == 0, self.recording == nil, self.mediaRecording == nil else {
+                guard self.sleeping, self.gpuSlotsIdle(), self.recording == nil, self.mediaRecording == nil else {
                     c.resume(throwing: NSError(domain: "M2.DisplaySurface", code: 1,
                         userInfo: [NSLocalizedDescriptionKey: "显示格式变更需先停止采集并排空 GPU，且不能正在录制"]))
                     return
@@ -512,7 +529,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 self.lastCapturePTS = time
             }
         }
-        guard frameFlow.tryBeginFrame() else {
+        let admitted = frameFlow.tryBeginFrame()
+        if RecordingPreviewGate.shouldDropCameraFrame(recording: isRecordingLive(), admitted: admitted) {
             queue.async {
                 self.telemetry.received += 1
                 self.frameSequenceId &+= 1
@@ -521,7 +539,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             }
             return
         }
-        queue.async { self.render(sample) }
+        queue.async { self.render(sample, holdingPermit: admitted) }
     }
 
     func dropped(_ sample: CMSampleBuffer) {
@@ -630,7 +648,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     func drain() async {
         await withCheckedContinuation { continuation in
             queue.async {
-                if self.freeBuffers.count == 3 && self.activeInFlight == 0 {
+                if self.gpuSlotsIdle() {
                     self.mapper.flushCache()
                     continuation.resume()
                 } else {
@@ -661,13 +679,47 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
     }
 
+    func setLivePhotoEnabled(_ enabled: Bool) {
+        queue.async { self.livePhotoEnabled = enabled }
+    }
+
+    func captureStillPhoto(orientation: RecordingOrientation, xpan: Bool, directory: URL, assetIdentifier: String? = nil) async throws -> (url: URL, pts: CMTime) {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                guard self.stillPhotoRequest == nil else {
+                    continuation.resume(throwing: NSError(domain: "Halation65.StillPhoto", code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: "正在处理上一张照片"]))
+                    return
+                }
+                let id = UUID()
+                self.stillPhotoRequest = StillPhotoRequest(
+                    id: id, orientation: orientation, xpan: xpan, directory: directory,
+                    assetIdentifier: assetIdentifier, reply: continuation)
+                self.queue.asyncAfter(deadline: .now() + 5) {
+                    guard self.stillPhotoRequest?.id == id else { return }
+                    self.stillPhotoRequest = nil
+                    continuation.resume(throwing: NSError(
+                        domain: "Halation65.StillPhoto", code: 2,
+                        userInfo: [NSLocalizedDescriptionKey: "5 秒内未收到可拍照的相机帧"]))
+                }
+            }
+        }
+    }
+
     private func updateGpuClockCalibrationIfNeeded() {
         let clock = device.sampleTimestamps()
         if let ms = PyramidDiagnosticMath.millisecondsPerTick(cpuStart: calibrationStartCpu, cpuEnd: clock.cpu,
             gpuStart: calibrationStartGpu, gpuEnd: clock.gpu) { gpuSecondsPerTick = ms / 1000 }
     }
 
-    private func render(_ sample: CMSampleBuffer) {
+    private func render(_ sample: CMSampleBuffer, holdingPermit: Bool) {
+        if !holdingPermit, !frameFlow.waitForRecordingSlot() {
+            telemetry.received += 1
+            frameSequenceId &+= 1
+            telemetry.inFlightDrops += 1
+            activeWindow?.inFlightDrops += 1
+            return
+        }
         guard recordingCommitFence.beginSubmission() else { frameFlow.endFrame(); return }
         defer { recordingCommitFence.endSubmission() }
         let windowRef = activeWindow
@@ -720,6 +772,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let now = CACurrentMediaTime()
         let parityCadence = !m4PowerEnabled && displayPower.limited && captureFPS == 60 && workMode == .recDualOut
         let divisor = m4PowerEnabled ? effectivePower.divisor : (parityCadence ? 2 : 1)
+        let previousDivisor = lastTelemetryDivisor
         if divisor != lastTelemetryDivisor { lastTelemetryDivisor = divisor; m4Telemetry?.update(["previewDivisor": String(divisor)]) }
         let previewDue = m4PowerEnabled ? (seq % UInt32(max(1, divisor)) == 0) : parityCadence
             ? !displayPower.skipsRecordingPreview(sequence: seq, captureFPS: captureFPS)
@@ -742,6 +795,17 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 ring.release(lease); frameFlow.endFrame(); return
             }
         }
+        let hasMaster = mockOut != nil && (currentMedia != nil || currentRecording != nil)
+        if RecordingPreviewGate.shouldSkipPreview(
+            recording: hasMaster,
+            previewDue: previewDue,
+            occupiedSlots: gpuInFlightCount(),
+            pendingPresentations: displayAudit.pendingPresentations,
+            previousDivisor: previousDivisor,
+            currentDivisor: divisor
+        ) {
+            currentWorkMode = .recNoPreviewWrite
+        }
         let needsDrawable = currentWorkMode != .recNoPreviewWrite && previewDue
         let oddFairRecording = parityCadence && (seq & 1) == 1
         if oddFairRecording { displayAudit.oddFairRecordingFrames += 1 }
@@ -755,7 +819,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             if drawable != nil { lastPreviewRequest = now }
             else {
                 displayAudit.drawableUnavailable += 1
-                if currentWorkMode == .idle1080p {
+                if currentWorkMode == .idle1080p && stillPhotoRequest == nil {
                     telemetry.noDrawableDrops += 1
                     windowRef?.noDrawableDrops += 1
                     ring.release(lease); frameFlow.endFrame(); return
@@ -776,13 +840,22 @@ final class M0ProbeRenderer: @unchecked Sendable {
             telemetry.attachmentValues = mapped.buildAttachmentValues()
         }
 
+        slotLock.lock()
         let bufferIndex = freeBuffers.removeLast()
         activeInFlight += 1
-        if activeInFlight > telemetry.inFlightHighWaterMark {
-            telemetry.inFlightHighWaterMark = activeInFlight
+        let inFlight = activeInFlight
+        slotLock.unlock()
+        if inFlight > telemetry.inFlightHighWaterMark {
+            telemetry.inFlightHighWaterMark = inFlight
         }
 
-        let enableHist = workMode == .idle1080p && currentRecording == nil && currentMedia == nil && (seq % 4) == 0
+        #if H65_LIVE_UI
+        let histStride: UInt32 = 2
+        #else
+        let histStride: UInt32 = 4
+        #endif
+        let enableHist = workMode == .idle1080p && currentRecording == nil && currentMedia == nil && (seq % histStride) == 0
+        let expectedHistPixels = UInt64(mapped.luma.width * mapped.luma.height)
         let aeContext = exposureAE?.frameContext
         // The frame owns its histogram slot through GPU completion + CPU read.
         let histSlot = bufferIndex
@@ -808,6 +881,20 @@ final class M0ProbeRenderer: @unchecked Sendable {
         uniforms.cinemaDimFactor = m4PowerEnabled ? resolvedValues.y : displayValues.y
         let pendingScreenshot = drawable == nil ? nil : screenshot
         if drawable != nil { screenshot = nil }
+        let captureRequest = stillPhotoRequest
+        var stillTexture: MTLTexture?
+        if captureRequest != nil {
+            let stillDesc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .bgra8Unorm, width: mapped.luma.width, height: mapped.luma.height, mipmapped: false)
+            stillDesc.storageMode = .shared
+            stillDesc.usage = [.shaderWrite, .shaderRead]
+            stillTexture = device.makeTexture(descriptor: stillDesc)
+            if stillTexture == nil, let captureRequest {
+                stillPhotoRequest = nil
+                captureRequest.reply.resume(throwing: NSError(domain: "Halation65.StillPhoto", code: 3,
+                    userInfo: [NSLocalizedDescriptionKey: "无法创建静帧纹理"]))
+            }
+        }
         var captureTexture: MTLTexture?
         if pendingScreenshot != nil, let d = drawable {
             let desc = MTLTextureDescriptor.texture2DDescriptor(
@@ -826,7 +913,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 mode: tier.idtMode, histogram: enableHist, slot: histSlot,
                 counters: counterBuffer, counterBase: counterBase)
         } catch {
-            abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
+            abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
+                       pendingStill: stillTexture == nil ? nil : captureRequest)
             return
         }
 
@@ -840,8 +928,34 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     mockOut?.luma, mockOut?.chroma], counters: counterBuffer, counterBase: counterBase + 2,
                 outputChromaLeft: currentWorkMode != .idle1080p && currentMedia?.outputChromaLeft == true)
         } catch {
-            abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
+            abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
+                       pendingStill: stillTexture == nil ? nil : captureRequest)
             return
+        }
+
+        var liveBuffer: CVPixelBuffer?
+        var liveTexture: MTLTexture?
+        if livePhotoEnabled && currentWorkMode == .idle1080p && currentMedia == nil && currentRecording == nil
+            && (captureFPS <= 30 || (seq & 1) == 0) {
+            liveBuffer = livePhotoSink?.acquirePixelBuffer()
+            if let liveBuffer {
+                liveTexture = Self.bgraTexture(device: device, buffer: liveBuffer)
+            }
+        }
+
+        if let stillTexture {
+            do {
+                try pass1.encode(command: command, tier: tier, mode: .idle1080p, topLeft: topLeft,
+                    serious: m4PowerEnabled ? effectivePower.serious1Tap : opticalParams.seriousThermal1Tap,
+                    recordingTransfer: false, uniforms: &uniforms,
+                    textures: [mapped.luma, mapped.chroma, lease.texture,
+                        pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, stillTexture,
+                        nil, nil])
+            } catch {
+                abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
+                           pendingStill: captureRequest)
+                return
+            }
         }
 
         // --- Pass 2: 1-Tap display (skipped in REC_NoPreviewWrite unless capturing PNG) ---
@@ -865,7 +979,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
             guard let p2PSO = pass2.state(tier: tier, debug: useDebugPass2, assist: assistLut != nil,
                                         format: drawable.texture.pixelFormat),
                   let p2Enc = command.makeRenderCommandEncoder(descriptor: p2Desc) else {
-                abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot)
+                abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
+                           pendingStill: stillTexture == nil ? nil : captureRequest)
                 return
             }
             encodePass2(
@@ -931,6 +1046,24 @@ final class M0ProbeRenderer: @unchecked Sendable {
 #endif
         }
 
+        if let liveTexture,
+           let livePSO = pass2.state(tier: tier, debug: false, assist: assistLut != nil, format: .bgra8Unorm) {
+            let livePass = MTLRenderPassDescriptor()
+            livePass.colorAttachments[0].texture = liveTexture
+            livePass.colorAttachments[0].loadAction = .dontCare
+            livePass.colorAttachments[0].storeAction = .store
+            if let liveEnc = command.makeRenderCommandEncoder(descriptor: livePass) {
+                var liveUniforms = uniforms
+                liveUniforms.rotationQuadrants = 0
+                liveUniforms.cropGateMinUV = SIMD2(0, 0)
+                liveUniforms.cropGateMaxUV = SIMD2(1, 1)
+                liveUniforms.cinemaDimFactor = 1.0
+                liveUniforms.maxEdrHeadroom = 1.0
+                encodePass2(encoder: liveEnc, pipeline: livePSO, mapped: mapped, mockOut: mockOut, uniforms: &liveUniforms)
+                liveEnc.endEncoding()
+            }
+        }
+
         // --- Optional Diagnostic Audits (excluded during pure PoC 4 GPU benchmarking) ---
         if currentDiagnostics {
             memset(pyramidAuditBuffers[bufferIndex].contents(), 0, MemoryLayout<PyramidAuditResult>.stride)
@@ -970,6 +1103,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let hadDrawable = (drawable != nil)
         let hadMockOut = (mockOut != nil)
         let capturedTexture = captureTexture
+        let stillRequest = stillTexture == nil ? nil : captureRequest
+        if stillTexture != nil { stillPhotoRequest = nil }
+        let capturedStillTexture = stillTexture
+        let capturedLiveBuffer = liveTexture == nil ? nil : liveBuffer
         let capturePTS = CMSampleBufferGetPresentationTimeStamp(sample)
         let captureDuration = CMSampleBufferGetDuration(sample)
 
@@ -1013,8 +1150,32 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     }
                 }
 
+                self.ring.release(lease)
+                self.recycleGPUSlot(bufferIndex)
+                if !releaseEarly { diagnostics?.mark(token) { $0.rendererReleaseNS = MediaDiagnosticRecorder.now } }
+
+                if let stillRequest, let capturedStillTexture {
+                    if completed.status == .completed {
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            do {
+                                stillRequest.reply.resume(returning: (url: try StillPhotoEncoder.encodeAndSave(
+                                    texture: capturedStillTexture, orientation: stillRequest.orientation,
+                                    xpan: stillRequest.xpan, directory: stillRequest.directory,
+                                    assetIdentifier: stillRequest.assetIdentifier), pts: capturePTS))
+                            } catch {
+                                stillRequest.reply.resume(throwing: error)
+                            }
+                        }
+                    } else {
+                        stillRequest.reply.resume(throwing: NSError(domain: "Halation65.StillPhoto", code: 3,
+                            userInfo: [NSLocalizedDescriptionKey: "拍照 GPU 命令失败"]))
+                    }
+                }
+                if completed.status == .completed, let capturedLiveBuffer {
+                    self.livePhotoSink?.appendVideo(capturedLiveBuffer, pts: capturePTS, duration: captureDuration)
+                }
+
                 self.queue.async {
-                    defer { if !releaseEarly { diagnostics?.mark(token) { $0.rendererReleaseNS = MediaDiagnosticRecorder.now } } }
                     self.updateGpuClockCalibrationIfNeeded()
                     let totalCmdMS = max(0, ((queuedCommand?.gpuEndTime ?? gpuEnd) - (queuedCommand?.gpuStartTime ?? gpuStart)) * 1000.0)
                     var p0MS = 0.0
@@ -1068,7 +1229,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                                 yP99: summary.values[2], yP999: summary.values[3], readbackMicroseconds: histogramReadUS)
                             self.telemetry.lastHistogram = histogram
                             windowRef?.lastHistogram = histogram
-                            if histogram.totalPixels != MicroPyramidResources.expectedHistogramPixels {
+                            if histogram.totalPixels != expectedHistPixels {
                                 self.telemetry.histogramErrors += 1
                             }
                         }
@@ -1135,11 +1296,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         }
                     }
 
-                    self.ring.release(lease)
-                    self.freeBuffers.append(bufferIndex)
-                    self.activeInFlight -= 1
-                    self.frameFlow.endFrame()
-
                     if flushInterval > 0 && self.telemetry.rendered % flushInterval == 0 {
                         let start = diagnostics?.frameTracingEnabled == true ? MediaDiagnosticRecorder.now : 0
                         self.mapper.flushCache()
@@ -1152,7 +1308,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                             cont.resume(returning: self.finalizeWindow(w))
                         }
                     }
-                    if self.freeBuffers.count == 3 && self.activeInFlight == 0 {
+                    if self.gpuSlotsIdle() {
                         if flushInterval > 0 {
                             let start = diagnostics?.frameTracingEnabled == true ? MediaDiagnosticRecorder.now : 0
                             self.mapper.flushCache()
@@ -1224,7 +1380,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         func failure(_ message: String) -> NSError {
             NSError(domain: "M2.GPUProfile", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
         }
-        guard sleeping, activeInFlight == 0, frame.luma.width == 3840, frame.luma.height == 2160,
+        guard sleeping, gpuSlotsIdle(), frame.luma.width == 3840, frame.luma.height == 2160,
               let lease = ring.acquire() else { throw failure("4K 输入或 LUT 尚未就绪") }
         defer { ring.release(lease) }
         guard lease.tier == tier else { throw failure("LUT 与输入档位不一致") }
@@ -1313,15 +1469,52 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private func abortFrame(
         bufferIndex: Int,
         lease: LutTextureRing.Lease,
-        pendingScreenshot: ((Result<URL, Error>) -> Void)?
+        pendingScreenshot: ((Result<URL, Error>) -> Void)?,
+        pendingStill: StillPhotoRequest? = nil
     ) {
-        freeBuffers.append(bufferIndex)
-        activeInFlight -= 1
         ring.release(lease)
-        frameFlow.endFrame()
+        recycleGPUSlot(bufferIndex)
         telemetry.gpuErrors += 1
         activeWindow?.gpuErrors += 1
         pendingScreenshot?(.failure(NSError(domain: "Halation65.Render", code: 3)))
+        if let pendingStill {
+            stillPhotoRequest = nil
+            pendingStill.reply.resume(throwing: NSError(domain: "Halation65.StillPhoto", code: 3,
+                userInfo: [NSLocalizedDescriptionKey: "拍照渲染失败"]))
+        }
+    }
+
+    private func setRecordingLive(_ value: Bool) {
+        recordingLiveLock.lock(); recordingLive = value; recordingLiveLock.unlock()
+    }
+    private func isRecordingLive() -> Bool {
+        recordingLiveLock.lock(); defer { recordingLiveLock.unlock() }; return recordingLive
+    }
+    private func gpuInFlightCount() -> Int {
+        slotLock.lock(); defer { slotLock.unlock() }; return activeInFlight
+    }
+    private func gpuSlotsIdle() -> Bool {
+        slotLock.lock(); defer { slotLock.unlock() }
+        return freeBuffers.count == 3 && activeInFlight == 0
+    }
+    private func recycleGPUSlot(_ bufferIndex: Int) {
+        slotLock.lock()
+        freeBuffers.append(bufferIndex)
+        activeInFlight -= 1
+        slotLock.unlock()
+        frameFlow.endFrame()
+    }
+
+    private static func bgraTexture(device: MTLDevice, buffer: CVPixelBuffer) -> MTLTexture? {
+        guard let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return nil }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm,
+            width: CVPixelBufferGetWidth(buffer),
+            height: CVPixelBufferGetHeight(buffer),
+            mipmapped: false)
+        desc.usage = [.renderTarget, .shaderRead]
+        desc.storageMode = .shared
+        return device.makeTexture(descriptor: desc, iosurface: surface, plane: 0)
     }
 
     private static func writePNG(_ texture: MTLTexture, viewMode: DebugViewMode) throws -> URL {

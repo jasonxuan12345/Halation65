@@ -5,6 +5,7 @@ struct CameraViewfinder: View {
     var landscape: Bool
     var preview: AnyView
     @GestureState private var compareHeld = false
+    @State private var shutterFlash = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -20,7 +21,7 @@ struct CameraViewfinder: View {
                         .contrast(!model.isDemo || model.isComparing ? 1 : 1 + model.grade.baseStrength * 0.06 + model.grade.microContrast * 0.1)
                         .overlay {
                             if !model.isComparing && model.isDemo {
-                                let warm = model.grade.lookID != "cool-sage"
+                                let warm = !["cool-sage", "neon-800t"].contains(model.grade.lookID)
                                 (warm ? Color.orange : Color.cyan).opacity(model.grade.lookStrength * 0.07).allowsHitTesting(false)
                             }
                         }
@@ -73,6 +74,17 @@ struct CameraViewfinder: View {
                     })
                 .onChange(of: compareHeld) { _, value in model.setComparing(value) }
             }.frame(width: geometry.size.width, height: geometry.size.height)
+                .overlay {
+                    Color.black.opacity(shutterFlash ? 1 : 0).allowsHitTesting(false)
+                }
+        }
+        .onChange(of: model.photoFlashCount) { _, count in
+            guard count > 0 else { return }
+            shutterFlash = true
+            Task {
+                try? await Task.sleep(for: .milliseconds(120))
+                shutterFlash = false
+            }
         }
         .onChange(of: scenePhase) { _, value in if value != .active { model.setComparing(false) } }
         .onDisappear { model.setComparing(false) }

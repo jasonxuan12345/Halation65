@@ -71,8 +71,10 @@ final class OpticalPipeline {
         encoder.setComputePipelineState(pso)
         for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
         encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
+        let dstW = textures.count > 6 ? (textures[6]?.width ?? 1920) : 1920
+        let dstH = textures.count > 6 ? (textures[6]?.height ?? 1080) : 1080
         let groups: MTLSize = mode == .idle1080p
-            ? MTLSize(width: 120, height: 68, depth: 1)
+            ? MTLSize(width: (dstW + 15) / 16, height: (dstH + 15) / 16, depth: 1)
             : (outputChromaLeft
                 ? MTLSize(width: (outW + 29) / 30, height: (outH + 7) / 8, depth: 1)
                 : MTLSize(width: (outW + 15) / 16, height: (outH + 15) / 16, depth: 1))

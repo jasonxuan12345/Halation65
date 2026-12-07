@@ -109,7 +109,8 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         sink = encoder
         diagnostics?.property("poolAttributes", pool.attributeDescription)
         diagnostics?.property("poolSource", config?.useVTSourcePool == true ? "VideoToolbox" : "independent")
-        let m = orientation.matrix()
+        let m = orientation.matrix(width: Double(profile.dimensions.width),
+                                   height: Double(profile.dimensions.height))
         movie = try M3MovieProbeBridge(url: url, transform: CGAffineTransform(
             a:m[0],b:m[1],c:m[2],d:m[3],tx:m[4],ty:m[5]), audioSettings: audioSettings, fragmented: fragmented)
         simulateGPUFailure = injectFirstGPUFailure
@@ -321,7 +322,8 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         func n(_ i: UInt32) -> UInt64 { H65RecordingGateReadCount(gate,i) }
         let snapshot = Snapshot(movie:url.lastPathComponent,
             bitDepth:pool.profile.is10Bit ? 10:8,chroma:outputChromaLeft ? "left":"center",
-            orientation:orientation,transform:orientation.matrix(),preEncodeDroppedFrames:n(0),
+            orientation:orientation,transform:orientation.matrix(width: Double(pool.profile.dimensions.width),
+                height: Double(pool.profile.dimensions.height)),preEncodeDroppedFrames:n(0),
             gpuScheduled:n(1),gpuFailed:n(2),vtSubmitted:n(3),encoded:n(4),appended:n(5),
             identityViolations:n(6),idrPreservedOnGPUFailure:n(7),pendingWriter:H65RecordingGatePending(gate),
             firstIDRConfirmed:idr,formatAttachments:savedAttachments,writerResult:result["result"] as? String ?? "FAILED",

@@ -82,15 +82,19 @@ final class LiveIntegrationTests: XCTestCase {
 
     func testBuiltInRecipesAreRealCubesAcceptedByM1() throws {
         let bridge = LutEngineBridge()
-        let base = LiveBuiltinLUTs.cube(id: "soft-neutral")
-        let look = LiveBuiltinLUTs.cube(id: "amber-fade")
-        XCTAssertEqual(try CubeLUTImporter.validate(String(decoding: base, as: UTF8.self)).size, 17)
+        for entry in LUTEntry.builtIns {
+            let data = try LiveBuiltinLUTs.cube(id: entry.id)
+            let parsed = try CubeLUTImporter.parse(String(decoding: data, as: UTF8.self))
+            XCTAssertEqual(parsed.size, 33, "Expected 33^3 cube for \(entry.id)")
+            XCTAssertFalse(parsed.isTechnicalLogBase, "Built-in \(entry.id) should stay Rec.709")
+        }
+        let base = try LiveBuiltinLUTs.cube(id: "soft-neutral")
+        let look = try LiveBuiltinLUTs.cube(id: "amber-fade")
         XCTAssertEqual(bridge.loadCubes(base: base, baseName: "Rec709_SoftNeutral", look: look, lookName: "Rec709_AmberFade"), 0)
         let slot = bridge.reserveWriteSlot()
         XCTAssertGreaterThanOrEqual(slot, 0)
         XCTAssertEqual(bridge.bake(slot: slot, recipe: LutEngineBridge.defaultRecipe(mode: 2)), 0)
         bridge.cancelWrite()
-        XCTAssertNotEqual(LiveBuiltinLUTs.transform(SIMD3(0.3, 0.5, 0.7), id: "amber-fade"), SIMD3(0.3, 0.5, 0.7))
     }
 
     @MainActor func testHardwareReadbackDoesNotModifySavedColorRecipe() {
@@ -126,6 +130,41 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertEqual(DeviceTierPolicy.select(lens: sdrOnly, fps: 30, requested: .s, resolution: .fhd1080p), nil)
         XCTAssertEqual(DeviceTierPolicy.select(lens: sdrOnly, fps: 30, resolution: .fhd1080p)?.tier, .b)
         XCTAssertNil(DeviceTierPolicy.select(lens: sdrOnly, fps: 30, resolution: .uhd4k))
+    }
+
+    func testXPANCropRectFor4KAndPortrait() {
+        let landscape = StillPhotoEncoder.cropRectForXPAN(width: 3840, height: 2160)
+        XCTAssertEqual(landscape.minX, 0)
+        XCTAssertEqual(landscape.width, 3840)
+        XCTAssertGreaterThanOrEqual(landscape.minY, 0)
+        XCTAssertLessThanOrEqual(landscape.maxY, 2160)
+        XCTAssertEqual(landscape.minX, landscape.minX.rounded())
+        XCTAssertEqual(landscape.minY, landscape.minY.rounded())
+        XCTAssertEqual(landscape.width, landscape.width.rounded())
+        XCTAssertEqual(landscape.height, landscape.height.rounded())
+        XCTAssertEqual(landscape.width / landscape.height, 2.39, accuracy: 0.01)
+
+        let portrait = StillPhotoEncoder.cropRectForXPAN(width: 2160, height: 3840)
+        XCTAssertEqual(portrait.minX, 0)
+        XCTAssertEqual(portrait.width, 2160)
+        XCTAssertGreaterThanOrEqual(portrait.minY, 0)
+        XCTAssertLessThanOrEqual(portrait.maxY, 3840)
+        XCTAssertEqual(portrait.minX, portrait.minX.rounded())
+        XCTAssertEqual(portrait.minY, portrait.minY.rounded())
+        XCTAssertEqual(portrait.width, portrait.width.rounded())
+        XCTAssertEqual(portrait.height, portrait.height.rounded())
+        XCTAssertEqual(portrait.width / portrait.height, 2.39, accuracy: 0.01)
+    }
+
+    func testLivePhotoRingTrimsToIDR() {
+        let samples: [(pts: Double, isIDR: Bool)] = [
+            (0.0, true), (0.5, false), (1.0, true), (1.5, false), (2.0, true), (2.5, false)
+        ]
+        XCTAssertEqual(LivePhotoRingPolicy.trimToKeyFrame(samples, cutoff: 1.8), 2)
+        XCTAssertEqual(LivePhotoRingPolicy.trimToKeyFrame(samples, cutoff: 0.2), 0)
+        XCTAssertEqual(LivePhotoRingPolicy.trimToKeyFrame(samples, cutoff: -1), 0)
+        let none: [(pts: Double, isIDR: Bool)] = [(0.0, false), (0.5, false)]
+        XCTAssertNil(LivePhotoRingPolicy.trimToKeyFrame(none, cutoff: 1.0))
     }
 
     private static func lens(formats: [FormatCapability]) -> LensCapability {

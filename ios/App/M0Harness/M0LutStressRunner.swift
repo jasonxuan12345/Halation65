@@ -139,7 +139,7 @@ extension M0LutStressRunner {
                         guard name == URL(fileURLWithPath: name).lastPathComponent else { throw CocoaError(.fileReadInvalidFileName) }
                         return try Data(contentsOf: directory.appendingPathComponent(name))
                     }
-                    return LiveBuiltinLUTs.cube(id: entry.id)
+                    return try LiveBuiltinLUTs.cube(id: entry.id)
                 }
                 let a = try data(base), b = try data(look)
                 continuation.resume(returning: self.ring.loadUICubes(base: a,

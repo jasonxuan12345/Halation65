@@ -128,6 +128,17 @@ private struct CameraTopBar: View {
                     Text(model.thermal == .fair ? "VF 30p ECO" : model.thermal == .serious ? "高温 · 节能监看" : "过热保护")
                         .font(CameraUITheme.mono(9)).foregroundStyle(CameraUITheme.accent).lineLimit(1)
                 }
+                if model.phase == .idle && model.captureMode == .photo {
+                    Button { model.toggleLivePhoto() } label: {
+                        Image(systemName: model.preferences.livePhoto ? "livephoto" : "livephoto.slash")
+                            .font(.system(size: 16))
+                            .foregroundStyle(model.preferences.livePhoto ? CameraUITheme.accent : CameraUITheme.muted)
+                            .frame(width: 44, height: 44)
+                    }
+                    .disabled(!model.canAdjust)
+                    .accessibilityLabel("实况照片")
+                    .accessibilityAddTraits(model.preferences.livePhoto ? [.isSelected] : [])
+                }
                 AudioLevelMeter(frequency: model.thermal.meterFrequency, active: model.phase != .stopping,
                                 demo: model.isDemo, telemetry: model.telemetry)
                 if model.phase == .idle, model.lastMovieURL != nil {
@@ -194,6 +205,7 @@ private struct PortraitControlDeck: View {
     var body: some View {
         VStack(spacing: 8) {
             RecipeQuickSwitch(model: model)
+            if model.phase == .idle { CaptureModeSwitch(model: model) }
             HStack {
                 if model.phase == .idle {
                     deckButton("配方库", symbol: "square.on.square") { model.show(.recipes) }
@@ -222,6 +234,7 @@ private struct LandscapeControlDeck: View {
             Spacer(minLength: 0)
             if model.phase == .idle {
                 deckButton("配方库", symbol: "square.on.square") { model.show(.recipes) }
+                CaptureModeSwitch(model: model)
             }
             RecordTrigger(model: model).padding(.vertical, 4)
             if model.phase == .idle {
@@ -231,6 +244,23 @@ private struct LandscapeControlDeck: View {
             }
             Spacer(minLength: 0)
         }.padding(.vertical, 4).background(CameraUITheme.surface)
+    }
+}
+
+private struct CaptureModeSwitch: View {
+    var model: CameraUIModel
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(CaptureMode.allCases) { mode in
+                Button { model.setCaptureMode(mode) } label: {
+                    Text(mode.rawValue).font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(model.captureMode == mode ? CameraUITheme.text : CameraUITheme.muted)
+                        .frame(minWidth: 36, minHeight: 28).padding(.horizontal, 6)
+                        .background(model.captureMode == mode ? CameraUITheme.panel : .clear, in: Capsule())
+                }.accessibilityAddTraits(model.captureMode == mode ? [.isSelected] : [])
+            }
+        }.padding(3).background(CameraUITheme.surface.opacity(0.9), in: Capsule())
+            .accessibilityIdentifier("camera.captureMode")
     }
 }
 

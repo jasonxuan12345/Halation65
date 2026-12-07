@@ -57,6 +57,8 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var lastThermal: MonitorThermalState?
     @ObservationIgnored private var lastDimmed = false
     @ObservationIgnored private var lastHardwarePoll = 0.0
+    @ObservationIgnored private let livePhoto = LivePhotoRecorder()
+    @ObservationIgnored private var captureMode = CaptureMode.video
 
     private var movies: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -88,7 +90,11 @@ final class LiveCameraTransport: CameraUITransport {
             }
             camera.onFrame = { [weak render] in render?.receive($0) }
             camera.onDrop = { [weak render] in render?.dropped($0) }
-            camera.onAudio = { [weak render] in render?.receiveAudio($0) }
+            let live = livePhoto
+            camera.onAudio = { [weak render] sample in
+                render?.receiveAudio(sample)
+                live.appendAudio(sample)
+            }
             camera.onSystemControlsOverlay = { [weak self] active in
                 Task { @MainActor in self?.onEvent?(.systemOverlay(active)) }
             }
@@ -103,6 +109,7 @@ final class LiveCameraTransport: CameraUITransport {
                     self.onEvent?(.histogram(counts.map { Double($0) / Double(maximum) }))
                 }
             }
+            render.livePhotoSink = livePhoto
             renderer = render
             try FileManager.default.createDirectory(at: movies, withIntermediateDirectories: true)
             let recovery = try PendingRecordingRecovery(exportDirectory: movies)
@@ -130,8 +137,16 @@ final class LiveCameraTransport: CameraUITransport {
         switch command {
         case .configure(let value):
             guard !recording, !starting else { return }
+            var previous = preferences
             preferences = value
-            if capability != nil { enqueueConfiguration() }
+            previous.livePhoto = false
+            var incoming = value
+            incoming.livePhoto = false
+            if previous != incoming {
+                if capability != nil { enqueueConfiguration() }
+            } else {
+                syncLivePhotoState()
+            }
         case .applyGrade(let value):
             guard !recording, !starting else { return }
             grade = value
@@ -158,6 +173,7 @@ final class LiveCameraTransport: CameraUITransport {
             hardware.setEnabled(value && ready && active)
             camera.setCameraControlsEnabled(value && ready && active && !recording)
             if value { power.touch() }
+            syncLivePhotoState()
         case .sceneActive(let value): sceneChanged(value)
         case .wake:
             power.touch(); hardware.dimmed = false
@@ -165,6 +181,11 @@ final class LiveCameraTransport: CameraUITransport {
         case .suppressDimming:
             dimSuppressed = true; power.touch(); hardware.dimmed = false
             onEvent?(.dimmed(false))
+        case .capturePhoto:
+            captureStill()
+        case .setCaptureMode(let mode):
+            captureMode = mode
+            syncLivePhotoState()
         }
     }
 
@@ -212,6 +233,7 @@ final class LiveCameraTransport: CameraUITransport {
     private func enqueueConfiguration() {
         guard !recording, !starting, capability != nil else { return }
         ready = false; preparing = true; status = "正在配置相机…"; onEvent?(.availability(false, status))
+        syncLivePhotoState()
         let previous = configurationTask
         configurationTask = Task { [weak self] in
             await previous?.value
@@ -258,11 +280,13 @@ final class LiveCameraTransport: CameraUITransport {
             onEvent?(.preferencesApplied(preferences, lens: desiredLens))
             onEvent?(.availability(true, status))
             enqueueGrade()
+            syncLivePhotoState()
         } catch {
             if selection != nil { preferences = acceptedPreferences }
             onEvent?(.preferencesApplied(preferences, lens: desiredLens))
             status = error.localizedDescription; preparing = false
             ready = false; onEvent?(.availability(false, status)); onEvent?(.failure(status))
+            syncLivePhotoState()
         }
     }
 
@@ -308,8 +332,14 @@ final class LiveCameraTransport: CameraUITransport {
         guard let worker, let selection, let library = lutResolver?() else { return }
         let wanted = grade
         do {
-            guard let base = library.entries.first(where: { $0.id == wanted.baseID && $0.slot == .base }),
-                  let look = library.entries.first(where: { $0.id == wanted.lookID && $0.slot == .look }) else {
+            let baseEnabled = wanted.baseID != LUTEntry.noneID
+            let lookEnabled = wanted.lookID != LUTEntry.noneID
+            guard let base = baseEnabled
+                    ? library.entries.first(where: { $0.id == wanted.baseID })
+                    : LUTEntry.builtIns.first(where: { $0.id == "soft-neutral" }),
+                  let look = lookEnabled
+                    ? library.entries.first(where: { $0.id == wanted.lookID })
+                    : LUTEntry.builtIns.first(where: { $0.id == "amber-fade" }) else {
                 throw UIDataError.invalid("找不到配方使用的 LUT，请重新选择。")
             }
             let pair = base.id + "/" + look.id
@@ -323,8 +353,8 @@ final class LiveCameraTransport: CameraUITransport {
             guard revision == gradeRevision, !Task.isCancelled else { return }
             try await camera.configureUIWhiteBalance(wanted)
             var controls = CameraColorControls()
-            controls.baseOpacity = comparing ? 0 : Float(wanted.baseStrength)
-            controls.lookOpacity = comparing ? 0 : Float(wanted.lookStrength)
+            controls.baseOpacity = comparing || !baseEnabled ? 0 : Float(wanted.baseStrength)
+            controls.lookOpacity = comparing || !lookEnabled ? 0 : Float(wanted.lookStrength)
             controls.preserveAmbientWarmth = !wanted.autoWhiteBalance
             camera.colorController.setControls(controls)
             var optical = OpticalControlParams.defaults(for: selection.tier)
@@ -367,12 +397,63 @@ final class LiveCameraTransport: CameraUITransport {
         renderer?.setMonitorControls(cinema: false, rotation: LiveCapturePolicy.orientationRotation(locked), aspect: nil)
     }
 
+    private func syncLivePhotoState() {
+        let on = captureMode == .photo && preferences.livePhoto && ready && active && viewing && !recording && !starting
+        livePhoto.setActive(on, fps: selection?.fps ?? 24)
+        renderer?.setLivePhotoEnabled(on)
+    }
+
+    private func captureStill() {
+        guard ready, active, viewing, !recording, !starting, let renderer else {
+            onEvent?(.failure("相机仍在准备，请稍后重试。")); return
+        }
+        let lockedOrientation = orientation
+        let xpan = preferences.aspect == .xpan
+        let live = preferences.livePhoto
+        Task {
+            do {
+                let photos = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                    .appendingPathComponent("Photos", isDirectory: true)
+                try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
+                let assetID = live ? UUID().uuidString : nil
+                let captured = try await renderer.captureStillPhoto(
+                    orientation: lockedOrientation, xpan: xpan, directory: photos, assetIdentifier: assetID)
+                var movieURL: URL?
+                if live, let assetID {
+                    movieURL = try await self.livePhoto.capturePairedMovie(
+                        assetIdentifier: assetID, shutterPTS: captured.pts,
+                        orientation: lockedOrientation, directory: photos)
+                }
+                let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                var imported = false
+                if status == .authorized || status == .limited {
+                    imported = await withCheckedContinuation { continuation in
+                        PHPhotoLibrary.shared().performChanges({
+                            let request = PHAssetCreationRequest.forAsset()
+                            request.addResource(with: .photo, fileURL: captured.url, options: nil)
+                            if let movieURL {
+                                request.addResource(with: .pairedVideo, fileURL: movieURL, options: nil)
+                            }
+                        }, completionHandler: { ok, _ in continuation.resume(returning: ok) })
+                    }
+                }
+                let savedLive = live && movieURL != nil
+                self.onEvent?(.photoCaptured(captured.url, message: imported
+                    ? (savedLive ? "实况照片已保存到相册" : "照片已保存到相册")
+                    : (savedLive ? "实况照片已保存到本机" : "照片已保存到本机")))
+            } catch {
+                self.onEvent?(.failure(error.localizedDescription))
+            }
+        }
+    }
+
     private func start() {
         guard ready, active, viewing, !starting, !recording, stopTask == nil else {
             onEvent?(.failure("相机仍在准备，请稍后重试。")); return
         }
         starting = true; stopRequested = false; dimSuppressed = false
         recordingOrientation = orientation
+        syncLivePhotoState()
         let pendingGrade = gradeTask, pendingExposure = exposureTask
         recordTask = Task { [weak self] in
             guard let self, let recorder = self.recorder, let renderer = self.renderer, let selection = self.selection else { return }
@@ -468,15 +549,18 @@ final class LiveCameraTransport: CameraUITransport {
             await renderer?.setSleeping(false)
             updateMonitor()
             try? await camera.configureUIExposure(exposure)
+            syncLivePhotoState()
         }
     }
 
     private func sceneChanged(_ value: Bool) {
         active = value
+        syncLivePhotoState()
         hardware.setEnabled(value && viewing && ready)
         if !value {
             stop(reason: "background")
             ready = false; onEvent?(.availability(false, "已暂停相机"))
+            syncLivePhotoState()
             let previous = configurationTask
             configurationTask = Task { [weak self] in
                 await previous?.value
