@@ -1,0 +1,66 @@
+import SwiftUI
+import QuartzCore
+
+struct LiveMetalPreview: View {
+    var transport: LiveCameraTransport
+    var body: some View {
+        Group {
+            if let renderer = transport.renderer {
+                GeometryReader { geometry in
+                    let naturalAspect: CGFloat = transport.previewIsLandscape ? 16 / 9 : 9 / 16
+                    LiveMetalSurface(renderer: renderer, hardware: transport.hardware,
+                                     orientationChanged: transport.orientationChanged)
+                        .frame(width: geometry.size.width, height: geometry.size.width / naturalAspect)
+                        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                }.clipped()
+                    .overlay {
+                        if transport.status != "相机已就绪" {
+                            VStack(spacing: 12) {
+                                if transport.preparing { ProgressView().tint(CameraUITheme.accent) }
+                                Text(transport.status).font(.system(size: 12)).multilineTextAlignment(.center)
+                                if !transport.preparing { Button("重试") { transport.retryConfiguration() } }
+                            }.padding(20).background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+            } else {
+                VStack(spacing: 16) {
+                    if transport.preparing { ProgressView().tint(CameraUITheme.accent) }
+                    Text(transport.status).font(.system(size: 13)).multilineTextAlignment(.center)
+                        .foregroundStyle(CameraUITheme.muted).padding(.horizontal, 24)
+                    if transport.permissionDenied {
+                        Button("打开系统设置") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        }.font(.system(size: 13)).tint(CameraUITheme.accent)
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(CameraUITheme.surface)
+            }
+        }
+    }
+}
+
+private struct LiveMetalSurface: UIViewRepresentable {
+    let renderer: M0ProbeRenderer
+    let hardware: HardwareControlCoordinator
+    var orientationChanged: (UIInterfaceOrientation) -> Void
+    func makeUIView(context: Context) -> Surface {
+        let view = Surface()
+        view.orientationChanged = orientationChanged
+        renderer.attach(view.layer as! CAMetalLayer)
+        hardware.attach(to: view)
+        return view
+    }
+    func updateUIView(_ uiView: Surface, context: Context) { uiView.orientationChanged = orientationChanged }
+    static func dismantleUIView(_ uiView: Surface, coordinator: ()) { uiView.orientationChanged = nil }
+    final class Surface: UIView {
+        override class var layerClass: AnyClass { CAMetalLayer.self }
+        var orientationChanged: ((UIInterfaceOrientation) -> Void)?
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let layer = layer as? CAMetalLayer, bounds.width > 0, bounds.height > 0 else { return }
+            // Shape follows the actual viewport; video buffers retain native sensor geometry.
+            let scale = window?.screen.scale ?? 2
+            layer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+            if let orientation = window?.windowScene?.interfaceOrientation { orientationChanged?(orientation) }
+        }
+    }
+}

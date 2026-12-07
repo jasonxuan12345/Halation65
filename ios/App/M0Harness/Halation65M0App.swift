@@ -1,10 +1,13 @@
 import SwiftUI
 import QuartzCore
 
+#if !H65_LIVE_UI
 @main
 struct Halation65M0App: App {
     var body: some Scene { WindowGroup { M0Batch2View() } }
 }
+
+#endif
 
 private struct M0Batch2View: View {
     @StateObject private var model = M0Batch1Model()

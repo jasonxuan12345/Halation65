@@ -4,6 +4,9 @@ import QuartzCore
 // All producer work (including timer handlers) is serialized by queue.
 final class M0LutStressRunner: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.halation65.m0.bake", qos: .userInitiated)
+    #if H65_LIVE_UI
+    private var uiPublishedSerial: UInt64 = 0
+    #endif
     private let ring: LutTextureRing
     init(ring: LutTextureRing) { self.ring = ring }
 
@@ -19,7 +22,12 @@ final class M0LutStressRunner: @unchecked Sendable {
             let result = self.ring.bake(tier: tier, recipe: recipe) { publish in
                 controller.publish(request, action: publish)
             }
-            if result.published { controller.didPublish(request, at: ProcessInfo.processInfo.systemUptime) }
+            if result.published {
+                #if H65_LIVE_UI
+                self.uiPublishedSerial = max(self.uiPublishedSerial, request.serial)
+                #endif
+                controller.didPublish(request, at: ProcessInfo.processInfo.systemUptime)
+            }
             else if result.contended, controller.isCurrent(request) {
                 self.queue.asyncAfter(deadline: .now() + .milliseconds(30)) { self.bakeM4(request, controller: controller) }
             } else if result.status != 0 { NSLog("M4 LUT bake failed: %ld", result.status) }
@@ -120,3 +128,35 @@ final class M0LutStressRunner: @unchecked Sendable {
         }
     }
 }
+
+#if H65_LIVE_UI
+extension M0LutStressRunner {
+    func loadUILUTs(base: LUTEntry, look: LUTEntry, directory: URL) async -> Int {
+        await withCheckedContinuation { continuation in queue.async {
+            do {
+                func data(_ entry: LUTEntry) throws -> Data {
+                    if let name = entry.fileName {
+                        guard name == URL(fileURLWithPath: name).lastPathComponent else { throw CocoaError(.fileReadInvalidFileName) }
+                        return try Data(contentsOf: directory.appendingPathComponent(name))
+                    }
+                    return LiveBuiltinLUTs.cube(id: entry.id)
+                }
+                let a = try data(base), b = try data(look)
+                continuation.resume(returning: self.ring.loadUICubes(base: a,
+                    baseName: base.isImported ? base.name : "Rec709_" + base.id,
+                    look: b, lookName: look.isImported ? look.name : "Rec709_" + look.id))
+            } catch { continuation.resume(returning: -1) }
+        } }
+    }
+    func awaitUIPublication(controller: CameraColorController, controlQueue: DispatchQueue) async -> Bool {
+        await withCheckedContinuation { c in controlQueue.async { c.resume() } }
+        let serial = controller.uiRequestSerial
+        for _ in 0..<100 {
+            let published = await withCheckedContinuation { c in queue.async { c.resume(returning: self.uiPublishedSerial) } }
+            if published >= serial { return true }
+            do { try await Task.sleep(for: .milliseconds(15)) } catch { return false }
+        }
+        return false
+    }
+}
+#endif

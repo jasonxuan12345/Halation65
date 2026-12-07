@@ -12,6 +12,11 @@ final class HardwareControlCoordinator {
     var directStop = false
     var dimmed = false
     func attach(to view: UIView) {
+        #if H65_LIVE_UI
+        if #available(iOS 17.2, *), let old = interaction as? AVCaptureEventInteraction, old.view !== view {
+            old.view?.removeInteraction(old); interaction = nil
+        }
+        #endif
         if #available(iOS 17.2, *), interaction == nil {
             let bridge = AVCaptureEventInteraction { [weak self] event in
                 guard event.phase == .ended else { return }

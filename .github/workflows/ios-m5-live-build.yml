@@ -1,0 +1,90 @@
+name: iOS M5 Live
+on:
+  push:
+    branches: [codex/ios-m5-live]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live-build:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Generate live integration project
+        run: |
+          set -euo pipefail
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate --spec ios/project-live.yml
+      - name: Build actual camera and recording application
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/Halation65Live.xcodeproj -scheme Halation65Live \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/h65-live-device" \
+            GIT_COMMIT_HASH="$(git rev-parse HEAD)" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build \
+            2>&1 | tee "$RUNNER_TEMP/h65-live-device.log"
+      - name: Package live test IPA
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/h65-live-package/Payload"
+          ditto "$RUNNER_TEMP/h65-live-device/Build/Products/Release-iphoneos/Halation65UI.app" \
+            "$RUNNER_TEMP/h65-live-package/Payload/Halation65UI.app"
+          INFO="$RUNNER_TEMP/h65-live-package/Payload/Halation65UI.app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :GitCommitHash' "$INFO")" = "$(git rev-parse HEAD)"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$INFO")" = true
+          cd "$RUNNER_TEMP/h65-live-package"
+          zip -qry "$RUNNER_TEMP/Halation65-M5Live-unsigned.ipa" Payload
+          unzip -tq "$RUNNER_TEMP/Halation65-M5Live-unsigned.ipa"
+      - name: Upload device test package
+        uses: actions/upload-artifact@v6
+        with:
+          name: Halation65-M5Live-unsigned.ipa
+          path: ${{ runner.temp }}/Halation65-M5Live-unsigned.ipa
+      - name: Select regular iPhone simulator
+        id: simulator
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/h65-live-simulators.json"
+          python3 - <<'PY'
+          import json, os
+          with open(os.path.join(os.environ['RUNNER_TEMP'], 'h65-live-simulators.json')) as f:
+              data = json.load(f)
+          devices = [d for runtime, rows in data['devices'].items() if 'iOS' in runtime
+                     for d in rows if d.get('isAvailable') and 'iPhone' in d['name']]
+          names = ['iPhone 16 Pro', 'iPhone 17 Pro', 'iPhone 16', 'iPhone 17', 'iPhone 15 Pro']
+          selected = next((d for name in names for d in reversed(devices) if d['name'] == name), None)
+          if selected is None:
+              selected = next((d for d in reversed(devices) if 'Duo' not in d['name']), None)
+          if selected is None:
+              raise SystemExit('No regular iPhone simulator available')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write('id=' + selected['udid'] + '\n')
+          print(selected['name'])
+          PY
+      - name: Test production bridge and UI flows using simulator-safe mock capture
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/Halation65Live.xcodeproj -scheme Halation65Live \
+            -configuration Debug -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}' \
+            -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/h65-live-simulator" \
+            -resultBundlePath "$RUNNER_TEMP/h65-live-tests.xcresult" \
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/h65-live-tests.log"
+      - name: Export UI screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/h65-live-tests.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/h65-live-tests.xcresult" \
+              --output-path "$RUNNER_TEMP/h65-live-screenshots"
+          fi
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Halation65-M5Live-checks
+          path: |
+            ${{ runner.temp }}/h65-live-*.log
+            ${{ runner.temp }}/h65-live-tests.xcresult
+            ${{ runner.temp }}/h65-live-screenshots
