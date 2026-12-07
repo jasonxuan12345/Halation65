@@ -680,15 +680,15 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(transport.captureModes.last, .photo)
     }
 
-    @MainActor func testAppIconPersistsAndLegacyDefaultsToSkeuomorphic() throws {
+    @MainActor func testAppIconPersistsAndLegacyDefaultsToFlat() throws {
         let storage = try directory()
         let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
-        XCTAssertEqual(model.preferences.appIcon, .skeuomorphic)
-        model.setAppIcon(.flat)
         XCTAssertEqual(model.preferences.appIcon, .flat)
+        model.setAppIcon(.skeuomorphic)
+        XCTAssertEqual(model.preferences.appIcon, .skeuomorphic)
         model.flushSave()
         let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
-        XCTAssertEqual(restored.preferences.appIcon, .flat)
+        XCTAssertEqual(restored.preferences.appIcon, .skeuomorphic)
         let url = storage.appendingPathComponent("ui-state.json")
         var archive = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
         var prefs = archive["preferences"] as! [String: Any]
@@ -696,6 +696,6 @@ final class CameraUIModelTests: XCTestCase {
         archive["preferences"] = prefs
         try JSONSerialization.data(withJSONObject: archive).write(to: url)
         let legacy = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
-        XCTAssertEqual(legacy.preferences.appIcon, .skeuomorphic)
+        XCTAssertEqual(legacy.preferences.appIcon, .flat)
     }
 }

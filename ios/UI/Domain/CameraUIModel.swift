@@ -78,8 +78,8 @@ final class CameraUIModel {
         restore()
         #if canImport(UIKit)
         if !transport.isDemo {
-            preferences.appIcon = UIApplication.shared.alternateIconName == AppIconStyle.flat.alternateIconName
-                ? .flat : .skeuomorphic
+            preferences.appIcon = UIApplication.shared.alternateIconName == AppIconStyle.skeuomorphic.alternateIconName
+                ? .skeuomorphic : .flat
         }
         #endif
         transport.onEvent = { [weak self] event in self?.receive(event) }

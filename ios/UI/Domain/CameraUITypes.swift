@@ -120,7 +120,7 @@ enum CaptureMode: String, Codable, CaseIterable, Identifiable, Sendable {
 enum AppIconStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     case skeuomorphic = "拟物", flat = "扁平"
     var id: String { rawValue }
-    var alternateIconName: String? { self == .flat ? "AppIconFlat" : nil }
+    var alternateIconName: String? { self == .skeuomorphic ? "AppIconSkeuomorphic" : nil }
 }
 
 struct CameraPreferences: Codable, Equatable, Sendable {
@@ -138,7 +138,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
     var mainsFrequency = 50
     var tripodDimming = true
     var livePhoto = false
-    var appIcon = AppIconStyle.skeuomorphic
+    var appIcon = AppIconStyle.flat
 
     enum CodingKeys: String, CodingKey {
         case resolution, frameRate, codec, captureColor, aspect, grid, histogram, zebra
@@ -163,7 +163,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
         mainsFrequency = try container.decodeIfPresent(Int.self, forKey: .mainsFrequency) ?? 50
         tripodDimming = try container.decodeIfPresent(Bool.self, forKey: .tripodDimming) ?? true
         livePhoto = try container.decodeIfPresent(Bool.self, forKey: .livePhoto) ?? false
-        appIcon = try container.decodeIfPresent(AppIconStyle.self, forKey: .appIcon) ?? .skeuomorphic
+        appIcon = try container.decodeIfPresent(AppIconStyle.self, forKey: .appIcon) ?? .flat
     }
 
     func encode(to encoder: Encoder) throws {
