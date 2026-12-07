@@ -382,7 +382,7 @@ Batch 2 按此边界记为 `BASELINE_COMPLETE_WITH_FOLLOWUPS`，可进入 Batch 
 - 诊断开销与生产负载分开记录。未运行 checksum 时 tearingErrors=0 不构成完整性证据。跳过 LUT 更新与采集/在途丢帧分别统计。
 - HLG/8-bit 锁曝光对照、红晕零强度参考、色度/颗粒最终签字交给 M2/M4 标定；Batch 3 仍需验证真实编码、MOV 标签、方向、音画时间戳及基本睡眠/热控可行性。Mock 编码缓冲不能替代真实文件证据。
 
-关联：TRACKING_LIST.md 的 M0 待办、[M0 验证记录](M0真机验证记录.md)、Batch 3 真机操作说明。
+关联：TRACKING_LIST.md 的 M0 待办、[M0 验证记录](<record/M0/M0真机验证记录.md>)、Batch 3 真机操作说明。
 
 
 ## DR-012 · M2 保守优化、iPhone 双性能标准与节点收口（2026-12-06）
@@ -413,7 +413,7 @@ Batch 2 按此边界记为 `BASELINE_COMPLETE_WITH_FOLLOWUPS`，可进入 Batch 
 - 同一图像在连续提交、定时提交和双倍负载下耗时明显变化，支持系统动态平衡功耗和性能的解释。当前记录包含阶段时间戳，实际 GPU 频率、SLC 命中率、带宽及抢占占比仍未直接测量。
 - 真实录像证据覆盖约 11 秒离屏双输出窗口，EDR 上屏窗口另有约 10 秒数据。60 秒上屏加真实录像、长时间温度与耗电结果尚未测量。项目负责人依据本轮短时证据批准结束 M2，后续产品场景验证继续引用该证据范围。
 
-原始数据见 [专家验证报告](../tests/m2/debug/m2_expert_diagnosis.json)，聚合数据见 [精简摘要](../tests/m2/debug/m2_expert_summary.json)。历次开发记录和真机报告保留各自当时的标准与测量结果。
+原始数据历史路径为 `tests/m2/debug/m2_expert_diagnosis.json`，聚合数据历史路径为 `tests/m2/debug/m2_expert_summary.json`；2026-12-07 收尾核对时两份文件不在当前检出或已跟踪文件中，需补归档，不能据此独立重算本节数值。历次开发记录和真机报告保留各自当时的标准与测量结果。
 
 ### 清理后的收尾检查
 

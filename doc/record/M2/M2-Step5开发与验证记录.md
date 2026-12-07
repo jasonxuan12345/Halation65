@@ -1,6 +1,6 @@
 # M2 Step 5 开发与验证记录（2026-12-05）
 
-状态：**Step 5 实现与 CI 完成，真机432/432数值和奇数帧门控通过；性能与完整显示节奏尚未验收。** 代码提交为 `a462f675ea18a4955fe68fb4772f9bb2526c51cc`，分支 `codex/ios-m2-step5`；开发基线为 `eb29f4727eee3fefbc82d64325d03072209dc7d3`。Step 3 的条件放行和 Step 4 未关闭的性能/Trace/SLC 项继续保留，不改变指导书阈值。最新结果见[Step5真机复核记录](M2-Step5真机复核记录.md)。
+状态：**Step 5 实现与 CI 完成，真机432/432数值和奇数帧门控通过；性能与完整显示节奏尚未验收。** 代码提交为 `a462f675ea18a4955fe68fb4772f9bb2526c51cc`，分支 `codex/ios-m2-step5`；开发基线为 `eb29f4727eee3fefbc82d64325d03072209dc7d3`。Step 3 的条件放行和 Step 4 未关闭的性能/Trace/SLC 项继续保留，不改变指导书阈值。最新结果见[Step5真机复核记录](<M2-Step5真机复核记录.md>)。
 
 ## 实现
 
@@ -49,6 +49,6 @@ CI 中 `tests/ios_m2_step5/main.swift` 的 144,013 项断言通过，包含 36,0
 
 GitHub 制品归档 793,044 bytes，归档 SHA-256 为 `c4aec26a662cbcda6ad1cf5e6f9ddda68315b8d21f4ef2efa231e4e558165431`；这是 GitHub 上传归档的摘要，不是解压后 IPA 文件本身的摘要。打包作业已核验 IPA ZIP 完整性、arm64、Info.plist 提交号、O3/ThinLTO 与 unsigned 属性，制品下载接口已成功返回文件。
 
-2026-12-05回传复核：432组真机数值、抖动和高光保留通过；两轮600秒录制与奇数帧门控通过，用户反馈无异常、全程静置。SDR存在最长150ms呈现间隔；EDR 18,013次呈现提交仅8,282次取得正值时间，覆盖证据不完整；另保留前级丢帧和耗时超标。两段MOV仅轻量元数据核验，未全量解码。Pass2<0.25ms、持续59.94输入节奏、EDR 2→1过渡及OLED功耗仍未关闭，详见[复核记录](M2-Step5真机复核记录.md)。
+2026-12-05回传复核：432组真机数值、抖动和高光保留通过；两轮600秒录制与奇数帧门控通过，用户反馈无异常、全程静置。SDR存在最长150ms呈现间隔；EDR 18,013次呈现提交仅8,282次取得正值时间，覆盖证据不完整；另保留前级丢帧和耗时超标。两段MOV仅轻量元数据核验，未全量解码。Pass2<0.25ms、持续59.94输入节奏、EDR 2→1过渡及OLED功耗仍未关闭，详见[复核记录](<M2-Step5真机复核记录.md>)。
 
 API 对照：[BGR10A2 位布局](https://developer.apple.com/documentation/metal/mtlpixelformat/bgr10a2unorm)、[ProMotion 工程配置](https://developer.apple.com/documentation/quartzcore/optimizing-iphone-and-ipad-apps-to-support-promotion-displays)、[Metal 语言规范](https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf)。

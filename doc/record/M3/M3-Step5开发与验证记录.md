@@ -1,10 +1,10 @@
 # M3 Step5 开发与验证记录
 
-M3整体已按用户确认的“实测＋用户指定验收、保留跟踪项”口径阶段结项，见[M3阶段结项记录](M3阶段结项记录.md)。本页保留Step5过程与证据来源。
+M3整体已按用户确认的“实测＋用户指定验收、保留跟踪项”口径阶段结项，见[M3阶段结项记录](<M3阶段结项记录.md>)。本页保留Step5过程与证据来源。
 
 日期：2026-12-06。状态：本轮完成，剩余项按用户指定验收PASS（COMPLETE_WITH_USER_DIRECTED_ACCEPTANCE）。依据 M3 指导书 Step5，补齐元数据、4K60 20分钟 VFR 长录、M4 活跃会话降载及真实空间验证入口。Step4 已有用户指定验收继续有效，不要求重做来电/闹钟/App异常退出恢复，也不将此前接受的结果改写成新的 Step5 实测数据。
 
-当前包：`d6e39d8765bde545fb5975c7a1675d48949884e9`，[Actions #85](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689) 三Job全绿，增加Step5开录前预览就绪屏障。[下载预览准备修正版IPA](../.tmp/m3-step5-delivery/preview-ready/validated/Halation65M0-unsigned.ipa)，1,342,261字节，SHA256 `3335d6ee6d3a250da4e5915c9348718fef69918a62cf26a64d01f9b4ae383a1d`；[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689/artifacts/15984368589)。已核对包内提交、arm64、iOS17、O3/ThinLTO、Metal库、相册权限说明、无签名和ZIP完整性；清单及日志哈希`tests/m3/step5_preview_ready_ci_review.json`。M4与编码满载修复已由第二轮真机通过；本包首帧修正及竖屏双档已由第三轮真机通过。用户随后明确指示“直接全部pass”，剩余Step5项目统一按用户指定验收PASS，本轮无需继续录制或回传；指定验收清单`tests/m3/step5_user_acceptance.json`。
+当前包：`d6e39d8765bde545fb5975c7a1675d48949884e9`，[Actions #85](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689) 三Job全绿，增加Step5开录前预览就绪屏障。下载预览准备修正版IPA（历史本地临时包；以同段云端 artifact 和哈希记录为准），1,342,261字节，SHA256 `3335d6ee6d3a250da4e5915c9348718fef69918a62cf26a64d01f9b4ae383a1d`；[云端artifact](https://github.com/jasonxuan12345/Halation65/actions/runs/47642362689/artifacts/15984368589)。已核对包内提交、arm64、iOS17、O3/ThinLTO、Metal库、相册权限说明、无签名和ZIP完整性；清单及日志哈希`tests/m3/step5_preview_ready_ci_review.json`。M4与编码满载修复已由第二轮真机通过；本包首帧修正及竖屏双档已由第三轮真机通过。用户随后明确指示“直接全部pass”，剩余Step5项目统一按用户指定验收PASS，本轮无需继续录制或回传；指定验收清单`tests/m3/step5_user_acceptance.json`。
 
 编码满载修复历史包：`bc3f9dfd8c57767a5259dbc0166b3c00318f84ea`，[Actions #84](https://github.com/jasonxuan12345/Halation65/actions/runs/47640567853) 三Job全绿；IPA1,329,698字节，SHA256 `7fd9666b43fe7c503b61b2c1721d4d32b998f1540e8e0ce2b7d0acde34118d26`，清单`tests/m3/step5_admission_fix_ci_review.json`。其第二轮真机M4结果及首帧偏黑问题见文末。
 

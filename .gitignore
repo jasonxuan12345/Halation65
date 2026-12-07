@@ -1,0 +1,8 @@
+# Local CMake output and Python caches
+/build/
+__pycache__/
+*.py[cod]
+/tests/native_color_unit/build_*/
+
+# Temporary delivery packages
+/.tmp/

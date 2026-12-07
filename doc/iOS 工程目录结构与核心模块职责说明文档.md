@@ -1,138 +1,119 @@
 # Halation65 iOS 工程目录结构与核心模块职责说明
 
-**工程说明 v1.0 · 2026-12-02**
+更新：2026-12-07，核对代码基线 `e1faa62`。这里描述实际目录；规划和实测结论见[收尾核对](项目收尾核对与遗留任务清单.md)、[技术决策](DECISIONS.md)。
 
-iOS 工程使用 Swift、Objective-C++ 和 Metal。AVFoundation 负责采集，VideoToolbox 与 AVAssetWriter 负责编码和封装。色彩算法复用现有纯 C++17 核心，由 CMake 和 Xcode 引用同一套源码。
+## 一、工程入口与构建
 
-C++ 源码位于 `core/color/`，桌面测试位于 `tests/native_color_unit/`。`ios/` 已建立模块目录。M1 冻结后，M0 创建最小真机工程。[iOS 技术架构书](iOS原生_Real-Time_LUT_影像引擎技术架构书.md) · [项目路线图](<Halation65 iOS 项目节点安排与分模块独立开发路线图.md>)
+最低目标 iOS 17、iPhone arm64。Swift 5、Objective-C++、Metal 复用同一份 C++17 色彩核心和 C++ 音频核心。相机、硬编、EDR 和硬件控件按系统及设备能力选择。
 
-## 一、环境和设备能力
-
-- 最低系统目标为 iOS 17。Xcode 构建 iPhone arm64 真机目标。可选功能按系统版本、镜头格式、GPU 和硬编能力检测。
-- C++17 色彩核心用 CMake 独立编译和回归。Objective-C++ 桥接层用 `.mm` 编译，接入 Swift 与 C++。
-- M0 在主力真机验证相机、GPU、显示和编码池。用 `forceTierBMock` 覆盖兼容档流程，并按发布范围验证实际不同机型。
-
-| 档位 | 采集选择 | 启用条件 |
+| XcodeGen 配置 | 生成工程 / scheme | 实际用途 |
 | --- | --- | --- |
-| S | Apple Log / BT.2020，10-bit `x420` | 选定物理镜头和格式支持 Apple Log。 |
-| A | HLG / BT.2020，10-bit `x420` | 支持 HLG、对应尺寸与帧率。 |
-| B | 显式 `.sRGB`，8-bit `420v` | 支持 8-bit 双平面采集，或调试、兼容模式选择该档。 |
+| `ios/project-live.yml` | `Halation65Live.xcodeproj` / `Halation65Live` | 真实拍摄 UI；应用 target 名仍为 `Halation65UI`，编译条件 `H65_LIVE_UI`，同时编入引擎和 M0Harness 的可复用实现。 |
+| `ios/project-ui.yml` | `Halation65UI.xcodeproj` / `Halation65UI` | 独立模拟 UI 与交互测试。 |
+| `ios/project.yml` | `Halation65M0.xcodeproj` / `Halation65M0` | M0/M2/M3/M4 探针与一键真机验证。 |
 
-`CapabilityProbe` 返回可选择的组合，`DeviceTierPolicy` 决定当前档位。前者也记录 EDR、ProRes、Camera Control 等可选能力，后者将按实际格式和设备验证结果启用功能。
+工程由 XcodeGen 生成并忽略，源码库中维护 YAML。Live/UI 的 Bundle ID 都是 `com.halation65.ui`，安装会互相更新；M0 验证应用独立。CI 配置见仓库 `.github/workflows/`；当前仅 Live 配置 push 触发，其余手动触发。
 
-## 二、目录结构
-
-以下列出已建立的目录和后续 iOS 文件的位置。桌面测试通过 CMake 引用 `core/color/`。M0 创建的 Xcode 工程引用同一份源码，M2 使用 M0 报告中的实测参数。
+## 二、实际目录
 
 ```text
-Halation65/
-├── core/
-│   └── color/
-│       ├── CMakeLists.txt
-│       ├── lut_types.h
-│       ├── cube_ascii_float.h
-│       ├── cube_parser.*
-│       ├── mobius_align.*
-│       ├── cst_transform.*
-│       ├── tetrahedral_ref.*
-│       ├── color_science.*
-│       └── lut_baker.*
-├── tests/
-│   └── native_color_unit/              # CTest、色彩参考数据、精度与耗时验证
-└── ios/
-    ├── Halation65.xcodeproj
-    ├── App/                            # 启动、依赖装配、权限和会话生命周期
-    ├── Bridge/
-    │   ├── LutEngineBridge.h / .mm      # C++ 配方、烘焙状态与 LUT 数据
-    │   └── MetalPipelineBridge.h / .mm  # Core Video 平面映射接口
-    ├── Camera/
-    │   ├── CapabilityProbe.swift
-    │   ├── DeviceTierPolicy.swift
-    │   ├── CameraSessionManager.swift
-    │   ├── ExposureAEController.swift
-    │   ├── ThermalPowerGovernor.swift
-    │   └── CameraControlHandler.swift
-    ├── Renderer/
-    │   ├── MetalRenderer.swift
-    │   ├── MicroPyramidResources.swift
-    │   ├── LutTextureRing.swift
-    │   ├── OpticalModulator.swift
-    │   └── Shaders/
-    │       ├── CommonUniforms.h
-    │       ├── Pass0PyramidAndHist.metal
-    │       ├── Pass1MainOptical.metal
-    │       └── Pass2Display1Tap.metal
-    ├── Media/
-    │   ├── VideoEncoderSinkProtocol.swift
-    │   ├── VTPrewarmEncoderSink.swift
-    │   ├── VideoRecorderCoordinator.swift
-    │   ├── PureCinemaAudioPipeline.swift
-    │   └── GainMapPhotoCapture.swift    # V1.1
-    ├── LutAssets/                       # LUT 导入、配方保存与分享入口
-    ├── UI/                              # SwiftUI 取景和操作控件
-    └── Tests/
-        └── MetalPipelineTests/         # XCTest 真机验证
+core/
+├── color/                     纯 C++17 色彩引擎和 CMake
+└── audio/                     双级音频包络限幅和 CMake
+ios/
+├── project.yml                验证工程
+├── project-ui.yml             模拟 UI 工程
+├── project-live.yml           真实拍摄工程
+├── App/
+│   ├── M0Harness/             验证 App、共享渲染驱动、各阶段验证器
+│   ├── M5UI/                  SwiftUI @main 入口和两套 App 图标
+│   └── M5Live/                真实 transport、设备控制与 Metal 视图
+├── Bridge/                    ObjC++、Core Video、音频及原子门控
+├── Camera/                    采集、AE/WB、运动、光学、热控和遥测
+├── Renderer/
+│   ├── *.swift                帧资源、渲染/显示/统计管线
+│   └── Shaders/               共享参数与 Pass 0/1/2 Metal
+├── Media/                     HEVC/MOV、音频、恢复、照片与 Live Photo
+├── UI/
+│   ├── Domain/                模型、命令/事件、LUT 导入、配方持久化
+│   ├── Panels/                设置、调色、LUT/配方和回放面板
+│   ├── Viewfinder/            取景容器和独立遥测状态
+│   ├── Components/            主题与控件
+│   └── Resources/LUTs/        10 张内建 33³ Rec.709 .cube
+├── LutAssets/                 仅 .gitkeep 占位
+└── Tests/
+    ├── CameraControlTests/
+    ├── CameraUIModelTests/
+    ├── CameraUIFlowTests/
+    ├── CameraUILiveTests/
+    ├── MediaPipelineTests/
+    └── MetalPipelineTests/
+tests/
+├── native_color_unit/         色彩 CTest、参考数据、精度/性能/分配审计
+├── native_audio_unit/         DSP、桥接与零分配审计
+├── ios_m0_ring/               C++ 参数布局与三槽状态
+├── ios_m2_step*/              Swift 逻辑、桥接、Python 证据检查
+├── ios_m3_step*/              编码、时序、恢复和音频检查
+├── ios_m4_*/                  AE、WB、光学、热控及契约检查
+└── m0/、m2/、m3/、m4/         已归档报告、复核与部分原始材料
+tools/
+└── generate_builtin_luts.mjs   内建 LUT 生成器（会写入 ios/UI/Resources/LUTs）
+doc/
+├── *.md                       核心说明、路线图、决策与收尾核对
+├── specs/                     M0–M4 指导书
+├── record/                    M0/M2/M3 分目录和既有 M4-* 记录
+└── Archive/                   历史方案
+review/                        历史评审
 ```
 
-`App/` 负责把模块连接起来。`UI/` 发送拍摄或调色请求。视频帧从 `Camera/` 交给 `Renderer/`，输出分别交给显示图层和 `Media/`。`Bridge/` 接入 C++ 和 Core Video。`core/color/` 从标准 C++ 接口读取配方和数据，保持独立测试能力。[iOS 演进方案 §5.1](Halation65_当前方案路线与iOS平台技术演进方案书.md)
+## 三、核心模块职责
 
-## 三、模块职责和交付阶段
+| 模块 / 核心文件 | 负责内容 |
+| --- | --- |
+| `core/color/lut_types.h`、`tetrahedral_ref.*` | LUT/参数契约、FP16、CPU 四面体参考。 |
+| `cube_parser.*`、`cube_ascii_float.h`、`mobius_align.*` | cube 解析、locale 独立读取、五锚点分类与中灰对齐。 |
+| `cst_transform.*`、`color_science.*`、`lut_baker.*`、`simd_math.h` | IDT、V-Log/OKLab、LMT/ODT、33³ 烘焙和 SIMD。 |
+| `core/audio/audio_envelope_limiter.*` | 固定增益、包络限幅与软削波。 |
+| `App/M0Harness/M0ProbeRenderer.swift`、`M0LutStressRunner.swift` | 可复用渲染驱动、调色生产队列、LUT 发布及照片请求；Live 当前仍使用这些实现，不能把 Harness 全当成废弃文件。 |
+| `App/M5UI/Halation65UIApp.swift`、`App/M5Live/LiveCameraTransport.swift` | 选择模拟/真实入口，适配 UI 命令和相机/渲染/媒体事件。 |
+| `Camera/CapabilityProbe.swift`、`DeviceTierPolicy.swift`、`CameraSessionManager.swift` | 镜头、原生 1080p/4K、帧率/采集色彩选择，AVCaptureSession 配置、音视频投递与 UI 控制。 |
+| `ExposureAEController.swift`、`CameraWhiteBalanceSanitizer.swift`、`IlluminanceCCTGate.swift` | 高光 AE、WB 有效增益、照度/CCT 门控和锁参。 |
+| `StabilizationOpticalSync.swift`、`MotionTelemetryService.swift` | 分镜头呼吸表、EIS 回读、统一运动采样。 |
+| `ThermalPowerGovernor.swift`、`PreviewPowerPolicyResolver.swift`、`TripodCinemaDimController.swift`、`IdleTimerCoordinator.swift` | 四态热控、预览分频/亮度仲裁、暗场与唤醒、防锁屏。 |
+| `HardwareControlCoordinator.swift`、`M4TelemetryRecorder.swift` | 硬件快门/EV 交互、CSV 遥测和异常强刷。 |
+| `Bridge/LutEngineBridge.*`、`MetalPipelineBridge.*` | Swift/C++ 色彩接口、Y/UV Metal 映射、池和表面检查。 |
+| `AudioCaptureBridge.*`、`AudioLimiterBridge.*`、`RecordingGateBridge.*`、`LutSlotState.h` | 音频缓冲/原子所有权、DSP 和录制/三槽门控；`M0RecordingProbe.*`、`M3MovieProbeBridge.*` 验证文件。 |
+| `Renderer/MetalRenderer.swift`、`LutTextureRing.swift` | 帧资源/在途票、GPU 提交、LUT 三槽和完成回调。 |
+| `PyramidPipeline.swift`、`OpticalPipeline.swift`、`DisplayPipeline.swift` | Pass 0 统计、Pass 1 双输出、Pass 2 呈现；`OpticalMath`、`OpticalModulator` 提供数学/参数。 |
+| `Media/VideoEncoderSinkProtocol.swift`、`VTPrewarmEncoderSink.swift`、`VideoCompressionSessionDriver.swift` | 编码配置、HEVC 预热、提交/回调和故障重建。 |
+| `BoundedIOSurfaceBufferPool.swift`、`EncoderSubmissionLedger.swift`、`M3VideoRenderHandoff.swift` | 六帧输出池、提交账本和 GPU 完成后交接。 |
+| `VideoRecorderCoordinator.swift`、`RecordingLifecycle.swift`、`RecordingCommitFence.swift`、`PendingRecordingRecovery.swift` | MOV/分片、启停、后台围栏、异步入库和未完成文件恢复。 |
+| `PureCinemaAudioPipeline.swift`、`AudioPrerollQueue.swift`、`AudioCaptureTiming.swift`、`AudioBlockPoolBox.swift` | 同源音频、预录裁剪、时钟和有界 PCM 池。 |
+| `StillPhotoEncoder.swift`、`LivePhotoRecorder.swift` | HEIC/JPEG、旋转/照片 XPAN 裁切、视频环形缓冲与 Live Photo 元数据。无 Gain Map 模块。 |
+| `UI/Domain/`、`Panels/`、`Viewfinder/` | UI 状态、LUT/配方、设置/拍摄操作和高频遥测叶子刷新；图标切换由 UI 模型调用系统 API。 |
 
-| 模块 | 拥有的数据或状态 | 向下游交付 | 阶段 |
-| --- | --- | --- | --- |
-| `core/color/` | `.cube` 解析、相机曲线、色域与白平衡、双 LUT 混合、输出变换 | `LutBaker33::Bake` 的状态和 `BakedLut33` | M1 冻结接口，M0 接入 Xcode |
-| `App/` | 应用生命周期、权限、依赖装配 | 可用的拍摄会话、界面状态和权限状态 | M0 起 |
-| `Bridge/` | C++ 对象边界、配方参数和 Core Video 映射 | LUT 节点、烘焙结果、Y/UV Metal 纹理 | M0/M2 |
-| `CameraSessionManager` | 物理镜头、活跃格式、帧率、防抖与睡眠状态 | 采集帧、PTS、色彩附件及相机状态 | M0/M2 |
-| `MetalRenderer` 与资源模块 | PSO、在途帧、Pass 0–2、LUT 和微金字塔纹理 | 1080p 预览、4K Y/UV 编码缓冲、直方图 | M0/M2 |
-| `VideoEncoderSinkProtocol` 与 `VTPrewarmEncoderSink` | 编码器配置、像素缓冲池和编码回调 | 编码样本及状态。ProRes 根据 M0 的能力结论接入。 | M0 验证、M3 集成 |
-| `VideoRecorderCoordinator` | 录制和停录状态、首帧 PTS、MOV 写入、后台与容量 | 录制状态和已封装文件 | M3 |
-| `PureCinemaAudioPipeline` | 同会话音频样本、限幅和电平计算 | 同时钟音频、样本时间及低频电平 | M3 |
-| `ExposureAEController` 与 `ThermalPowerGovernor` | 曝光和白平衡策略、温控及预览档 | 相机设置、渲染参数与监看节奏 | M4 |
-| `UI/` 与 `LutAssets/` | 取景操作、配方、LUT 导入和产品提示 | 用户操作与配方变更 | M5 |
+## 四、数据与执行边界
 
-M2 用 M0 的编码验证程序检查 GPU 输出，M3 接入正式录制协调、音频和文件处理。`GainMapPhotoCapture` 在 V1.1 按设备能力接入。[iOS M2 指导书](<节点 M2 开发指导书_iOS 平台 Metal 空间三频段与 SLC 双输出 GPU 渲染引擎.md>)
+相机视频从 `CameraSessionManager` 到渲染驱动，音频交媒体管线。会话配置及硬件写入由会话队列串行处理。调色解析/烘焙在已有生产队列完成，由 LUT ring 发布完整版本。相机帧及 Core Video 映射资源保持到 GPU 完成；母片交接发生在 GPU 写完之后，编码结束再回收相关资源。
 
-### Metal Pass 的读写边界
+| 数据 / Pass | 当前约定 |
+| --- | --- |
+| 输入档 | S=Apple Log/BT.2020 10-bit x420；A=HLG/BT.2020 10-bit；B=sRGB 8-bit 420v，按实际镜头、尺寸和帧率筛选。 |
+| LUT | 33³ RGBA16F，R 最快、G 次之、B 最慢；有效负载 287,496 字节，行 264 字节、层 8,712 字节。 |
+| `CommonUniforms.h` | CPU/Metal 共享布局，按每帧快照读取，记录输入尺寸和光学/显示参数。 |
+| Pass 0 | `Pass0PyramidAndHist.metal` 输出三级空间统计与按需直方图；录制关闭直方图不等于跳过母片统计。 |
+| Pass 1 | `Pass1MainOptical.metal` 负责调色/光学和原生尺寸 Y/UV、预览输出；支持 NoPreviewWrite，预览压力与母片分别处理。 |
+| Pass 2 | `Pass2Display1Tap.metal` 负责方向、视频 XPAN 遮罩、EDR/亮度映射，作用于显示。 |
+| 录制 | Live 正式输出为 HEVC SDR，10/8-bit 统一 1-1-1；方向通过轨道矩阵表达，保留采集 PTS。M0 旧探针保留兼容档实验。 |
+| 照片 | 调色后纹理按采集尺寸导出，旋转后可 XPAN 实裁切；Live 配对视频固定 1080p，和 4K 静态照片尺寸分开。 |
+| UI | 画面由 Metal 图层显示；电平/直方图独立于根视图状态，完成写入后才报告录像结束。 |
 
-| 模块 | 输入 | 输出 |
-| --- | --- | --- |
-| `Pass0PyramidAndHist.metal` | 当前帧 Y/UV 与采集档 | 640 × 360、320 × 180、160 × 90 三级纹理及按需直方图。录制母片逐帧重算。 |
-| `Pass1MainOptical.metal` | 当前相机纹理、空间统计、LUT 和当帧参数 | 待机写 1080p 预览。录制写 4K `x420/420v` 与 1080p 预览。温控允许按节奏跳过预览写。 |
-| `Pass2Display1Tap.metal` | 1080p 中间纹理及显示参数 | 按方向和 XPAN 遮罩呈现。显示映射、EDR 和暗场乘数仅作用于预览。 |
+M1 色彩含 HDR/兼容曲线不表示 Live 已支持 HDR 成片或 ProRes。规范变更以 [DECISIONS](DECISIONS.md)和各阶段明确验收为准，历史设计文件保留其上下文。
 
-## 四、执行位置和资源所有权
+## 五、验证入口
 
-| 执行位置 | 负责 | 交接规则 |
-| --- | --- | --- |
-| 主线程 | SwiftUI、取景图层生命周期、交互 | 下发用户请求，消费低频状态。画面由 Metal 图层接收。 |
-| 相机会话控制队列 | 配置镜头、格式、曝光和白平衡，管理启停 | 串行应用会话变更。深睡眠唤醒后由渲染确认第 2 帧有效画面，再撤遮罩。 |
-| 相机采集回调 | 接收音视频样本、采集 PTS 和附件 | 将视频交给渲染，音频交给音频处理。保留会话的时间基准。 |
-| Metal 提交队列 | 纹理绑定、Pass 编排、完成回调 | 读取当帧参数和 LUT 快照。输入 `CMSampleBuffer`、`CVPixelBuffer` 与 `CVMetalTexture` 持有到 GPU 完成。 |
-| LUT 工作队列 | 文件读取、解析与 CPU 烘焙 | 发布完整 LUT 版本。`LutTextureRing` 等对应纹理确认空闲后再上传。 |
-| 编码与写入队列 | 编码提交、样本排序、MOV 封装 | GPU 写完才将 4K 缓冲交给编码器。缓冲在编码器用完后回收。文件写完才报告停录完成。 |
-
-在途帧上限与 LUT 槽可复用状态分别跟踪。编码排队保留采集时间戳和可观察的错误。待机、热控和暗场策略可以降低预览频率。正常录制的母片继续逐帧计算。
-
-## 五、跨模块数据契约
-
-| 数据 | 生产方 → 使用方 | 约定 |
-| --- | --- | --- |
-| 采集配置 | `DeviceTierPolicy` → Camera / Renderer / Media | 明确镜头、格式、帧率、像素格式、输入档和附件解释。切换时更新同一版本的配置。 |
-| 相机帧 | `CameraSessionManager` → Renderer | 传递像素缓冲、采集 PTS、色域、传函、量程和色度位置。Renderer 完成 Limited-to-Full 和 YUV 到 RGB 转换。 |
-| 烘焙 LUT | C++ → Bridge → `LutTextureRing` | 33³ `RGBA16F`，节点按 R、G、B 从快到慢排列。有效载荷 287,496 字节，每行 264 字节，每层 8,712 字节。使用同一输入域与插值测试。 |
-| `FrameUniforms` | Camera、调色控制和 Renderer → Metal | 共享头维护 16 字节对齐和字段偏移。每帧固定参数快照、LUT 版本和采集标定。 |
-| 直方图 | Pass 0A → `ExposureAEController` | 读取 GPU 已完成的槽。60 fps 下每四帧一次约为 15 Hz。 |
-| 录制图像 | Pass 1 → `VTPrewarmEncoderSink` | 原生行序的 4K 视频量程 Y/UV 与帧时序。格式、色度位置和色彩附件与编码档一致。由轨道矩阵表达方向。 |
-| 预览图像 | Pass 1 → Pass 2 → `CAMetalLayer` | 1080p 中间纹理和对应显示映射。预览耗时、颗粒补偿和热控显示仅影响取景。 |
-| 音频和文件 | 音频管线与编码器 → `VideoRecorderCoordinator` | 使用同会话时钟。以首个可用关键帧建立文件起点。结束写入后回报文件状态。 |
-| 状态遥测 | Camera、Renderer、Media → UI | 发布录制、热控、错误与低频音频电平。高频控件各自刷新。 |
-
-颜色公式、采样坐标、文件标签与验收值以架构书为准。跨模块新增接口先明确数据生产方、消费者、所有权和回收时机，再在 M0 或对应节点做集成验证。[iOS 技术架构书](iOS原生_Real-Time_LUT_影像引擎技术架构书.md)
-
-## 六、验证入口
-
-- `tests/native_color_unit/` 验证色彩核心。按 M1 的 Debug、Release-LTO、ASan 和 DR-009 精度用例执行。
-- iOS M0 用最小工程跑采集、纹理、GPU、温控和编码的六项真机实验，并保存报告。
-- `ios/Tests/MetalPipelineTests/` 用于 M2 真机回归。检查 LUT 坐标与热切、Y/UV 位宽与色度位置、GPU 耗时、帧序和资源回收。
-- M3 用样片核对 `colr`、`tkhd`、音画同步和中断后文件完整性。M5 按支持设备与模式验证完成路径。
+- 原生色彩/音频：CMake + CTest，命令见[README](../README.md#构建与测试)。性能需 Release，虚拟化计时豁免只限指定 CI。
+- M0/M4：`project.yml` 对应验证 App、一键结果包及 `tests/m0/`、`tests/m4/`；宿主 Swift/契约检查在手动 M0 工作流。
+- M2/M3：`tests/ios_m2_*`、`tests/ios_m3_*`、设备 Metal/Media XCTest、Python MOV 核验器；已有 CI 编译不等于物理执行。
+- M5：`project-live.yml` 的模型/Live/界面测试在模拟采集下运行，`project-ui.yml` 独立验证演示交互。真机系统 API、相册和性能另验。
+- `tests/m2/`、`tests/m3/`、`tests/m4/` 保存历史报告；大媒体/临时包不一概在 Git 中，链接和哈希不能代替当前实测。

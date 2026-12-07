@@ -49,7 +49,7 @@ ctest --test-dir tests/ios_m0_ring/build -C Debug --verbose --no-tests=error
 
 ## 2026-12-05 真机回传核对
 
-原始证据：[m2_step1_report.json](../tests/m2/m2_step1_report.json)，SHA-256 `05b602d586165e9e70d88d0a01ffc3e9ad8f734234674e2be5e7992c3579b844`。保留原始字节及 `passed=false`，未修改判定阈值。设备为报告记录的 `iPhone18,2 / Apple A19 Pro GPU`，系统 `27.3 (24C5037i)`，提交与 CI 产物一致，为 `85bd38a`。
+原始证据：[m2_step1_report.json](<../../../tests/m2/m2_step1_report.json>)，SHA-256 `05b602d586165e9e70d88d0a01ffc3e9ad8f734234674e2be5e7992c3579b844`。保留原始字节及 `passed=false`，未修改判定阈值。设备为报告记录的 `iPhone18,2 / Apple A19 Pro GPU`，系统 `27.3 (24C5037i)`，提交与 CI 产物一致，为 `85bd38a`。
 
 - ABI、x420/420v GPU 双映射读写及不支持格式拒绝检查通过。
 - 10,000 次生产尝试全部发布，10,000 次读取全部完成 GPU 校验；Bake/GPU/撕裂错误、生产跳过、在途跳过均为 0。完整性和完整样本数通过。

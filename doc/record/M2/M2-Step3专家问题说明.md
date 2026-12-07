@@ -12,7 +12,7 @@
 
 ## 2. 指导书要求、实现选择与未确定口径
 
-依据 [节点 M2 开发指导书](节点%20M2%20开发指导书_iOS%20平台%20Metal%20空间三频段与%20SLC%20双输出%20GPU%20渲染引擎.md) Step 3：
+依据 [节点 M2 开发指导书](<../../specs/节点 M2 开发指导书_iOS 平台 Metal 空间三频段与 SLC 双输出 GPU 渲染引擎.md>) Step 3：
 
 - 4K 输入下，Pass0A + Pass0B + Pass0C 总 GPU 时间 `<0.45ms`，原文要求使用 Xcode Metal System Trace 验证。
 - 强光灯丝、金属反光场景下，三级纹理全图无 NaN/Inf。
@@ -267,10 +267,10 @@ S 白场各策略 **A 均值 / profile command 均值**如下，单位 ms：
 
 原始报告：
 
-- [第一轮原始 JSON](../tests/m2/step3/m2_step3_report.json)，35,236 字节；SHA-256 `49c42a1e5df4f4d3702e5fd25cbdf0d6372170d7611f686cc6ed9170981cddf7`。
-- [第二轮原始 JSON](../tests/m2/step3_diagnostics/m2_step3_report.json)，2,001,723 字节；SHA-256 `22dcc38c6224c4fa8ad27ae8e9c523ab7b79f9dceb3f526ff4faa8b0eccb9f3b`。
-- [第一轮派生复核](../tests/m2/step3_review.json)、[第二轮派生复核](../tests/m2/step3_diagnostics_review.json)。派生文件是复核摘要，不替代原始证据。
-- [开发记录](M2-Step3开发与验证记录.md)、[整包操作及结果](M2-Step3整包诊断与取数.md)。
+- [第一轮原始 JSON](<../../../tests/m2/step3/m2_step3_report.json>)，35,236 字节；SHA-256 `49c42a1e5df4f4d3702e5fd25cbdf0d6372170d7611f686cc6ed9170981cddf7`。
+- [第二轮原始 JSON](<../../../tests/m2/step3_diagnostics/m2_step3_report.json>)，2,001,723 字节；SHA-256 `22dcc38c6224c4fa8ad27ae8e9c523ab7b79f9dceb3f526ff4faa8b0eccb9f3b`。
+- [第一轮派生复核](<../../../tests/m2/step3_review.json>)、[第二轮派生复核](<../../../tests/m2/step3_diagnostics_review.json>)。派生文件是复核摘要，不替代原始证据。
+- [开发记录](<M2-Step3开发与验证记录.md>)、[整包操作及结果](<M2-Step3整包诊断与取数.md>)。
 
 第二轮原始 JSON 的关键路径：`synthetic.diagnostics.cases`（90项，含 cpuBins/gpuBins 与 audit.outputSHA256）、`benchmarks`（54组，含 rawGpuMS）、`stageProfiles`（54组，含 rawTicks、成对时钟及 stageMS）。顶层 `synthetic.cases/benchmarks` 只保留 baseline 的原有 15/6 口径，不能漏掉 diagnostics 子树。
 

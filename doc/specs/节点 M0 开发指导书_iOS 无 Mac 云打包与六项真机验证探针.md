@@ -1,7 +1,7 @@
 # 节点 M0 开发指导书：iOS 无 Mac 云打包与六项真机验证探针
 
 > **文档状态**：v1.0 · 2026-12-03（可执行开发基线，适配无本地 Mac 研发链路）  
-> **对齐基线**：[项目路线图 v1.1](<Halation65 iOS 项目节点安排与分模块独立开发路线图.md>) · [iOS 技术架构书](iOS原生_Real-Time_LUT_影像引擎技术架构书.md) · [iOS 演进方案 §5.3](Halation65_当前方案路线与iOS平台技术演进方案书.md) · [iOS 工程目录结构](<iOS 工程目录结构与核心模块职责说明文档.md>) · [M2 开发指导书](<节点 M2 开发指导书_iOS 平台 Metal 空间三频段与 SLC 双输出 GPU 渲染引擎.md>)  
+> **对齐基线**：[项目路线图 v1.1](<../Halation65 iOS 项目节点安排与分模块独立开发路线图.md>) · [iOS 技术架构书](<../iOS原生_Real-Time_LUT_影像引擎技术架构书.md>) · [iOS 演进方案 §5.3](<../Halation65_当前方案路线与iOS平台技术演进方案书.md>) · [iOS 工程目录结构](<../iOS 工程目录结构与核心模块职责说明文档.md>) · [M2 开发指导书](<节点 M2 开发指导书_iOS 平台 Metal 空间三频段与 SLC 双输出 GPU 渲染引擎.md>)
 > **目标真机与系统**：iPhone 17 Pro Max（iOS 27），最低部署目标 iOS 17.0
 
 ---
@@ -9,12 +9,12 @@
 ## 零、项目背景与硬性约束（开发前必读）
 
 1. **必读基准文档与契约**（严禁脱离已有设计另起炉灶）：
-   - [AGENTS.md](../AGENTS.md)（严禁过度防御性代码、保持最小改动、Fail Fast）
-   - [Halation65 iOS 项目节点安排与分模块独立开发路线图.md](<Halation65 iOS 项目节点安排与分模块独立开发路线图.md>)（v1.1，已切换为无 Mac 方案）
-   - [iOS 工程目录结构与核心模块职责说明文档.md](<iOS 工程目录结构与核心模块职责说明文档.md>)
-   - [Halation65_当前方案路线与iOS平台技术演进方案书.md](Halation65_当前方案路线与iOS平台技术演进方案书.md)（重点对齐 §5.3 PoC 1–6 与 ADR-iOS-01 ~ ADR-iOS-09）
+   - [AGENTS.md](<../../AGENTS.md>)（严禁过度防御性代码、保持最小改动、Fail Fast）
+   - [Halation65 iOS 项目节点安排与分模块独立开发路线图.md](<../Halation65 iOS 项目节点安排与分模块独立开发路线图.md>)（v1.1，已切换为无 Mac 方案）
+   - [iOS 工程目录结构与核心模块职责说明文档.md](<../iOS 工程目录结构与核心模块职责说明文档.md>)
+   - [Halation65_当前方案路线与iOS平台技术演进方案书.md](<../Halation65_当前方案路线与iOS平台技术演进方案书.md>)（重点对齐 §5.3 PoC 1–6 与 ADR-iOS-01 ~ ADR-iOS-09）
    - [节点 M2 开发指导书_iOS 平台 Metal 空间三频段与 SLC 双输出 GPU 渲染引擎.md](<节点 M2 开发指导书_iOS 平台 Metal 空间三频段与 SLC 双输出 GPU 渲染引擎.md>)（重点对齐 `CommonUniforms.h` 与模块依赖拓扑）
-   - [lut_types.h](../core/color/lut_types.h)、[lut_baker.h](../core/color/lut_baker.h)
+   - [lut_types.h](<../../core/color/lut_types.h>)、[lut_baker.h](<../../core/color/lut_baker.h>)
 2. **无 Mac 云打包与 Public 仓库安全红线**：
    - 无本地 Mac，工程完全由 `XcodeGen`（`ios/project.yml`）自动生成 `.xcodeproj`，**禁止提交含个人签名/本地路径的手工工程配置**。
    - 仓库为 **public 公开仓库**：GitHub Actions 仅构建**未签名 `.ipa`**（`CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""`），**严禁将任何证书、`.p12`、Provisioning Profile 或 Apple ID 凭据写入仓库或日志**。

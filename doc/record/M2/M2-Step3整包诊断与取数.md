@@ -50,7 +50,7 @@
 
 ## 整包真机复核（2026-12-05）
 
-原始 [m2_step3_report.json](../tests/m2/step3_diagnostics/m2_step3_report.json)，2,001,723 字节，SHA-256 `22dcc38c6224c4fa8ad27ae8e9c523ab7b79f9dceb3f526ff4faa8b0eccb9f3b`。测试 Git 与 #33 一致；设备 iPhone18,2 / Apple A19 Pro GPU / iOS 27.3，报告时间北京时间 13:59:03。派生数值明细见 [step3_diagnostics_review.json](../tests/m2/step3_diagnostics_review.json)。
+原始 [m2_step3_report.json](<../../../tests/m2/step3_diagnostics/m2_step3_report.json>)，2,001,723 字节，SHA-256 `22dcc38c6224c4fa8ad27ae8e9c523ab7b79f9dceb3f526ff4faa8b0eccb9f3b`。测试 Git 与 #33 一致；设备 iPhone18,2 / Apple A19 Pro GPU / iOS 27.3，报告时间北京时间 13:59:03。派生数值明细见 [step3_diagnostics_review.json](<../../../tests/m2/step3_diagnostics_review.json>)。
 
 ### 数据可信度与正确性
 

@@ -1,8 +1,8 @@
 # M2 Step 3 专家方案验证包
 
-> 当前状态更新（2026-12-05）：Step3已按用户决定条件放行，生产改为唯一 `coop_gather_1bank`。本文旧入口/候选/IPA是历史记录；当前包与入口见 [Step4开发与真机验证](M2-Step4开发与真机验证.md)，最终Trace挂账见 [条件放行记录](M2-Step3条件放行记录.md)。
+> 当前状态更新（2026-12-05）：Step3已按用户决定条件放行，生产改为唯一 `coop_gather_1bank`。本文旧入口/候选/IPA是历史记录；当前包与入口见 [Step4开发与真机验证](<M2-Step4开发与真机验证.md>)，最终Trace挂账见 [条件放行记录](<M2-Step3条件放行记录.md>)。
 
-日期：2026-12-05。本包用于一次安装集中验证专家第二轮建议。修复版真机流程已完整回传、90/90 正确性通过，性能仍未整体验收；详见 [修复版真机复核与后续问题](M2-Step3专家方案真机复核与后续问题.md)。原有报告及 SHA-256 保留，候选未自动推广。
+日期：2026-12-05。本包用于一次安装集中验证专家第二轮建议。修复版真机流程已完整回传、90/90 正确性通过，性能仍未整体验收；详见 [修复版真机复核与后续问题](<M2-Step3专家方案真机复核与后续问题.md>)。原有报告及 SHA-256 保留，候选未自动推广。
 
 **当前使用修复版 `a308489`：[下载 #35 IPA](https://github.com/jasonxuan12345/Halation65/actions/runs/47494508092/artifacts/15921394562)。旧版 `97b3715` 已确认存在稳态流收尾闪退。**
 
@@ -56,7 +56,7 @@
 
 ## 稳态流闪退修复（2026-12-05）
 
-用户 iOS 崩溃日志显示 `EXC_BREAKPOINT / SIGTRAP`，libdispatch 明确报告 `Semaphore object deallocated while in use (current value < original value)`，栈位于 `M2Step3Validation.stream` 的信号量释放。技术摘录见 [step3_crash_review.json](../tests/m2/step3_crash_review.json)；未收录设备标识、签名团队或私有容器路径。
+用户 iOS 崩溃日志显示 `EXC_BREAKPOINT / SIGTRAP`，libdispatch 明确报告 `Semaphore object deallocated while in use (current value < original value)`，栈位于 `M2Step3Validation.stream` 的信号量释放。技术摘录见 [step3_crash_review.json](<../../../tests/m2/step3_crash_review.json>)；未收录设备标识、签名团队或私有容器路径。
 
 原因是我在新增稳态流收尾时，等待并取走初始为 3 的全部许可后直接退出方法，信号量最终值成为 0。即使 GPU 回调已完成，Darwin libdispatch 仍禁止在当前值小于初始值时销毁该对象，因此主动触发 trap。日志支持这个具体释放错误，不支持把失败归因于 gather 或 PSO 初始化，也不证明先前全部正确性用例通过。
 

@@ -4,7 +4,7 @@
 > **联合签发**：红队（iOS / VideoToolbox / CoreAudio / 并发稳定性评审组） × 蓝队（iOS 音视频媒体引擎与录制稳定性架构师）  
 > **对齐基线**：《Halation65 iOS 原生 Real-Time LUT 影像引擎技术架构书（v1.0）》、《Halation65：当前技术方案路线总览与 iOS 平台架构演进方案书（v1.1 终局定稿）》、《节点 M1 开发指导书（v5.1）》、《节点 M2 开发指导书（v1.1 Apple Silicon 终局版）》及架构决议 ADR-iOS-03-Rev1、ADR-iOS-06-Rev1、ADR-iOS-08、ADR-M3-01 ~ ADR-M3-10  
 
-> **参考文档**：[iOS原生_Real-Time_LUT_影像引擎技术架构书.md](<iOS原生_Real-Time_LUT_影像引擎技术架构书.md>)
+> **参考文档**：[iOS原生_Real-Time_LUT_影像引擎技术架构书.md](<../iOS原生_Real-Time_LUT_影像引擎技术架构书.md>)
 
 > **开发角色**：阶段 C —— iOS 音视频媒体引擎与录制稳定性工程师  
 > **目标软硬件基线**：iOS 17.0+，Apple Silicon（arm64），Swift 5.10/6 + Objective-C++（.mm）+ 纯 C++17 音频核心 + VideoToolbox + `AVFoundation` + CoreAudio + Photos  
@@ -14,7 +14,7 @@
 
 完成 M1 色彩核心冻结（Git Tag）与 M2 Metal 空间三频段双输出引擎后，M3 将 M2 阶段验证通过的 Mock 编码缓冲池替换为生产级纯 iPhone 本机录制管线——去除早期外设包袱，集中工程算力把 HEVC 零拷贝硬编、全档位 1-1-1 色彩一致、首帧零丢失、20 分钟 4K60 VFR 相对时钟漂移 < 2 ms，以及分片抗强杀防丢片 彻底做透。
 
-> **参考文档**：[iOS原生_Real-Time_LUT_影像引擎技术架构书.md](<iOS原生_Real-Time_LUT_影像引擎技术架构书.md>)
+> **参考文档**：[iOS原生_Real-Time_LUT_影像引擎技术架构书.md](<../iOS原生_Real-Time_LUT_影像引擎技术架构书.md>)
 
 ### 1. 本阶段锁死范围 vs 明确推迟至 V1.1 的外设项
 
@@ -29,13 +29,13 @@
 
 - 严守 M1 `core/color/` 冻结红线：M1 色彩核心已打 Git Tag 冻结，M3 不改动 `core/color/` 任何源码（仅在编码侧统一选用 Rec.709 ODT 输出契约）；新增的纯 C++17 音频限幅器独立存放于 `core/audio/`，零平台头文件依赖。
 
-> **参考文档**：[iOS原生_Real-Time_LUT_影像引擎技术架构书.md](<iOS原生_Real-Time_LUT_影像引擎技术架构书.md>)
+> **参考文档**：[iOS原生_Real-Time_LUT_影像引擎技术架构书.md](<../iOS原生_Real-Time_LUT_影像引擎技术架构书.md>)
 
 - 彻底解耦 MetalRenderer 与 `VTCompressionSession` 生命周期（ADR-iOS-06-Rev1）：废弃原直接读取 `VTCompressionSessionGetPixelBufferPool` 的设计，改由 Media 层独立维护有界 IOSurface + MetalCompatibility 的 `CVPixelBufferPool`（硬上限 6 帧，约 144 MB），实现同样的 DMA 100% 零拷贝，同时让 `VTCompressionSession` 遇到退后台 -12903 失效时可静默热重建而不牵连渲染器。
 
 - 提前预留 M4 温控接口：编码器暴露 `setPrioritizeEncodingSpeed(_ enabled: Bool)`，并在 Step 5 真机实测活跃会话动态修改是否生效；若返回 `kVTPropertyNotSupportedErr`，自动回退为动态调整 `AverageBitRate`（如降至基准码率的 0.75×）供 M4 温控兜底。
 
-> **参考文档**：[Halation65_当前方案路线与iOS平台技术演进方案书.md](<Halation65_当前方案路线与iOS平台技术演进方案书.md>)
+> **参考文档**：[Halation65_当前方案路线与iOS平台技术演进方案书.md](<../Halation65_当前方案路线与iOS平台技术演进方案书.md>)
 
 ## 二、M3 涉及目录结构、线程队列模型与模块单向依赖图
 
@@ -215,7 +215,7 @@ PC 端 test_audio_limiter.cpp（Debug + Release + ASan）全绿：
 - 将 `x420` 10-bit 末尾量化升格为 float 消除 half 1 LSB 漂移，并用像素回读断言锁死黑/灰/白码值；
 - 打通 编码前背压 → 自建有界池 → Pass 1 直写 → `encodeDispatchQueue` 异步送编 → 首帧持续置位 IDR 零拷贝闭环，同时对齐取景器 `CAMetalLayer.colorspace = .itur_709`。
 
-> **参考文档**：[Halation65_当前方案路线与iOS平台技术演进方案书.md](<Halation65_当前方案路线与iOS平台技术演进方案书.md>)
+> **参考文档**：[Halation65_当前方案路线与iOS平台技术演进方案书.md](<../Halation65_当前方案路线与iOS平台技术演进方案书.md>)
 
 #### 3. 核心接线与兜底方案
 
@@ -239,7 +239,7 @@ PC 端 test_audio_limiter.cpp（Debug + Release + ASan）全绿：
 
 为杜绝 half（仅 10-bit 尾数）在中性色度 512（32768 / 65535）附近出现 $\pm 1\text{ LSB}$ 舍入漂移，Pass 1 末尾写出 texOutY / texOutUV 升级为 float 精度计算（10-bit: `y_unorm = (yNorm * 56064.0f + 4096.0f) / 65535.0f`，`c_unorm = (cNorm * 57344.0f + 32768.0f) / 65535.0f`；8-bit: Y 16–235 / C 16–240 + TPDF 抖动）。
 
-> **参考文档**：[iOS原生_Real-Time_LUT_影像引擎技术架构书.md](<iOS原生_Real-Time_LUT_影像引擎技术架构书.md>)
+> **参考文档**：[iOS原生_Real-Time_LUT_影像引擎技术架构书.md](<../iOS原生_Real-Time_LUT_影像引擎技术架构书.md>)
 
 Debug 单元测试对送编 `CVPixelBuffer` 做一次平面回读断言，验证注入纯黑 / 中性灰 / 纯白测试图时，10-bit 高 10 位实测值严格等于 64 / 512 / 940（4096 / 32768 / 60160），0 LSB 偏差。
 
@@ -253,7 +253,7 @@ Debug 单元测试对送编 `CVPixelBuffer` 做一次平面回读断言，验证
 
 **取景器 OOTF 与 `tkhd` 方向锁死**：核验 SDR 取景器 `CAMetalLayer.colorspace = CGColorSpace(name: CGColorSpace.itur_709)` 与 1-1-1 成片同源；开录瞬间按设备物理朝向锁死唯一 `CGAffineTransform` 写入 `AVAssetWriterInput.transform`，4K 编码像素零旋转。
 
-> **参考文档**：[Halation65_当前方案路线与iOS平台技术演进方案书.md](<Halation65_当前方案路线与iOS平台技术演进方案书.md>)
+> **参考文档**：[Halation65_当前方案路线与iOS平台技术演进方案书.md](<../Halation65_当前方案路线与iOS平台技术演进方案书.md>)
 
 #### 4. 单步验收标准
 
@@ -465,7 +465,7 @@ if status != noErr {
 
 进入 M4（高光优先 AE、$EV_{100}$ 门控 CCT、`.standard` 防抖锚点与 ThermalPowerGovernor 四态热控）前，以下门禁必须全部勾绿，任一项不达标严禁结项：
 
-> **参考文档**：[iOS原生_Real-Time_LUT_影像引擎技术架构书.md](<iOS原生_Real-Time_LUT_影像引擎技术架构书.md>)
+> **参考文档**：[iOS原生_Real-Time_LUT_影像引擎技术架构书.md](<../iOS原生_Real-Time_LUT_影像引擎技术架构书.md>)
 
 - [ ] **门禁 1（零拷贝、有界内存与 -12903 韧性）**：Instruments 核验 Pass 1 → 自建 `BoundedIOSurfaceBufferPool`（上限 6 帧）→ VideoToolbox 全程零 `VTPixelTransferSession` 隐式转换、零额外拷贝；退后台 Flush 显存回落、回前台 -12903 自动热重建成功；10,000 帧录制内存水平零泄漏。
 

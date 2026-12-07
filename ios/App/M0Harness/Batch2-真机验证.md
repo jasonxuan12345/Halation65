@@ -2,7 +2,7 @@
 
 当前阶段结论（2026-12-04）：按 DR-011，Batch 2 基本摸底完成，可进入 Batch 3。性能/精细标定转后续阶段；以下保留原始操作流程和历史门禁，不作为新的 M0 性能阻塞条件。最新证据见 tests/m0/batch2_2nd_supplement。
 
-前置：Batch 1 功能 Review 已通过（[历史 Review](../../../tests/m0/batch1/m0_batch1_review.json)）。本轮实现 `M0-B1-01/02/03` 的修复与复验，并开发 **PoC 3–4**；待办关闭以真机结果为准。2026-12-03 回传报告显示 quad shuffle 自检失败、REC DualOut GPU 耗时尚未达标，Batch 2 未放行。详细结果见 [M0 真机验证记录](../../../doc/M0真机验证记录.md)，材料见 [tests/m0/batch2](../../../tests/m0/batch2/)。
+前置：Batch 1 功能 Review 已通过（[历史 Review](../../../tests/m0/batch1/m0_batch1_review.json)）。本轮实现 `M0-B1-01/02/03` 的修复与复验，并开发 **PoC 3–4**；待办关闭以真机结果为准。2026-12-03 回传报告显示 quad shuffle 自检失败、REC DualOut GPU 耗时尚未达标，Batch 2 未放行。详细结果见 [M0 真机验证记录](<../../../doc/record/M0/M0真机验证记录.md>)，材料见 [tests/m0/batch2](../../../tests/m0/batch2/)。
 1. **`M0-B1-02`（编译器优化对齐）**：Release 构建配置已显式对齐 `-O3` + ThinLTO（`GCC_OPTIMIZATION_LEVEL=3`, `LLVM_LTO=YES_THIN`），并在界面标题栏及 `m0_batch2_report.json` 中记录实测编译标志。`core/color/` 代码零修改。
 2. **`M0-B1-01` / `M0-B1-03`（统计窗口隔离与丢帧归属）**：`sweep()` 与 GPU 基准测试均改用 `beginWindow()` / `endWindow()` 显式界定起止时间，仅等待窗口内已提交帧完成，独立记录 `captureWindowSeconds` 与 `drainTailSeconds`，不再把全局 `drain()` 尾段或后续采集帧混入 10 秒统计。
 3. **PoC 3（Pass 0 三级微金字塔 + 15 Hz 直方图 + 双域防 NaN）**：640×360 (`rg11b10Float`) → 320×180 (`rg11b10Float`) → 160×90 (`r16Float`)，红晕能量钳位 `<= 32.0h`，每 4 帧在 Pass 0A 内融合 256-bin 直方图，并支持逐帧 `NaN/Inf/Negative` GPU 审计及红色覆盖图层。

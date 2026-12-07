@@ -37,7 +37,7 @@ Windows 无 Swift/iOS 工具链；已在 Apple Silicon / Xcode 27.1 云端验证
 
 结论：**当前设备 S AppleLog 与强制 B 两条路径的 Step 2 验收通过，性能后续项保留。** 被测版本 `983c3f8`，设备 `iPhone18,2`，iOS 27.3。用户在本轮对话明确确认：“两档均未观察到这些异常”，对应轻睡眠切换与深睡眠揭幕后的亮度闪烁、黑帧/白闪及明显对焦重搜；这是用户观感证据，不是从 JSON 推断。
 
-原始材料：[S 档目录](../tests/m2/step2_S/)、[B 档目录](../tests/m2/step2_B/)，每档三份 JSON；[结构化审核及六份原件 SHA-256](../tests/m2/step2_review.json)。原文件字节保持不变，已交叉检查三份报告的提交版本、睡眠/唤醒记录与当前配置。
+原始材料：[S 档目录](<../../../tests/m2/step2_S>)、[B 档目录](<../../../tests/m2/step2_B>)，每档三份 JSON；[结构化审核及六份原件 SHA-256](<../../../tests/m2/step2_review.json>)。原文件字节保持不变，已交叉检查三份报告的提交版本、睡眠/唤醒记录与当前配置。
 
 - S 为物理广角 3840×2160@60、Apple Log (`rawValue:3`)、x420、forceTierBMock=false；B 为同一物理设备 UHD60、sRGB (`rawValue:0`)、420v、forceTierBMock=true。实际 standard 防抖均为 rawValue 1，自动 HDR 调整关闭。
 - 两档各 **52/52 次深唤醒成功**，包含 2 次自然 45s 深睡眠及 50 次加速循环，失败为 0。104 次唤醒均有 2 个有效 GPU 完成并呈现帧、控制恢复完成和配置未变化记录。

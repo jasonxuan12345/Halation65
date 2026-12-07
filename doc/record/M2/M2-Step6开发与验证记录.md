@@ -1,6 +1,6 @@
 # M2 Step6 开发与验证记录（2026-12-05）
 
-状态：**Step6实现、CI与手机端自动功能检查通过；M2性能门禁未通过，Exit Gate未关闭。** 代码为 `32c39c2823135a96ce25f917f0122c2295e4d577`，分支 `codex/ios-m2-step6`；开发基线为Step5诊断版 `0fe0e5cb2928f353871ae479820cfeb855300ac8`，M1 `core/color`未修改。最新结果见[Step6真机复核记录](M2-Step6真机复核记录.md)。
+状态：**Step6实现、CI与手机端自动功能检查通过；M2性能门禁未通过，Exit Gate未关闭。** 代码为 `32c39c2823135a96ce25f917f0122c2295e4d577`，分支 `codex/ios-m2-step6`；开发基线为Step5诊断版 `0fe0e5cb2928f353871ae479820cfeb855300ac8`，M1 `core/color`未修改。最新结果见[Step6真机复核记录](<M2-Step6真机复核记录.md>)。
 
 ## 实现范围
 

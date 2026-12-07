@@ -14,9 +14,9 @@ gather 单桶和四桶在隔离交错基准中均为严格 Max **8/9**、专家�
 
 原始文件保持不变：
 
-- [主报告](../tests/m2/step3_diagnostics/2/m2_step3_report.json)：8,921,286 字节，SHA-256 `07463b3ebc5a1e26640706fcb070fd695db121e9c55a53efac581d9a9cd9aaca`。
-- [进度文件](../tests/m2/step3_diagnostics/2/m2_step3_progress.json)：119 字节，SHA-256 `a77f8cdcdbbe636cb1fd6adf56c7857e2d24a22c526800f5884c4afcfb619ca4`，Git 一致，phase=`report.exported`，status=`COMPLETED`。
-- [派生复核明细](../tests/m2/step3_expert_validation_review.json)：保留各组统计、超限下标、同包对照、阶段均值和稳态时间区间分析。
+- [主报告](<../../../tests/m2/step3_diagnostics/2/m2_step3_report.json>)：8,921,286 字节，SHA-256 `07463b3ebc5a1e26640706fcb070fd695db121e9c55a53efac581d9a9cd9aaca`。
+- [进度文件](<../../../tests/m2/step3_diagnostics/2/m2_step3_progress.json>)：119 字节，SHA-256 `a77f8cdcdbbe636cb1fd6adf56c7857e2d24a22c526800f5884c4afcfb619ca4`，Git 一致，phase=`report.exported`，status=`COMPLETED`。
+- [派生复核明细](<../../../tests/m2/step3_expert_validation_review.json>)：保留各组统计、超限下标、同包对照、阶段均值和稳态时间区间分析。
 
 离线从输入规格独立重建 18 份码值分布，核对全部 90 份 CPU/GPU 256-bin 数组、总量、百分位及原始码值 CDF。最大 P99 绝对误差为 **0.0016115904 <0.005**；72 份候选三级输出散列均与 orig_873 相同。设备审计的 79,056,000 个有效分量无非有限值/范围违规，最大红晕 4.625。没有纹理原始字节，因此不能从散列独立重算纹理像素审计。
 
