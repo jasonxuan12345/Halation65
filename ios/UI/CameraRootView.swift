@@ -5,6 +5,8 @@ import SwiftUI
 struct CameraRootView: View {
     @Bindable var model: CameraUIModel
     var preview: AnyView
+    @State private var portraitTopInset: CGFloat = 48
+    @State private var portraitBottomInset: CGFloat = 280
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -19,7 +21,7 @@ struct CameraRootView: View {
                         if geometry.size.width > geometry.size.height {
                             landscape(size: geometry.size)
                         } else {
-                            portrait(size: geometry.size)
+                            portrait(size: geometry.size, bottomSafeArea: geometry.safeAreaInsets.bottom)
                         }
                     }
                 }
@@ -53,22 +55,48 @@ struct CameraRootView: View {
         .onDisappear { model.sceneActive(false) }
     }
 
-    private func portrait(size: CGSize) -> some View {
-        VStack(spacing: 0) {
-            CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
-            CameraViewfinder(model: model, landscape: false, preview: preview)
-                .overlay(alignment: .bottom) {
-                    if model.panel == nil && !model.isSystemOverlayActive {
-                        ViewfinderQuickControls(model: model, landscape: false).padding(.bottom, 8)
+    @ViewBuilder private func portrait(size: CGSize, bottomSafeArea: CGFloat) -> some View {
+        if model.panel == nil {
+            ZStack {
+                CameraViewfinder(model: model, landscape: false, preview: preview,
+                                 topOverlayInset: portraitTopInset, bottomOverlayInset: portraitBottomInset + bottomSafeArea)
+                    .ignoresSafeArea(.container, edges: .bottom)
+                VStack(spacing: 0) {
+                    CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
+                        .background {
+                            GeometryReader { geometry in
+                                Color.clear.preference(key: PortraitOverlayHeights.self, value: ["top": geometry.size.height])
+                            }
+                        }
+                    Spacer(minLength: 0).allowsHitTesting(false)
+                    VStack(spacing: 0) {
+                        if !model.isSystemOverlayActive {
+                            ViewfinderQuickControls(model: model, landscape: false).padding(.bottom, 8)
+                        }
+                        PortraitControlDeck(model: model).padding(.top, 8).padding(.bottom, 12)
+                    }
+                    .background(LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.8)],
+                                               startPoint: .top, endPoint: .bottom))
+                    .contentShape(Rectangle()).onTapGesture {}
+                    .background {
+                        GeometryReader { geometry in
+                            Color.clear.preference(key: PortraitOverlayHeights.self, value: ["bottom": geometry.size.height])
+                        }
                     }
                 }
-            if model.panel != nil {
+            }
+            .onPreferenceChange(PortraitOverlayHeights.self) { heights in
+                if let top = heights["top"] { portraitTopInset = top }
+                if let bottom = heights["bottom"] { portraitBottomInset = bottom }
+            }
+        } else {
+            VStack(spacing: 0) {
+                CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
+                CameraViewfinder(model: model, landscape: false, preview: preview)
                 panel(landscape: false)
-                    .frame(height: min(440, max(280, size.height * 0.57)))
+                    .frame(height: min(410, max(270, size.height * 0.48)))
                     .overlay(alignment: .top) { Rectangle().fill(CameraUITheme.outline).frame(height: 0.5) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else {
-                PortraitControlDeck(model: model).padding(.top, 8).padding(.bottom, 12)
             }
         }
     }
@@ -106,6 +134,13 @@ struct CameraRootView: View {
         case .settings: EmptyView()
         case nil: EmptyView()
         }
+    }
+}
+
+private struct PortraitOverlayHeights: PreferenceKey {
+    static let defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 

@@ -24,15 +24,15 @@ enum LUTSlot: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 struct GradeSettings: Codable, Equatable, Sendable {
-    var baseID = "soft-neutral"
-    var lookID = "amber-fade"
-    var baseStrength = 1.0
-    var lookStrength = 0.72
-    var deSharpen = 0.42
-    var microContrast = 0.15
-    var vignette = 0.30
-    var halation = 0.48
-    var grain = 0.32
+    var baseID = LUTEntry.noneID
+    var lookID = LUTEntry.noneID
+    var baseStrength = 0.0
+    var lookStrength = 0.0
+    var deSharpen = 0.0
+    var microContrast = 0.0
+    var vignette = 0.0
+    var halation = 0.0
+    var grain = 0.0
     var temperature = 5500.0
     var tint = 0.0
     var autoWhiteBalance = true
@@ -262,6 +262,10 @@ struct CameraRecipe: Codable, Equatable, Identifiable, Sendable {
     var isBuiltIn = false
 
     static var builtIns: [Self] {
+        let warm = GradeSettings(baseID: "soft-neutral", lookID: "amber-fade",
+                                 baseStrength: 1.0, lookStrength: 0.72,
+                                 deSharpen: 0.42, microContrast: 0.15,
+                                 vignette: 0.30, halation: 0.48, grain: 0.32)
         var daylight = GradeSettings()
         daylight.baseID = "kodak-2383"; daylight.lookID = "clean-crisp"
         daylight.baseStrength = 1.0; daylight.lookStrength = 0.55
@@ -293,8 +297,10 @@ struct CameraRecipe: Codable, Equatable, Identifiable, Sendable {
         silver.vignette = 0.38; silver.halation = 0.30; silver.grain = 0.58
 
         return [
+            .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000000")!,
+                  name: "标准原色", grade: .init(), isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000001")!,
-                  name: "复古暖阳", grade: .init(), isBuiltIn: true),
+                  name: "复古暖阳", grade: warm, isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000002")!,
                   name: "电影日常", grade: daylight, isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000005")!,

@@ -4,6 +4,8 @@ struct CameraViewfinder: View {
     var model: CameraUIModel
     var landscape: Bool
     var preview: AnyView
+    var topOverlayInset: CGFloat = 0
+    var bottomOverlayInset: CGFloat = 0
     @GestureState private var compareHeld = false
     @State private var shutterFlash = false
     @Environment(\.scenePhase) private var scenePhase
@@ -13,11 +15,14 @@ struct CameraViewfinder: View {
             let aspect: CGFloat = model.preferences.aspect == .xpan ? 2.39 : (landscape ? 16 / 9 : 9 / 16)
             let width = min(geometry.size.width, geometry.size.height * aspect)
             let height = width / aspect
+            let windowHeight = max(0, geometry.size.height - topOverlayInset - bottomOverlayInset)
+            let centerY = model.preferences.aspect == .xpan && windowHeight >= height
+                ? topOverlayInset + windowHeight / 2 : geometry.size.height / 2
             ZStack {
                 CameraUITheme.surface
                 ZStack {
                     preview
-                        .saturation(!model.isDemo || model.isComparing ? 1 : (model.grade.baseID == "mono-base" ? 0 : 0.85 + model.grade.lookStrength * 0.15))
+                        .saturation(!model.isDemo || model.isComparing || (model.grade.baseStrength <= 0 && model.grade.lookStrength <= 0) ? 1 : (model.grade.baseID == "mono-base" ? 0 : 0.85 + model.grade.lookStrength * 0.15))
                         .contrast(!model.isDemo || model.isComparing ? 1 : 1 + model.grade.baseStrength * 0.06 + model.grade.microContrast * 0.1)
                         .overlay {
                             if !model.isComparing && model.isDemo {
@@ -52,7 +57,7 @@ struct CameraViewfinder: View {
                             }
                             Spacer()
                             if model.preferences.histogram && (model.isDemo || model.phase == .idle) { histogram }
-                        }
+                        }.padding(.top, model.preferences.aspect == .xpan ? 0 : topOverlayInset)
                         Spacer()
                         if model.panel == .adjustments {
                             HStack {
@@ -73,6 +78,8 @@ struct CameraViewfinder: View {
                         state = value && model.panel == .adjustments
                     })
                 .onChange(of: compareHeld) { _, value in model.setComparing(value) }
+                .accessibilityIdentifier("camera.viewfinder")
+                .position(x: geometry.size.width / 2, y: centerY)
             }.frame(width: geometry.size.width, height: geometry.size.height)
                 .overlay {
                     Color.black.opacity(shutterFlash ? 1 : 0).allowsHitTesting(false)
@@ -88,7 +95,6 @@ struct CameraViewfinder: View {
         }
         .onChange(of: scenePhase) { _, value in if value != .active { model.setComparing(false) } }
         .onDisappear { model.setComparing(false) }
-        .accessibilityIdentifier("camera.viewfinder")
     }
 
     private var compareControl: some View {

@@ -100,6 +100,15 @@ if(color_engine_lto)
 endif()
 add_test(NAME color_science_lmt_odt COMMAND test_color_science_lmt_odt)
 
+add_executable(test_neutral_rec709 test_neutral_rec709.cpp)
+target_link_libraries(test_neutral_rec709 PRIVATE lut_color_engine)
+if(MSVC)
+    target_compile_options(test_neutral_rec709 PRIVATE /W4 /permissive- /EHsc /utf-8 /wd4324)
+else()
+    target_compile_options(test_neutral_rec709 PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME neutral_rec709 COMMAND test_neutral_rec709)
+
 if(MSVC)
     target_compile_options(test_cube_5anchor_sniffer PRIVATE
         /W4 /permissive- /EHsc /utf-8 /wd4324

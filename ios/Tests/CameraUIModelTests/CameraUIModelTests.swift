@@ -27,6 +27,40 @@ private final class TestCameraTransport: CameraUITransport {
 }
 
 final class CameraUIModelTests: XCTestCase {
+    @MainActor func testInitialRecipeIsNeutralStandard() throws {
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: try directory())
+        XCTAssertEqual(model.grade, GradeSettings())
+        XCTAssertEqual(model.grade.baseID, LUTEntry.noneID)
+        XCTAssertEqual(model.grade.lookID, LUTEntry.noneID)
+        for value in [model.grade.baseStrength, model.grade.lookStrength, model.grade.deSharpen,
+                      model.grade.microContrast, model.grade.vignette, model.grade.halation, model.grade.grain] {
+            XCTAssertEqual(value, 0)
+        }
+        XCTAssertTrue(model.grade.autoWhiteBalance)
+        XCTAssertEqual(model.recipeName, "标准原色")
+        XCTAssertEqual(model.selectedRecipeID, CameraRecipe.builtIns.first?.id)
+        XCTAssertFalse(model.isRecipeModified)
+        model.flushSave()
+        let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: model.storageDirectory)
+        XCTAssertEqual(restored.grade, model.grade)
+        XCTAssertEqual(restored.selectedRecipeID, model.selectedRecipeID)
+    }
+
+    func testStandardIsFirstAndVintageWarmSunKeepsItsFullRecipe() throws {
+        let standard = try XCTUnwrap(CameraRecipe.builtIns.first)
+        XCTAssertEqual(standard.id, UUID(uuidString: "65000000-0000-0000-0000-000000000000"))
+        XCTAssertEqual(standard.name, "标准原色")
+        XCTAssertEqual(standard.grade, GradeSettings())
+        XCTAssertTrue(standard.isBuiltIn)
+        XCTAssertEqual(CameraRecipe.builtIns.map(\.name), ["标准原色", "复古暖阳", "电影日常", "日常负片", "日系青绿", "霓虹夜景", "人文黑白"])
+        let warm = CameraRecipe.builtIns[1]
+        XCTAssertEqual(warm.id, UUID(uuidString: "65000000-0000-0000-0000-000000000001"))
+        XCTAssertTrue(warm.isBuiltIn)
+        XCTAssertEqual(warm.grade, GradeSettings(baseID: "soft-neutral", lookID: "amber-fade",
+                       baseStrength: 1, lookStrength: 0.72, deSharpen: 0.42, microContrast: 0.15,
+                       vignette: 0.30, halation: 0.48, grain: 0.32))
+    }
+
     @MainActor func testLensSelectionRejectsUnknownOrTamperedOptionsAndRecordingChanges() throws {
         let transport = TestCameraTransport()
         let model = CameraUIModel(transport: transport, storageDirectory: try directory())
@@ -169,7 +203,7 @@ final class CameraUIModelTests: XCTestCase {
         let data = try restored.exportRecipe(restored.recipes.last!)
         let transfer = try JSONDecoder().decode(RecipeTransfer.self, from: data)
         XCTAssertEqual(transfer.grade.grain, 0.73)
-        XCTAssertEqual(transfer.baseName, "Soft Neutral")
+        XCTAssertEqual(transfer.baseName, "无")
     }
 
     @MainActor func testLockAndFrameRateCannotProduceImpossibleShutter() throws {
@@ -216,15 +250,29 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(model.importedLUTs.count, 1)
         let entry = try XCTUnwrap(model.importedLUTs.first)
         XCTAssertEqual(model.grade.baseID, entry.id)
+        model.setGrade(\.baseStrength, 0.8)
+        await model.importLUT(source, slot: .look)
+        model.setGrade(\.lookStrength, 0.6)
+        let look = try XCTUnwrap(model.importedLUTs.first { $0.slot == .look })
         model.saveRecipe(named: "External LUT Recipe")
+        let recipeID = try XCTUnwrap(model.selectedRecipeID)
         let file = model.lutDirectory.appendingPathComponent(try XCTUnwrap(entry.fileName))
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
         try FileManager.default.removeItem(at: file)
+        try FileManager.default.removeItem(at: model.lutDirectory.appendingPathComponent(try XCTUnwrap(look.fileName)))
         let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
-        XCTAssertEqual(restored.grade.baseID, "soft-neutral")
+        XCTAssertEqual(restored.grade.baseID, LUTEntry.noneID)
+        XCTAssertEqual(restored.grade.baseStrength, 0)
+        XCTAssertEqual(restored.grade.lookID, LUTEntry.noneID)
+        XCTAssertEqual(restored.grade.lookStrength, 0)
         XCTAssertTrue(restored.importedLUTs.isEmpty)
+        XCTAssertEqual(restored.recipes.first { $0.id == recipeID }?.grade.baseID, LUTEntry.noneID)
+        XCTAssertEqual(restored.recipes.first { $0.id == recipeID }?.grade.baseStrength, 0)
+        XCTAssertEqual(restored.recipes.first { $0.id == recipeID }?.grade.lookID, LUTEntry.noneID)
+        XCTAssertEqual(restored.recipes.first { $0.id == recipeID }?.grade.lookStrength, 0)
         restored.resetAdjustment()
-        XCTAssertEqual(restored.grade.baseID, "soft-neutral")
+        XCTAssertEqual(restored.grade.baseID, LUTEntry.noneID)
+        XCTAssertEqual(restored.grade.baseStrength, 0)
     }
 
     @MainActor func testImportedLUTNamesPreferFileStemOverInternalTitle() async throws {
@@ -258,7 +306,7 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(model.importedLUTs.count, 3)
     }
 
-    @MainActor func testDeleteReferencedLUTFallsBackToBuiltIns() async throws {
+    @MainActor func testDeleteReferencedLUTFallsBackToNone() async throws {
         let storage = try directory()
         let cube = "TITLE \"Generated by Resolve\"\nLUT_3D_SIZE 17\n" + String(repeating: "0 0 0\n", count: 4913)
         let baseSource = storage.appendingPathComponent("CustomBase.cube")
@@ -272,6 +320,8 @@ final class CameraUIModelTests: XCTestCase {
         let lookEntry = try XCTUnwrap(model.importedLUTs.first { $0.slot == .look })
         XCTAssertEqual(model.grade.baseID, baseEntry.id)
         XCTAssertEqual(model.grade.lookID, lookEntry.id)
+        model.setGrade(\.baseStrength, 0.8)
+        model.setGrade(\.lookStrength, 0.6)
         model.saveRecipe(named: "Uses Imported LUTs")
         let recipeID = try XCTUnwrap(model.selectedRecipeID)
         let baseFile = model.lutDirectory.appendingPathComponent(try XCTUnwrap(baseEntry.fileName))
@@ -280,14 +330,18 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertNil(model.errorMessage)
         XCTAssertFalse(model.importedLUTs.contains { $0.id == baseEntry.id })
         XCTAssertFalse(FileManager.default.fileExists(atPath: baseFile.path))
-        XCTAssertEqual(model.grade.baseID, "soft-neutral")
-        XCTAssertEqual(model.recipes.first { $0.id == recipeID }?.grade.baseID, "soft-neutral")
+        XCTAssertEqual(model.grade.baseID, LUTEntry.noneID)
+        XCTAssertEqual(model.grade.baseStrength, 0)
+        XCTAssertEqual(model.recipes.first { $0.id == recipeID }?.grade.baseID, LUTEntry.noneID)
+        XCTAssertEqual(model.recipes.first { $0.id == recipeID }?.grade.baseStrength, 0)
         model.deleteLUT(lookEntry)
         XCTAssertNil(model.errorMessage)
         XCTAssertTrue(model.importedLUTs.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: lookFile.path))
-        XCTAssertEqual(model.grade.lookID, "amber-fade")
-        XCTAssertEqual(model.recipes.first { $0.id == recipeID }?.grade.lookID, "amber-fade")
+        XCTAssertEqual(model.grade.lookID, LUTEntry.noneID)
+        XCTAssertEqual(model.grade.lookStrength, 0)
+        XCTAssertEqual(model.recipes.first { $0.id == recipeID }?.grade.lookID, LUTEntry.noneID)
+        XCTAssertEqual(model.recipes.first { $0.id == recipeID }?.grade.lookStrength, 0)
     }
 
     @MainActor func testCompareIsClearedOnNavigationAndSceneInterruption() throws {
@@ -443,7 +497,8 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertNil(restored.errorMessage)
         XCTAssertEqual(restored.importedLUTs.first?.isTechnicalLogBase, true)
         XCTAssertEqual(restored.importedLUTs.first?.slot, .base)
-        XCTAssertEqual(restored.grade.lookID, "amber-fade")
+        XCTAssertEqual(restored.grade.lookID, LUTEntry.noneID)
+        XCTAssertEqual(restored.grade.lookStrength, 0)
     }
 
     private func technicalLogCube() -> String {

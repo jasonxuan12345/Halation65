@@ -426,10 +426,10 @@ final class CameraUIModel {
         guard canAdjust else { return }
         var defaults = selectedRecipe?.grade ?? GradeSettings()
         if defaults.baseID != LUTEntry.noneID, !allLUTs.contains(where: { $0.id == defaults.baseID }) {
-            defaults.baseID = "soft-neutral"
+            defaults.baseID = LUTEntry.noneID; defaults.baseStrength = 0
         }
         if defaults.lookID != LUTEntry.noneID, !allLUTs.contains(where: { $0.id == defaults.lookID }) {
-            defaults.lookID = "amber-fade"
+            defaults.lookID = LUTEntry.noneID; defaults.lookStrength = 0
         }
         switch adjustmentTab {
         case .color:
@@ -549,11 +549,11 @@ final class CameraUIModel {
         }
         importedLUTs.removeAll { $0.id == entry.id }
         var gradeChanged = false
-        if grade.baseID == entry.id { grade.baseID = "soft-neutral"; gradeChanged = true }
-        if grade.lookID == entry.id { grade.lookID = "amber-fade"; gradeChanged = true }
+        if grade.baseID == entry.id { grade.baseID = LUTEntry.noneID; grade.baseStrength = 0; gradeChanged = true }
+        if grade.lookID == entry.id { grade.lookID = LUTEntry.noneID; grade.lookStrength = 0; gradeChanged = true }
         for index in recipes.indices where !recipes[index].isBuiltIn {
-            if recipes[index].grade.baseID == entry.id { recipes[index].grade.baseID = "soft-neutral" }
-            if recipes[index].grade.lookID == entry.id { recipes[index].grade.lookID = "amber-fade" }
+            if recipes[index].grade.baseID == entry.id { recipes[index].grade.baseID = LUTEntry.noneID; recipes[index].grade.baseStrength = 0 }
+            if recipes[index].grade.lookID == entry.id { recipes[index].grade.lookID = LUTEntry.noneID; recipes[index].grade.lookStrength = 0 }
         }
         if gradeChanged { transport.submit(.applyGrade(grade)) }
         flushSave()
@@ -630,22 +630,29 @@ final class CameraUIModel {
             for index in importedLUTs.indices where importedLUTs[index].isTechnicalLogBase && importedLUTs[index].slot == .look {
                 importedLUTs[index].slot = .base
             }
+            let availableIDs = Set(allLUTs.map(\.id)).union([LUTEntry.noneID])
             var identifiers = Set(recipes.map(\.id))
             for var recipe in archive.recipes where identifiers.insert(recipe.id).inserted {
                 recipe.isBuiltIn = false
                 recipe.grade = recipe.grade.sanitized
+                if !availableIDs.contains(recipe.grade.baseID) {
+                    recipe.grade.baseID = LUTEntry.noneID; recipe.grade.baseStrength = 0
+                }
+                if !availableIDs.contains(recipe.grade.lookID) {
+                    recipe.grade.lookID = LUTEntry.noneID; recipe.grade.lookStrength = 0
+                }
                 recipes.append(recipe)
             }
             grade = archive.grade.sanitized
             var missingLUT = false
             if grade.baseID != LUTEntry.noneID, !allLUTs.contains(where: { $0.id == grade.baseID }) {
-                grade.baseID = "soft-neutral"; missingLUT = true
+                grade.baseID = LUTEntry.noneID; grade.baseStrength = 0; missingLUT = true
             }
             if grade.lookID != LUTEntry.noneID, !allLUTs.contains(where: { $0.id == grade.lookID }) {
-                grade.lookID = "amber-fade"; missingLUT = true
+                grade.lookID = LUTEntry.noneID; grade.lookStrength = 0; missingLUT = true
             }
             if importedLUTs.contains(where: { $0.id == grade.lookID && $0.isTechnicalLogBase }) {
-                grade.lookID = "amber-fade"
+                grade.lookID = LUTEntry.noneID; grade.lookStrength = 0
             }
             exposure = archive.exposure.sanitized
             preferences = archive.preferences.sanitized
@@ -654,7 +661,7 @@ final class CameraUIModel {
             }
             selectedRecipeID = archive.selectedRecipeID
             captureMode = archive.captureMode ?? .video
-            if missingLUT { notice = "部分 LUT 文件缺失，当前配置已恢复内置 LUT" }
+            if missingLUT { notice = "部分 LUT 文件缺失，已停用对应 LUT" }
         } catch { errorMessage = "无法读取上次配置，已使用默认值：\(error.localizedDescription)" }
     }
 

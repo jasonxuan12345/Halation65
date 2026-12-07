@@ -366,6 +366,7 @@ final class LiveCameraTransport: CameraUITransport {
             var controls = CameraColorControls()
             controls.baseOpacity = comparing || !baseEnabled ? 0 : Float(wanted.baseStrength)
             controls.lookOpacity = comparing || !lookEnabled ? 0 : Float(wanted.lookStrength)
+            controls.neutralRec709 = comparing || (controls.baseOpacity <= 0 && controls.lookOpacity <= 0)
             controls.preserveAmbientWarmth = !wanted.autoWhiteBalance
             camera.colorController.setControls(controls)
             var optical = OpticalControlParams.defaults(for: selection.tier)

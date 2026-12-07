@@ -4,6 +4,123 @@ import AVFoundation
 @testable import Halation65UI
 
 final class LiveIntegrationTests: XCTestCase {
+    private func neutralRecipe(mode: AEInputMode) -> H65ColorRecipe {
+        var controls = CameraColorControls()
+        controls.baseOpacity = 0; controls.lookOpacity = 0; controls.neutralRec709 = true
+        return M0LutStressRunner.colorRecipe(for: .init(revision: 0, serial: 0, mode: mode,
+                                                       controls: controls, damp: 0, automatic: false))
+    }
+
+    func testNeutralRouteIsOptInAndPreservesLegacyM4Recipe() {
+        let controls = CameraColorControls()
+        XCTAssertFalse(controls.neutralRec709)
+        for mode in AEInputMode.allCases {
+            let legacy = M0LutStressRunner.colorRecipe(for: .init(revision: 0, serial: 0, mode: mode,
+                                                                 controls: controls, damp: 0, automatic: false))
+            let defaults = LutEngineBridge.defaultRecipe(mode: mode.rawValue)
+            XCTAssertEqual(legacy.odtMode, defaults.odtMode)
+            XCTAssertEqual(legacy.density, defaults.density)
+            XCTAssertEqual(legacy.highlightDesaturation, defaults.highlightDesaturation)
+            XCTAssertEqual(legacy.inverseSContrast, defaults.inverseSContrast)
+            XCTAssertEqual(legacy.pathBMidGray, defaults.pathBMidGray)
+            XCTAssertEqual(legacy.softKneeStart, defaults.softKneeStart)
+            XCTAssertEqual(legacy.softKneeMaxLinear, defaults.softKneeMaxLinear)
+            let neutral = neutralRecipe(mode: mode)
+            XCTAssertEqual(neutral.odtMode, 0)
+            XCTAssertEqual(neutral.baseOpacity, 0); XCTAssertEqual(neutral.lookOpacity, 0)
+            XCTAssertEqual(neutral.density, 0); XCTAssertEqual(neutral.highlightDesaturation, 0)
+        }
+        let sdr = neutralRecipe(mode: .bt1886)
+        XCTAssertEqual(sdr.inverseSContrast, 0)
+        XCTAssertEqual(sdr.pathBMidGray, Float(pow(0.18, 1 / 2.4)), accuracy: 1e-7)
+        XCTAssertEqual(sdr.softKneeStart, 0.96)
+        XCTAssertEqual(sdr.softKneeMaxLinear, 1)
+    }
+
+    // Read the real FP16 bake payload at grid nodes. The reference below uses
+    // independent transfer equations and the BT.2020 -> Rec.709 matrix.
+    func testNeutralM1BakeMatchesRec709ForHLGAppleLogAndBT1886() {
+        for mode in AEInputMode.allCases {
+            let bridge = LutEngineBridge()
+            let slot = bridge.reserveWriteSlot()
+            XCTAssertGreaterThanOrEqual(slot, 0)
+            guard slot >= 0 else { return }
+            defer { bridge.cancelWrite() }
+            XCTAssertEqual(bridge.bake(slot: slot, recipe: neutralRecipe(mode: mode)), 0)
+            for input in [SIMD3<Double>(repeating: 0.5), SIMD3(0.5, 0.46875, 0.46875),
+                          SIMD3(0.46875, 0.5, 0.46875), SIMD3(0.46875, 0.46875, 0.5)] {
+                let expected = reference709(input, mode: mode)
+                let actual = bakedNode(bridge, slot: slot, input: input)
+                for channel in 0..<3 {
+                    XCTAssertEqual(actual[channel], expected[channel], accuracy: 0.0006, "\(mode), \(input), channel \(channel)")
+                }
+            }
+            if mode == .bt1886 {
+                for input in [SIMD3<Double>(0.5, 0, 0), SIMD3(0, 0.5, 0), SIMD3(0, 0, 0.5)] {
+                    let actual = bakedNode(bridge, slot: slot, input: input)
+                    let expected = reference709(input, mode: mode)
+                    for channel in 0..<3 { XCTAssertEqual(actual[channel], expected[channel], accuracy: 0.0006) }
+                }
+                // Gamma-2.4 0.48958 decodes to scene-linear 0.18, then the
+                // Rec.709 OETF maps it to 0.40901 (not a signal identity).
+                let signal = pow(0.18, 1 / 2.4)
+                let grid = signal * 32
+                let lo = floor(grid) / 32, hi = ceil(grid) / 32
+                let low = bakedNode(bridge, slot: slot, input: SIMD3(repeating: lo))
+                let high = bakedNode(bridge, slot: slot, input: SIMD3(repeating: hi))
+                let actual = low + (high - low) * (grid - floor(grid))
+                for channel in 0..<3 {
+                    XCTAssertEqual(actual[channel], rec709OETF(0.18), accuracy: 0.0006)
+                }
+                XCTAssertEqual(pow((actual.x + 0.099) / 1.099, 1 / 0.45), 0.18, accuracy: 0.0006)
+            }
+        }
+    }
+
+    func testStandardRecipeDoesNotConsumeAEHeadroom() throws {
+        let recipe = try XCTUnwrap(CameraRecipe.builtIns.first)
+        XCTAssertEqual(recipe.name, "标准原色")
+        XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: nil, look: nil, grade: recipe.grade,
+                         comparing: false, directory: FileManager.default.temporaryDirectory), 0)
+    }
+
+    private func bakedNode(_ bridge: LutEngineBridge, slot: Int, input: SIMD3<Double>) -> SIMD3<Double> {
+        let index = (Int((input.z * 32).rounded()) * 33 * 33
+                     + Int((input.y * 32).rounded()) * 33 + Int((input.x * 32).rounded())) * 4
+        let bytes = bridge.bytes(forSlot: slot).assumingMemoryBound(to: UInt16.self)
+        return SIMD3(Double(Float16(bitPattern: bytes[index])), Double(Float16(bitPattern: bytes[index + 1])),
+                     Double(Float16(bitPattern: bytes[index + 2])))
+    }
+
+    private func rec709OETF(_ linear: Double) -> Double {
+        linear < 0.018 ? 4.5 * max(0, linear) : 1.099 * pow(linear, 0.45) - 0.099
+    }
+
+    private func reference709(_ input: SIMD3<Double>, mode: AEInputMode) -> SIMD3<Double> {
+        func inverseHLG(_ code: Double) -> Double {
+            code <= 0.5 ? code * code / 3 : (exp((code - 0.55991073) / 0.17883277) + 0.28466892) / 12
+        }
+        func decode(_ code: Double) -> Double {
+            switch mode {
+            case .bt1886: return pow(code, 2.4)
+            case .hlg: return inverseHLG(code) / inverseHLG(0.75)
+            case .appleLog: return exp2((code - 0.69336945) / 0.08550479) - 0.00964052
+            }
+        }
+        let rgb = SIMD3(decode(input.x), decode(input.y), decode(input.z))
+        let linear: SIMD3<Double>
+        if mode == .bt1886 { linear = rgb }
+        else {
+            linear = SIMD3(1.6604910021 * rgb.x - 0.5876411388 * rgb.y - 0.0728498633 * rgb.z,
+                           -0.1245504745 * rgb.x + 1.1328998971 * rgb.y - 0.0083494226 * rgb.z,
+                           -0.0181507634 * rgb.x - 0.1005788980 * rgb.y + 1.1187296614 * rgb.z)
+        }
+        // Samples stay below the preserved 0.75 linear highlight shoulder.
+        XCTAssertGreaterThanOrEqual(min(linear.x, min(linear.y, linear.z)), 0)
+        XCTAssertLessThan(max(linear.x, max(linear.y, linear.z)), 0.75)
+        return SIMD3(rec709OETF(linear.x), rec709OETF(linear.y), rec709OETF(linear.z))
+    }
+
     func testFocalLengthConversionAndInvalidFieldOfView() {
         XCTAssertEqual(LiveFocalLengthPolicy.equivalentFocalLengthMM(fieldOfView: 90), 18)
         for mm in [13, 24, 26, 48, 77, 120] {
@@ -208,6 +325,7 @@ final class LiveIntegrationTests: XCTestCase {
         let base = LUTEntry(id: "technical", name: "Technical Base", slot: .base, fileName: "technical.cube")
         let look = try XCTUnwrap(LUTEntry.builtIns.first { $0.id == "amber-fade" })
         var grade = GradeSettings()
+        grade.baseStrength = 1; grade.lookStrength = 0.72
         grade.halation = 0
         XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: nil, grade: grade,
                                                         comparing: false, directory: directory), 0)

@@ -28,6 +28,21 @@ final class CameraUIFlowTests: XCTestCase {
         add(attachment)
     }
 
+    func testPortraitPreviewFillsWidthAndControlsRemainHittable() {
+        let app = launch()
+        assertOrientation(landscape: false, app: app)
+        let viewfinder = app.descendants(matching: .any).matching(identifier: "camera.viewfinder").firstMatch
+        let fullWidth = NSPredicate { _, _ in
+            viewfinder.exists && viewfinder.frame.width >= app.windows.firstMatch.frame.width - 2
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: fullWidth, object: nil)], timeout: 5), .completed)
+        XCTAssertEqual(viewfinder.frame.height / viewfinder.frame.width, 16.0 / 9.0, accuracy: 0.02)
+        for identifier in ["camera.record", "camera.recipeMenu", "camera.lenses", "camera.captureMode", "camera.deck.调节", "camera.deck.配方库"] {
+            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: identifier).firstMatch.isHittable, identifier)
+        }
+        capture("16-portrait-full-width-preview", app: app)
+    }
+
     func testHomeRecipeMenuSelectsRecipeAndOpensLibrary() {
         let app = launch()
         let menu = app.buttons["camera.recipeMenu"]

@@ -10,13 +10,30 @@ final class M0LutStressRunner: @unchecked Sendable {
     private let ring: LutTextureRing
     init(ring: LutTextureRing) { self.ring = ring }
 
+    static func colorRecipe(for request: CameraColorController.Request) -> H65ColorRecipe {
+        var recipe = LutEngineBridge.defaultRecipe(mode: request.mode.rawValue)
+        recipe.ambientCctKelvin = Float(request.equivalentCCT)
+        recipe.baseOpacity = request.controls.baseOpacity; recipe.lookOpacity = request.controls.lookOpacity
+        recipe.whiteBalanceAB = request.controls.whiteBalanceAB; recipe.whiteBalanceGM = request.controls.whiteBalanceGM
+        if request.controls.neutralRec709 {
+            // Standard Rec.709/BT.1886 output, rather than the legacy sRGB ODT.
+            recipe.odtMode = 0
+            recipe.density = 0
+            recipe.highlightDesaturation = 0
+            if request.mode == .bt1886 {
+                recipe.inverseSContrast = 0
+                recipe.pathBMidGray = Float(pow(0.18, 1.0 / 2.4))
+                recipe.softKneeStart = 0.96
+                recipe.softKneeMaxLinear = 1.0
+            }
+        }
+        return recipe
+    }
+
     func bakeM4(_ request: CameraColorController.Request, controller: CameraColorController) {
         queue.async {
             guard controller.isCurrent(request) else { return }
-            var recipe = LutEngineBridge.defaultRecipe(mode: request.mode.rawValue)
-            recipe.ambientCctKelvin = Float(request.equivalentCCT)
-            recipe.baseOpacity = request.controls.baseOpacity; recipe.lookOpacity = request.controls.lookOpacity
-            recipe.whiteBalanceAB = request.controls.whiteBalanceAB; recipe.whiteBalanceGM = request.controls.whiteBalanceGM
+            let recipe = Self.colorRecipe(for: request)
             let tier: CaptureTier
             switch request.mode { case .appleLog: tier = .s; case .hlg: tier = .a; case .bt1886: tier = .b }
             let result = self.ring.bake(tier: tier, recipe: recipe) { publish in

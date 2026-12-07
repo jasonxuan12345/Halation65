@@ -6,6 +6,7 @@ struct CameraColorControls: Sendable, Equatable {
     var preserveAmbientWarmth = false
     var baseOpacity: Float = 1
     var lookOpacity: Float = 1
+    var neutralRec709 = false
     var whiteBalanceAB: Float = 0
     var whiteBalanceGM: Float = 0
     var sanitized: Self {
