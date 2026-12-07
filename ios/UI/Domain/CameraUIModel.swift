@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 private struct UIArchive: Codable {
     var version = 1
@@ -73,6 +76,12 @@ final class CameraUIModel {
             for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Halation65UI", isDirectory: true)
         restore()
+        #if canImport(UIKit)
+        if !transport.isDemo {
+            preferences.appIcon = UIApplication.shared.alternateIconName == AppIconStyle.flat.alternateIconName
+                ? .flat : .skeuomorphic
+        }
+        #endif
         transport.onEvent = { [weak self] event in self?.receive(event) }
         transport.submit(.configure(preferences))
         transport.submit(.applyGrade(grade))
@@ -199,6 +208,25 @@ final class CameraUIModel {
         preferences = next.sanitized
         transport.submit(.configure(preferences))
         scheduleSave()
+    }
+
+    func setAppIcon(_ style: AppIconStyle) {
+        guard canAdjust, preferences.appIcon != style else { return }
+        let previous = preferences.appIcon
+        preferences.appIcon = style
+        scheduleSave()
+        #if canImport(UIKit)
+        guard !isDemo, UIApplication.shared.supportsAlternateIcons else { return }
+        Task { [weak self] in
+            do {
+                try await UIApplication.shared.setAlternateIconName(style.alternateIconName)
+            } catch {
+                self?.preferences.appIcon = previous
+                self?.scheduleSave()
+                self?.errorMessage = error.localizedDescription
+            }
+        }
+        #endif
     }
 
     func triggerShutter() {

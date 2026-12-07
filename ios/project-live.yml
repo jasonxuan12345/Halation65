@@ -63,6 +63,7 @@ targets:
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: true
         INFOPLIST_KEY_GitCommitHash: $(GIT_COMMIT_HASH)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: true
         CLANG_CXX_LANGUAGE_STANDARD: c++17
         SWIFT_OBJC_BRIDGING_HEADER: Bridge/Halation65-Bridging-Header.h
         HEADER_SEARCH_PATHS:

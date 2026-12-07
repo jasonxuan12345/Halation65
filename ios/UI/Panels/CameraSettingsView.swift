@@ -54,6 +54,12 @@ struct CameraSettingsView: View {
                         set: { model.setAudioRecording($0) }
                     ))
                     Toggle("刻度触觉反馈", isOn: model.preferenceBinding(\.haptics))
+                    Picker("应用图标", selection: Binding(
+                        get: { model.preferences.appIcon },
+                        set: { model.setAppIcon($0) }
+                    )) {
+                        ForEach(AppIconStyle.allCases) { Text($0.rawValue).tag($0) }
+                    }
                     if model.capabilities.advancedMonitoring {
                         Toggle("斑马纹", isOn: model.preferenceBinding(\.zebra))
                         Toggle("峰值对焦", isOn: model.preferenceBinding(\.focusPeaking))
