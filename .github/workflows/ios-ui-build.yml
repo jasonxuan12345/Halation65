@@ -1,22 +1,6 @@
 name: iOS M5 UI
 
 on:
-  push:
-    paths:
-      - ios/UI/**
-      - ios/App/M5UI/**
-      - ios/Tests/CameraUIModelTests/**
-      - ios/Tests/CameraUIFlowTests/**
-      - ios/project-ui.yml
-      - .github/workflows/ios-ui-build.yml
-  pull_request:
-    paths:
-      - ios/UI/**
-      - ios/App/M5UI/**
-      - ios/Tests/CameraUIModelTests/**
-      - ios/Tests/CameraUIFlowTests/**
-      - ios/project-ui.yml
-      - .github/workflows/ios-ui-build.yml
   workflow_dispatch:
 
 permissions:

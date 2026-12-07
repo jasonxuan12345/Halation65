@@ -359,7 +359,7 @@ final class LivePhotoRecorder: @unchecked Sendable {
 
     private static func stillImageTimeFormat() -> CMFormatDescription? {
         let spec: [CFString: Any] = [
-            kCMMetadataFormatDescriptionMetadataSpecificationKey_Identifier: kCMMetadataIdentifier_QuickTimeMetadataStillImageTime,
+            kCMMetadataFormatDescriptionMetadataSpecificationKey_Identifier: "mdta/com.apple.quicktime.still-image-time" as CFString,
             kCMMetadataFormatDescriptionMetadataSpecificationKey_DataType: kCMMetadataBaseDataType_SInt8
         ]
         var description: CMFormatDescription?
