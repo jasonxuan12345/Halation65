@@ -27,6 +27,12 @@ jobs:
             GIT_COMMIT_HASH="$(git rev-parse HEAD)" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build \
             2>&1 | tee "$RUNNER_TEMP/h65-live-device.log"
+      - name: Surface compiler errors
+        if: failure()
+        run: |
+          grep -E 'error:|fatal error:' "$RUNNER_TEMP/h65-live-device.log" "$RUNNER_TEMP/h65-live-tests.log" 2>/dev/null \
+            | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+          exit 0
       - name: Package live test IPA
         run: |
           set -euo pipefail

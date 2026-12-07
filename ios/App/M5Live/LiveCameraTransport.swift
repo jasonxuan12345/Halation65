@@ -196,16 +196,17 @@ final class LiveCameraTransport: CameraUITransport {
         let tier: CaptureTier = preferences.captureColor == .appleLog ? .s : preferences.captureColor == .hlg ? .a : .b
         let resolution: CaptureResolution = preferences.resolution == "1080p" ? .fhd1080p : .uhd4k
         let other: CaptureResolution = resolution == .fhd1080p ? .uhd4k : .fhd1080p
-        guard let route = DeviceTierPolicy.select(lens: lens, fps: preferences.frameRate, requested: tier, resolution: resolution)
-            ?? DeviceTierPolicy.select(lens: lens, fps: preferences.frameRate, resolution: resolution)
-            ?? DeviceTierPolicy.select(lens: lens, fps: 24, requested: tier, resolution: resolution)
-            ?? DeviceTierPolicy.select(lens: lens, fps: 24, resolution: resolution)
-            ?? DeviceTierPolicy.select(lens: lens, fps: preferences.frameRate, requested: tier, resolution: other)
-            ?? DeviceTierPolicy.select(lens: lens, fps: preferences.frameRate, resolution: other)
-            ?? DeviceTierPolicy.select(lens: lens, fps: 24, resolution: other) else {
-            throw UIDataError.invalid("该镜头没有可用的拍摄档位。")
+        func pick(_ fps: Int, _ res: CaptureResolution, requested: CaptureTier? = nil) -> CaptureSelection? {
+            DeviceTierPolicy.select(lens: lens, fps: fps, requested: requested, resolution: res)
         }
-        return route
+        if let route = pick(preferences.frameRate, resolution, requested: tier) { return route }
+        if let route = pick(preferences.frameRate, resolution) { return route }
+        if let route = pick(24, resolution, requested: tier) { return route }
+        if let route = pick(24, resolution) { return route }
+        if let route = pick(preferences.frameRate, other, requested: tier) { return route }
+        if let route = pick(preferences.frameRate, other) { return route }
+        if let route = pick(24, other) { return route }
+        throw UIDataError.invalid("该镜头没有可用的拍摄档位。")
     }
 
     private func enqueueConfiguration() {
@@ -268,8 +269,10 @@ final class LiveCameraTransport: CameraUITransport {
     private func publishCapabilities(_ route: CaptureSelection) {
         guard let capability, let lens = capability.lenses.first(where: { $0.id == route.deviceID }) else { return }
         var values = CameraUICapabilities()
-        values.resolutions = [CaptureResolution.uhd4k, .fhd1080p].compactMap { res in
-            [24, 30, 60].contains(where: { DeviceTierPolicy.select(lens: lens, fps: $0, resolution: res) != nil }) ? res.rawValue : nil
+        values.resolutions = []
+        for res in CaptureResolution.allCases {
+            let available = [24, 30, 60].contains { DeviceTierPolicy.select(lens: lens, fps: $0, resolution: res) != nil }
+            if available { values.resolutions.append(res.rawValue) }
         }
         values.frameRates = [24, 30, 60].filter { DeviceTierPolicy.select(lens: lens, fps: $0, resolution: route.resolution) != nil }
         values.captureColors = CaptureTier.allCases.compactMap { tier in
