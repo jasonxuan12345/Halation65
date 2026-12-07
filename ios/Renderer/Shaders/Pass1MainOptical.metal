@@ -30,7 +30,7 @@ static inline uint2 m3LeftLocal(uint quad, uint lane) {
     return uint2(qx == 15u ? ((lane & 1u) == 0u ? 0u : 31u) : 1u + qx * 2u + (lane & 1u),
                  (quad / 16u) * 2u + (lane >> 1u));
 }
-static inline uint2 m3LeftGid(uint2 group, uint2 local, uint2 outSize = uint2(3840u, 2160u)) {
+static inline uint2 m3LeftGid(uint2 group, uint2 local, uint2 outSize) {
     return uint2(clamp(int2(group * uint2(30u,8u)) + int2(local) - int2(1,0), int2(0), int2(outSize) - int2(1, 1)));
 }
 static inline float2 m3LeftAverage(threadgroup half2* values, uint2 local) {
@@ -134,8 +134,7 @@ static inline half applyInverseLTM(half yFull, half3 pyrB, constant FrameUniform
 static inline void writeRecordingValues(
     float yNorm, float2 uvAvg, half3 rgbPreview, uint2 gid, bool writesPreview,
     texture2d<float, access::write> texOutY, texture2d<float, access::write> texOutUV,
-    texture2d<half, access::write> texPreview1080, uint2 outSize = uint2(3840u, 2160u),
-    float codeDither = 0.0f)
+    texture2d<half, access::write> texPreview1080, uint2 outSize, float codeDither)
 {
     if (gid.x < outSize.x && gid.y < outSize.y) {
         if (!recordingOutput8Bit()) {
@@ -169,8 +168,7 @@ static inline void writeRecordingValues(
 static inline void writeRecordingPixel(
     half3 rgbMaster, half3 rgbPreview, uint2 gid, bool writesPreview, bool encodeBT1886,
     texture2d<float, access::write> texOutY, texture2d<float, access::write> texOutUV,
-    texture2d<half, access::write> texPreview1080, uint2 outSize = uint2(3840u, 2160u),
-    float codeDither = 0.0f) {
+    texture2d<half, access::write> texPreview1080, uint2 outSize, float codeDither) {
     // Keep conversion, matrix, quad reduction and quantization in float through
     // r16Unorm packing. Both 8/10-bit real recording use the same SDR transfer.
     float3 signal = recordingSignal(rgbMaster, encodeBT1886);
@@ -298,7 +296,7 @@ kernel void pass1MainOptical(
 
     // 6. Gate-Anchored Blue-Noise Grain (or +/-0.5 LSB TPDF dither when grainSigma <= 0)
     float2 uvGate = (uvNorm - uniforms.cropGateMinUV) / max(uniforms.cropGateMaxUV - uniforms.cropGateMinUV, float2(1e-6f));
-    float2 grainRes = kPipelineWorkMode == 0u ? float2(1920.0f, 1080.0f) : float2(outSize);
+    float2 grainRes = kPipelineWorkMode == 0u ? float2(1920.0f, 1080.0f) : float2(float(outSize.x), float(outSize.y));
     float2 noiseUV = uvGate * (grainRes / 64.0f) + uniforms.grainPhaseOffset;
     half n1 = texBlueNoise.sample(noiseRepeat, noiseUV).r - 0.5h;
     half grainDelta;
@@ -353,19 +351,19 @@ kernel void m3Step2PackingFixture(texture2d<float,access::write> y [[texture(0)]
     texture2d<half,access::write> preview [[texture(2)]], uint2 gid [[thread_position_in_grid]]) {
     uint band = min(2u, gid.x / 1280u);
     float code = band == 0u ? 64.0f : (band == 1u ? 512.0f : 940.0f);
-    writeRecordingValues((code-64.0f)/876.0f, float2(0.0f), half3(0.0h), gid, false, y, uv, preview);
+    writeRecordingValues((code-64.0f)/876.0f, float2(0.0f), half3(0.0h), gid, false, y, uv, preview, uint2(3840u, 2160u), 0.0f);
 }
 
 kernel void m3Step2LeftFixture(texture2d<float,access::write> y [[texture(0)]],
     texture2d<float,access::write> uv [[texture(1)]], texture2d<half,access::write> preview [[texture(2)]],
     device atomic_uint* writes [[buffer(0)]], uint2 group [[threadgroup_position_in_grid]],
     uint quad [[quadgroup_index_in_threadgroup]], uint lane [[thread_index_in_quadgroup]]) {
-    uint2 local = m3LeftLocal(quad,lane), gid = m3LeftGid(group,local);
+    uint2 local = m3LeftLocal(quad,lane), gid = m3LeftGid(group,local, uint2(3840u, 2160u));
     threadgroup half2 tgCbCr[8][32];
     tgCbCr[local.y][local.x] = half2(float(int(gid.x % 17u)-8)*0.03125f, float(int(gid.y % 7u)-3)*0.0625f);
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (local.x >= 1u && local.x <= 30u) {
-        writeRecordingValues(0.0f, m3LeftAverage(&tgCbCr[0][0],local), half3(0.0h), gid, false, y, uv, preview);
+        writeRecordingValues(0.0f, m3LeftAverage(&tgCbCr[0][0],local), half3(0.0h), gid, false, y, uv, preview, uint2(3840u, 2160u), 0.0f);
         atomic_fetch_add_explicit(&writes[gid.y*3840u+gid.x],1u,memory_order_relaxed);
     }
 }
@@ -385,7 +383,7 @@ kernel void m0WriteQuadTestPattern(
                      half(3u + ((gid.x / 2u + gid.y / 2u) & 3u) +
                           (gid.x & 1u) + (gid.y & 1u))) / 16.0h;
     half grain = (gid.x & 1u) == 0u ? -0.015625h : 0.015625h;
-    writeRecordingPixel(rgb + grain, rgb + grain * 1.5h, gid, true, false, texOutY, texOutUV, texPreview1080);
+    writeRecordingPixel(rgb + grain, rgb + grain * 1.5h, gid, true, false, texOutY, texOutUV, texPreview1080, uint2(3840u, 2160u), 0.0f);
 }
 
 kernel void m0ReadQuadTestPattern(
