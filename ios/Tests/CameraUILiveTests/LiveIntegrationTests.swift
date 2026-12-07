@@ -31,6 +31,55 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertEqual(LiveCapturePolicy.orientationRotation(.landscapeLeft), 0)
     }
 
+    func testNativeAutoExposurePolicyCoversAllExposureModes() {
+        var settings = ExposureSettings()
+        XCTAssertTrue(LiveCapturePolicy.usesNativeAutoExposure(settings))
+        XCTAssertFalse(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
+
+        settings = ExposureSettings()
+        settings.autoShutter = false
+        XCTAssertFalse(LiveCapturePolicy.usesNativeAutoExposure(settings))
+        XCTAssertTrue(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
+
+        settings = ExposureSettings()
+        settings.autoISO = false
+        XCTAssertFalse(LiveCapturePolicy.usesNativeAutoExposure(settings))
+        XCTAssertTrue(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
+
+        settings = ExposureSettings()
+        settings.autoShutter = false
+        settings.autoISO = false
+        XCTAssertFalse(LiveCapturePolicy.usesNativeAutoExposure(settings))
+        XCTAssertTrue(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
+
+        settings = ExposureSettings()
+        settings.locked = true
+        XCTAssertFalse(LiveCapturePolicy.usesNativeAutoExposure(settings))
+        XCTAssertTrue(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
+    }
+
+    func testAEMeterSmoothStepDeadbandAndClamp() {
+        XCTAssertEqual(AEMeter.smoothStep(0.029, dt: 1 / 30), 0)
+        XCTAssertEqual(AEMeter.smoothStep(-0.029, dt: 1 / 30), 0)
+        XCTAssertLessThanOrEqual(AEMeter.smoothStep(4, dt: 1 / 30), 0.12)
+        XCTAssertGreaterThanOrEqual(AEMeter.smoothStep(-4, dt: 1 / 30), -0.12)
+        XCTAssertEqual(AEMeter.smoothStep(.nan, dt: 1 / 30), 0)
+    }
+
+    func testAEMeterSmoothStepConvergesWithoutOvershoot() {
+        var error = 4.0
+        var previous = error
+        for _ in 0..<45 {
+            let step = AEMeter.smoothStep(error, dt: 1.0 / 30.0)
+            XCTAssertLessThanOrEqual(abs(step), 0.12)
+            error -= step
+            XCTAssertGreaterThanOrEqual(error, 0)
+            XCTAssertLessThanOrEqual(error, previous)
+            previous = error
+        }
+        XCTAssertLessThan(abs(error), 0.05)
+    }
+
     func testBuiltInRecipesAreRealCubesAcceptedByM1() throws {
         let bridge = LutEngineBridge()
         let base = LiveBuiltinLUTs.cube(id: "soft-neutral")

@@ -24,6 +24,14 @@ enum LiveCapturePolicy {
         }
     }
 
+    static func usesNativeAutoExposure(_ settings: ExposureSettings) -> Bool {
+        !settings.locked && settings.autoShutter && settings.autoISO
+    }
+
+    static func shouldLockExposureDuringRecording(_ settings: ExposureSettings) -> Bool {
+        !usesNativeAutoExposure(settings)
+    }
+
     static func exposure(_ settings: ExposureSettings, hardware: AEHardwareLimits,
                          current: AEExposure) -> (limits: AEHardwareLimits, initial: AEExposure) {
         let iso = min(hardware.maxISO, max(hardware.minISO,

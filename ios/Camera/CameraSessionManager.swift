@@ -55,6 +55,17 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 self.exposureAE.setUserExposureBiasEV(Double(value))
                 self.m4Telemetry.update(["hardwareEV": String(value)])
                 self.m4Telemetry.event("hardwareEVChanged")
+                #if H65_LIVE_UI
+                if let d = self.device, d.exposureMode == .continuousAutoExposure {
+                    let clamped = min(d.maxExposureTargetBias, max(d.minExposureTargetBias, value))
+                    do {
+                        try d.lockForConfiguration()
+                        defer { d.unlockForConfiguration() }
+                        d.setExposureTargetBias(clamped, completionHandler: nil)
+                    } catch { NSLog("Exposure target bias failed: %@", String(describing: error)) }
+                    self.uiExposure?.bias = Double(value)
+                }
+                #endif
             }
             bridge.onOverlay = { [weak self] in self?.onSystemControlsOverlay?($0) }
             let supported = bridge.install(session: session, queue: queue)
@@ -73,6 +84,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private let audioOutput = AVCaptureAudioDataOutput()
     #if H65_LIVE_UI
     private var uiExposure: ExposureSettings?
+    private var uiAutoWhiteBalance = true
     #endif
     private var device: AVCaptureDevice?
     private var selection: CaptureSelection?
@@ -104,6 +116,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         exposureAE = ae
         colorController = CameraColorController(queue: ae.controlQueue)
         super.init()
+        #if H65_LIVE_UI
+        ae.smoothMode = true
+        #endif
         exposureAE.telemetry = m4Telemetry
         telemetryLifecycle = M4TelemetryLifecycle(recorder: m4Telemetry)
         colorController.onTelemetry = { [weak recorder = m4Telemetry] in recorder?.update($0) }
@@ -180,6 +195,28 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         try d.lockForConfiguration()
         defer { d.unlockForConfiguration() }
         guard exposureAE.recordingToken == token else { throw SetupError.staleRecordingControls }
+        #if H65_LIVE_UI
+        let settings = uiExposure ?? ExposureSettings()
+        if LiveCapturePolicy.shouldLockExposureDuringRecording(settings) {
+            d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
+        } else if d.isExposureModeSupported(.continuousAutoExposure) {
+            d.exposureMode = .continuousAutoExposure
+        }
+        if !uiAutoWhiteBalance {
+            d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+        } else if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+            d.whiteBalanceMode = .continuousAutoWhiteBalance
+        }
+        if d.focusMode == .locked {
+            if d.isFocusModeSupported(.locked) {
+                if d.isLockingFocusWithCustomLensPositionSupported {
+                    d.setFocusModeLocked(lensPosition: CameraControlLimits.clamp(d.lensPosition, lower: 0, upper: 1), completionHandler: nil)
+                } else { d.focusMode = .locked }
+            }
+        } else if d.isFocusModeSupported(.continuousAutoFocus) {
+            d.focusMode = .continuousAutoFocus
+        }
+        #else
         d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
         d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
         if d.isFocusModeSupported(.locked) {
@@ -187,6 +224,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 d.setFocusModeLocked(lensPosition: CameraControlLimits.clamp(d.lensPosition, lower: 0, upper: 1), completionHandler: nil)
             } else { d.focusMode = .locked }
         }
+        #endif
         recordingSavedControls = previous; lockedRecordingToken = token
     }
     private func restoreRecordingControls() {
@@ -454,8 +492,20 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         let nativeInitial = AEExposure(seconds: min(nativeLimits.maxSeconds, max(nativeLimits.minSeconds, seconds)),
             iso: Double(CameraControlLimits.clamp(Float(committed?.iso ?? Double(d.iso)), lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)))
         #if H65_LIVE_UI
-        let configured = LiveCapturePolicy.exposure(uiExposure ?? ExposureSettings(), hardware: nativeLimits, current: nativeInitial)
+        let settings = uiExposure ?? ExposureSettings()
+        let configured = LiveCapturePolicy.exposure(settings, hardware: nativeLimits, current: nativeInitial)
         let limits = configured.limits, initial = configured.initial
+        if LiveCapturePolicy.usesNativeAutoExposure(settings), d.isExposureModeSupported(.continuousAutoExposure) {
+            exposureAE.setActive(false)
+            if takeOwnership {
+                try d.lockForConfiguration()
+                defer { d.unlockForConfiguration() }
+                d.exposureMode = .continuousAutoExposure
+                let clampedBias = min(d.maxExposureTargetBias, max(d.minExposureTargetBias, Float(settings.bias)))
+                d.setExposureTargetBias(clampedBias, completionHandler: nil)
+            }
+            return
+        }
         #else
         let limits = nativeLimits, initial = nativeInitial
         #endif
@@ -631,11 +681,16 @@ extension CameraSessionManager {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in queue.async {
             do {
                 guard self.exposureAE.recordingToken == nil else { throw SetupError.staleRecordingControls }
-                self.uiExposure = value.sanitized
-                self.exposureAE.setActive(false)
-                self.exposureAE.setActive(true)
-                try self.configureExposureAE()
-                self.exposureAE.setUserExposureBiasEV(value.bias)
+                let sanitized = value.sanitized
+                self.uiExposure = sanitized
+                if LiveCapturePolicy.usesNativeAutoExposure(sanitized) {
+                    try self.configureExposureAE()
+                } else {
+                    self.exposureAE.setActive(false)
+                    self.exposureAE.setActive(true)
+                    try self.configureExposureAE()
+                    self.exposureAE.setUserExposureBiasEV(value.bias)
+                }
                 c.resume()
             } catch { c.resume(throwing: error) }
         } }
@@ -644,6 +699,7 @@ extension CameraSessionManager {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in queue.async {
             do {
                 guard self.exposureAE.recordingToken == nil, let d = self.device else { throw SetupError.staleRecordingControls }
+                self.uiAutoWhiteBalance = value.autoWhiteBalance
                 try d.lockForConfiguration(); defer { d.unlockForConfiguration() }
                 if value.autoWhiteBalance, d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                     d.whiteBalanceMode = .continuousAutoWhiteBalance
@@ -668,6 +724,10 @@ extension CameraSessionManager {
                 if d.isFocusPointOfInterestSupported {
                     d.focusPointOfInterest = CGPoint(x: point.x, y: point.y)
                     if d.isFocusModeSupported(.autoFocus) { d.focusMode = .autoFocus }
+                }
+                if d.exposureMode == .continuousAutoExposure, d.isExposurePointOfInterestSupported {
+                    d.exposurePointOfInterest = CGPoint(x: point.x, y: point.y)
+                    d.exposureMode = .continuousAutoExposure
                 }
                 c.resume()
             } catch { c.resume(throwing: error) }

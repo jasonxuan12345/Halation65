@@ -60,6 +60,16 @@ struct AEMeter {
     static func step(_ error: Double) -> Double {
         error.isFinite && abs(error) >= 0.08 ? min(0.25, max(-0.25, error)) : 0
     }
+    static func smoothStep(_ error: Double, dt: Double) -> Double {
+        guard error.isFinite, abs(error) >= 0.03 else { return 0 }
+        let clampedDt = dt.isFinite ? min(0.2, max(1.0 / 120.0, dt)) : (1.0 / 30.0)
+        // 指数趋近（时间常数 ~0.22s），大误差收敛快、小误差细腻，单步上限 0.12 EV 防台阶
+        let alpha = 1.0 - exp(-clampedDt / 0.22)
+        let raw = error * alpha
+        let minStep = 0.015
+        let magnitude = min(0.12, max(min(abs(error), minStep), abs(raw)))
+        return error > 0 ? magnitude : -magnitude
+    }
 }
 
 enum AEMainsFrequency: Sendable { case hz50, hz60 }
@@ -178,6 +188,7 @@ final class ExposureAEController: @unchecked Sendable {
     private var bias = 0.0
     private var mains: AEMainsFrequency = .hz50
     private var professional50Hz = false
+    var smoothMode = false
 
     var frameContext: Context? { controlEpoch.withLock { $0.context } }
     var recordingToken: UInt64? { controlEpoch.withLock { $0.recordingToken } }
@@ -262,7 +273,8 @@ final class ExposureAEController: @unchecked Sendable {
             guard admitted, let l = self.meter.percentiles(counts) else { return }
             self.lastPTS = pts.seconds
             let error = AEMeter.error(l, target: self.meter.mode.highlightTarget * exp2(self.bias))
-            let step = AEMeter.step(error)
+            let dt = max(0, now - (self.lastMeterTime ?? now))
+            let step = self.smoothMode ? AEMeter.smoothStep(error, dt: dt) : AEMeter.step(error)
             let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
             self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),
                 "meterEpoch": String(context.epoch), "Y_p50": String(encoded.values[0]), "Y_p95": String(encoded.values[1]),
@@ -272,7 +284,6 @@ final class ExposureAEController: @unchecked Sendable {
             let preferred = AEShutterPolicy.motionAdjustedSeconds(
                 AEShutterPolicy.defaultSeconds(fps: self.fps, mains: self.mains,
                     professional50Hz: self.professional50Hz), rotationMagnitude: motion)
-            let dt = max(0, now - (self.lastMeterTime ?? now))
             self.filteredShutter += (preferred - self.filteredShutter) * (1 - exp(-dt / 0.25))
             self.lastMeterTime = now
             let target = AEShutterPolicy.target(current: self.current, step: step, limits: limits,
@@ -280,7 +291,9 @@ final class ExposureAEController: @unchecked Sendable {
             let shutterUnchanged = abs(log2(target.seconds / self.current.seconds)) <= 0.01
             let isoUnchanged = abs(log2(target.iso / self.current.iso)) <= 0.01
             self.controlEpoch.withLock {
-                if $0.epoch == context.epoch { $0.settled = shutterUnchanged && isoUnchanged }
+                if $0.epoch == context.epoch {
+                    $0.settled = (shutterUnchanged && isoUnchanged) || (self.smoothMode && abs(error) < 0.04)
+                }
             }
             let short = target.iso <= limits.minISO * 1.001 && target.seconds < AEShutterPolicy.flickerLimit(self.mains) - 1e-7
             let nd = self.ndGate.update(shortAtMinISO: short, now: now)
