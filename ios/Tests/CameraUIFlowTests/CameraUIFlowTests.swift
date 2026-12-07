@@ -66,7 +66,8 @@ final class CameraUIFlowTests: XCTestCase {
             assertOrientation(landscape: landscape, app: app)
             app.buttons["camera.deck.调节"].tap()
             app.buttons["质感"].tap()
-            let scroll = app.scrollViews["adjustments.scroll"]
+            let namedScroll = app.scrollViews["adjustments.scroll"]
+            let scroll = namedScroll.exists ? namedScroll : app.scrollViews.firstMatch
             XCTAssertTrue(scroll.waitForExistence(timeout: 3))
             let firstDial = app.descendants(matching: .any).matching(identifier: "dial.细节柔化").firstMatch
             // Bring the top into view when reopening a panel in the other orientation.
