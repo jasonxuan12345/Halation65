@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 enum CameraUITheme {
     static let surface = Color(hex: 0x111210)
@@ -105,7 +108,9 @@ struct DetentDial: View {
     var formatted: (Double) -> String = { "\(Int(($0 * 100).rounded()))%" }
     var haptics = true
     @Environment(\.isEnabled) private var isEnabled
+    #if !canImport(UIKit)
     @GestureState private var horizontalDrag: Bool?
+    #endif
 
     private var fraction: Double {
         min(1, max(0, (value - range.lowerBound) / (range.upperBound - range.lowerBound)))
@@ -136,6 +141,13 @@ struct DetentDial: View {
                         .offset(x: 11 + max(0, geometry.size.width - 24) * CGFloat(fraction))
                 }
                 .contentShape(Rectangle())
+                #if canImport(UIKit)
+                .overlay {
+                    HorizontalDialTouchOverlay(isEnabled: isEnabled) { x, width in
+                        updateValue(at: x, width: width)
+                    }
+                }
+                #else
                 .gesture(SpatialTapGesture().onEnded { tap in
                     updateValue(at: tap.location.x, width: geometry.size.width)
                 })
@@ -149,6 +161,7 @@ struct DetentDial: View {
                         guard horizontalDrag == true else { return }
                         updateValue(at: drag.location.x, width: geometry.size.width)
                     })
+                #endif
             }.frame(height: 44)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
@@ -173,6 +186,60 @@ struct DetentDial: View {
         value = min(range.upperBound, max(range.lowerBound, (next / step).rounded() * step))
     }
 }
+
+#if canImport(UIKit)
+private struct HorizontalDialTouchOverlay: UIViewRepresentable {
+    var isEnabled: Bool
+    var onTapOrDrag: (CGFloat, CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onTapOrDrag: onTapOrDrag) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = isEnabled
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        uiView.isUserInteractionEnabled = isEnabled
+        context.coordinator.onTapOrDrag = onTapOrDrag
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onTapOrDrag: (CGFloat, CGFloat) -> Void
+        init(onTapOrDrag: @escaping (CGFloat, CGFloat) -> Void) { self.onTapOrDrag = onTapOrDrag }
+
+        @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended, let view = recognizer.view else { return }
+            onTapOrDrag(recognizer.location(in: view).x, view.bounds.width)
+        }
+
+        @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            guard let view = recognizer.view else { return }
+            switch recognizer.state {
+            case .began, .changed, .ended:
+                onTapOrDrag(recognizer.location(in: view).x, view.bounds.width)
+            default: break
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let view = pan.view else { return true }
+            let v = pan.velocity(in: view)
+            if v != .zero { return abs(v.x) > abs(v.y) }
+            let t = pan.translation(in: view)
+            return abs(t.x) > abs(t.y)
+        }
+    }
+}
+#endif
 
 struct WhiteBalancePad: View {
     @Binding var temperature: Double
