@@ -891,6 +891,12 @@ final class M0ProbeRenderer: @unchecked Sendable {
             displayAudit.pendingPresentations += 1
             let sourcePTS = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
             let traceThisFrame = presentationTraceEnabled
+#if targetEnvironment(simulator)
+            command.present(drawable)
+            frameFlow.wakeGate.presented(wakeToken, visible: true)
+            displayAudit.pendingPresentations -= 1
+            displayAudit.presentedFrames += 1
+#else
             drawable.addPresentedHandler { presented in
                 // Snapshot in the callback, before hopping to the render queue.
                 let time = presented.presentedTime
@@ -922,6 +928,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 command.present(drawable, afterMinimumDuration: m4PowerEnabled ? effectivePower.minimumPresentDuration : DisplayPowerState.minimumDuration)
                 displayAudit.minimumDurationPresents += 1
             } else { command.present(drawable) }
+#endif
         }
 
         // --- Optional Diagnostic Audits (excluded during pure PoC 4 GPU benchmarking) ---
