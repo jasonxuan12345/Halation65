@@ -141,10 +141,12 @@ struct CameraPreferences: Codable, Equatable, Sendable {
     var tripodDimming = true
     var livePhoto = false
     var appIcon = AppIconStyle.flat
+    var frontCameraMirror = false
 
     enum CodingKeys: String, CodingKey {
         case resolution, frameRate, codec, captureColor, aspect, grid, histogram, zebra
         case focusPeaking, haptics, microphone, mainsFrequency, tripodDimming, livePhoto, appIcon
+        case frontCameraMirror
     }
 
     init() {}
@@ -166,6 +168,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
         tripodDimming = try container.decodeIfPresent(Bool.self, forKey: .tripodDimming) ?? true
         livePhoto = try container.decodeIfPresent(Bool.self, forKey: .livePhoto) ?? false
         appIcon = try container.decodeIfPresent(AppIconStyle.self, forKey: .appIcon) ?? .flat
+        frontCameraMirror = try container.decodeIfPresent(Bool.self, forKey: .frontCameraMirror) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -185,6 +188,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
         try container.encode(tripodDimming, forKey: .tripodDimming)
         try container.encode(livePhoto, forKey: .livePhoto)
         try container.encode(appIcon, forKey: .appIcon)
+        try container.encode(frontCameraMirror, forKey: .frontCameraMirror)
     }
 
     var sanitized: Self {
@@ -358,8 +362,12 @@ struct FocusPoint: Equatable, Sendable {
     var y: Double
 }
 
+enum CameraPosition: String, Codable, Sendable {
+    case back, front
+}
+
 enum LensKind: String, Codable, Sendable {
-    case ultraWide, wide, telephoto
+    case ultraWide, wide, telephoto, front
 }
 
 struct FocalLengthOption: Codable, Equatable, Hashable, Identifiable, Sendable {
@@ -369,6 +377,7 @@ struct FocalLengthOption: Codable, Equatable, Hashable, Identifiable, Sendable {
     var zoomFactor: Double
 
     static let demoWide = Self(id: "demo-wide", focalLengthMM: 24, kind: .wide, zoomFactor: 1)
+    static let demoFront = Self(id: "demo-front", focalLengthMM: 23, kind: .front, zoomFactor: 1)
     static let demoOptions: [Self] = [
         .init(id: "demo-ultra", focalLengthMM: 13, kind: .ultraWide, zoomFactor: 1),
         demoWide,
@@ -378,7 +387,9 @@ struct FocalLengthOption: Codable, Equatable, Hashable, Identifiable, Sendable {
     ]
 
     static func defaultOption(in options: [Self]) -> Self? {
-        options.first { $0.kind == .wide && $0.zoomFactor == 1 } ?? options.first
+        options.first { $0.kind == .wide && $0.zoomFactor == 1 }
+            ?? options.first { $0.zoomFactor == 1 }
+            ?? options.first
     }
 }
 
@@ -388,6 +399,7 @@ enum CameraUICommand {
     case setExposure(ExposureSettings)
     case configure(CameraPreferences)
     case selectLens(FocalLengthOption)
+    case setCameraPosition(CameraPosition)
     case startRecording
     case stopRecording
     case focus(FocusPoint)
@@ -438,4 +450,13 @@ struct CameraUICapabilities {
     var resolutions = ["4K", "1080p"]
     var microphones = ["内置立体声", "内置单声道", "外接麦克风"]
     var advancedMonitoring = true
+    var supportsFrontCamera = true
+
+    static func demo(for position: CameraPosition) -> CameraUICapabilities {
+        var capabilities = CameraUICapabilities()
+        if position == .front {
+            capabilities.lenses = [.demoFront]
+        }
+        return capabilities
+    }
 }

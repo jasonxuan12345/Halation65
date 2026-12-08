@@ -38,13 +38,18 @@ enum DeviceTierPolicy {
                        resolution: CaptureResolution = .uhd4k) -> CaptureSelection? {
         guard !lens.isVirtual, [24, 30, 60].contains(fps) else { return nil }
         let tiers: [CaptureTier] = forceTierBMock ? [.b] : requested.map { [$0] } ?? [.s, .a, .b]
+        let requiresStabilization = lens.position == "back"
         for tier in tiers {
             let candidates = lens.formats.filter {
-                $0.width == resolution.width && $0.height == resolution.height && $0.standardStabilization &&
+                $0.width == resolution.width && $0.height == resolution.height &&
+                (!requiresStabilization || $0.standardStabilization) &&
                 $0.fps == fps && $0.colorSpace == tier.rawValue && $0.error == nil &&
                 $0.outputPixelFormats.contains(tier.pixelFormat)
             }
             if let row = candidates.min(by: { lhs, rhs in
+                if !requiresStabilization, lhs.standardStabilization != rhs.standardStabilization {
+                    return lhs.standardStabilization
+                }
                 if lhs.isVideoBinned != rhs.isVideoBinned { return !lhs.isVideoBinned }
                 if lhs.videoFieldOfView != rhs.videoFieldOfView { return lhs.videoFieldOfView > rhs.videoFieldOfView }
                 return lhs.formatIndex < rhs.formatIndex

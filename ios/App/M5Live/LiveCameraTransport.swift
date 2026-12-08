@@ -32,7 +32,9 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var lastGradeError: String?
     @ObservationIgnored private var currentOptical = OpticalControlParams.defaults(for: .s)
     @ObservationIgnored private var desiredLens = FocalLengthOption.demoWide
+    @ObservationIgnored private var desiredBackLens = FocalLengthOption.demoWide
     @ObservationIgnored private var acceptedLens = FocalLengthOption.demoWide
+    @ObservationIgnored private var cameraPosition = CameraPosition.back
     @ObservationIgnored private var configurationRevision = 0
     @ObservationIgnored private var pendingReconfigure = false
     @ObservationIgnored private var orientation = RecordingOrientation.portrait
@@ -174,11 +176,27 @@ final class LiveCameraTransport: CameraUITransport {
             enqueueExposure()
         case .selectLens(let value):
             guard !recording, !starting else { return }
+            if cameraPosition == .back { desiredBackLens = value }
             desiredLens = value; enqueueConfiguration()
+        case .setCameraPosition(let position):
+            guard !recording, !starting else { return }
+            guard position != cameraPosition else { return }
+            if position == .back {
+                cameraPosition = .back
+                desiredLens = desiredBackLens
+            } else {
+                if desiredLens.kind != .front { desiredBackLens = desiredLens }
+                cameraPosition = .front
+                desiredLens = .demoFront
+            }
+            enqueueConfiguration()
         case .focus(let point):
             guard ready, viewing, !recording, !starting else { return }
             power.touch()
-            let mapped = LiveCapturePolicy.focusPoint(point, orientation: orientation, xpan: preferences.aspect == .xpan)
+            let isFront = cameraPosition == .front
+            let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
+            let mapped = LiveCapturePolicy.focusPoint(point, orientation: effective, xpan: preferences.aspect == .xpan,
+                                                      mirrored: isFront)
             Task { do { try await camera.focusUI(mapped) } catch { onEvent?(.failure(error.localizedDescription)) } }
         case .startRecording: start()
         case .stopRecording: stop(reason: "user")
@@ -229,6 +247,35 @@ final class LiveCameraTransport: CameraUITransport {
         guard let capability else { throw UIDataError.invalid("相机尚未准备完成。") }
         let tier: CaptureTier = preferences.captureColor == .appleLog ? .s : preferences.captureColor == .hlg ? .a : .b
         let outputResolution: CaptureResolution = preferences.resolution == "1080p" ? .fhd1080p : .uhd4k
+        if cameraPosition == .front {
+            let requests: [(Int, CaptureResolution, CaptureTier?)] = [
+                (preferences.frameRate, outputResolution, tier),
+                (preferences.frameRate, .fhd1080p, tier),
+                (preferences.frameRate, .fhd1080p, .a),
+                (preferences.frameRate, .fhd1080p, .b),
+                (30, .fhd1080p, .a),
+                (30, .fhd1080p, .b),
+                (24, .fhd1080p, .a),
+                (24, .fhd1080p, .b),
+                (preferences.frameRate, .uhd4k, .a),
+                (preferences.frameRate, .uhd4k, .b),
+                (30, .uhd4k, .a),
+                (30, .uhd4k, .b),
+                (24, .uhd4k, .a),
+                (24, .uhd4k, .b),
+            ]
+            var seen = Set<String>()
+            for (fps, res, requested) in requests {
+                let key = "\(fps)-\(res.rawValue)-\(requested?.rawValue ?? "nil")"
+                guard seen.insert(key).inserted else { continue }
+                guard let route = LiveFocalLengthPolicy.route(kind: .front, lenses: capability.lenses,
+                    fps: fps, tier: requested, resolution: res) else { continue }
+                let options = LiveFocalLengthPolicy.options(lenses: capability.lenses, fps: route.fps,
+                    tier: route.tier, resolution: route.resolution, position: "front")
+                if let selected = options.first { return (route, selected) }
+            }
+            throw UIDataError.invalid("前置摄像头没有可用的拍摄档位。")
+        }
         let requests: [(Int, CaptureResolution, CaptureTier?)]
         if outputResolution == .fhd1080p {
             requests = [
@@ -313,16 +360,19 @@ final class LiveCameraTransport: CameraUITransport {
             acceptedLens = selectedLens
             guard revision == configurationRevision else { return }
             desiredLens = selectedLens
-            preferences.frameRate = route.fps
-            preferences.captureColor = route.tier == .s ? .appleLog : route.tier == .a ? .hlg : .standard
-            let desiredOutput: CaptureResolution = preferences.resolution == "1080p" ? .fhd1080p : .uhd4k
-            if desiredOutput == .uhd4k && route.resolution == .fhd1080p {
-                preferences.resolution = "1080p"
+            if cameraPosition == .back {
+                preferences.frameRate = route.fps
+                preferences.captureColor = route.tier == .s ? .appleLog : route.tier == .a ? .hlg : .standard
+                let desiredOutput: CaptureResolution = preferences.resolution == "1080p" ? .fhd1080p : .uhd4k
+                if desiredOutput == .uhd4k && route.resolution == .fhd1080p {
+                    preferences.resolution = "1080p"
+                }
+                if preferences.codec == .proRes { preferences.codec = .hevc10 }
+                if route.tier == .b { preferences.codec = .hevc8 }
+                if !["内置单声道", "静音"].contains(preferences.microphone) { preferences.microphone = "内置单声道" }
+                preferences.zebra = false; preferences.focusPeaking = false
+                desiredBackLens = selectedLens
             }
-            if preferences.codec == .proRes { preferences.codec = .hevc10 }
-            if route.tier == .b { preferences.codec = .hevc8 }
-            if !["内置单声道", "静音"].contains(preferences.microphone) { preferences.microphone = "内置单声道" }
-            preferences.zebra = false; preferences.focusPeaking = false
             acceptedPreferences = preferences
             updateMonitor()
             await renderer.setSleeping(false)
@@ -357,8 +407,10 @@ final class LiveCameraTransport: CameraUITransport {
             guard DeviceTierPolicy.select(lens: lens, fps: route.fps, requested: tier, resolution: route.resolution) != nil else { return nil }
             return tier == .s ? .appleLog : tier == .a ? .hlg : .standard
         }
+        values.supportsFrontCamera = capability.lenses.contains { $0.position == "front" && !$0.isVirtual }
         values.lenses = LiveFocalLengthPolicy.options(lenses: capability.lenses, fps: route.fps,
-                                                     tier: route.tier, resolution: route.resolution)
+                                                     tier: route.tier, resolution: route.resolution,
+                                                     position: cameraPosition.rawValue)
         values.codecs = route.tier == .b ? [.hevc8] : [.hevc10, .hevc8]
         values.microphones = ["内置单声道", "静音"]
         values.advancedMonitoring = false
@@ -473,14 +525,21 @@ final class LiveCameraTransport: CameraUITransport {
     }
 
     private func updateMonitor() {
+        let isFront = cameraPosition == .front
         let locked = starting || recording ? recordingOrientation : orientation
-        renderer?.setMonitorControls(cinema: false, rotation: LiveCapturePolicy.orientationRotation(locked), aspect: nil)
+        renderer?.setMonitorControls(
+            cinema: false,
+            rotation: LiveCapturePolicy.orientationRotation(locked, isFront: isFront, mirrored: isFront),
+            aspect: nil)
     }
 
     private func syncLivePhotoState() {
+        let isFront = cameraPosition == .front
+        let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
+        let captureMirrored = isFront && preferences.frontCameraMirror
         let on = captureMode == .photo && preferences.livePhoto && ready && active && viewing && !recording && !starting
         livePhoto.setActive(on, fps: selection?.fps ?? 24, audioEnabled: preferences.microphone != "静音",
-                            xpan: preferences.aspect == .xpan, orientation: orientation)
+                            xpan: preferences.aspect == .xpan, orientation: effective, mirrored: captureMirrored)
         renderer?.setLivePhotoEnabled(on)
     }
 
@@ -488,7 +547,9 @@ final class LiveCameraTransport: CameraUITransport {
         guard ready, active, viewing, !recording, !starting, let renderer else {
             onEvent?(.failure("相机仍在准备，请稍后重试。")); return
         }
-        let lockedOrientation = orientation
+        let isFront = cameraPosition == .front
+        let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
+        let captureMirrored = isFront && preferences.frontCameraMirror
         let xpan = preferences.aspect == .xpan
         let live = preferences.livePhoto
         Task {
@@ -498,12 +559,13 @@ final class LiveCameraTransport: CameraUITransport {
                 try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
                 let assetID = live ? UUID().uuidString : nil
                 let captured = try await renderer.captureStillPhoto(
-                    orientation: lockedOrientation, xpan: xpan, directory: photos, assetIdentifier: assetID)
+                    orientation: effective, xpan: xpan, directory: photos, assetIdentifier: assetID,
+                    mirrored: captureMirrored)
                 var movieURL: URL?
                 if live, let assetID {
                     movieURL = try await self.livePhoto.capturePairedMovie(
                         assetIdentifier: assetID, shutterPTS: captured.pts,
-                        orientation: lockedOrientation, directory: photos)
+                        orientation: effective, directory: photos, mirrored: captureMirrored)
                 }
                 let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                 var imported = false
@@ -534,6 +596,9 @@ final class LiveCameraTransport: CameraUITransport {
         }
         starting = true; stopRequested = false; dimSuppressed = false
         recordingOrientation = orientation
+        let isFront = cameraPosition == .front
+        let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
+        let captureMirrored = isFront && preferences.frontCameraMirror
         syncLivePhotoState()
         let pendingGrade = gradeTask, pendingExposure = exposureTask
         startTask = Task { [weak self] in
@@ -577,15 +642,17 @@ final class LiveCameraTransport: CameraUITransport {
                 guard self.active, !self.stopRequested else { throw CancellationError() }
                 self.updateMonitor()
                 let outputRes: CaptureResolution = self.preferences.resolution == "1080p" ? .fhd1080p : selection.resolution
-                let profile: VideoEncodingProfile = self.preferences.codec == .hevc8
+                let use8Bit = self.preferences.codec == .hevc8 || selection.tier == .b
+                let profile: VideoEncodingProfile = use8Bit
                     ? .hevc8BitSDR_1_1_1(width: Int(outputRes.width), height: Int(outputRes.height), fps: selection.fps)
                     : .hevc10BitSDR_1_1_1(width: Int(outputRes.width), height: Int(outputRes.height), fps: selection.fps)
                 let audioAudit = await self.camera.audioAudit()
                 let withAudio = audioGranted && audioAudit["audioMode"] == "pureCinema"
                 try Task.checkCancellation()
                 guard self.active, !self.stopRequested else { throw CancellationError() }
-                let id = try await recorder.start(profile: profile, orientation: self.recordingOrientation,
-                                                   withAudio: withAudio, exportDirectory: self.movies)
+                let id = try await recorder.start(profile: profile, orientation: effective,
+                                                   withAudio: withAudio, mirrored: captureMirrored,
+                                                   exportDirectory: self.movies)
                 self.recordingID = id
                 var began = false
                 for _ in 0..<100 {

@@ -10,8 +10,11 @@ enum LiveFocalLengthPolicy {
         return Int(mm)
     }
 
-    static func kind(for type: String) -> LensKind? {
-        switch type {
+    static func kind(for deviceType: String, position: String = "back") -> LensKind? {
+        if position == "front", deviceType == AVCaptureDevice.DeviceType.builtInWideAngleCamera.rawValue {
+            return .front
+        }
+        switch deviceType {
         case AVCaptureDevice.DeviceType.builtInUltraWideCamera.rawValue: return .ultraWide
         case AVCaptureDevice.DeviceType.builtInWideAngleCamera.rawValue: return .wide
         case AVCaptureDevice.DeviceType.builtInTelephotoCamera.rawValue: return .telephoto
@@ -21,18 +24,39 @@ enum LiveFocalLengthPolicy {
 
     static func route(kind: LensKind, lenses: [LensCapability], fps: Int,
                       tier: CaptureTier?, resolution: CaptureResolution) -> CaptureSelection? {
-        lenses.lazy.filter { $0.position == "back" && !$0.isVirtual && Self.kind(for: $0.type) == kind }
+        if kind == .front {
+            return lenses.lazy.filter {
+                $0.position == "front" && !$0.isVirtual &&
+                $0.type == AVCaptureDevice.DeviceType.builtInWideAngleCamera.rawValue
+            }
             .compactMap { DeviceTierPolicy.select(lens: $0, fps: fps, requested: tier, resolution: resolution) }
             .first
+        }
+        return lenses.lazy.filter {
+            $0.position == "back" && !$0.isVirtual && Self.kind(for: $0.type, position: $0.position) == kind
+        }
+        .compactMap { DeviceTierPolicy.select(lens: $0, fps: fps, requested: tier, resolution: resolution) }
+        .first
     }
 
     static func options(lenses: [LensCapability], fps: Int, tier: CaptureTier,
-                        resolution: CaptureResolution) -> [FocalLengthOption] {
+                        resolution: CaptureResolution, position: String = "back") -> [FocalLengthOption] {
+        if position == "front" {
+            for lens in lenses where lens.position == "front" && !lens.isVirtual &&
+                lens.type == AVCaptureDevice.DeviceType.builtInWideAngleCamera.rawValue {
+                guard let route = DeviceTierPolicy.select(lens: lens, fps: fps, requested: tier, resolution: resolution),
+                      let format = Self.format(for: route, in: lens),
+                      format.maxZoomFactor.isFinite, format.maxZoomFactor >= 1,
+                      let mm = equivalentFocalLengthMM(fieldOfView: format.videoFieldOfView) else { continue }
+                return [FocalLengthOption(id: lens.id, focalLengthMM: mm, kind: .front, zoomFactor: 1)]
+            }
+            return []
+        }
         var physical: [FocalLengthOption] = []
         var wideFormat: FormatCapability?
         var wideBase: FocalLengthOption?
         for lens in lenses where lens.position == "back" && !lens.isVirtual {
-            guard let kind = Self.kind(for: lens.type),
+            guard let kind = Self.kind(for: lens.type, position: lens.position),
                   let route = DeviceTierPolicy.select(lens: lens, fps: fps, requested: tier, resolution: resolution),
                   let format = Self.format(for: route, in: lens),
                   format.maxZoomFactor.isFinite, format.maxZoomFactor >= 1,

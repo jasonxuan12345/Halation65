@@ -43,6 +43,7 @@ final class CameraUIModel {
     private(set) var phase = RecordingPhase.idle
     private(set) var recordingStartedAt: Date?
     private(set) var lens = FocalLengthOption.demoWide
+    private(set) var cameraPosition = CameraPosition.back
     private(set) var thermal = MonitorThermalState.nominal
     private(set) var isDimmed = false
     private(set) var isSystemOverlayActive = false
@@ -68,6 +69,7 @@ final class CameraUIModel {
     @ObservationIgnored let storageDirectory: URL
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var focusTask: Task<Void, Never>?
+    @ObservationIgnored private var backCameraLens: FocalLengthOption?
     @ObservationIgnored private var startingAt: Date?
     @ObservationIgnored private let now: () -> Date
 
@@ -95,6 +97,7 @@ final class CameraUIModel {
     var canAdjust: Bool { phase == .idle && !isImporting && isReady && !isCapturingPhoto }
     var isRecording: Bool { phase == .recording }
     var isDemo: Bool { transport.isDemo }
+    var isFrontPreviewMirrored: Bool { cameraPosition == .front }
     var allLUTs: [LUTEntry] { LUTEntry.builtIns + importedLUTs }
     var selectedRecipe: CameraRecipe? { recipes.first { $0.id == selectedRecipeID } }
     var recipeName: String { selectedRecipe?.name ?? "自定配方" }
@@ -186,6 +189,31 @@ final class CameraUIModel {
         guard canAdjust, capabilities.lenses.contains(value), lens != value else { return }
         lens = value
         transport.submit(.selectLens(value))
+    }
+
+    func setCameraPosition(_ position: CameraPosition) {
+        guard canAdjust, cameraPosition != position,
+              capabilities.supportsFrontCamera || position == .back else { return }
+        switch position {
+        case .back:
+            cameraPosition = .back
+            if isDemo {
+                capabilities = .demo(for: .back)
+                lens = backCameraLens ?? FocalLengthOption.defaultOption(in: capabilities.lenses) ?? .demoWide
+            }
+        case .front:
+            if lens.kind != .front { backCameraLens = lens }
+            cameraPosition = .front
+            if isDemo {
+                capabilities = .demo(for: .front)
+                lens = .demoFront
+            }
+        }
+        transport.submit(.setCameraPosition(position))
+    }
+
+    func toggleCameraPosition() {
+        setCameraPosition(cameraPosition == .back ? .front : .back)
     }
 
     func show(_ destination: CameraPanel?) {
@@ -316,13 +344,19 @@ final class CameraUIModel {
             isReady = available; backendStatus = message
         case .capabilities(let value):
             capabilities = value
-            if !value.lenses.contains(lens), let fallback = FocalLengthOption.defaultOption(in: value.lenses) {
+            if value.lenses.contains(lens) { break }
+            if cameraPosition == .front, value.lenses.contains(.demoFront) {
+                lens = .demoFront
+            } else if let fallback = FocalLengthOption.defaultOption(in: value.lenses) {
                 // Capability events describe the backend's available routes. Do not
                 // submit another configuration while it is already publishing one.
                 lens = fallback
             }
         case .preferencesApplied(let value, let effectiveLens):
-            preferences = value; lens = effectiveLens; scheduleSave()
+            preferences = value
+            lens = effectiveLens
+            cameraPosition = effectiveLens.kind == .front ? .front : .back
+            scheduleSave()
         case .gradeRestored(let value):
             grade = value; scheduleSave()
         case .whiteBalanceLocked(let temperature, let tint):

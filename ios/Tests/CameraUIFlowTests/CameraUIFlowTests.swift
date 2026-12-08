@@ -103,6 +103,18 @@ final class CameraUIFlowTests: XCTestCase {
         }
     }
 
+    func testSwitchCameraUpdatesDemoLensLabels() {
+        let app = launch()
+        let switchControl = app.buttons["camera.switchCamera"]
+        XCTAssertTrue(switchControl.waitForExistence(timeout: 5))
+        switchControl.tap()
+        XCTAssertTrue(app.buttons["camera.lenses"].label.contains("23mm"))
+        app.buttons["camera.lenses"].tap()
+        XCTAssertTrue(app.buttons["camera.lens.demo-front"].waitForExistence(timeout: 3))
+        switchControl.tap()
+        XCTAssertTrue(app.buttons["camera.lenses"].label.contains("24mm"))
+    }
+
     func testLensControlCollapsesWhenOpeningPanelOrStartingRecording() {
         let app = launch()
         app.buttons["camera.lenses"].tap()

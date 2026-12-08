@@ -587,9 +587,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
               device.formats.indices.contains(selection.formatIndex) else { throw SetupError.unavailableSelection }
         let format = device.formats[selection.formatIndex]
         let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+        let front = device.position == .front
         guard size.width == selection.width, size.height == selection.height,
               format.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= Double(selection.fps) && $0.maxFrameRate >= Double(selection.fps) }),
-              format.isVideoStabilizationModeSupported(.standard),
+              (front || format.isVideoStabilizationModeSupported(.standard)),
               format.supportedColorSpaces.contains(selection.tier.colorSpace) else {
             throw SetupError.unavailableSelection
         }
@@ -620,10 +621,23 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                                 kCVPixelBufferMetalCompatibilityKey as String: true]
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: frames)
-        guard let connection = output.connection(with: .video), connection.isVideoStabilizationSupported else {
+        guard let connection = output.connection(with: .video) else {
             throw SetupError.connectionRejected
         }
-        connection.preferredVideoStabilizationMode = .standard
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = false
+        }
+        if front {
+            if connection.isVideoStabilizationSupported && format.isVideoStabilizationModeSupported(.standard) {
+                connection.preferredVideoStabilizationMode = .standard
+            } else {
+                connection.preferredVideoStabilizationMode = .off
+            }
+        } else {
+            guard connection.isVideoStabilizationSupported else { throw SetupError.connectionRejected }
+            connection.preferredVideoStabilizationMode = .standard
+        }
         // Intrinsic-matrix delivery can conflict with EIS; M4 uses lensPosition.
         if self.device?.uniqueID != device.uniqueID { whiteBalanceSanitizer = CameraWhiteBalanceSanitizer() }
         exposureAE.clearCommittedExposure()

@@ -98,6 +98,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let id: UUID
         let orientation: RecordingOrientation
         let xpan: Bool
+        let mirrored: Bool
         let directory: URL
         let assetIdentifier: String?
         let reply: CheckedContinuation<(url: URL, pts: CMTime), Error>
@@ -421,7 +422,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         queue.async {
             self.cinema = cinema
             self.displayPower.update(limited: self.displayPower.limited, cinema: cinema, at: CACurrentMediaTime())
-            self.rotationQuadrants = rotation & 3
+            self.rotationQuadrants = rotation & 7
             let height = aspect.map { min(1, (16.0 / 9.0) / max(1, $0)) } ?? 1
             self.cropMin = SIMD2(0, (1 - height) * 0.5)
             self.cropMax = SIMD2(1, (1 + height) * 0.5)
@@ -683,7 +684,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
         queue.async { self.livePhotoEnabled = enabled }
     }
 
-    func captureStillPhoto(orientation: RecordingOrientation, xpan: Bool, directory: URL, assetIdentifier: String? = nil) async throws -> (url: URL, pts: CMTime) {
+    func captureStillPhoto(orientation: RecordingOrientation, xpan: Bool, directory: URL,
+                           assetIdentifier: String? = nil, mirrored: Bool = false) async throws -> (url: URL, pts: CMTime) {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 guard self.stillPhotoRequest == nil else {
@@ -693,7 +695,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 }
                 let id = UUID()
                 self.stillPhotoRequest = StillPhotoRequest(
-                    id: id, orientation: orientation, xpan: xpan, directory: directory,
+                    id: id, orientation: orientation, xpan: xpan, mirrored: mirrored, directory: directory,
                     assetIdentifier: assetIdentifier, reply: continuation)
                 self.queue.asyncAfter(deadline: .now() + 5) {
                     guard self.stillPhotoRequest?.id == id else { return }
@@ -1178,7 +1180,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                                 stillRequest.reply.resume(returning: (url: try StillPhotoEncoder.encodeAndSave(
                                     texture: capturedStillTexture, orientation: stillRequest.orientation,
                                     xpan: stillRequest.xpan, directory: stillRequest.directory,
-                                    assetIdentifier: stillRequest.assetIdentifier), pts: capturePTS))
+                                    assetIdentifier: stillRequest.assetIdentifier, mirrored: stillRequest.mirrored), pts: capturePTS))
                             } catch {
                                 stillRequest.reply.resume(throwing: error)
                             }

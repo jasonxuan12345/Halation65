@@ -70,6 +70,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     private let movie: M3MovieProbeBridge
     private let url: URL
     private let orientation: RecordingOrientation
+    private let mirrored: Bool
     private let lock = NSLock()
     private let callbackAdmission = NSLock()
     private var errors: [String] = []
@@ -91,11 +92,11 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
     var onFailure: ((String) -> Void)?
 
     init(profile: VideoEncodingProfile, chroma: VideoChromaLocation, url: URL,
-         orientation: RecordingOrientation, injectFirstGPUFailure: Bool = false,
+         orientation: RecordingOrientation, mirrored: Bool = false, injectFirstGPUFailure: Bool = false,
          audioSettings: [String: Any]? = nil, fragmented: Bool = false,
          diagnosticConfiguration: MediaDiagnosticConfiguration? = nil) throws {
         gateOwner = try GateOwner()
-        self.url = url; self.orientation = orientation
+        self.url = url; self.orientation = orientation; self.mirrored = mirrored
         audioEnabled = audioSettings != nil
         self.fragmented = fragmented
         outputChromaLeft = chroma == .left
@@ -113,7 +114,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         diagnostics?.property("poolAttributes", pool.attributeDescription)
         diagnostics?.property("poolSource", config?.useVTSourcePool == true ? "VideoToolbox" : "independent")
         let m = orientation.matrix(width: Double(profile.dimensions.width),
-                                   height: Double(profile.dimensions.height))
+                                   height: Double(profile.dimensions.height), mirrored: mirrored)
         movie = try M3MovieProbeBridge(url: url, transform: CGAffineTransform(
             a:m[0],b:m[1],c:m[2],d:m[3],tx:m[4],ty:m[5]), audioSettings: audioSettings, fragmented: fragmented)
         simulateGPUFailure = injectFirstGPUFailure
@@ -326,7 +327,7 @@ final class M3VideoRenderHandoff: @unchecked Sendable {
         let snapshot = Snapshot(movie:url.lastPathComponent,
             bitDepth:pool.profile.is10Bit ? 10:8,chroma:outputChromaLeft ? "left":"center",
             orientation:orientation,transform:orientation.matrix(width: Double(pool.profile.dimensions.width),
-                height: Double(pool.profile.dimensions.height)),preEncodeDroppedFrames:n(0),
+                height: Double(pool.profile.dimensions.height), mirrored: mirrored),preEncodeDroppedFrames:n(0),
             gpuScheduled:n(1),gpuFailed:n(2),vtSubmitted:n(3),encoded:n(4),appended:n(5),
             identityViolations:n(6),idrPreservedOnGPUFailure:n(7),pendingWriter:H65RecordingGatePending(gate),
             firstIDRConfirmed:idr,formatAttachments:savedAttachments,writerResult:result["result"] as? String ?? "FAILED",

@@ -29,8 +29,9 @@ enum StillPhotoEncoder {
         return CGRect(x: (1920 - evenWidth) / 2, y: (1080 - evenHeight) / 2, width: evenWidth, height: evenHeight)
     }
 
-    static func encodeAndSave(texture: MTLTexture, orientation: RecordingOrientation, xpan: Bool, directory: URL, assetIdentifier: String? = nil) throws -> URL {
-        let image = try rotate(try makeCGImage(texture), orientation: orientation)
+    static func encodeAndSave(texture: MTLTexture, orientation: RecordingOrientation, xpan: Bool, directory: URL,
+                              assetIdentifier: String? = nil, mirrored: Bool = false) throws -> URL {
+        let image = try rotate(try makeCGImage(texture), orientation: orientation, mirrored: mirrored)
         let cropped: CGImage
         if xpan {
             let rect = cropRectForXPAN(width: image.width, height: image.height)
@@ -88,17 +89,18 @@ enum StillPhotoEncoder {
         return image
     }
 
-    private static func rotate(_ image: CGImage, orientation: RecordingOrientation) throws -> CGImage {
-        let ci = CIImage(cgImage: image)
-        let rotated: CIImage
+    private static func rotate(_ image: CGImage, orientation: RecordingOrientation, mirrored: Bool = false) throws -> CGImage {
+        if orientation == .landscapeLeft && !mirrored { return image }
+        var output = CIImage(cgImage: image)
         switch orientation {
-        case .landscapeLeft: return image
-        case .portrait: rotated = ci.oriented(.right)
-        case .portraitUpsideDown: rotated = ci.oriented(.left)
-        case .landscapeRight: rotated = ci.oriented(.down)
+        case .landscapeLeft: break
+        case .portrait: output = output.oriented(.right)
+        case .portraitUpsideDown: output = output.oriented(.left)
+        case .landscapeRight: output = output.oriented(.down)
         }
+        if mirrored { output = output.oriented(.upMirrored) }
         guard let space = CGColorSpace(name: CGColorSpace.itur_709),
-              let out = ciContext.createCGImage(rotated, from: rotated.extent, format: .BGRA8, colorSpace: space) else {
+              let out = ciContext.createCGImage(output, from: output.extent, format: .BGRA8, colorSpace: space) else {
             throw NSError(domain: "Halation65.StillPhoto", code: 8,
                           userInfo: [NSLocalizedDescriptionKey: "照片旋转失败"])
         }

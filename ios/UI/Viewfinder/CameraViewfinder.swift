@@ -36,6 +36,7 @@ struct CameraViewfinder: View {
                             }
                         }
                         .scaleEffect(model.isDemo ? min(2.5, max(0.75, CGFloat(model.lens.focalLengthMM) / 24.0)) : 1)
+                        .scaleEffect(x: (model.isDemo && model.isFrontPreviewMirrored) ? -1 : 1, y: 1)
                     if model.preferences.grid { grid }
                     if model.isDemo && model.preferences.zebra { zebra }
                     if model.isDemo && model.preferences.focusPeaking { peaking }

@@ -47,6 +47,10 @@ struct CameraSettingsView: View {
                     }
                 }
                 Section("辅助与声音") {
+                    Toggle("前置成片镜像", isOn: Binding(
+                        get: { model.preferences.frontCameraMirror },
+                        set: { model.setPreference(\.frontCameraMirror, $0) }
+                    )).disabled(!model.canAdjust)
                     Toggle("构图网格", isOn: model.preferenceBinding(\.grid))
                     Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
                     Toggle("录制声音", isOn: Binding(
@@ -64,6 +68,8 @@ struct CameraSettingsView: View {
                         Toggle("斑马纹", isOn: model.preferenceBinding(\.zebra))
                         Toggle("峰值对焦", isOn: model.preferenceBinding(\.focusPeaking))
                     }
+                } footer: {
+                    Text("前置预览始终水平镜像；开启「前置成片镜像」后，拍下的照片、实况照片和视频也会水平镜像。")
                 }
                 Section {
                     DisclosureGroup("高级选项") {

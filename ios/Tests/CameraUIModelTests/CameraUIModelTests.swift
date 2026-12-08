@@ -15,6 +15,7 @@ private final class TestCameraTransport: CameraUITransport {
     var exposures: [ExposureSettings] = []
     var grades: [GradeSettings] = []
     var whiteBalanceLocks = 0
+    var cameraPositions: [CameraPosition] = []
     func submit(_ command: CameraUICommand) {
         switch command {
         case .startRecording: starts += 1
@@ -24,6 +25,7 @@ private final class TestCameraTransport: CameraUITransport {
         case .capturePhoto: photos += 1
         case .setCaptureMode(let mode): captureModes.append(mode)
         case .selectLens(let lens): selectedLenses.append(lens)
+        case .setCameraPosition(let position): cameraPositions.append(position)
         case .setExposure(let exposure): exposures.append(exposure)
         case .applyGrade(let grade): grades.append(grade)
         case .lockWhiteBalance(let grade): grades.append(grade); whiteBalanceLocks += 1
@@ -795,5 +797,48 @@ final class CameraUIModelTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: archive).write(to: url)
         let legacy = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
         XCTAssertEqual(legacy.preferences.appIcon, .flat)
+    }
+
+    @MainActor func testCameraPositionToggleAndBackLensRestore() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        let ultra = try XCTUnwrap(model.capabilities.lenses.first { $0.focalLengthMM == 13 })
+        model.selectLens(ultra)
+        model.toggleCameraPosition()
+        XCTAssertEqual(model.cameraPosition, .front)
+        XCTAssertEqual(model.lens, .demoFront)
+        XCTAssertEqual(model.lens.focalLengthMM, 23)
+        XCTAssertEqual(transport.cameraPositions.last, .front)
+        model.toggleCameraPosition()
+        XCTAssertEqual(model.cameraPosition, .back)
+        XCTAssertEqual(model.lens.focalLengthMM, 13)
+        XCTAssertEqual(transport.cameraPositions.last, .back)
+        model.toggleCameraPosition()
+        XCTAssertEqual(model.cameraPosition, .front)
+        model.receive(.preferencesApplied(model.preferences, lens: .demoWide))
+        XCTAssertEqual(model.cameraPosition, .back)
+    }
+
+    @MainActor func testSetCameraPositionFrontHonorsCapabilityGuard() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.receive(.capabilities(CameraUICapabilities(supportsFrontCamera: false)))
+        model.setCameraPosition(.front)
+        XCTAssertEqual(model.cameraPosition, .back)
+        XCTAssertTrue(transport.cameraPositions.isEmpty)
+    }
+
+    @MainActor func testFrontCameraMirrorPreferenceToggleAndLegacyDecode() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        XCTAssertFalse(model.preferences.frontCameraMirror)
+        model.setPreference(\.frontCameraMirror, true)
+        XCTAssertTrue(model.preferences.frontCameraMirror)
+        XCTAssertEqual(transport.configures, 2)
+        let json = """
+        {"resolution":"4K","frameRate":24,"codec":"HEVC · 10-bit","captureColor":"HLG","aspect":"完整画幅"}
+        """
+        let decoded = try JSONDecoder().decode(CameraPreferences.self, from: Data(json.utf8))
+        XCTAssertFalse(decoded.frontCameraMirror)
     }
 }

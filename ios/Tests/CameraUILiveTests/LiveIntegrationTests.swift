@@ -579,11 +579,60 @@ final class LiveIntegrationTests: XCTestCase {
 
     private static func row(_ index: Int, _ width: Int32, _ height: Int32, _ fps: Int, _ tier: CaptureTier,
                             supported: Bool = true, isVideoBinned: Bool = false,
-                            videoFieldOfView: Float = 0) -> FormatCapability {
+                            videoFieldOfView: Float = 0, standardStabilization: Bool = true) -> FormatCapability {
         FormatCapability(formatIndex: index, nativeSubtype: "x420", width: width, height: height, fps: fps,
                          colorSpace: tier.rawValue, outputPixelFormats: supported ? [tier.pixelFormat] : [],
-                         outputPixelFormatNames: [], standardStabilization: true,
+                         outputPixelFormatNames: [], standardStabilization: standardStabilization,
                          error: supported ? nil : "colorSpace unsupported",
                          videoFieldOfView: videoFieldOfView, isVideoBinned: isVideoBinned)
+    }
+
+    func testFrontFocalOptionsAndRoute() throws {
+        let front = physicalLens("front", type: .builtInWideAngleCamera, mm: 23, position: "front")
+        let options = LiveFocalLengthPolicy.options(lenses: [front], fps: 24, tier: .a, resolution: .fhd1080p,
+                                                    position: "front")
+        XCTAssertEqual(options.count, 1)
+        XCTAssertEqual(options[0].kind, .front)
+        XCTAssertEqual(options[0].focalLengthMM, 23)
+        let route = try XCTUnwrap(LiveFocalLengthPolicy.route(kind: .front, lenses: [front], fps: 24,
+                                                              tier: .a, resolution: .fhd1080p))
+        XCTAssertEqual(route.deviceID, "front")
+    }
+
+    func testFrontDeviceTierPolicyAllowsMissingStabilizationAndPrefersStabilized() {
+        let frontLens = LensCapability(id: "front", name: "Front", type: AVCaptureDevice.DeviceType.builtInWideAngleCamera.rawValue,
+                                       position: "front", isVirtual: false,
+                                       formats: [
+                                           row(0, 1920, 1080, 30, .a, standardStabilization: false),
+                                           row(1, 1920, 1080, 30, .a, standardStabilization: true),
+                                       ], supportsCameraControl: false, error: nil)
+        let selected = DeviceTierPolicy.select(lens: frontLens, fps: 30, requested: .a, resolution: .fhd1080p)
+        XCTAssertEqual(selected?.formatIndex, 1)
+        let backLens = lens(formats: [row(0, 1920, 1080, 30, .a, standardStabilization: false)])
+        XCTAssertNil(DeviceTierPolicy.select(lens: backLens, fps: 30, requested: .a, resolution: .fhd1080p))
+    }
+
+    func testFrontOrientationRotationAndEffectiveOrientation() {
+        XCTAssertEqual(LiveCapturePolicy.effectiveOrientation(.landscapeLeft, isFront: true), .landscapeRight)
+        XCTAssertEqual(LiveCapturePolicy.effectiveOrientation(.landscapeRight, isFront: true), .landscapeLeft)
+        XCTAssertEqual(LiveCapturePolicy.effectiveOrientation(.portrait, isFront: true), .portrait)
+        XCTAssertEqual(LiveCapturePolicy.orientationRotation(.landscapeLeft, isFront: true), 6)
+        XCTAssertEqual(LiveCapturePolicy.orientationRotation(.portrait, isFront: true), 5)
+        XCTAssertEqual(LiveCapturePolicy.orientationRotation(.landscapeLeft, isFront: false, mirrored: false), 0)
+    }
+
+    func testMirroredFocusPointAndRecordingMatrix() {
+        let base = FocusPoint(x: 0.2, y: 0.7)
+        let mirroredPortrait = LiveCapturePolicy.focusPoint(base, orientation: .portrait, mirrored: true)
+        XCTAssertEqual(mirroredPortrait.x, 0.7, accuracy: 1e-8)
+        XCTAssertEqual(mirroredPortrait.y, 0.2, accuracy: 1e-8)
+        let mirroredLandscape = LiveCapturePolicy.focusPoint(base, orientation: .landscapeLeft, mirrored: true)
+        XCTAssertEqual(mirroredLandscape.x, 0.8, accuracy: 1e-8)
+        let xpan = LiveCapturePolicy.focusPoint(base, orientation: .portrait, xpan: true, mirrored: true)
+        XCTAssertNotEqual(xpan.x, base.x)
+        XCTAssertEqual(RecordingOrientation.landscapeLeft.matrix(mirrored: true),
+                       [-1, 0, 0, 1, 3840, 0])
+        XCTAssertEqual(RecordingOrientation.portrait.matrix(mirrored: true),
+                       [0, 1, 1, 0, 0, 0])
     }
 }

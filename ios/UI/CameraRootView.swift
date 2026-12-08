@@ -58,6 +58,7 @@ struct CameraRootView: View {
         .onChange(of: model.panel) { _, panel in if panel != nil { lensesExpanded = false } }
         .onChange(of: model.canAdjust) { _, canAdjust in if !canAdjust { lensesExpanded = false } }
         .onChange(of: model.isSystemOverlayActive) { _, active in if active { lensesExpanded = false } }
+        .onChange(of: model.cameraPosition) { _, _ in lensesExpanded = false }
     }
 
     @ViewBuilder private func portrait(size: CGSize, topSafeArea: CGFloat, bottomSafeArea: CGFloat) -> some View {
@@ -251,7 +252,7 @@ private struct ViewfinderQuickControls: View {
     var body: some View {
         HStack(spacing: 8) {
             lensControl
-            Spacer(minLength: 0).frame(height: 44)
+            Spacer(minLength: 8).frame(height: 44)
                 .overlay {
                     if lensesExpanded {
                         Color.clear.contentShape(Rectangle()).onTapGesture { lensesExpanded = false }
@@ -272,6 +273,17 @@ private struct ViewfinderQuickControls: View {
                     .overlay { Circle().stroke(CameraUITheme.outline.opacity(0.6), lineWidth: 1) }
             }.disabled(!model.canAdjust).accessibilityLabel("监看辅助")
                 .accessibilityIdentifier("camera.monitoring").fixedSize()
+            if model.capabilities.supportsFrontCamera {
+                Button { model.toggleCameraPosition() } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath.camera").font(.system(size: 17))
+                        .frame(width: 44, height: 44)
+                        .background(CameraUITheme.surface.opacity(0.9), in: Circle())
+                        .overlay { Circle().stroke(CameraUITheme.outline.opacity(0.6), lineWidth: 1) }
+                }.disabled(!model.canAdjust)
+                    .accessibilityIdentifier("camera.switchCamera")
+                    .accessibilityLabel(model.cameraPosition == .front ? "切换至后置摄像头" : "切换至前置摄像头")
+                    .fixedSize()
+            }
         }.frame(maxWidth: .infinity, alignment: .leading)
             .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: lensesExpanded)
     }

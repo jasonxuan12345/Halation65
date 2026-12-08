@@ -105,7 +105,7 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
     func simulateLowStorage() { lock.lock(); let storage = current?.storage; lock.unlock(); storage?.simulateInsufficientStorage() }
 
     func start(profile: VideoEncodingProfile, orientation: RecordingOrientation, withAudio: Bool,
-               exportDirectory: URL? = nil, omitVideoForValidation: Bool = false,
+               mirrored: Bool = false, exportDirectory: URL? = nil, omitVideoForValidation: Bool = false,
                diagnosticConfiguration: MediaDiagnosticConfiguration? = nil) async throws -> UUID {
         guard ProcessInfo.processInfo.thermalState != .critical else {
             throw NSError(domain: "M4.ThermalCritical", code: 1, userInfo: [NSLocalizedDescriptionKey: "设备温度过高，禁止开始录制"])
@@ -137,7 +137,8 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
                     }
                     do {
                         let transport = try M3VideoRenderHandoff(profile: profile, chroma: .center, url: run.url,
-                            orientation: orientation, audioSettings: withAudio ? self.camera.audioPipeline?.outputSettings() : nil,
+                            orientation: orientation, mirrored: mirrored,
+                            audioSettings: withAudio ? self.camera.audioPipeline?.outputSettings() : nil,
                             fragmented: run.diagnosticConfiguration?.fragmented ?? true,
                             diagnosticConfiguration: run.diagnosticConfiguration)
                         transport.onAcceptedIDR = { [weak self] in

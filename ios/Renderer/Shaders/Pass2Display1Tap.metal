@@ -17,6 +17,7 @@ vertex Pass2Vertex pass2Vertex(uint index [[vertex_id]]) {
 }
 
 static inline float2 rotateQuadrantsUV(float2 uv, uint q) {
+    if ((q & 4u) != 0u) { uv.x = 1.0f - uv.x; }
     uint qr = q & 3u;
     float2 p = select(uv, uv.yx, bool2((qr & 1u) != 0u));
     return select(p, 1.0f - p, bool2(qr == 2u || qr == 3u, qr == 1u || qr == 2u));

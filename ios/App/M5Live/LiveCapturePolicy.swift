@@ -1,21 +1,34 @@
 import Foundation
 
 enum LiveCapturePolicy {
-    static func orientationRotation(_ orientation: RecordingOrientation) -> UInt32 {
+    static func effectiveOrientation(_ orientation: RecordingOrientation, isFront: Bool) -> RecordingOrientation {
+        guard isFront else { return orientation }
         switch orientation {
-        case .portrait: return 1
-        case .portraitUpsideDown: return 3
-        case .landscapeLeft: return 0
-        case .landscapeRight: return 2
+        case .landscapeLeft: return .landscapeRight
+        case .landscapeRight: return .landscapeLeft
+        case .portrait, .portraitUpsideDown: return orientation
         }
     }
 
-    static func focusPoint(_ point: FocusPoint, orientation: RecordingOrientation, xpan: Bool = false) -> FocusPoint {
+    static func orientationRotation(_ orientation: RecordingOrientation, isFront: Bool = false, mirrored: Bool? = nil) -> UInt32 {
+        let base: UInt32
+        switch effectiveOrientation(orientation, isFront: isFront) {
+        case .portrait: base = 1
+        case .portraitUpsideDown: base = 3
+        case .landscapeLeft: base = 0
+        case .landscapeRight: base = 2
+        }
+        return (mirrored ?? isFront) ? base | 4 : base
+    }
+
+    static func focusPoint(_ point: FocusPoint, orientation: RecordingOrientation, xpan: Bool = false,
+                           mirrored: Bool = false) -> FocusPoint {
         var p = FocusPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
         if xpan {
             let natural = orientation == .portrait || orientation == .portraitUpsideDown ? 9.0 / 16 : 16.0 / 9
             p.y = 0.5 + (p.y - 0.5) * natural / 2.39
         }
+        if mirrored { p.x = 1 - p.x }
         switch orientation {
         case .landscapeLeft: return p
         case .landscapeRight: return .init(x: 1 - p.x, y: 1 - p.y)

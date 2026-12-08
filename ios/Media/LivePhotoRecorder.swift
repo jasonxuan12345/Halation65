@@ -30,6 +30,7 @@ final class LivePhotoRecorder: @unchecked Sendable {
         let assetIdentifier: String
         let shutterPTS: CMTime
         let orientation: RecordingOrientation
+        let mirrored: Bool
         let directory: URL
         let reply: CheckedContinuation<URL, Error>
         let deadline: Double
@@ -51,7 +52,7 @@ final class LivePhotoRecorder: @unchecked Sendable {
     private var pending: PendingCapture?
 
     func setActive(_ enabled: Bool, fps: Int, audioEnabled: Bool = true,
-                   xpan: Bool = false, orientation: RecordingOrientation = .landscapeLeft) {
+                   xpan: Bool = false, orientation: RecordingOrientation = .landscapeLeft, mirrored: Bool = false) {
         queue.sync {
             self.audioEnabled = audioEnabled
             if !audioEnabled {
@@ -113,7 +114,8 @@ final class LivePhotoRecorder: @unchecked Sendable {
         }
     }
 
-    func capturePairedMovie(assetIdentifier: String, shutterPTS: CMTime, orientation: RecordingOrientation, directory: URL) async throws -> URL {
+    func capturePairedMovie(assetIdentifier: String, shutterPTS: CMTime, orientation: RecordingOrientation,
+                            directory: URL, mirrored: Bool = false) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 guard self.active, self.pending == nil else {
@@ -124,7 +126,7 @@ final class LivePhotoRecorder: @unchecked Sendable {
                 let now = shutterPTS.seconds
                 self.pending = PendingCapture(
                     assetIdentifier: assetIdentifier, shutterPTS: shutterPTS, orientation: orientation,
-                    directory: directory, reply: continuation,
+                    mirrored: mirrored, directory: directory, reply: continuation,
                     deadline: now + LivePhotoRingPolicy.postRollSeconds,
                     timeoutAt: now + 2.5)
                 self.queue.asyncAfter(deadline: .now() + LivePhotoRingPolicy.postRollSeconds) {
@@ -274,7 +276,8 @@ final class LivePhotoRecorder: @unchecked Sendable {
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
         videoInput.expectsMediaDataInRealTime = false
         let dimensions = CMVideoFormatDescriptionGetDimensions(format)
-        let matrix = pending.orientation.matrix(width: Double(dimensions.width), height: Double(dimensions.height))
+        let matrix = pending.orientation.matrix(width: Double(dimensions.width), height: Double(dimensions.height),
+                                                mirrored: pending.mirrored)
         videoInput.transform = CGAffineTransform(a: CGFloat(matrix[0]), b: CGFloat(matrix[1]),
                                                  c: CGFloat(matrix[2]), d: CGFloat(matrix[3]),
                                                  tx: CGFloat(matrix[4]), ty: CGFloat(matrix[5]))
