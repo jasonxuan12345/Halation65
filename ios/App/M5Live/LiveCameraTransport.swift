@@ -228,13 +228,23 @@ final class LiveCameraTransport: CameraUITransport {
     private func selectedRoute() throws -> (route: CaptureSelection, lens: FocalLengthOption) {
         guard let capability else { throw UIDataError.invalid("相机尚未准备完成。") }
         let tier: CaptureTier = preferences.captureColor == .appleLog ? .s : preferences.captureColor == .hlg ? .a : .b
-        let resolution: CaptureResolution = preferences.resolution == "1080p" ? .fhd1080p : .uhd4k
-        let other: CaptureResolution = resolution == .fhd1080p ? .uhd4k : .fhd1080p
-        let requests: [(Int, CaptureResolution, CaptureTier?)] = [
-            (preferences.frameRate, resolution, tier), (preferences.frameRate, resolution, nil),
-            (24, resolution, tier), (24, resolution, nil),
-            (preferences.frameRate, other, tier), (preferences.frameRate, other, nil), (24, other, nil)
-        ]
+        let outputResolution: CaptureResolution = preferences.resolution == "1080p" ? .fhd1080p : .uhd4k
+        let requests: [(Int, CaptureResolution, CaptureTier?)]
+        if outputResolution == .fhd1080p {
+            requests = [
+                (preferences.frameRate, .uhd4k, tier), (preferences.frameRate, .fhd1080p, tier),
+                (preferences.frameRate, .uhd4k, nil), (preferences.frameRate, .fhd1080p, nil),
+                (24, .uhd4k, tier), (24, .fhd1080p, tier),
+                (24, .uhd4k, nil), (24, .fhd1080p, nil)
+            ]
+        } else {
+            requests = [
+                (preferences.frameRate, .uhd4k, tier), (preferences.frameRate, .uhd4k, nil),
+                (24, .uhd4k, tier), (24, .uhd4k, nil),
+                (preferences.frameRate, .fhd1080p, tier), (preferences.frameRate, .fhd1080p, nil),
+                (24, .fhd1080p, nil)
+            ]
+        }
         let kinds: [LensKind] = desiredLens.kind == .wide ? [.wide] : [desiredLens.kind, .wide]
         for (fps, res, requested) in requests {
             for kind in kinds {
@@ -305,7 +315,10 @@ final class LiveCameraTransport: CameraUITransport {
             desiredLens = selectedLens
             preferences.frameRate = route.fps
             preferences.captureColor = route.tier == .s ? .appleLog : route.tier == .a ? .hlg : .standard
-            preferences.resolution = route.resolution.rawValue
+            let desiredOutput: CaptureResolution = preferences.resolution == "1080p" ? .fhd1080p : .uhd4k
+            if desiredOutput == .uhd4k && route.resolution == .fhd1080p {
+                preferences.resolution = "1080p"
+            }
             if preferences.codec == .proRes { preferences.codec = .hevc10 }
             if route.tier == .b { preferences.codec = .hevc8 }
             if !["内置单声道", "静音"].contains(preferences.microphone) { preferences.microphone = "内置单声道" }
@@ -563,9 +576,10 @@ final class LiveCameraTransport: CameraUITransport {
                 try Task.checkCancellation()
                 guard self.active, !self.stopRequested else { throw CancellationError() }
                 self.updateMonitor()
+                let outputRes: CaptureResolution = self.preferences.resolution == "1080p" ? .fhd1080p : selection.resolution
                 let profile: VideoEncodingProfile = self.preferences.codec == .hevc8
-                    ? .hevc8BitSDR_1_1_1(width: Int(selection.width), height: Int(selection.height), fps: selection.fps)
-                    : .hevc10BitSDR_1_1_1(width: Int(selection.width), height: Int(selection.height), fps: selection.fps)
+                    ? .hevc8BitSDR_1_1_1(width: Int(outputRes.width), height: Int(outputRes.height), fps: selection.fps)
+                    : .hevc10BitSDR_1_1_1(width: Int(outputRes.width), height: Int(outputRes.height), fps: selection.fps)
                 let audioAudit = await self.camera.audioAudit()
                 let withAudio = audioGranted && audioAudit["audioMode"] == "pureCinema"
                 try Task.checkCancellation()

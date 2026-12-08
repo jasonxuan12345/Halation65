@@ -222,23 +222,25 @@ kernel void pass1MainOptical(
     constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
     constexpr sampler noiseRepeat(coord::normalized, address::repeat, filter::nearest);
 
+    const bool sourceMatchesOutput = (camW == outSize.x && camH == outSize.y);
     float2 uvY;
     float2 uvC;
     float2 uvNorm;
-    if (kPipelineWorkMode == 0u) {
-        // IDLE: 1080p preview UV. 4K source lands on 2x2 box-filter centers; 1080p source is 1:1.
+    if (kPipelineWorkMode == 0u || !sourceMatchesOutput) {
+        // IDLE preview or oversampled recording (e.g. 4K capture -> 1080p encode):
+        // normalized UV hits exact 2x2 box-filter centers for 4K -> 1080p.
         uvNorm = (float2(gid) + 0.5f) / float2(float(outSize.x), float(outSize.y));
         uvY = uvNorm;
         uvC = uvNorm + (kChromaSampleTopLeft ? uniforms.chromaPhaseOffset : float2(0.0f));
     } else {
-        // RECORDING: 1:1 source Y, phase-calibrated UV
+        // 1:1 RECORDING: exact source pixel coordinates
         uvY = (float2(gid) + 0.5f) * uniforms.invSource4KSize;
         uvC = uvY + (kChromaSampleTopLeft ? uniforms.chromaPhaseOffset : float2(0.0f));
         uvNorm = uvY;
     }
 
-    // Recording maps 1:1 onto source texels. IDLE retains its 2x2 filtered center.
-    half yFull = decodeLumaFull(kPipelineWorkMode == 0u
+    // Read 1:1 directly when capture matches output; sample box center when downsampling.
+    half yFull = decodeLumaFull((kPipelineWorkMode == 0u || !sourceMatchesOutput)
         ? texCamY.sample(linearClamp, uvY).r : texCamY.read(gid).r);
 
     // 1. High-Frequency Radial 4-Tap Rotated-Grid Desharp

@@ -496,6 +496,19 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertEqual(ui.telemetry.actualTemperature, 3200)
     }
 
+    func testDeviceTierPolicyPrefersUnbinnedWider1080pFormat() {
+        let lens = Self.lens(formats: [
+            Self.row(0, 1920, 1080, 30, .a, isVideoBinned: true, videoFieldOfView: 1.0),
+            Self.row(1, 1920, 1080, 30, .a, isVideoBinned: false, videoFieldOfView: 0.9)
+        ])
+        XCTAssertEqual(DeviceTierPolicy.select(lens: lens, fps: 30, requested: .a, resolution: .fhd1080p)?.formatIndex, 1)
+        let twinUnbinned = Self.lens(formats: [
+            Self.row(0, 1920, 1080, 30, .a, isVideoBinned: false, videoFieldOfView: 0.8),
+            Self.row(1, 1920, 1080, 30, .a, isVideoBinned: false, videoFieldOfView: 1.1)
+        ])
+        XCTAssertEqual(DeviceTierPolicy.select(lens: twinUnbinned, fps: 30, requested: .a, resolution: .fhd1080p)?.formatIndex, 1)
+    }
+
     func testDeviceTierPolicySelectsNative1080pAndFallsBackWithoutPicking4K() {
         let lens = Self.lens(formats: [
             Self.row(0, 3840, 2160, 24, .s), Self.row(1, 3840, 2160, 24, .a), Self.row(2, 3840, 2160, 24, .b),
@@ -562,10 +575,12 @@ final class LiveIntegrationTests: XCTestCase {
     }
 
     private static func row(_ index: Int, _ width: Int32, _ height: Int32, _ fps: Int, _ tier: CaptureTier,
-                            supported: Bool = true) -> FormatCapability {
+                            supported: Bool = true, isVideoBinned: Bool = false,
+                            videoFieldOfView: Float = 0) -> FormatCapability {
         FormatCapability(formatIndex: index, nativeSubtype: "x420", width: width, height: height, fps: fps,
                          colorSpace: tier.rawValue, outputPixelFormats: supported ? [tier.pixelFormat] : [],
                          outputPixelFormatNames: [], standardStabilization: true,
-                         error: supported ? nil : "colorSpace unsupported")
+                         error: supported ? nil : "colorSpace unsupported",
+                         videoFieldOfView: videoFieldOfView, isVideoBinned: isVideoBinned)
     }
 }

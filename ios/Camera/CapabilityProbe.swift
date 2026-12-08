@@ -15,6 +15,7 @@ struct FormatCapability: Codable {
     // Defaults keep existing synthetic format fixtures source compatible.
     var videoFieldOfView: Float = 0
     var maxZoomFactor: Double = 1
+    var isVideoBinned: Bool = false
 }
 
 struct LensCapability: Codable, Identifiable {
@@ -137,7 +138,8 @@ enum CapabilityProbe {
                             standardStabilization: format.isVideoStabilizationModeSupported(.standard),
                             error: supported ? nil : "colorSpace unsupported",
                             videoFieldOfView: format.videoFieldOfView,
-                            maxZoomFactor: Double(format.videoMaxZoomFactor)))
+                            maxZoomFactor: Double(format.videoMaxZoomFactor),
+                            isVideoBinned: format.isVideoBinned))
                     }
                 }
             }
