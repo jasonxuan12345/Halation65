@@ -363,7 +363,7 @@ final class CameraUIModel {
         transport.submit(.focus(point))
         focusTask?.cancel()
         focusTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            do { try await Task.sleep(for: .seconds(2.2)) } catch { return }
             self?.focusPoint = nil
         }
     }

@@ -98,8 +98,8 @@ final class CameraUIFlowTests: XCTestCase {
 
             // The next tap still performs ordinary tap-to-focus.
             previewCenter.tap()
-            XCTAssertTrue(focus.waitForExistence(timeout: 2))
-            XCTAssertTrue(focus.waitForNonExistence(timeout: 3))
+            XCTAssertTrue(focus.exists || focus.waitForExistence(timeout: 2))
+            XCTAssertTrue(focus.waitForNonExistence(timeout: 4))
         }
     }
 

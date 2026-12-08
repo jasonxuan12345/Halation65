@@ -42,11 +42,11 @@ struct CameraViewfinder: View {
                     if let focus = model.focusPoint {
                         RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.accent, lineWidth: 1)
                             .frame(width: 44, height: 44)
-                            .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
-                            .allowsHitTesting(false)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("对焦点")
                             .accessibilityIdentifier("camera.focusPoint")
+                            .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
+                            .allowsHitTesting(false)
                     }
                     VStack {
                         HStack {
