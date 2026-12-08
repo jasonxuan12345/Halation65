@@ -60,7 +60,7 @@ struct RecordingPreviewGate {
     ) -> Bool {
         guard recording, previewDue else { return false }
         if occupiedSlots >= 2 { return true }
-        if pendingPresentations >= 1 { return true }
+        if pendingPresentations >= 2 { return true }
         if previousDivisor > 1 && currentDivisor == 1 { return true }
         return false
     }

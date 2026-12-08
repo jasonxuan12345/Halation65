@@ -105,11 +105,14 @@ final class LiveIntegrationTests: XCTestCase {
             XCTAssertGreaterThan(output.x, reference709(input, mode: mode).x + 0.025)
             XCTAssertEqual(output.x, output.y, accuracy: 0.0006)
             XCTAssertEqual(output.x, output.z, accuracy: 0.0006)
-            XCTAssertEqual(recipe(damp: 0.30).whiteBalanceAB, Float(-0.30 * 0.45), accuracy: 1e-6)
+            let warm = recipe(damp: 0.30)
+            XCTAssertEqual(warm.whiteBalanceAB, Float(-0.30 * 0.45), accuracy: 1e-6)
+            XCTAssertEqual(warm.whiteBalanceGM, Float(0.30 * 0.27), accuracy: 1e-6)
             controls.neutralRec709 = true
             XCTAssertEqual(recipe().sdrReferenceExposureGain, 1, "Explicit neutral always wins")
             let neutralWarm = recipe(damp: 0.30)
             XCTAssertEqual(neutralWarm.whiteBalanceAB, 0)
+            XCTAssertEqual(neutralWarm.whiteBalanceGM, 0)
             XCTAssertEqual(neutralWarm.sdrReferenceExposureGain, 1)
         }
     }

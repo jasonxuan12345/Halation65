@@ -21,7 +21,7 @@ assert "!(recording && recordingLocksExposure)" in ae
 assert "recording: context.recording" in ae
 flow = read("ios/Renderer/MetalRenderer.swift")
 assert "struct RecordingPreviewGate" in flow and "waitForRecordingSlot" in flow
-assert "pendingPresentations >= 1" in flow and "previousDivisor > 1 && currentDivisor == 1" in flow
+assert "pendingPresentations >= 2" in flow and "previousDivisor > 1 && currentDivisor == 1" in flow
 completion = renderer[renderer.index("command.addCompletedHandler { completed in"):]
 assert completion.index("self.recycleGPUSlot(bufferIndex)") < completion.index("self.queue.async {")
 assert "m4PowerEnabled ? effectivePower.serious1Tap" in renderer

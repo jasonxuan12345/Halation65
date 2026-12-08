@@ -20,7 +20,7 @@ enum PreviewPowerPolicyResolver {
     static func resolve(fps: Int, thermal: CameraThermalState, tripod: Bool) -> EffectivePreviewPowerPolicy {
         var p = EffectivePreviewPowerPolicy()
         let serious = thermal >= .serious
-        let thermalDivisor = serious ? (fps == 60 ? 3 : 2) : (thermal == .fair && fps == 60 ? 2 : 1)
+        let thermalDivisor = serious ? (fps == 60 ? 3 : 2) : 1
         let tripodDivisor = tripod ? (fps == 60 ? 4 : 2) : 1
         p.divisor = max(thermalDivisor, tripodDivisor)
         p.dim = min(serious ? 0.75 : 1, tripod ? 0.30 : 1)

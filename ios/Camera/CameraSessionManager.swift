@@ -248,13 +248,14 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             guard let self, self.session.isRunning, self.savedControls == nil,
                   let d = self.device, let gains = self.whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { return }
             if d.focusMode == .continuousAutoFocus { self.exposureAE.setMeteringPoint(nil) }
-            let cct = d.temperatureAndTintValues(for: gains).temperature
+            let wb = d.temperatureAndTintValues(for: gains)
+            let cct = wb.temperature
             let optical = self.opticalSync.snapshot
             let pts = self.frames.sync { self.lastVideoPTS }
             let motion = MotionTelemetryService.shared.snapshot(at: ProcessInfo.processInfo.systemUptime)
             self.m4Telemetry.sampleHardware(["pts": pts.map { String($0) } ?? "", "iso": String(d.iso), "shutter": String(d.exposureDuration.seconds),
                 "aperture": String(d.lensAperture), "controlEpoch": String(self.exposureAE.currentControlEpoch),
-                "rawCCT": cct.isFinite ? String(cct) : "", "wbR": String(gains.redGain),
+                "rawCCT": cct.isFinite ? String(cct) : "", "rawTint": wb.tint.isFinite ? String(wb.tint) : "", "wbR": String(gains.redGain),
                 "wbG": String(gains.greenGain), "wbB": String(gains.blueGain), "maxWhiteBalanceGain": String(d.maxWhiteBalanceGain), "focalScale": String(optical.focalScale),
                 "lensPosition": String(optical.lensPosition), "physicalDeviceID": optical.deviceID,
                 "autofocusSupported": String(optical.autofocusSupported), "profileSource": optical.profileSource,
