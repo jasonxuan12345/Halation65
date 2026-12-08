@@ -84,7 +84,7 @@ final class LiveIntegrationTests: XCTestCase {
                          comparing: false, directory: FileManager.default.temporaryDirectory), 0)
     }
 
-    func testNaturalStandardIsSeparateFromMathematicalNeutral() throws {
+    func testNaturalSDRMatchesPureRec709() throws {
         for mode in AEInputMode.allCases {
             var controls = CameraColorControls()
             controls.baseOpacity = 0; controls.lookOpacity = 0; controls.naturalSDR = true
@@ -106,8 +106,8 @@ final class LiveIntegrationTests: XCTestCase {
             XCTAssertEqual(output.x, output.y, accuracy: 0.0006)
             XCTAssertEqual(output.x, output.z, accuracy: 0.0006)
             let warm = recipe(damp: 0.30)
-            XCTAssertEqual(warm.whiteBalanceAB, Float(-0.30 * 0.45), accuracy: 1e-6)
-            XCTAssertEqual(warm.whiteBalanceGM, Float(0.30 * 0.27), accuracy: 1e-6)
+            XCTAssertEqual(warm.whiteBalanceAB, 0)
+            XCTAssertEqual(warm.whiteBalanceGM, 0)
             controls.neutralRec709 = true
             XCTAssertEqual(recipe().sdrReferenceExposureGain, 1, "Explicit neutral always wins")
             let neutralWarm = recipe(damp: 0.30)
@@ -487,6 +487,73 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(slot, 0)
         XCTAssertEqual(bridge.bake(slot: slot, recipe: LutEngineBridge.defaultRecipe(mode: 2)), 0)
         bridge.cancelWrite()
+    }
+
+    func testCinemaAWBPlanckianAndD65Neutral() throws {
+        for cct in [3200.0, 5500.0] {
+            let uv = CinemaAWBEstimator.planckianUV(cct: cct)
+            let (fitCCT, _) = CinemaAWBEstimator.cctAndDuv(u: uv.u, v: uv.v)
+            XCTAssertEqual(fitCCT, cct, accuracy: 15)
+        }
+        let d65UV = CinemaAWBEstimator.uvFromLinearRec709(r: 1, g: 1, b: 1)
+        let (d65CCT, d65Duv) = CinemaAWBEstimator.cctAndDuv(u: d65UV.u, v: d65UV.v)
+        XCTAssertEqual(d65CCT, CinemaAWBEstimator.d65CCT, accuracy: 25)
+        XCTAssertEqual(d65Duv, CinemaAWBEstimator.d65Duv, accuracy: 0.001)
+
+        let cell = SIMD4<Float>(0.5, 0.5, 0.5, 0.5)
+        let grid = [SIMD4<Float>](repeating: cell, count: CinemaAWBEstimator.gridWidth * CinemaAWBEstimator.gridHeight)
+        let residual = try XCTUnwrap(CinemaAWBEstimator.estimateResidual(grid: grid))
+        XCTAssertLessThan(abs(residual.deltaMired), 2)
+        XCTAssertLessThan(abs(residual.deltaDuv), 0.001)
+        let stepped = CinemaAWBEstimator.step(currentTemp: 5500, currentTint: 0, residual: residual, sceneEV100: 8.0)
+        XCTAssertFalse(stepped.applied)
+    }
+
+    func testCinemaAWBRejectsGreenWallAndCancelsGreenCast() throws {
+        var grid = [SIMD4<Float>](repeating: .zero, count: CinemaAWBEstimator.gridWidth * CinemaAWBEstimator.gridHeight)
+        let olive = SIMD4<Float>(0.10, 0.22, 0.07, 0.40)
+        let wall = SIMD4<Float>(0.44, 0.52, 0.42, 0.55)
+        let total = grid.count
+        let oliveCount = total * 70 / 100
+        for index in 0..<total { grid[index] = index < oliveCount ? olive : wall }
+        let res = try XCTUnwrap(CinemaAWBEstimator.estimateResidual(grid: grid))
+        XCTAssertGreaterThan(res.deltaDuv, 0)
+        let stepped = CinemaAWBEstimator.step(currentTemp: 4000, currentTint: 0, residual: res, sceneEV100: 5.5)
+        XCTAssertGreaterThan(stepped.tint, 0)
+        XCTAssertGreaterThanOrEqual(stepped.tint, -4)
+        XCTAssertLessThanOrEqual(stepped.tint, 24)
+    }
+
+    func testCinemaAWBPreservesIndoorWarmthVersusDaylight() {
+        let r = 0.62, g = 0.48, b = 0.30
+        let normR = r / g, normB = b / g
+        let uv = CinemaAWBEstimator.uvFromLinearRec709(r: normR, g: 1.0, b: normB)
+        let (cctRes, duvRes) = CinemaAWBEstimator.cctAndDuv(u: uv.u, v: uv.v)
+        let residual = CinemaAWBEstimator.Residual(
+            r: normR, g: 1.0, b: normB,
+            deltaMired: (1_000_000.0 / cctRes) - CinemaAWBEstimator.d65Mired,
+            deltaDuv: duvRes - CinemaAWBEstimator.d65Duv,
+            confidence: 0.8, grayCellCount: 48)
+        let indoor = CinemaAWBEstimator.step(currentTemp: 3600, currentTint: 0, residual: residual, sceneEV100: 5.5)
+        let daylight = CinemaAWBEstimator.step(currentTemp: 3600, currentTint: 0, residual: residual, sceneEV100: 11.0)
+        XCTAssertTrue(indoor.applied)
+        XCTAssertLessThan(indoor.temperature, 3600)
+        XCTAssertGreaterThan(indoor.temperature, daylight.temperature)
+    }
+
+    func testSmoothAERampProducesSmallPerFrameSteps() {
+        for dt in [1.0 / 30.0, 1.0 / 60.0] {
+            var error = 1.5
+            var previous = error
+            for _ in 0..<30 {
+                let step = AEMeter.smoothStep(error, dt: dt, recording: true)
+                XCTAssertLessThanOrEqual(abs(step), 0.065 + 1e-9)
+                error -= step
+                XCTAssertGreaterThanOrEqual(error, 0)
+                XCTAssertLessThanOrEqual(error, previous)
+                previous = error
+            }
+        }
     }
 
     @MainActor func testHardwareReadbackDoesNotModifySavedColorRecipe() {

@@ -31,15 +31,6 @@ final class M0LutStressRunner: @unchecked Sendable {
             // 标准原色: +0.20 EV in linear light, before the C1 shoulder.
             // Equal-channel gain keeps black at zero and D65 neutrals neutral.
             recipe.sdrReferenceExposureGain = 1.15
-            if request.damp > 0 {
-                // Standard Rec.709 has no Look LUT for ApplyDualIlluminantWarmDamp;
-                // gently cool heavy indoor tungsten bias along the daylight locus
-                // (paired +GM cancels the green drift of CAT16's 1:1 -AB vector).
-                let adjustedAB = Double(recipe.whiteBalanceAB) - request.damp * 0.45
-                let adjustedGM = Double(recipe.whiteBalanceGM) + request.damp * 0.27
-                recipe.whiteBalanceAB = Float(min(1.0, max(-1.0, adjustedAB)))
-                recipe.whiteBalanceGM = Float(min(1.0, max(-1.0, adjustedGM)))
-            }
         }
         return recipe
     }

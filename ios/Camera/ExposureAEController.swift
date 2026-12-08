@@ -109,20 +109,15 @@ struct AEMeter {
         let clampedDt = dt.isFinite ? min(0.2, max(1.0 / 120.0, dt)) : (1.0 / 30.0)
         let absError = abs(error)
         if recording {
-            // Small drift stays at 0.6 EV/s; large bright<->dark swings accelerate smoothly.
             let tau = absError >= 0.8 ? 0.25 : (absError >= 0.4 ? 0.42 : 0.65)
             let rateCap = absError >= 0.8 ? 2.4 : (absError >= 0.4 ? 1.3 : 0.6)
-            let magnitude = min(absError * (1.0 - exp(-clampedDt / tau)), rateCap * clampedDt)
+            var magnitude = min(absError * (1.0 - exp(-clampedDt / tau)), rateCap * clampedDt)
+            if clampedDt <= 0.05 { magnitude = min(magnitude, 0.065) }
             return error > 0 ? magnitude : -magnitude
         }
-        // Preview: cadence-independent EV/s rate so 5-8Hz hardware sync does not bottleneck large jumps.
-        let tau = absError >= 0.8 ? 0.12 : 0.22
-        let rateCap = absError >= 0.8 ? 4.0 : 2.2
-        let alpha = 1.0 - exp(-clampedDt / tau)
-        let raw = absError * alpha
-        let minStep = 0.015
-        let maxStep = min(rateCap * clampedDt, 0.50)
-        let magnitude = min(maxStep, max(min(absError, minStep), raw))
+        let tau = absError >= 0.8 ? 0.10 : 0.18
+        let rateCap = absError >= 0.8 ? 4.5 : 2.6
+        let magnitude = min(absError * (1.0 - exp(-clampedDt / tau)), rateCap * clampedDt)
         return error > 0 ? magnitude : -magnitude
     }
 }
@@ -290,6 +285,9 @@ final class ExposureAEController: @unchecked Sendable {
     private var ultraDarkGate = AEUltraDarkGate()
     private var lastMeterTime: Double?
     private var feedbackEpoch: UInt64?
+    private var desiredProduct: Double?
+    private var exposureHistory: [(pts: Double, product: Double)] = []
+    private var lastRampTime: Double?
     // These closures are installed once before capture.
     var apply: ((AEExposure, Context, @escaping (Bool, CMTime) -> Void) -> Void)?
     var onNDRecommendation: ((Bool) -> Void)?
@@ -364,6 +362,7 @@ final class ExposureAEController: @unchecked Sendable {
             self.feedbackEpoch = context.epoch
             self.ultraDarkGate = AEUltraDarkGate()
             self.resetFeedback()
+            self.exposureHistory = [(-Double.infinity, initial.seconds * initial.iso)]
             if waitForInitialSync { self.initialSerial = self.gate.begin(at: ProcessInfo.processInfo.systemUptime) }
         }
         return context
@@ -372,6 +371,11 @@ final class ExposureAEController: @unchecked Sendable {
         controlQueue.async {
             guard self.accepts(context), let serial = self.initialSerial else { return }
             self.gate.complete(serial: serial, syncPTS: sync.isNumeric ? sync.seconds : nil)
+            if sync.isNumeric {
+                let product = self.current.seconds * self.current.iso
+                self.exposureHistory.append((sync.seconds, product))
+                self.trimExposureHistory()
+            }
             self.telemetry?.update(["syncPTS": sync.isNumeric ? String(sync.seconds) : ""])
         }
     }
@@ -386,8 +390,88 @@ final class ExposureAEController: @unchecked Sendable {
     }
     private func resetFeedback() {
         gate = AESyncGate(); lastPTS = -.infinity; lastMeterTime = nil; ndGate = AENDRecommendationGate()
-        initialSerial = nil
+        initialSerial = nil; desiredProduct = nil; exposureHistory = []; lastRampTime = nil
         if ndRecommended { ndRecommended = false; onNDRecommendation?(false) }
+    }
+
+    private func trimExposureHistory() {
+        guard exposureHistory.count > 16 else { return }
+        exposureHistory.sort { $0.pts < $1.pts }
+        let anchor = exposureHistory.last(where: { $0.pts <= lastPTS })
+        exposureHistory = Array(exposureHistory.suffix(16))
+        if let anchor, !exposureHistory.contains(where: { $0.pts <= lastPTS }) {
+            exposureHistory.insert(anchor, at: 0)
+            if exposureHistory.count > 16 { exposureHistory.removeFirst() }
+        }
+    }
+
+    private func exposureProduct(at pts: Double) -> Double {
+        var product = current.seconds * current.iso
+        for entry in exposureHistory where entry.pts <= pts { product = entry.product }
+        return product
+    }
+
+    func tickFrame(pts: CMTime, context: Context) {
+        controlQueue.async {
+            guard self.accepts(context), self.desiredProduct != nil, pts.isNumeric else { return }
+            guard let limits = self.limits else { return }
+            self.stepRamp(now: ProcessInfo.processInfo.systemUptime, context: context, limits: limits, latestError: nil)
+        }
+    }
+
+    private func stepRamp(now: Double, context: Context, limits: AEHardwareLimits, latestError: Double?) {
+        guard let targetProduct = desiredProduct else { return }
+        let currentProduct = current.seconds * current.iso
+        let remEV = log2(targetProduct / max(currentProduct, 1e-12))
+        controlEpoch.withLock {
+            if $0.epoch == context.epoch { $0.settled = abs(remEV) < 0.035 }
+        }
+        if abs(remEV) < 0.03 { return }
+        if let lastRampTime {
+            let elapsed = now - lastRampTime
+            guard elapsed >= 0.014 else { return }
+            let dt = min(0.05, max(1.0 / 120.0, elapsed))
+            self.lastRampTime = now
+            applyRampStep(remEV: remEV, rampDt: dt, context: context, limits: limits, now: now)
+        } else {
+            lastRampTime = now
+            applyRampStep(remEV: remEV, rampDt: 1.0 / Double(max(1, fps)), context: context, limits: limits, now: now)
+        }
+        _ = latestError
+    }
+
+    private func applyRampStep(remEV: Double, rampDt: Double, context: Context, limits: AEHardwareLimits, now: Double) {
+        let step = AEMeter.smoothStep(remEV, dt: rampDt, recording: context.recording)
+        let preferred = AEShutterPolicy.defaultSeconds(fps: fps, mains: mains, professional50Hz: professional50Hz)
+        let safeDefault = AEShutterPolicy.safeRungs(mains: mains, limits: limits, fps: fps)
+            .first(where: { $0 <= preferred + 1e-12 }) ?? min(preferred, limits.maxSeconds, 1.0 / Double(fps))
+        let ultraDark = ultraDarkGate.update(current: current, error: remEV, defaultSeconds: safeDefault, maxISO: limits.maxISO)
+        let target = AEShutterPolicy.target(current: current, step: step, limits: limits,
+            preferredSeconds: preferred, mains: mains, fps: fps, ultraDark: ultraDark)
+        let smooth = smoothMode || context.recording
+        let evThreshold = smooth ? 0.005 : 0.01
+        let shutterUnchanged = abs(log2(target.seconds / current.seconds)) <= evThreshold
+        let isoUnchanged = abs(log2(target.iso / current.iso)) <= evThreshold
+        guard !shutterUnchanged || !isoUnchanged else { return }
+        guard let apply else { return }
+        let serial = gate.begin(at: now)
+        let previous = current
+        apply(target, context) { accepted, sync in
+            self.controlQueue.async {
+                guard self.accepts(context) else { return }
+                if self.gate.serial == serial {
+                    if !accepted { self.current = previous }
+                    self.gate.complete(serial: serial, syncPTS: sync.isNumeric ? sync.seconds : nil)
+                }
+                if accepted, sync.isNumeric {
+                    let product = target.seconds * target.iso
+                    self.exposureHistory.append((sync.seconds, product))
+                    self.trimExposureHistory()
+                }
+                self.telemetry?.update(["syncPTS": sync.isNumeric ? String(sync.seconds) : ""])
+            }
+        }
+        current = target
     }
     func submit(counts: [UInt32], pts: CMTime, context: Context, spotCounts: [UInt32]? = nil) {
         controlQueue.async {
@@ -398,17 +482,37 @@ final class ExposureAEController: @unchecked Sendable {
                 // on the last hardware claim, retaining its in-flight sync gate.
                 self.current = self.lastCommittedExposure ?? self.current
                 self.lastMeterTime = nil; self.feedbackEpoch = context.epoch
+                self.desiredProduct = nil
+                self.exposureHistory = [(-Double.infinity, self.current.seconds * self.current.iso)]
+                self.lastRampTime = nil
             }
             let now = ProcessInfo.processInfo.systemUptime
-            let admitted = self.gate.admits(pts: pts.seconds, now: now)
+            var admitted = self.gate.admits(pts: pts.seconds, now: now)
+            if admitted, self.initialSerial != nil { self.initialSerial = nil }
+            if (self.smoothMode || context.recording), self.initialSerial == nil { admitted = true }
             self.telemetry?.update(["aeSyncTimeouts": String(self.gate.timeoutCount), "aePreSyncDrops": String(self.gate.preSyncDrops)])
             guard admitted, let l = self.meter.percentiles(counts) else { return }
             self.lastPTS = pts.seconds
             let spotMean = context.meteringPoint == nil ? nil : spotCounts.flatMap { self.meter.mean($0) }
             let error = AEMeter.s9Error(l, mode: self.meter.mode, biasEV: self.bias + self.lutHeadroomBiasEV, spotMean: spotMean)
+            if self.smoothMode || context.recording {
+                let minProduct = limits.minSeconds * limits.minISO
+                let maxProduct = limits.maxSeconds * limits.maxISO
+                let frameProduct = self.exposureProduct(at: pts.seconds)
+                self.desiredProduct = min(maxProduct, max(minProduct, frameProduct * exp2(error)))
+                self.lastMeterTime = now
+                let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
+                self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),
+                    "meterEpoch": String(context.epoch), "Y_p50": String(encoded.values[0]), "Y_p95": String(encoded.values[1]),
+                    "Y_p99": String(encoded.values[2]), "L_p50": String(l.p50), "L_p95": String(l.p95), "L_p99": String(l.p99),
+                    "deltaEV": String(error), "stepEV": "0", "userExposureBiasEV": String(self.bias),
+                    "lutBiasEV": String(self.lutHeadroomBiasEV), "L_p25": String(l.p25),
+                    "L_p75": String(l.p75), "L_p98": String(l.p98)])
+                self.stepRamp(now: now, context: context, limits: limits, latestError: error)
+                return
+            }
             let dt = self.lastMeterTime.map { max(0, now - $0) } ?? (1.0 / Double(self.fps))
-            let step = self.smoothMode || context.recording
-                ? AEMeter.smoothStep(error, dt: dt, recording: context.recording) : AEMeter.step(error)
+            let step = AEMeter.step(error)
             let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
             self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),
                 "meterEpoch": String(context.epoch), "Y_p50": String(encoded.values[0]), "Y_p95": String(encoded.values[1]),

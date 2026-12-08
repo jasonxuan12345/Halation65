@@ -51,6 +51,8 @@ struct CameraSettingsView: View {
                         get: { model.preferences.frontCameraMirror },
                         set: { model.setPreference(\.frontCameraMirror, $0) }
                     )).disabled(!model.canAdjust)
+                    Toggle("自研电影白平衡", isOn: model.preferenceBinding(\.cinemaAWB))
+                        .disabled(!model.canAdjust)
                     Toggle("构图网格", isOn: model.preferenceBinding(\.grid))
                     Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
                     Toggle("录制声音", isOn: Binding(

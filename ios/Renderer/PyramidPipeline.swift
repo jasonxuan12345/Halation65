@@ -6,6 +6,7 @@ final class PyramidPipeline {
     private let b: MTLComputePipelineState
     private let c: MTLComputePipelineState
     private let spot: [MTLComputePipelineState]
+    private let awbGrid: [MTLComputePipelineState]
     let resources: MicroPyramidResources
     let strategy: PyramidHistogramStrategy
     var plainThreadgroupBytes: [Int] { stride(from: 0, to: 6, by: 2).map { a[$0].staticThreadgroupMemoryLength } }
@@ -41,6 +42,12 @@ final class PyramidPipeline {
             values.setConstantValue(&modeValue, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
             return try device.makeComputePipelineState(function: library.makeFunction(name: "pass0MeterROI", constantValues: values))
         }
+        awbGrid = try (UInt32(0)...2).map { mode in
+            let values = MTLFunctionConstantValues()
+            var modeValue = mode
+            values.setConstantValue(&modeValue, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
+            return try device.makeComputePipelineState(function: library.makeFunction(name: "pass0AwbGrid", constantValues: values))
+        }
         guard let bf = library.makeFunction(name: "pass0BDownsample"),
               let cf = library.makeFunction(name: "pass0CHalationBlur") else { throw Self.failure("缺少 Pass0B/C") }
         b = try device.makeComputePipelineState(function: bf)
@@ -50,6 +57,7 @@ final class PyramidPipeline {
     func encode(command: MTLCommandBuffer, luma: MTLTexture, uniforms: inout FrameUniforms,
                 mode: Int, histogram: Bool, slot: Int,
                 meteringPoint: AEMeteringPoint? = nil,
+                chroma: MTLTexture? = nil, awbGrid encodeAwbGrid: Bool = false,
                 counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0,
                 diagnosticCounters: MTLCounterSampleBuffer? = nil) throws {
         precondition((0..<3).contains(mode) && (0..<3).contains(slot))
@@ -106,6 +114,17 @@ final class PyramidPipeline {
             encoder.setBytes(&roi, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
             encoder.setBuffer(resources.spotHistRingBuffers[slot], offset: 0, index: 1)
             encoder.dispatchThreadgroups(MTLSize(width: 4, height: 4, depth: 1),
+                threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+            encoder.endEncoding()
+        }
+        if encodeAwbGrid, let chroma {
+            guard let encoder = command.makeComputeCommandEncoder() else { throw Self.failure("AWB grid encoder unavailable") }
+            encoder.label = "Pass0 AWB grid"
+            encoder.setComputePipelineState(awbGrid[mode])
+            encoder.setTexture(luma, index: 0)
+            encoder.setTexture(chroma, index: 1)
+            encoder.setBuffer(resources.awbGridRingBuffers[slot], offset: 0, index: 0)
+            encoder.dispatchThreadgroups(MTLSize(width: 2, height: 2, depth: 1),
                 threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
             encoder.endEncoding()
         }

@@ -1,4 +1,5 @@
 import AVFoundation
+import simd
 
 // Session mutations are confined to queue; frame callbacks run only on frames.
 // Callback closures are installed once before the first session start.
@@ -101,6 +102,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         let focusMode: AVCaptureDevice.FocusMode
     }
     private var savedControls: SavedControls?
+    private var cinemaAWBEnabled = true
     // Assigned once before capture; delegate ownership stays in the harness.
     var onFrame: ((CMSampleBuffer) -> Void)?
     var onDrop: ((CMSampleBuffer) -> Void)?
@@ -686,6 +688,57 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
     func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) { onDrop?(sampleBuffer) }
+
+    func setCinemaAWBEnabled(_ enabled: Bool) {
+        queue.async {
+            self.cinemaAWBEnabled = enabled
+            #if H65_LIVE_UI
+            guard self.uiAutoWhiteBalance, let d = self.device else { return }
+            do {
+                try d.lockForConfiguration()
+                defer { d.unlockForConfiguration() }
+                if enabled { self.lockCinemaWhiteBalanceIfSupported(device: d) }
+                else if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                    d.whiteBalanceMode = .continuousAutoWhiteBalance
+                }
+            } catch {}
+            #endif
+        }
+    }
+
+    func submitAwbGrid(_ grid: [SIMD4<Float>], pts: CMTime) {
+        queue.async {
+            #if H65_LIVE_UI
+            guard self.uiAutoWhiteBalance else { return }
+            #endif
+            guard self.session.isRunning, self.savedControls == nil, self.exposureAE.recordingToken == nil,
+                  self.cinemaAWBEnabled, let d = self.device,
+                  d.isLockingWhiteBalanceWithCustomDeviceGainsSupported, pts.isNumeric else { return }
+            guard let gains = self.whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { return }
+            let wb = d.temperatureAndTintValues(for: gains)
+            guard wb.temperature.isFinite, wb.tint.isFinite else { return }
+            guard let residual = CinemaAWBEstimator.estimateResidual(grid: grid) else { return }
+            let sceneEV = IlluminanceCCTGate.sceneEV100(CameraIlluminanceSample(
+                aperture: Double(d.lensAperture), shutterSeconds: d.exposureDuration.seconds,
+                iso: Double(d.iso), cctKelvin: Double(wb.temperature)), ndStops: 0)
+            let stepped = CinemaAWBEstimator.step(currentTemp: Double(wb.temperature), currentTint: Double(wb.tint),
+                residual: residual, sceneEV100: sceneEV)
+            guard stepped.applied else { return }
+            let requested = d.deviceWhiteBalanceGains(for: .init(temperature: Float(stepped.temperature), tint: Float(stepped.tint)))
+            guard let sanitized = self.whiteBalanceSanitizer.sanitize(requested, device: d) else { return }
+            do {
+                try d.lockForConfiguration()
+                defer { d.unlockForConfiguration() }
+                d.setWhiteBalanceModeLocked(with: sanitized, completionHandler: nil)
+            } catch { NSLog("Cinema AWB apply failed: %@", String(describing: error)) }
+        }
+    }
+
+    private func lockCinemaWhiteBalanceIfSupported(device d: AVCaptureDevice) {
+        guard cinemaAWBEnabled, d.isLockingWhiteBalanceWithCustomDeviceGainsSupported,
+              let gains = whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { return }
+        d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+    }
 }
 
 #if H65_LIVE_UI
@@ -720,8 +773,11 @@ extension CameraSessionManager {
                 }
                 try d.lockForConfiguration(); defer { d.unlockForConfiguration() }
                 var applied = value
-                if value.autoWhiteBalance, d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
-                    d.whiteBalanceMode = .continuousAutoWhiteBalance
+                if value.autoWhiteBalance {
+                    if self.cinemaAWBEnabled { self.lockCinemaWhiteBalanceIfSupported(device: d) }
+                    else if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                        d.whiteBalanceMode = .continuousAutoWhiteBalance
+                    }
                 } else {
                     // Read and lock the exact current gains on the session queue,
                     // under the same configuration lock. Do not round-trip through

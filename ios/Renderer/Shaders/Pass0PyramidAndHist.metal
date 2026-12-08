@@ -349,3 +349,71 @@ kernel void pass0APyramidAndHistCoopGather1Bank(
         atomic_fetch_add_explicit(&globalHist[localIdx], count, memory_order_relaxed);
     }
 }
+
+static inline float3 approxSignalToLinear3Awb(float3 code) {
+    float3 c = clamp(code, 0.0f, 1.0f);
+    if (kBaseplateMode == 2u) {
+        float3 lo = -0.05641088f + sqrt(max(c, 0.0f) * (1.0f / 47.28711236f));
+        float3 hi = fast::exp2((c - 0.69336945f) * (1.0f / 0.08550479f)) - 0.00964052f;
+        return clamp(select(hi, lo, c < 0.2085553f), 0.0f, 64.0f);
+    }
+    if (kBaseplateMode == 0u) {
+        float3 lo = (c * c) * (3.7741f / 3.0f);
+        float3 hi = (fast::exp((c - 0.55991073f) * (1.0f / 0.17883277f)) + 0.28466892f) * (3.7741f / 12.0f);
+        return clamp(select(hi, lo, c <= 0.5f), 0.0f, 64.0f);
+    }
+    return clamp(fast::powr(max(c, 1e-6f), 2.2f) * 1.283f, 0.0f, 16.0f);
+}
+
+kernel void pass0AwbGrid(
+    texture2d<float, access::sample> texCamY [[texture(0)]],
+    texture2d<float, access::sample> texCamUV [[texture(1)]],
+    device float4* outGrid [[buffer(0)]],
+    uint2 gid [[thread_position_in_grid]])
+{
+    if (gid.x >= 32u || gid.y >= 18u) return;
+    constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
+    const float2 cellSize = float2(1.0f / 32.0f, 1.0f / 18.0f);
+    const float2 center = (float2(gid) + 0.5f) * cellSize;
+    const float2 taps[4] = { float2(-0.25f, -0.25f), float2(0.25f, -0.25f),
+                             float2(-0.25f, 0.25f), float2(0.25f, 0.25f) };
+    float3 avg709 = float3(0.0f);
+    float maxSignal = 0.0f;
+    for (uint t = 0u; t < 4u; ++t) {
+        float2 uv = center + taps[t] * cellSize;
+        float yRaw = texCamY.sample(linearClamp, uv).r;
+        float yFull = float(decodeLumaFull(yRaw));
+        float2 cRaw = texCamUV.sample(linearClamp, uv).rg;
+        float2 cbcr;
+        if (kBaseplateMode == 1u) {
+            cbcr = cRaw * (255.0f / 224.0f) - (128.0f / 224.0f);
+        } else {
+            cbcr = cRaw * (65535.0f / 57344.0f) - (32768.0f / 57344.0f);
+        }
+        float3 rgbCam;
+        if (kBaseplateMode != 1u) {
+            rgbCam = float3(
+                yFull + 1.4746f * cbcr.y,
+                yFull - 0.164553f * cbcr.x - 0.571353f * cbcr.y,
+                yFull + 1.8814f * cbcr.x);
+        } else {
+            rgbCam = float3(
+                yFull + 1.5748f * cbcr.y,
+                yFull - 0.187324f * cbcr.x - 0.468124f * cbcr.y,
+                yFull + 1.8556f * cbcr.x);
+        }
+        rgbCam = saturate(rgbCam);
+        maxSignal = max(maxSignal, max(rgbCam.x, max(rgbCam.y, rgbCam.z)));
+        float3 linCam = approxSignalToLinear3Awb(rgbCam);
+        float3 lin709 = linCam;
+        if (kBaseplateMode != 1u) {
+            lin709 = float3(
+                1.6604910f * linCam.x - 0.5876411f * linCam.y - 0.0728499f * linCam.z,
+                -0.1245505f * linCam.x + 1.1328999f * linCam.y - 0.0083494f * linCam.z,
+                -0.0181508f * linCam.x - 0.1005789f * linCam.y + 1.1187297f * linCam.z);
+        }
+        avg709 += max(lin709, 0.0f);
+    }
+    avg709 *= 0.25f;
+    outGrid[gid.y * 32u + gid.x] = float4(avg709, maxSignal);
+}

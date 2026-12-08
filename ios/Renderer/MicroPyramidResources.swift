@@ -26,6 +26,9 @@ final class MicroPyramidResources {
     static let sourceWidth = 3840
     static let sourceHeight = 2160
     static let expectedHistogramPixels = UInt64(sourceWidth * sourceHeight)
+    static let awbGridWidth = 32
+    static let awbGridHeight = 18
+    static let awbGridCount = 576
 
     let texPyr0A: MTLTexture
     let texPyr0B: MTLTexture
@@ -34,6 +37,7 @@ final class MicroPyramidResources {
     let texBlueNoise: MTLTexture
     let histRingBuffers: [MTLBuffer]
     let spotHistRingBuffers: [MTLBuffer]
+    let awbGridRingBuffers: [MTLBuffer]
 
     init(device: MTLDevice) throws {
         func makePrivateTexture(format: MTLPixelFormat, width: Int, height: Int, label: String) throws -> MTLTexture {
@@ -74,6 +78,17 @@ final class MicroPyramidResources {
                 throw NSError(domain: "Halation65.Pyramid", code: 2)
             }
             buffer.label = "SpotHistRing \(slot)"
+            return buffer
+        }
+
+        let awbByteLength = Self.awbGridCount * MemoryLayout<SIMD4<Float>>.stride
+        awbGridRingBuffers = try (0..<3).map { slot in
+            guard let buffer = device.makeBuffer(length: awbByteLength, options: .storageModeShared) else {
+                throw NSError(domain: "Halation65.Pyramid", code: 4,
+                              userInfo: [NSLocalizedDescriptionKey: "无法分配 AWB 网格环形缓冲 \(slot)"])
+            }
+            buffer.label = "AwbGridRing \(slot)"
+            memset(buffer.contents(), 0, awbByteLength)
             return buffer
         }
 

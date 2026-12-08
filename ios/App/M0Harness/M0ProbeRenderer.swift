@@ -19,6 +19,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     #endif
     var livePhotoSink: LivePhotoRecorder?
     var exposureAE: ExposureAEController?
+    var onAwbGridSample: (([SIMD4<Float>], CMTime) -> Void)?
     var opticalSync: StabilizationOpticalSync?
     weak var m4Telemetry: M4TelemetryRecorder?
     private var lastTelemetryDivisor = 0
@@ -852,7 +853,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
 
         #if H65_LIVE_UI
-        let histStride: UInt32 = 2
+        let histStride: UInt32 = (exposureAE?.isAdjustingExposure == true) ? 1 : 2
         #else
         let histStride: UInt32 = 4
         #endif
@@ -865,6 +866,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let liveRecordingMeter = (currentRecording != nil || currentMedia != nil)
             && histogramConsumer && !diagnosticAuditsEnabled
         let enableHist = (workMode == .idle1080p || liveRecordingMeter) && (seq % histStride) == 0
+        let enableAwbGrid = workMode == .idle1080p && onAwbGridSample != nil && (seq % 4 == 0)
         let expectedHistPixels = UInt64(mapped.luma.width * mapped.luma.height)
         // The frame owns its histogram slot through GPU completion + CPU read.
         let histSlot = bufferIndex
@@ -932,6 +934,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             try pass0.encode(command: command, luma: mapped.luma, uniforms: &uniforms,
                 mode: tier.idtMode, histogram: enableHist, slot: histSlot,
                 meteringPoint: aeContext?.meteringPoint,
+                chroma: mapped.chroma, awbGrid: enableAwbGrid,
                 counters: counterBuffer, counterBase: counterBase)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
@@ -1127,6 +1130,12 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let capturedLiveBuffer = liveTexture == nil ? nil : liveBuffer
         let capturePTS = CMSampleBufferGetPresentationTimeStamp(sample)
         let captureDuration = CMSampleBufferGetDuration(sample)
+        let awbGridEnabled = enableAwbGrid
+        let awbCallback = onAwbGridSample
+
+        if !enableHist, let aeContext {
+            exposureAE?.tickFrame(pts: capturePTS, context: aeContext)
+        }
 
         let hasMediaOutput = currentMedia != nil && mockOut != nil
         if hasMediaOutput { currentMedia?.gpuWillCommit() }
@@ -1149,6 +1158,12 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     context: aeContext, controller: self.exposureAE,
                     spotBuffer: aeContext?.meteringPoint == nil ? nil : self.pyramid.spotHistRingBuffers[histSlot]) : nil
             let histogramReadUS = (CACurrentMediaTime() - histogramReadStart) * 1_000_000
+            if awbGridEnabled, completed.status == .completed, let awbCallback {
+                let ptr = self.pyramid.awbGridRingBuffers[histSlot].contents()
+                    .bindMemory(to: SIMD4<Float>.self, capacity: MicroPyramidResources.awbGridCount)
+                let grid = Array(UnsafeBufferPointer(start: ptr, count: MicroPyramidResources.awbGridCount))
+                awbCallback(grid, capturePTS)
+            }
             if let currentMedia, let mockOut {
                 currentMedia.gpuCompleted(mockOut, pts:capturePTS, duration:captureDuration,
                     success:completed.status == .completed)

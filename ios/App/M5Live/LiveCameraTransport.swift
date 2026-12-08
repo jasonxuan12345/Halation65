@@ -94,6 +94,7 @@ final class LiveCameraTransport: CameraUITransport {
                 guard let controller else { return }
                 producer?.bakeM4(request, controller: controller)
             }
+            render.onAwbGridSample = { [weak camera] grid, pts in camera?.submitAwbGrid(grid, pts: pts) }
             camera.onFrame = { [weak render] in render?.receive($0) }
             camera.onDrop = { [weak render] in render?.dropped($0) }
             let live = livePhoto
@@ -334,6 +335,7 @@ final class LiveCameraTransport: CameraUITransport {
         guard let renderer, let worker, active else { return }
         let revision = configurationRevision
         do {
+            camera.setCinemaAWBEnabled(preferences.cinemaAWB)
             camera.exposureAE.setMainsFrequency(preferences.mainsFrequency == 50 ? .hz50 : .hz60)
             let (route, selectedLens) = try selectedRoute()
             let changed = route != selection
