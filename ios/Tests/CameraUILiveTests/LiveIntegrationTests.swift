@@ -413,8 +413,8 @@ final class LiveIntegrationTests: XCTestCase {
             faceLogY: mat.faceLogY, faceWeight: mat.faceWeight, sceneEV100: 10)
         let withoutFace = AEMeter.s9Error(scene, mode: .hlg, matrixLogY: matrixLogY, sceneEV100: 10)
         XCTAssertGreaterThan(withFace, withoutFace)
-        let spotOverride = AEMeter.s9Error(scene, mode: .hlg, matrixLogY: matrixLogY,
-            spotMean: 0.12, faceLogY: mat.faceLogY, faceWeight: mat.faceWeight, sceneEV100: 10)
+        let spotOverride = AEMeter.s9Error(scene, mode: .hlg, spotMean: 0.12, matrixLogY: matrixLogY,
+            faceLogY: mat.faceLogY, faceWeight: mat.faceWeight, sceneEV100: 10)
         XCTAssertNotEqual(spotOverride, withFace)
 
         var tracker = AEFaceTracker()
