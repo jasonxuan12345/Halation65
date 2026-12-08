@@ -244,6 +244,7 @@ struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
     static let noneID = "none"
 
     static let builtIns: [Self] = [
+        .init(id: "lumix-standard", name: "Lumix Standard", slot: .base),
         .init(id: "soft-neutral", name: "Soft Neutral", slot: .base),
         .init(id: "kodak-2383", name: "Cinema Base", slot: .base),
         .init(id: "classic-neg", name: "Negative Base", slot: .base),
@@ -264,6 +265,10 @@ struct CameraRecipe: Codable, Equatable, Identifiable, Sendable {
     var isBuiltIn = false
 
     static var builtIns: [Self] {
+        let lumix = GradeSettings(baseID: "lumix-standard", lookID: LUTEntry.noneID,
+                                  baseStrength: 1.0, lookStrength: 0.0,
+                                  deSharpen: 0.18, microContrast: 0.10,
+                                  vignette: 0.0, halation: 0.0, grain: 0.0)
         let warm = GradeSettings(baseID: "soft-neutral", lookID: "amber-fade",
                                  baseStrength: 1.0, lookStrength: 0.72,
                                  deSharpen: 0.42, microContrast: 0.15,
@@ -301,6 +306,8 @@ struct CameraRecipe: Codable, Equatable, Identifiable, Sendable {
         return [
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000000")!,
                   name: "标准原色", grade: .init(), isBuiltIn: true),
+            .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000007")!,
+                  name: "松下色彩", grade: lumix, isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000001")!,
                   name: "复古暖阳", grade: warm, isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000002")!,
