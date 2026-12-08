@@ -92,11 +92,15 @@ check(!RecordingPreviewGate.shouldSkipPreview(recording: false, previewDue: true
 let gateRenderer = MetalRenderer()
 for _ in 0..<3 { check(gateRenderer.tryBeginFrame(), "three preview permits") }
 check(!gateRenderer.tryBeginFrame(), "preview fourth drops immediately")
+let workerStarted = DispatchSemaphore(value: 0)
 let slotReturned = DispatchSemaphore(value: 0)
-DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(5)) {
+DispatchQueue.global(qos: .userInteractive).async {
+    workerStarted.signal()
+    Thread.sleep(forTimeInterval: 0.002)
     gateRenderer.endFrame()
     slotReturned.signal()
 }
+_ = workerStarted.wait(timeout: .now() + .seconds(1))
 check(gateRenderer.waitForRecordingSlot(), "recording waits for a GPU slot instead of dropping")
 _ = slotReturned.wait(timeout: .now() + .seconds(1))
 for _ in 0..<3 { gateRenderer.endFrame() }
