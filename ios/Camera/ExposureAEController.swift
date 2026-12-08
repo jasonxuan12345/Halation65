@@ -330,7 +330,7 @@ final class ExposureAEController: @unchecked Sendable {
     private var hysteresis = AEHysteresisGate()
     private var faceTracker = AEFaceTracker()
     private var latestFaces: [AEFaceBox] = []
-    private var latestAperture: Double = 1.8
+    private var latestAperture: Double?
     private var facePriorityEnabled = true
 
     var frameContext: Context? { controlEpoch.withLock { $0.context } }
@@ -551,7 +551,9 @@ final class ExposureAEController: @unchecked Sendable {
             let spotMean = context.meteringPoint == nil ? nil : spotCounts.flatMap { self.meter.mean($0) }
             if self.smoothMode || context.recording {
                 let frameProduct = self.exposureProduct(at: pts.seconds)
-                let sceneEV100 = 2.0 * log2(self.latestAperture) - log2(max(frameProduct / 100.0, 1e-12))
+                let sceneEV100: Double? = (grid != nil)
+                    ? self.latestAperture.map { 2.0 * log2($0) - log2(max(frameProduct / 100.0, 1e-12)) }
+                    : nil
                 var mat: AEMatrixMeter.Result?
                 var tracked = (faceLogY: nil as Double?, weight: 0.0, justAcquired: false)
                 if let grid {
