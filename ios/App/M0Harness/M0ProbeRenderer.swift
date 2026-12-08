@@ -867,6 +867,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             && histogramConsumer && !diagnosticAuditsEnabled
         let enableHist = (workMode == .idle1080p || liveRecordingMeter) && (seq % histStride) == 0
         let enableAwbGrid = workMode == .idle1080p && onAwbGridSample != nil && (seq % 4 == 0)
+        let enableGrid = enableAwbGrid || (enableHist && aeContext != nil)
         let expectedHistPixels = UInt64(mapped.luma.width * mapped.luma.height)
         // The frame owns its histogram slot through GPU completion + CPU read.
         let histSlot = bufferIndex
@@ -934,7 +935,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             try pass0.encode(command: command, luma: mapped.luma, uniforms: &uniforms,
                 mode: tier.idtMode, histogram: enableHist, slot: histSlot,
                 meteringPoint: aeContext?.meteringPoint,
-                chroma: mapped.chroma, awbGrid: enableAwbGrid,
+                chroma: mapped.chroma, awbGrid: enableGrid,
                 counters: counterBuffer, counterBase: counterBase)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
@@ -1131,6 +1132,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let capturePTS = CMSampleBufferGetPresentationTimeStamp(sample)
         let captureDuration = CMSampleBufferGetDuration(sample)
         let awbGridEnabled = enableAwbGrid
+        let gridEnabled = enableGrid
         let awbCallback = onAwbGridSample
 
         if !enableHist, let aeContext {
@@ -1156,7 +1158,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
             let histogramCounts = enableHist && completed.status == .completed
                 ? self.frameFlow.copyHistogram(self.pyramid.histRingBuffers[histSlot], pts: capturePTS,
                     context: aeContext, controller: self.exposureAE,
-                    spotBuffer: aeContext?.meteringPoint == nil ? nil : self.pyramid.spotHistRingBuffers[histSlot]) : nil
+                    spotBuffer: aeContext?.meteringPoint == nil ? nil : self.pyramid.spotHistRingBuffers[histSlot],
+                    gridBuffer: gridEnabled ? self.pyramid.awbGridRingBuffers[histSlot] : nil) : nil
             let histogramReadUS = (CACurrentMediaTime() - histogramReadStart) * 1_000_000
             if awbGridEnabled, completed.status == .completed, let awbCallback {
                 let ptr = self.pyramid.awbGridRingBuffers[histSlot].contents()

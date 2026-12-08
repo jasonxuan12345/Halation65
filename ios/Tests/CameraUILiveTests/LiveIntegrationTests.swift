@@ -340,6 +340,99 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(ae.lastCommittedExposure).iso, 100)
     }
 
+    func testMatrixMeteringWeightsCenterAndTrimsOutliers() throws {
+        var grid = [SIMD4<Float>]()
+        let centerY: Float = 0.04
+        let cornerLinear = centerY * exp2(4)
+        for y in 0..<18 {
+            for x in 0..<32 {
+                let corner = (x < 5 || x >= 27) && (y < 4 || y >= 14)
+                let yLuma = corner ? cornerLinear : centerY
+                grid.append(SIMD4<Float>(yLuma, yLuma, yLuma, corner ? 0.99 : 0.4))
+            }
+        }
+        let result = try XCTUnwrap(AEMatrixMeter.evaluate(grid: grid))
+        var sumY = 0.0, count = 0.0
+        for cell in grid {
+            let y = 0.2126729 * Double(cell.x) + 0.7151522 * Double(cell.y) + 0.0721750 * Double(cell.z)
+            guard y > 1e-6 else { continue }
+            sumY += y; count += 1
+        }
+        let linearMean = sumY / count
+        XCTAssertLessThan(result.matrixLogY, log2(linearMean) - 1.0)
+        XCTAssertLessThan(result.matrixLogY, log2(Double(centerY)) + 0.25)
+    }
+
+    func testEV100AdaptiveTargetLowersDimRoomAndPreservesDaylightAndFaces() {
+        XCTAssertEqual(AEMeter.evAdaptiveBiasEV(sceneEV100: 12), 0, accuracy: 1e-10)
+        let dimBias = AEMeter.evAdaptiveBiasEV(sceneEV100: 3.5)
+        XCTAssertGreaterThan(dimBias, -0.45)
+        XCTAssertLessThan(dimBias, -0.20)
+        let dimWithFace = AEMeter.evAdaptiveBiasEV(sceneEV100: 3.5, faceWeight: 0.78)
+        XCTAssertGreaterThan(dimWithFace, dimBias)
+        XCTAssertEqual(dimWithFace, dimBias * (1.0 - 0.85 * 0.78), accuracy: 0.02)
+    }
+
+    func testAEHysteresisEntryExitAndSustainedDrift() {
+        var gate = AEHysteresisGate()
+        let t0 = 100.0
+        XCTAssertFalse(gate.shouldAdjust(errorEV: 0.10, now: t0, recording: false))
+        XCTAssertTrue(gate.shouldAdjust(errorEV: 0.16, now: t0 + 0.01, recording: false))
+        gate.reset()
+        XCTAssertTrue(gate.shouldAdjust(errorEV: 0.22, now: t0, recording: true))
+        XCTAssertTrue(gate.shouldAdjust(errorEV: 0.05, now: t0 + 0.02, recording: true))
+        XCTAssertFalse(gate.shouldAdjust(errorEV: 0.03, now: t0 + 0.04, recording: true))
+        gate.reset()
+        XCTAssertFalse(gate.shouldAdjust(errorEV: 0.12, now: t0, recording: false))
+        XCTAssertFalse(gate.shouldAdjust(errorEV: 0.12, now: t0 + 0.5, recording: false))
+        XCTAssertTrue(gate.shouldAdjust(errorEV: 0.12, now: t0 + 1.21, recording: false))
+    }
+
+    func testFacePriorityMeteringBacklightAndHold() throws {
+        var grid = [SIMD4<Float>](repeating: SIMD4<Float>(0.55, 0.55, 0.55, 0.5), count: 576)
+        func fillRect(_ box: AEFaceBox, y: Float, signal: Float) {
+            for row in 0..<18 {
+                for col in 0..<32 {
+                    let u = (Double(col) + 0.5) / 32, v = (Double(row) + 0.5) / 18
+                    guard u >= box.x, u <= box.x + box.width, v >= box.y, v <= box.y + box.height else { continue }
+                    grid[row * 32 + col] = SIMD4<Float>(y, y, y, signal)
+                }
+            }
+        }
+        let tiny = AEFaceBox(id: 2, x: 0.02, y: 0.02, width: 0.04, height: 0.04)
+        let primary = AEFaceBox(id: 1, x: 0.34, y: 0.30, width: 0.30, height: 0.34)
+        fillRect(tiny, y: 0.04, signal: 0.4)
+        fillRect(primary, y: 0.05, signal: 0.35)
+        let mat = try XCTUnwrap(AEMatrixMeter.evaluate(grid: grid, faces: [tiny, primary]))
+        XCTAssertEqual(mat.trackedFaceID, 1)
+        XCTAssertGreaterThan(mat.faceWeight, 0.35)
+
+        let scene = AELinearPercentiles(p25: 0.45, p50: 0.50, p75: 0.55, p95: 0.85, p98: 0.92, p99: 1.0)
+        let matrixLogY = mat.matrixLogY
+        let withFace = AEMeter.s9Error(scene, mode: .hlg, matrixLogY: matrixLogY,
+            faceLogY: mat.faceLogY, faceWeight: mat.faceWeight, sceneEV100: 10)
+        let withoutFace = AEMeter.s9Error(scene, mode: .hlg, matrixLogY: matrixLogY, sceneEV100: 10)
+        XCTAssertGreaterThan(withFace, withoutFace)
+        let spotOverride = AEMeter.s9Error(scene, mode: .hlg, matrixLogY: matrixLogY,
+            spotMean: 0.12, faceLogY: mat.faceLogY, faceWeight: mat.faceWeight, sceneEV100: 10)
+        XCTAssertNotEqual(spotOverride, withFace)
+
+        var tracker = AEFaceTracker()
+        var state: (faceLogY: Double?, weight: Double, justAcquired: Bool)!
+        for step in 0..<8 {
+            state = tracker.update(faceLogY: mat.faceLogY, rawWeight: mat.faceWeight, faceID: 1,
+                                   now: 1.0 + Double(step) * 0.1)
+        }
+        let acquiredWeight = state.weight
+        XCTAssertGreaterThan(acquiredWeight, 0.5)
+        state = tracker.update(faceLogY: nil, rawWeight: 0, faceID: nil, now: 2.0)
+        XCTAssertEqual(state.weight, acquiredWeight, accuracy: 1e-9)
+        for t in [2.5, 3.0, 3.5] {
+            state = tracker.update(faceLogY: nil, rawWeight: 0, faceID: nil, now: t)
+        }
+        XCTAssertLessThan(state.weight, 0.15)
+    }
+
     func testAEMeterSmoothStepDeadbandAndClamp() {
         XCTAssertEqual(AEMeter.smoothStep(0.029, dt: 1 / 30), 0)
         XCTAssertEqual(AEMeter.smoothStep(-0.029, dt: 1 / 30), 0)

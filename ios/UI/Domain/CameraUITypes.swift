@@ -143,11 +143,12 @@ struct CameraPreferences: Codable, Equatable, Sendable {
     var appIcon = AppIconStyle.flat
     var frontCameraMirror = false
     var cinemaAWB = true
+    var facePriorityAE = true
 
     enum CodingKeys: String, CodingKey {
         case resolution, frameRate, codec, captureColor, aspect, grid, histogram, zebra
         case focusPeaking, haptics, microphone, mainsFrequency, tripodDimming, livePhoto, appIcon
-        case frontCameraMirror, cinemaAWB
+        case frontCameraMirror, cinemaAWB, facePriorityAE
     }
 
     init() {}
@@ -171,6 +172,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
         appIcon = try container.decodeIfPresent(AppIconStyle.self, forKey: .appIcon) ?? .flat
         frontCameraMirror = try container.decodeIfPresent(Bool.self, forKey: .frontCameraMirror) ?? false
         cinemaAWB = try container.decodeIfPresent(Bool.self, forKey: .cinemaAWB) ?? true
+        facePriorityAE = try container.decodeIfPresent(Bool.self, forKey: .facePriorityAE) ?? true
     }
 
     func encode(to encoder: Encoder) throws {
@@ -192,6 +194,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
         try container.encode(appIcon, forKey: .appIcon)
         try container.encode(frontCameraMirror, forKey: .frontCameraMirror)
         try container.encode(cinemaAWB, forKey: .cinemaAWB)
+        try container.encode(facePriorityAE, forKey: .facePriorityAE)
     }
 
     var sanitized: Self {

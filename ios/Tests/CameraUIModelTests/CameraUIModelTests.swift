@@ -842,6 +842,20 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertFalse(decoded.frontCameraMirror)
     }
 
+    @MainActor func testFacePriorityAEPreferenceDefaultsTrueAndLegacyDecode() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        XCTAssertTrue(CameraPreferences().facePriorityAE)
+        XCTAssertTrue(model.preferences.facePriorityAE)
+        model.setPreference(\.facePriorityAE, false)
+        XCTAssertFalse(model.preferences.facePriorityAE)
+        let json = """
+        {"resolution":"4K","frameRate":24,"codec":"HEVC · 10-bit","captureColor":"HLG","aspect":"完整画幅"}
+        """
+        let decoded = try JSONDecoder().decode(CameraPreferences.self, from: Data(json.utf8))
+        XCTAssertTrue(decoded.facePriorityAE)
+    }
+
     @MainActor func testCinemaAWBPreferenceDefaultsTrueAndLegacyDecode() throws {
         let transport = TestCameraTransport()
         let model = CameraUIModel(transport: transport, storageDirectory: try directory())

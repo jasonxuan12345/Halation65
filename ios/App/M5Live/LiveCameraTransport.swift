@@ -336,6 +336,7 @@ final class LiveCameraTransport: CameraUITransport {
         let revision = configurationRevision
         do {
             camera.setCinemaAWBEnabled(preferences.cinemaAWB)
+            camera.exposureAE.setFacePriorityEnabled(preferences.facePriorityAE)
             camera.exposureAE.setMainsFrequency(preferences.mainsFrequency == 50 ? .hz50 : .hz60)
             let (route, selectedLens) = try selectedRoute()
             let changed = route != selection

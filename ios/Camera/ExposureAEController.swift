@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 enum AEInputMode: Int, Sendable, CaseIterable {
     case hlg = 0, bt1886 = 1, appleLog = 2
@@ -83,19 +84,47 @@ struct AEMeter {
     private static func smoothMax(_ a: Double, _ b: Double, eps: Double) -> Double {
         0.5 * (a + b + hypot(a - b, eps))
     }
+    static func evAdaptiveBiasEV(sceneEV100: Double?, faceWeight: Double = 0) -> Double {
+        guard let ev = sceneEV100, ev.isFinite else { return 0 }
+        let u = min(1.0, max(0.0, (7.5 - ev) / 5.5))
+        let t = u * u * (3.0 - 2.0 * u)
+        let fw = min(1.0, max(0.0, faceWeight))
+        return -0.45 * t * (1.0 - 0.85 * fw)
+    }
+
     static func s9Error(_ l: AELinearPercentiles, mode: AEInputMode, biasEV: Double = 0,
-                        spotMean: Double? = nil) -> Double {
+                        spotMean: Double? = nil,
+                        matrixLogY: Double? = nil,
+                        faceLogY: Double? = nil,
+                        faceWeight: Double = 0,
+                        sceneEV100: Double? = nil) -> Double {
         // The floor bounds dark-frame telemetry while preserving proportional
         // scaling above 1e-12, well below the +/-20 EV regression range.
         func logLuma(_ value: Double) -> Double { log2(max(value, 1e-12)) }
-        let globalKeyLog = 0.65 * logLuma(l.p50) + 0.35 * logLuma(l.p75)
-        let keyLog = spotMean.flatMap { $0.isFinite && $0 >= 0 ? 0.6 * logLuma($0) + 0.4 * globalKeyLog : nil } ?? globalKeyLog
-        let evKey = log2(mode.keyTarget) + biasEV - keyLog
-        let evCeil95 = log2(mode.ceilP95) + biasEV - logLuma(l.p95)
-        let evCeil98 = log2(mode.ceilP98) + biasEV - logLuma(l.p98)
+        let rawGlobalLog = 0.65 * logLuma(l.p50) + 0.35 * logLuma(l.p75)
+        let globalKeyLog = matrixLogY.map { 0.75 * $0 + 0.25 * rawGlobalLog } ?? rawGlobalLog
+        let keyLog: Double
+        let activeFaceWeight: Double
+        if let spotKey = spotMean.flatMap({ $0.isFinite && $0 >= 0 ? 0.6 * logLuma($0) + 0.4 * globalKeyLog : nil }) {
+            keyLog = spotKey
+            activeFaceWeight = 0.0
+        } else if let fLog = faceLogY, fLog.isFinite, faceWeight > 0 {
+            let fw = min(0.85, max(0.0, faceWeight))
+            keyLog = (1.0 - fw) * globalKeyLog + fw * (fLog - 0.30)
+            activeFaceWeight = fw
+        } else {
+            keyLog = globalKeyLog
+            activeFaceWeight = 0.0
+        }
+        let adaptiveBias = evAdaptiveBiasEV(sceneEV100: sceneEV100, faceWeight: activeFaceWeight)
+        let evKey = log2(mode.keyTarget) + biasEV + adaptiveBias - keyLog
+        let faceCeilRelax = 0.85 * activeFaceWeight
+        let evCeil95 = log2(mode.ceilP95) + biasEV + faceCeilRelax - logLuma(l.p95)
+        let evCeil98 = log2(mode.ceilP98) + biasEV + faceCeilRelax - logLuma(l.p98)
         let evCeil = smoothMin(evCeil95, evCeil98, eps: 0.12)
         let evProtect = smoothMin(evKey, evCeil, eps: 0.14)
-        let evGuarded = smoothMax(evProtect, evKey - mode.maxPullDownEV, eps: 0.14)
+        let pullDown = max(0.45, mode.maxPullDownEV * (1.0 - 0.65 * activeFaceWeight))
+        let evGuarded = smoothMax(evProtect, evKey - pullDown, eps: 0.14)
         let evFloor = log2(mode.darkFloorP50) - logLuma(l.p50)
         // p99 intentionally does not meter sub-1% point lights. Every branch
         // shifts by -log2(scale) above the log floor, giving slope -1 EV/EV.
@@ -297,6 +326,11 @@ final class ExposureAEController: @unchecked Sendable {
     private var mains: AEMainsFrequency = .hz50
     private var professional50Hz = false
     var smoothMode = false
+    private var hysteresis = AEHysteresisGate()
+    private var faceTracker = AEFaceTracker()
+    private var latestFaces: [AEFaceBox] = []
+    private var latestAperture: Double = 1.8
+    private var facePriorityEnabled = true
 
     var frameContext: Context? { controlEpoch.withLock { $0.context } }
     var recordingToken: UInt64? { controlEpoch.withLock { $0.recordingToken } }
@@ -314,6 +348,20 @@ final class ExposureAEController: @unchecked Sendable {
             guard $0.meteringPoint != point else { return }
             $0.meteringPoint = point; $0.epoch &+= 1; $0.settled = false
         }
+        controlQueue.async { self.hysteresis.forceEngage() }
+    }
+    func setFacePriorityEnabled(_ enabled: Bool) {
+        controlQueue.async {
+            self.facePriorityEnabled = enabled
+            if !enabled { self.faceTracker.reset() }
+        }
+    }
+    func updateDetectedFaces(_ faces: [AEFaceBox]) {
+        controlQueue.async { self.latestFaces = faces }
+    }
+    func setLensAperture(_ aperture: Double) {
+        guard aperture.isFinite, aperture > 0 else { return }
+        controlQueue.async { self.latestAperture = aperture }
     }
     func clearCommittedExposure() { controlEpoch.withLock { $0.committedExposure = nil } }
     func publishAutomaticColor(action: () -> Void) -> Bool {
@@ -380,7 +428,10 @@ final class ExposureAEController: @unchecked Sendable {
         }
     }
     func setUserExposureBiasEV(_ value: Double) {
-        controlQueue.async { self.bias = value.isFinite ? min(2, max(-2, value)) : 0 }
+        controlQueue.async {
+            self.bias = value.isFinite ? min(2, max(-2, value)) : 0
+            self.hysteresis.forceEngage()
+        }
     }
     func setLutHeadroomBiasEV(_ value: Double) {
         controlQueue.async { self.lutHeadroomBiasEV = value.isFinite ? min(0.25, max(-0.6, value)) : 0 }
@@ -391,6 +442,7 @@ final class ExposureAEController: @unchecked Sendable {
     private func resetFeedback() {
         gate = AESyncGate(); lastPTS = -.infinity; lastMeterTime = nil; ndGate = AENDRecommendationGate()
         initialSerial = nil; desiredProduct = nil; exposureHistory = []; lastRampTime = nil
+        hysteresis.reset(); faceTracker.reset()
         if ndRecommended { ndRecommended = false; onNDRecommendation?(false) }
     }
 
@@ -473,7 +525,8 @@ final class ExposureAEController: @unchecked Sendable {
         }
         current = target
     }
-    func submit(counts: [UInt32], pts: CMTime, context: Context, spotCounts: [UInt32]? = nil) {
+    func submit(counts: [UInt32], pts: CMTime, context: Context, spotCounts: [UInt32]? = nil,
+                grid: [SIMD4<Float>]? = nil) {
         controlQueue.async {
             guard self.accepts(context), let limits = self.limits, pts.isNumeric,
                   pts.seconds > self.lastPTS else { return }
@@ -485,6 +538,7 @@ final class ExposureAEController: @unchecked Sendable {
                 self.desiredProduct = nil
                 self.exposureHistory = [(-Double.infinity, self.current.seconds * self.current.iso)]
                 self.lastRampTime = nil
+                self.hysteresis.reset(); self.faceTracker.reset()
             }
             let now = ProcessInfo.processInfo.systemUptime
             var admitted = self.gate.admits(pts: pts.seconds, now: now)
@@ -494,12 +548,35 @@ final class ExposureAEController: @unchecked Sendable {
             guard admitted, let l = self.meter.percentiles(counts) else { return }
             self.lastPTS = pts.seconds
             let spotMean = context.meteringPoint == nil ? nil : spotCounts.flatMap { self.meter.mean($0) }
-            let error = AEMeter.s9Error(l, mode: self.meter.mode, biasEV: self.bias + self.lutHeadroomBiasEV, spotMean: spotMean)
             if self.smoothMode || context.recording {
+                let frameProduct = self.exposureProduct(at: pts.seconds)
+                let sceneEV100 = 2.0 * log2(self.latestAperture) - log2(max(frameProduct / 100.0, 1e-12))
+                var mat: AEMatrixMeter.Result?
+                var tracked = (faceLogY: nil as Double?, weight: 0.0, justAcquired: false)
+                if let grid {
+                    mat = AEMatrixMeter.evaluate(grid: grid, faces: self.latestFaces,
+                        trackedFaceID: self.faceTracker.trackedFaceID,
+                        facePriorityEnabled: self.facePriorityEnabled && context.meteringPoint == nil)
+                    tracked = self.faceTracker.update(faceLogY: mat?.faceLogY, rawWeight: mat?.faceWeight ?? 0,
+                        faceID: mat?.trackedFaceID, now: now)
+                    if tracked.justAcquired { self.hysteresis.forceEngage() }
+                }
+                let error = AEMeter.s9Error(l, mode: self.meter.mode, biasEV: self.bias + self.lutHeadroomBiasEV,
+                    spotMean: spotMean, matrixLogY: mat?.matrixLogY, faceLogY: tracked.faceLogY,
+                    faceWeight: tracked.weight, sceneEV100: sceneEV100)
                 let minProduct = limits.minSeconds * limits.minISO
                 let maxProduct = limits.maxSeconds * limits.maxISO
-                let frameProduct = self.exposureProduct(at: pts.seconds)
-                self.desiredProduct = min(maxProduct, max(minProduct, frameProduct * exp2(error)))
+                let rawDesired = min(maxProduct, max(minProduct, frameProduct * exp2(error)))
+                let currentProduct = self.current.seconds * self.current.iso
+                let remEV = log2(rawDesired / max(currentProduct, 1e-12))
+                if self.hysteresis.shouldAdjust(errorEV: remEV, now: now, recording: context.recording) {
+                    self.desiredProduct = rawDesired
+                } else {
+                    self.desiredProduct = nil
+                    self.controlEpoch.withLock {
+                        if $0.epoch == context.epoch { $0.settled = true }
+                    }
+                }
                 self.lastMeterTime = now
                 let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
                 self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),
@@ -511,6 +588,7 @@ final class ExposureAEController: @unchecked Sendable {
                 self.stepRamp(now: now, context: context, limits: limits, latestError: error)
                 return
             }
+            let error = AEMeter.s9Error(l, mode: self.meter.mode, biasEV: self.bias + self.lutHeadroomBiasEV, spotMean: spotMean)
             let step = AEMeter.step(error)
             let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
             self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),

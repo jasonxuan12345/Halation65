@@ -78,7 +78,7 @@ final class MetalRenderer: @unchecked Sendable {
     // No MTLBuffer, pointer or ring index is dispatched to controlQueue.
     func copyHistogram(_ buffer: MTLBuffer, pts: CMTime,
                        context: ExposureAEController.Context?, controller: ExposureAEController?,
-                       spotBuffer: MTLBuffer? = nil) -> [UInt32] {
+                       spotBuffer: MTLBuffer? = nil, gridBuffer: MTLBuffer? = nil) -> [UInt32] {
         precondition(buffer.length >= 1024)
         let ptr = buffer.contents().bindMemory(to: UInt32.self, capacity: 256)
         let counts = Array(UnsafeBufferPointer(start: ptr, count: 256))
@@ -86,7 +86,14 @@ final class MetalRenderer: @unchecked Sendable {
             precondition($0.length >= 1024)
             return Array(UnsafeBufferPointer(start: $0.contents().bindMemory(to: UInt32.self, capacity: 256), count: 256))
         }
-        if let context { controller?.submit(counts: counts, pts: pts, context: context, spotCounts: spotCounts) }
+        let grid: [SIMD4<Float>]? = gridBuffer.map {
+            let count = MicroPyramidResources.awbGridCount
+            precondition($0.length >= count * MemoryLayout<SIMD4<Float>>.stride)
+            return Array(UnsafeBufferPointer(start: $0.contents().bindMemory(to: SIMD4<Float>.self, capacity: count), count: count))
+        }
+        if let context {
+            controller?.submit(counts: counts, pts: pts, context: context, spotCounts: spotCounts, grid: grid)
+        }
         return counts
     }
 #endif

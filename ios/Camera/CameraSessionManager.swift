@@ -3,7 +3,7 @@ import simd
 
 // Session mutations are confined to queue; frame callbacks run only on frames.
 // Callback closures are installed once before the first session start.
-final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
+final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, AVCaptureMetadataOutputObjectsDelegate, @unchecked Sendable {
     enum SetupError: LocalizedError {
         case unavailableSelection, connectionRejected, pixelFormatRejected, invalidWhiteBalance, staleRecordingControls
         var errorDescription: String? {
@@ -77,6 +77,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private let frames = DispatchQueue(label: "com.halation65.camera.frames", qos: .userInteractive)
     private let output = AVCaptureVideoDataOutput()
     private let audioOutput = AVCaptureAudioDataOutput()
+    private let metadataOutput = AVCaptureMetadataOutput()
+    private let metadataQueue = DispatchQueue(label: "com.halation65.camera.metadata", qos: .utility)
     #if H65_LIVE_UI
     private var uiExposure: ExposureSettings?
     private var uiAutoWhiteBalance = true
@@ -607,6 +609,13 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         session.addInput(input)
         guard session.canAddOutput(output) else { throw SetupError.connectionRejected }
         session.addOutput(output)
+        if session.canAddOutput(metadataOutput) {
+            session.addOutput(metadataOutput)
+            if metadataOutput.availableMetadataObjectTypes.contains(.face) {
+                metadataOutput.metadataObjectTypes = [.face]
+                metadataOutput.setMetadataObjectsDelegate(self, queue: metadataQueue)
+            }
+        }
         session.sessionPreset = .inputPriority
         try configureAudio(enabled: audioEnabled)
         try device.lockForConfiguration()
@@ -641,9 +650,13 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             connection.preferredVideoStabilizationMode = .standard
         }
         // Intrinsic-matrix delivery can conflict with EIS; M4 uses lensPosition.
-        if self.device?.uniqueID != device.uniqueID { whiteBalanceSanitizer = CameraWhiteBalanceSanitizer() }
+        if self.device?.uniqueID != device.uniqueID {
+            whiteBalanceSanitizer = CameraWhiteBalanceSanitizer()
+            exposureAE.updateDetectedFaces([])
+        }
         exposureAE.clearCommittedExposure()
         exposureAE.setMeteringPoint(nil)
+        exposureAE.setLensAperture(Double(device.lensAperture))
         recordingSavedControls = nil; lockedRecordingToken = nil
         self.device = device; self.selection = selection
         opticalSync.configure(deviceID: device.uniqueID,
@@ -688,6 +701,17 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
     func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) { onDrop?(sampleBuffer) }
+
+    func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject],
+                          from connection: AVCaptureConnection) {
+        let boxes: [AEFaceBox] = metadataObjects.compactMap { object in
+            guard let face = object as? AVMetadataFaceObject else { return nil }
+            return AEFaceBox(id: face.faceID,
+                x: Double(face.bounds.origin.x), y: Double(face.bounds.origin.y),
+                width: Double(face.bounds.size.width), height: Double(face.bounds.size.height))
+        }
+        exposureAE.updateDetectedFaces(boxes)
+    }
 
     func setCinemaAWBEnabled(_ enabled: Bool) {
         queue.async {

@@ -53,6 +53,8 @@ struct CameraSettingsView: View {
                     )).disabled(!model.canAdjust)
                     Toggle("自研电影白平衡", isOn: model.preferenceBinding(\.cinemaAWB))
                         .disabled(!model.canAdjust)
+                    Toggle("人脸优先测光", isOn: model.preferenceBinding(\.facePriorityAE))
+                        .disabled(!model.canAdjust)
                     Toggle("构图网格", isOn: model.preferenceBinding(\.grid))
                     Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
                     Toggle("录制声音", isOn: Binding(
