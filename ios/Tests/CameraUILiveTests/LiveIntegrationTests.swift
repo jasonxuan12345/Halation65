@@ -588,14 +588,14 @@ final class LiveIntegrationTests: XCTestCase {
     }
 
     func testFrontFocalOptionsAndRoute() throws {
-        let front = physicalLens("front", type: .builtInWideAngleCamera, mm: 23, position: "front")
-        let options = LiveFocalLengthPolicy.options(lenses: [front], fps: 24, tier: .a, resolution: .fhd1080p,
+        let front = Self.physicalLens("front", type: .builtInWideAngleCamera, mm: 23, position: "front")
+        let options = LiveFocalLengthPolicy.options(lenses: [front], fps: 24, tier: .a, resolution: .uhd4k,
                                                     position: "front")
         XCTAssertEqual(options.count, 1)
-        XCTAssertEqual(options[0].kind, .front)
+        XCTAssertEqual(options[0].kind, LensKind.front)
         XCTAssertEqual(options[0].focalLengthMM, 23)
         let route = try XCTUnwrap(LiveFocalLengthPolicy.route(kind: .front, lenses: [front], fps: 24,
-                                                              tier: .a, resolution: .fhd1080p))
+                                                              tier: .a, resolution: .uhd4k))
         XCTAssertEqual(route.deviceID, "front")
     }
 
@@ -603,12 +603,12 @@ final class LiveIntegrationTests: XCTestCase {
         let frontLens = LensCapability(id: "front", name: "Front", type: AVCaptureDevice.DeviceType.builtInWideAngleCamera.rawValue,
                                        position: "front", isVirtual: false,
                                        formats: [
-                                           row(0, 1920, 1080, 30, .a, standardStabilization: false),
-                                           row(1, 1920, 1080, 30, .a, standardStabilization: true),
+                                           Self.row(0, 1920, 1080, 30, .a, standardStabilization: false),
+                                           Self.row(1, 1920, 1080, 30, .a, standardStabilization: true),
                                        ], supportsCameraControl: false, error: nil)
         let selected = DeviceTierPolicy.select(lens: frontLens, fps: 30, requested: .a, resolution: .fhd1080p)
         XCTAssertEqual(selected?.formatIndex, 1)
-        let backLens = lens(formats: [row(0, 1920, 1080, 30, .a, standardStabilization: false)])
+        let backLens = Self.lens(formats: [Self.row(0, 1920, 1080, 30, .a, standardStabilization: false)])
         XCTAssertNil(DeviceTierPolicy.select(lens: backLens, fps: 30, requested: .a, resolution: .fhd1080p))
     }
 

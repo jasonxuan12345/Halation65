@@ -108,11 +108,16 @@ final class CameraUIFlowTests: XCTestCase {
         let switchControl = app.buttons["camera.switchCamera"]
         XCTAssertTrue(switchControl.waitForExistence(timeout: 5))
         switchControl.tap()
-        XCTAssertTrue(app.buttons["camera.lenses"].label.contains("23mm"))
-        app.buttons["camera.lenses"].tap()
+        let lenses = app.buttons["camera.lenses"]
+        XCTAssertTrue(lenses.waitForExistence(timeout: 3))
+        let frontLabel = NSPredicate { _, _ in lenses.label.contains("23mm") }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: frontLabel, object: nil)], timeout: 3), .completed)
+        lenses.tap()
         XCTAssertTrue(app.buttons["camera.lens.demo-front"].waitForExistence(timeout: 3))
         switchControl.tap()
-        XCTAssertTrue(app.buttons["camera.lenses"].label.contains("24mm"))
+        XCTAssertTrue(lenses.waitForExistence(timeout: 3))
+        let backLabel = NSPredicate { _, _ in lenses.label.contains("24mm") }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: backLabel, object: nil)], timeout: 3), .completed)
     }
 
     func testLensControlCollapsesWhenOpeningPanelOrStartingRecording() {
