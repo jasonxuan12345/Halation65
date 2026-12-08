@@ -22,9 +22,9 @@ enum AEInputMode: Int, Sendable, CaseIterable {
     var highlightTarget: Double {
         ceilP98
     }
-    var keyTarget: Double { self == .appleLog ? 0.165 : self == .hlg ? 0.185 : 0.148 }
-    var ceilP95: Double { self == .appleLog ? 0.90 : self == .hlg ? 0.82 : 0.72 }
-    var ceilP98: Double { self == .appleLog ? 1.35 : self == .hlg ? 1.10 : 0.95 }
+    var keyTarget: Double { self == .appleLog ? 0.165 : self == .hlg ? 0.160 : 0.148 }
+    var ceilP95: Double { self == .appleLog ? 0.90 : self == .hlg ? 0.76 : 0.72 }
+    var ceilP98: Double { self == .appleLog ? 1.35 : self == .hlg ? 1.00 : 0.95 }
     var darkFloorP50: Double { 0.032 }
     var maxPullDownEV: Double { 1.35 }
 }
@@ -107,16 +107,22 @@ struct AEMeter {
     static func smoothStep(_ error: Double, dt: Double, recording: Bool = false) -> Double {
         guard error.isFinite, abs(error) >= 0.03 else { return 0 }
         let clampedDt = dt.isFinite ? min(0.2, max(1.0 / 120.0, dt)) : (1.0 / 30.0)
+        let absError = abs(error)
         if recording {
-            // Slower time constant and a cadence-independent 0.6 EV/s cap.
-            let magnitude = min(abs(error) * (1 - exp(-clampedDt / 0.65)), 0.6 * clampedDt)
+            // Small drift stays at 0.6 EV/s; large bright<->dark swings accelerate smoothly.
+            let tau = absError >= 0.8 ? 0.25 : (absError >= 0.4 ? 0.42 : 0.65)
+            let rateCap = absError >= 0.8 ? 2.4 : (absError >= 0.4 ? 1.3 : 0.6)
+            let magnitude = min(absError * (1.0 - exp(-clampedDt / tau)), rateCap * clampedDt)
             return error > 0 ? magnitude : -magnitude
         }
-        // 指数趋近（时间常数 ~0.22s），大误差收敛快、小误差细腻，单步上限 0.12 EV 防台阶
-        let alpha = 1.0 - exp(-clampedDt / 0.22)
-        let raw = error * alpha
+        // Preview: cadence-independent EV/s rate so 5-8Hz hardware sync does not bottleneck large jumps.
+        let tau = absError >= 0.8 ? 0.12 : 0.22
+        let rateCap = absError >= 0.8 ? 4.0 : 2.2
+        let alpha = 1.0 - exp(-clampedDt / tau)
+        let raw = absError * alpha
         let minStep = 0.015
-        let magnitude = min(0.12, max(min(abs(error), minStep), abs(raw)))
+        let maxStep = min(rateCap * clampedDt, 0.50)
+        let magnitude = min(maxStep, max(min(absError, minStep), raw))
         return error > 0 ? magnitude : -magnitude
     }
 }

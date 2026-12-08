@@ -83,12 +83,12 @@ check("current.iso >= maxISO * 0.98 && error > 0.25" in ae
       and "current.seconds * current.iso <= capacity * 1.001" in ae,
       "Option A uses maxISO entry and independent recovery headroom")
 check("product / limits.maxISO" in ae and "ultraDark: ultraDark" in ae, "fallback spends maxISO before extending shutter")
-check("0.6 * clampedDt" in ae and "exp(-clampedDt / 0.65)" in ae
+check("2.4" in ae and "0.6" in ae and "0.65" in ae and "rateCap * clampedDt" in ae
       and "recording: context.recording" in ae, "recording AE damping is cadence-aware")
 check("if self.feedbackEpoch != context.epoch" in ae
       and "self.current = self.lastCommittedExposure ?? self.current" in ae,
       "focus/recording epochs rebase speculative targets to the hardware claim")
-check("self == .hlg ? 0.185" in ae and "self == .hlg ? 0.82" in ae and "self == .hlg ? 1.10" in ae,
+check("self == .hlg ? 0.160" in ae and "self == .hlg ? 0.76" in ae and "self == .hlg ? 1.00" in ae,
       "HLG indoor key and highlight ceilings raised")
 shader = read("ios/Renderer/Shaders/Pass0PyramidAndHist.metal")
 check("pow(max(1e-6, min(1, p)), 2.2) * 1.283" in ae

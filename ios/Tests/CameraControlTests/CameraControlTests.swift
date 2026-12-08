@@ -65,10 +65,11 @@ final class CameraControlTests: XCTestCase {
                 XCTAssertLessThanOrEqual(exposure.seconds, normal)
             }
         } }
-        XCTAssertEqual(AEInputMode.hlg.keyTarget, 0.185)
-        XCTAssertEqual(AEInputMode.hlg.ceilP95, 0.82)
-        XCTAssertEqual(AEInputMode.hlg.ceilP98, 1.10)
-        XCTAssertLessThanOrEqual(AEMeter.smoothStep(4, dt: 1/30, recording: true), 0.6/30)
+        XCTAssertEqual(AEInputMode.hlg.keyTarget, 0.160)
+        XCTAssertEqual(AEInputMode.hlg.ceilP95, 0.76)
+        XCTAssertEqual(AEInputMode.hlg.ceilP98, 1.00)
+        XCTAssertLessThanOrEqual(AEMeter.smoothStep(0.3, dt: 1/30, recording: true), 0.6/30)
+        XCTAssertLessThanOrEqual(AEMeter.smoothStep(4, dt: 1/30, recording: true), 2.4/30)
     }
 
     func testS9BlackAndNegativeLogToeHaveBoundedError() {

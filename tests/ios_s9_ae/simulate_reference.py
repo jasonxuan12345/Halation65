@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PROFILES = {"hlg": (0.185, 0.82, 1.10), "bt1886": (0.148, 0.72, 0.95), "appleLog": (0.165, 0.90, 1.35)}
+PROFILES = {"hlg": (0.160, 0.76, 1.00), "bt1886": (0.148, 0.72, 0.95), "appleLog": (0.165, 0.90, 1.35)}
 checks = 0
 
 
@@ -95,10 +95,20 @@ def step(value, smooth_mode=True, recording=False, dt=1 / 30):
         return 0
     if not smooth_mode:
         return min(0.25, max(-0.25, value))
+    clamped_dt = min(0.2, max(1 / 120, dt)) if math.isfinite(dt) else 1 / 30
+    abs_error = abs(value)
     if recording:
-        return math.copysign(min(abs(value) * (1 - math.exp(-dt / 0.65)), 0.6 * dt), value)
-    alpha = 1 - math.exp(-(1 / 30) / 0.22)
-    return math.copysign(min(0.12, max(min(abs(value), 0.015), abs(value * alpha))), value)
+        tau = 0.25 if abs_error >= 0.8 else (0.42 if abs_error >= 0.4 else 0.65)
+        rate_cap = 2.4 if abs_error >= 0.8 else (1.3 if abs_error >= 0.4 else 0.6)
+        magnitude = min(abs_error * (1 - math.exp(-clamped_dt / tau)), rate_cap * clamped_dt)
+        return math.copysign(magnitude, value)
+    tau = 0.12 if abs_error >= 0.8 else 0.22
+    rate_cap = 4.0 if abs_error >= 0.8 else 2.2
+    alpha = 1 - math.exp(-clamped_dt / tau)
+    raw = abs_error * alpha
+    max_step = min(rate_cap * clamped_dt, 0.50)
+    magnitude = min(max_step, max(min(abs_error, 0.015), raw))
+    return math.copysign(magnitude, value)
 
 
 def scaled(scene, scale):
@@ -146,7 +156,7 @@ def verify_task2_reference():
                         new_seconds = next((rung for rung in rungs if rung * 25 <= desired), rungs[-1])
                     new_iso = min(1600, max(25, desired / new_seconds))
                     actual_change = math.log2(new_seconds * new_iso / product)
-                    check(abs(actual_change) <= 0.6 / 30 + 1e-12, "reference recording transition never snaps brightness")
+                    check(abs(actual_change) <= 2.4 / 30 + 1e-12, "reference recording transition never snaps brightness")
                     check(new_seconds <= cap and 25 <= new_iso <= 1600, "reference fallback respects frame/ISO bounds")
                     check(active or new_seconds in rungs, "reference normal auto shutter stays on integer rung")
                     if new_seconds > default:

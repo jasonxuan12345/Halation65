@@ -188,11 +188,13 @@ check(near(AEShutterPolicy.target(current: .init(seconds: 1/75, iso: 100), step:
     limits: fixedLimits, preferredSeconds: 1/50, mains: .hz50).seconds, 1/75), "manual shutter priority remains exact")
 for dt in [1.0/60, 1.0/30, 1.0/15] {
     let recordingStep = AEMeter.smoothStep(4, dt: dt, recording: true)
-    check(recordingStep > 0 && recordingStep <= 0.6 * dt, "recording damping independent of metering cadence")
+    check(recordingStep > 0 && recordingStep <= 2.4 * dt, "recording damping independent of metering cadence")
+    let smallRecStep = AEMeter.smoothStep(0.3, dt: dt, recording: true)
+    check(smallRecStep > 0 && smallRecStep <= 0.6 * dt, "recording small-error damping")
     check(recordingStep < AEMeter.smoothStep(4, dt: dt), "recording is gentler than preview")
 }
-check(near(AEInputMode.hlg.keyTarget, 0.185) && near(AEInputMode.hlg.ceilP95, 0.82)
-    && near(AEInputMode.hlg.ceilP98, 1.10), "brighter HLG indoor profile")
+check(near(AEInputMode.hlg.keyTarget, 0.160) && near(AEInputMode.hlg.ceilP95, 0.76)
+    && near(AEInputMode.hlg.ceilP98, 1.00), "brighter HLG indoor profile")
 for mode in AEInputMode.allCases {
     let spotDark = AEMeter.s9Error(daylight, mode: mode, spotMean: 0.04)
     let spotBright = AEMeter.s9Error(daylight, mode: mode, spotMean: 0.6)

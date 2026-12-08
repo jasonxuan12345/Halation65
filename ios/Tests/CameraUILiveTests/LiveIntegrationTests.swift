@@ -336,8 +336,10 @@ final class LiveIntegrationTests: XCTestCase {
     func testAEMeterSmoothStepDeadbandAndClamp() {
         XCTAssertEqual(AEMeter.smoothStep(0.029, dt: 1 / 30), 0)
         XCTAssertEqual(AEMeter.smoothStep(-0.029, dt: 1 / 30), 0)
-        XCTAssertLessThanOrEqual(AEMeter.smoothStep(4, dt: 1 / 30), 0.12)
-        XCTAssertGreaterThanOrEqual(AEMeter.smoothStep(-4, dt: 1 / 30), -0.12)
+        XCTAssertLessThanOrEqual(AEMeter.smoothStep(4, dt: 1 / 30), 4.0 / 30.0 + 1e-9)
+        XCTAssertGreaterThanOrEqual(AEMeter.smoothStep(-4, dt: 1 / 30), -(4.0 / 30.0 + 1e-9))
+        XCTAssertLessThanOrEqual(AEMeter.smoothStep(4, dt: 0.2), 0.50)
+        XCTAssertLessThanOrEqual(AEMeter.smoothStep(0.3, dt: 1 / 30), 2.2 / 30.0 + 1e-9)
         XCTAssertEqual(AEMeter.smoothStep(.nan, dt: 1 / 30), 0)
     }
 
@@ -454,7 +456,7 @@ final class LiveIntegrationTests: XCTestCase {
         var previous = error
         for _ in 0..<45 {
             let step = AEMeter.smoothStep(error, dt: 1.0 / 30.0)
-            XCTAssertLessThanOrEqual(abs(step), 0.12)
+            XCTAssertLessThanOrEqual(abs(step), 4.0 / 30.0 + 1e-9)
             error -= step
             XCTAssertGreaterThanOrEqual(error, 0)
             XCTAssertLessThanOrEqual(error, previous)
