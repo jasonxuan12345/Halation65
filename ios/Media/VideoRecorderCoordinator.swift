@@ -132,7 +132,8 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
                     if cancelledBeforePrepare { c.resume(returning: id); return }
                     switch LocalStorageWatchdog.classify(LocalStorageWatchdog.actualAvailableBytes(at: self.recovery.registry.directory)) {
                     case .sufficient: break
-                    default: throw NSError(domain: "M3.StoragePreflight", code: 2)
+                    default: throw NSError(domain: "M3.StoragePreflight", code: 2,
+                        userInfo: [NSLocalizedDescriptionKey: "可用存储空间不足（需至少 2 GB），无法开始录制"])
                     }
                     do {
                         let transport = try M3VideoRenderHandoff(profile: profile, chroma: .center, url: run.url,
@@ -284,10 +285,17 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
         camera.audioPipeline?.endRecording()
         if recovery.claimClosed(run.url) { recovery.registry.releaseClaim(run.url) }
         camera.endRecordingControls(token: run.controlToken) {
-            self.lifecycleQueue.async {
-                self.lock.lock(); _ = self.lifecycle.finish(run.id); self.current = nil
-                let callbacks = run.callbacks; self.lock.unlock()
-                callbacks.forEach { $0(nil) }; run.budget?.end()
+            // finalize's render barrier sleeps even when preflight failed before
+            // creating a transport. Release it before publishing idle/callbacks.
+            Task { @MainActor in
+                if UIApplication.shared.applicationState == .active {
+                    await self.renderer.setSleeping(false)
+                }
+                self.lifecycleQueue.async {
+                    self.lock.lock(); _ = self.lifecycle.finish(run.id); self.current = nil
+                    let callbacks = run.callbacks; self.lock.unlock()
+                    callbacks.forEach { $0(nil) }; run.budget?.end()
+                }
             }
         }
     }

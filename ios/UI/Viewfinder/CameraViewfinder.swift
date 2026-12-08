@@ -6,6 +6,8 @@ struct CameraViewfinder: View {
     var preview: AnyView
     var topOverlayInset: CGFloat = 0
     var bottomOverlayInset: CGFloat = 0
+    var lensesExpanded = false
+    var dismissLenses: () -> Void = {}
     @GestureState private var compareHeld = false
     @State private var shutterFlash = false
     @Environment(\.scenePhase) private var scenePhase
@@ -16,8 +18,11 @@ struct CameraViewfinder: View {
             let width = min(geometry.size.width, geometry.size.height * aspect)
             let height = width / aspect
             let windowHeight = max(0, geometry.size.height - topOverlayInset - bottomOverlayInset)
+            // Portrait 9:16 starts at the physical top edge. XPAN remains centered
+            // in the unobscured viewing window; landscape retains its normal center.
             let centerY = model.preferences.aspect == .xpan && windowHeight >= height
-                ? topOverlayInset + windowHeight / 2 : geometry.size.height / 2
+                ? topOverlayInset + windowHeight / 2
+                : (!landscape && model.preferences.aspect != .xpan ? height / 2 : geometry.size.height / 2)
             ZStack {
                 CameraUITheme.surface
                 ZStack {
@@ -39,6 +44,9 @@ struct CameraViewfinder: View {
                             .frame(width: 44, height: 44)
                             .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
                             .allowsHitTesting(false)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("对焦点")
+                            .accessibilityIdentifier("camera.focusPoint")
                     }
                     VStack {
                         HStack {
@@ -81,6 +89,18 @@ struct CameraViewfinder: View {
                 .accessibilityIdentifier("camera.viewfinder")
                 .position(x: geometry.size.width / 2, y: centerY)
             }.frame(width: geometry.size.width, height: geometry.size.height)
+                .overlay {
+                    if lensesExpanded {
+                        // Cover the whole viewing surface, including letterbox space.
+                        // This tap is consumed before the preview's focus gesture.
+                        Color.clear.contentShape(Rectangle())
+                            .onTapGesture { dismissLenses() }
+                            .accessibilityLabel("收起焦段")
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { dismissLenses() }
+                            .accessibilityIdentifier("camera.lenses.dismiss")
+                    }
+                }
                 .overlay {
                     Color.black.opacity(shutterFlash ? 1 : 0).allowsHitTesting(false)
                 }

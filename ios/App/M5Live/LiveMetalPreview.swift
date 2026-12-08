@@ -8,10 +8,13 @@ struct LiveMetalPreview: View {
             if let renderer = transport.renderer {
                 GeometryReader { geometry in
                     let naturalAspect: CGFloat = transport.previewIsLandscape ? 16 / 9 : 9 / 16
+                    let surfaceWidth = max(geometry.size.width, geometry.size.height * naturalAspect)
                     LiveMetalSurface(renderer: renderer, hardware: transport.hardware,
                                      orientationChanged: transport.orientationChanged)
-                        .frame(width: geometry.size.width, height: geometry.size.width / naturalAspect)
-                        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                        .frame(width: surfaceWidth, height: surfaceWidth / naturalAspect)
+                        // Fill the supplied viewport without an independent position
+                        // offset; wider crops (XPAN) still use the sensor's center.
+                        .frame(width: geometry.size.width, height: geometry.size.height)
                 }.clipped()
                     .overlay {
                         if transport.status != "相机已就绪" {

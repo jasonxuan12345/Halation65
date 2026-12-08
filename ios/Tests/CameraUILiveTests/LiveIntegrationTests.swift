@@ -84,6 +84,51 @@ final class LiveIntegrationTests: XCTestCase {
                          comparing: false, directory: FileManager.default.temporaryDirectory), 0)
     }
 
+    func testNaturalStandardIsSeparateFromMathematicalNeutral() throws {
+        for mode in AEInputMode.allCases {
+            var controls = CameraColorControls()
+            controls.baseOpacity = 0; controls.lookOpacity = 0; controls.naturalSDR = true
+            func recipe() -> H65ColorRecipe {
+                M0LutStressRunner.colorRecipe(for: .init(revision: 0, serial: 0, mode: mode,
+                    controls: controls, damp: 0, automatic: false))
+            }
+            let natural = recipe()
+            XCTAssertEqual(natural.sdrReferenceExposureGain, 1.30)
+            let bridge = LutEngineBridge()
+            let slot = bridge.reserveWriteSlot()
+            XCTAssertGreaterThanOrEqual(slot, 0)
+            guard slot >= 0 else { continue }
+            defer { bridge.cancelWrite() }
+            XCTAssertEqual(bridge.bake(slot: slot, recipe: natural), 0)
+            let input = SIMD3<Double>(repeating: 0.5)
+            let output = bakedNode(bridge, slot: slot, input: input)
+            XCTAssertGreaterThan(output.x, reference709(input, mode: mode).x + 0.025)
+            XCTAssertEqual(output.x, output.y, accuracy: 0.0006)
+            XCTAssertEqual(output.x, output.z, accuracy: 0.0006)
+            controls.neutralRec709 = true
+            XCTAssertEqual(recipe().sdrReferenceExposureGain, 1, "Explicit neutral always wins")
+        }
+    }
+
+    func testLivePhotoXPANCropMatchesRotatedStillInEveryOrientation() {
+        for orientation in RecordingOrientation.allCases {
+            let crop = StillPhotoEncoder.livePhotoCrop(xpan: true, orientation: orientation)
+            let portrait = orientation == .portrait || orientation == .portraitUpsideDown
+            let width = portrait ? crop.height : crop.width
+            let height = portrait ? crop.width : crop.height
+            XCTAssertEqual(width / height, StillPhotoEncoder.xpanAspect, accuracy: 0.004)
+            XCTAssertEqual(Int(crop.width) % 2, 0)
+            XCTAssertEqual(Int(crop.height) % 2, 0)
+            XCTAssertEqual(crop.midX, 960)
+            XCTAssertEqual(crop.midY, 540)
+            let still = StillPhotoEncoder.cropRectForXPAN(width: portrait ? 1080 : 1920, height: portrait ? 1920 : 1080)
+            XCTAssertLessThanOrEqual(abs(width - still.width), 1)
+            XCTAssertLessThanOrEqual(abs(height - still.height), 1)
+            XCTAssertEqual(StillPhotoEncoder.livePhotoCrop(xpan: false, orientation: orientation),
+                           CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        }
+    }
+
     private func bakedNode(_ bridge: LutEngineBridge, slot: Int, input: SIMD3<Double>) -> SIMD3<Double> {
         let index = (Int((input.z * 32).rounded()) * 33 * 33
                      + Int((input.y * 32).rounded()) * 33 + Int((input.x * 32).rounded())) * 4
@@ -236,30 +281,56 @@ final class LiveIntegrationTests: XCTestCase {
     }
 
     func testNativeAutoExposurePolicyCoversAllExposureModes() {
-        var settings = ExposureSettings()
-        XCTAssertFalse(LiveCapturePolicy.usesNativeAutoExposure(settings))
-        XCTAssertTrue(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
+        for autoShutter in [false, true] { for autoISO in [false, true] { for locked in [false, true] {
+            var settings = ExposureSettings()
+            settings.autoShutter = autoShutter; settings.autoISO = autoISO; settings.locked = locked
+            XCTAssertFalse(LiveCapturePolicy.usesNativeAutoExposure(settings))
+            let shouldLock = locked || (!autoShutter && !autoISO)
+            XCTAssertEqual(LiveCapturePolicy.shouldLockExposureDuringRecording(settings), shouldLock)
+            let ae = ExposureAEController()
+            ae.setActive(true)
+            ae.setRecordingLocksExposure(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
+            ae.setRecording(true)
+            XCTAssertEqual(ae.frameContext == nil, shouldLock)
+        } } }
+    }
 
-        settings = ExposureSettings()
-        settings.autoShutter = false
-        XCTAssertFalse(LiveCapturePolicy.usesNativeAutoExposure(settings))
-        XCTAssertTrue(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
+    func testTapMeterUsesMappedImagePointAndGlobalHighlightGuard() {
+        let mapped = LiveCapturePolicy.focusPoint(.init(x: 0.2, y: 0.7), orientation: .portrait, xpan: true)
+        let ae = ExposureAEController()
+        ae.setActive(true)
+        ae.setMeteringPoint(.init(x: mapped.x, y: mapped.y))
+        XCTAssertEqual(ae.frameContext?.meteringPoint, AEMeteringPoint(x: mapped.x, y: mapped.y))
+        let scene = AELinearPercentiles(p25: 0.1, p50: 0.18, p75: 0.23, p95: 0.5, p98: 0.7, p99: 5)
+        let global = AEMeter.s9Error(scene, mode: .hlg)
+        let spot = AEMeter.s9Error(scene, mode: .hlg, spotMean: 0.08)
+        XCTAssertGreaterThan(spot, global)
+        let bright = AELinearPercentiles(p25: 0.1, p50: 0.18, p75: 0.23, p95: 5, p98: 10, p99: 20)
+        XCTAssertLessThan(AEMeter.s9Error(bright, mode: .hlg, spotMean: 0.08), spot)
+        ae.setMeteringPoint(nil)
+        XCTAssertNil(ae.frameContext?.meteringPoint)
+    }
 
-        settings = ExposureSettings()
-        settings.autoISO = false
-        XCTAssertFalse(LiveCapturePolicy.usesNativeAutoExposure(settings))
-        XCTAssertTrue(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
-
-        settings = ExposureSettings()
-        settings.autoShutter = false
-        settings.autoISO = false
-        XCTAssertFalse(LiveCapturePolicy.usesNativeAutoExposure(settings))
-        XCTAssertTrue(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
-
-        settings = ExposureSettings()
-        settings.locked = true
-        XCTAssertFalse(LiveCapturePolicy.usesNativeAutoExposure(settings))
-        XCTAssertTrue(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
+    func testRecordingAutoHistogramReachesHardwareSink() async throws {
+        let ae = ExposureAEController()
+        ae.setActive(true)
+        ae.setRecordingLocksExposure(false)
+        ae.configure(mode: .hlg, fps: 30,
+            limits: .init(minISO: 25, maxISO: 1600, minSeconds: 1/10000, maxSeconds: 1/30),
+            initial: .init(seconds: 1/50, iso: 100))
+        ae.setRecording(true)
+        let applied = expectation(description: "S9 setter receives a live recording target")
+        ae.apply = { [weak ae] target, context, completion in
+            XCTAssertTrue(context.recording)
+            XCTAssertTrue(ae?.claimHardwareTarget(target, context: context) == true)
+            completion(true, .invalid)
+            applied.fulfill()
+        }
+        var counts = [UInt32](repeating: 0, count: 256)
+        counts[40] = 100
+        ae.submit(counts: counts, pts: CMTime(value: 1, timescale: 30), context: try XCTUnwrap(ae.frameContext))
+        await fulfillment(of: [applied], timeout: 1)
+        XCTAssertGreaterThan(try XCTUnwrap(ae.lastCommittedExposure).iso, 100)
     }
 
     func testAEMeterSmoothStepDeadbandAndClamp() {

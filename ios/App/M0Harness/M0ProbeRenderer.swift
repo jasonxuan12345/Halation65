@@ -854,9 +854,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
         #else
         let histStride: UInt32 = 4
         #endif
-        let enableHist = workMode == .idle1080p && currentRecording == nil && currentMedia == nil && (seq % histStride) == 0
-        let expectedHistPixels = UInt64(mapped.luma.width * mapped.luma.height)
         let aeContext = exposureAE?.frameContext
+        #if H65_LIVE_UI
+        let histogramConsumer = aeContext != nil || uiHistogramHandler != nil
+        #else
+        let histogramConsumer = aeContext != nil
+        #endif
+        let liveRecordingMeter = (currentRecording != nil || currentMedia != nil)
+            && histogramConsumer && !diagnosticAuditsEnabled
+        let enableHist = (workMode == .idle1080p || liveRecordingMeter) && (seq % histStride) == 0
+        let expectedHistPixels = UInt64(mapped.luma.width * mapped.luma.height)
         // The frame owns its histogram slot through GPU completion + CPU read.
         let histSlot = bufferIndex
 
@@ -879,16 +886,27 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let resolvedValues = powerRamp.values(at: now)
         uniforms.maxEdrHeadroom = m4PowerEnabled ? resolvedValues.x : displayValues.x
         uniforms.cinemaDimFactor = m4PowerEnabled ? resolvedValues.y : displayValues.y
+        // A UNORM SDR surface has no EDR headroom. Use the same undimmed SDR
+        // shoulder as photo/recording output, independent of thermal headroom.
+        // M0 diagnostics retain their original headroom/bit-exact test path.
+        if surfaceMode == .sdr && !currentDiagnostics { uniforms.maxEdrHeadroom = 1.0 }
         let pendingScreenshot = drawable == nil ? nil : screenshot
         if drawable != nil { screenshot = nil }
         let captureRequest = stillPhotoRequest
         var stillTexture: MTLTexture?
+        var stillSource: MTLTexture?
         if captureRequest != nil {
             let stillDesc = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: .bgra8Unorm, width: mapped.luma.width, height: mapped.luma.height, mipmapped: false)
             stillDesc.storageMode = .shared
-            stillDesc.usage = [.shaderWrite, .shaderRead]
+            stillDesc.usage = [.renderTarget, .shaderRead]
             stillTexture = device.makeTexture(descriptor: stillDesc)
+            let sourceDesc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rgba16Float, width: mapped.luma.width, height: mapped.luma.height, mipmapped: false)
+            sourceDesc.storageMode = .private
+            sourceDesc.usage = [.shaderWrite, .shaderRead]
+            stillSource = device.makeTexture(descriptor: sourceDesc)
+            if stillSource == nil { stillTexture = nil }
             if stillTexture == nil, let captureRequest {
                 stillPhotoRequest = nil
                 captureRequest.reply.resume(throwing: NSError(domain: "Halation65.StillPhoto", code: 3,
@@ -911,6 +929,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         do {
             try pass0.encode(command: command, luma: mapped.luma, uniforms: &uniforms,
                 mode: tier.idtMode, histogram: enableHist, slot: histSlot,
+                meteringPoint: aeContext?.meteringPoint,
                 counters: counterBuffer, counterBase: counterBase)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
@@ -922,7 +941,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
         do {
             try pass1.encode(command: command, tier: tier, mode: currentWorkMode, topLeft: topLeft,
                 serious: m4PowerEnabled ? effectivePower.serious1Tap : opticalParams.seriousThermal1Tap,
-                recordingTransfer: currentMedia != nil ? currentWorkMode != .idle1080p : currentRecording != nil && tier != .b,
+                // Output semantics depend on the sink, never on the input IDT
+                // or output bit depth. Mock M0 packing remains raw/bit-exact.
+                recordingTransfer: !currentDiagnostics && currentWorkMode != .idle1080p && (currentMedia != nil || currentRecording != nil),
                 uniforms: &uniforms, textures: [mapped.luma, mapped.chroma, lease.texture,
                     pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, pyramid.texPreview1080p,
                     mockOut?.luma, mockOut?.chroma], counters: counterBuffer, counterBase: counterBase + 2,
@@ -943,14 +964,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
             }
         }
 
-        if let stillTexture {
+        if let stillTexture, let stillSource {
             do {
                 try pass1.encode(command: command, tier: tier, mode: .idle1080p, topLeft: topLeft,
                     serious: m4PowerEnabled ? effectivePower.serious1Tap : opticalParams.seriousThermal1Tap,
                     recordingTransfer: false, uniforms: &uniforms,
                     textures: [mapped.luma, mapped.chroma, lease.texture,
-                        pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, stillTexture,
+                        pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, stillSource,
                         nil, nil])
+                try encodePhotoSDR(command: command, destination: stillTexture, source: stillSource,
+                    mapped: mapped, uniforms: uniforms)
             } catch {
                 abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
                            pendingStill: captureRequest)
@@ -1046,22 +1069,15 @@ final class M0ProbeRenderer: @unchecked Sendable {
 #endif
         }
 
-        if let liveTexture,
-           let livePSO = pass2.state(tier: tier, debug: false, assist: assistLut != nil, format: .bgra8Unorm) {
-            let livePass = MTLRenderPassDescriptor()
-            livePass.colorAttachments[0].texture = liveTexture
-            livePass.colorAttachments[0].loadAction = .dontCare
-            livePass.colorAttachments[0].storeAction = .store
-            if let liveEnc = command.makeRenderCommandEncoder(descriptor: livePass) {
-                var liveUniforms = uniforms
-                liveUniforms.rotationQuadrants = 0
-                liveUniforms.cropGateMinUV = SIMD2(0, 0)
-                liveUniforms.cropGateMaxUV = SIMD2(1, 1)
-                liveUniforms.cinemaDimFactor = 1.0
-                liveUniforms.maxEdrHeadroom = 1.0
-                encodePass2(encoder: liveEnc, pipeline: livePSO, mapped: mapped, mockOut: mockOut, uniforms: &liveUniforms)
-                liveEnc.endEncoding()
-            }
+        if let liveTexture {
+            do {
+                // The pool dimensions describe the actual XPAN center crop in
+                // unrotated sensor space, not a 16:9 frame with black bars.
+                let crop = CGRect(x: (1920 - liveTexture.width) / 2,
+                    y: (1080 - liveTexture.height) / 2, width: liveTexture.width, height: liveTexture.height)
+                try encodePhotoSDR(command: command, destination: liveTexture, source: pyramid.texPreview1080p,
+                    mapped: mapped, uniforms: uniforms, sourceCrop: crop)
+            } catch { liveBuffer = nil }
         }
 
         // --- Optional Diagnostic Audits (excluded during pure PoC 4 GPU benchmarking) ---
@@ -1128,7 +1144,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
             let histogramReadStart = CACurrentMediaTime()
             let histogramCounts = enableHist && completed.status == .completed
                 ? self.frameFlow.copyHistogram(self.pyramid.histRingBuffers[histSlot], pts: capturePTS,
-                    context: aeContext, controller: self.exposureAE) : nil
+                    context: aeContext, controller: self.exposureAE,
+                    spotBuffer: aeContext?.meteringPoint == nil ? nil : self.pyramid.spotHistRingBuffers[histSlot]) : nil
             let histogramReadUS = (CACurrentMediaTime() - histogramReadStart) * 1_000_000
             if let currentMedia, let mockOut {
                 currentMedia.gpuCompleted(mockOut, pts:capturePTS, duration:captureDuration,
@@ -1451,10 +1468,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
         pipeline: MTLRenderPipelineState,
         mapped: MappedCameraFrame,
         mockOut: MappedCameraFrame?,
-        uniforms: inout FrameUniforms
+        uniforms: inout FrameUniforms,
+        previewTexture: MTLTexture? = nil
     ) {
         encoder.setRenderPipelineState(pipeline)
-        encoder.setFragmentTexture(pyramid.texPreview1080p, index: 0)
+        encoder.setFragmentTexture(previewTexture ?? pyramid.texPreview1080p, index: 0)
         encoder.setFragmentTexture(mapped.luma, index: 1)
         encoder.setFragmentTexture(pyramid.texPyr0A, index: 2)
         encoder.setFragmentTexture(pyramid.texPyr0B, index: 3)
@@ -1464,6 +1482,37 @@ final class M0ProbeRenderer: @unchecked Sendable {
         encoder.setFragmentTexture(assistLut, index: 7)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+
+    // Stills and Live Photos share Pass2's SDR finish, without monitor dimming,
+    // rotation or debug overlays. FP16 Pass1 -> UNORM Pass2 quantizes only once.
+    private func encodePhotoSDR(command: MTLCommandBuffer, destination: MTLTexture, source: MTLTexture,
+                                mapped: MappedCameraFrame, uniforms: FrameUniforms, sourceCrop: CGRect? = nil) throws {
+        let descriptor = MTLRenderPassDescriptor()
+        descriptor.colorAttachments[0].texture = destination
+        descriptor.colorAttachments[0].loadAction = .dontCare
+        descriptor.colorAttachments[0].storeAction = .store
+        guard let state = pass2.state(tier: tier, debug: false, assist: assistLut != nil, format: .bgra8Unorm),
+              let encoder = command.makeRenderCommandEncoder(descriptor: descriptor) else {
+            throw NSError(domain: "Halation65.PhotoSDR", code: 1)
+        }
+        var photoUniforms = uniforms
+        photoUniforms.rotationQuadrants = 0
+        photoUniforms.cropGateMinUV = SIMD2(0, 0)
+        photoUniforms.cropGateMaxUV = SIMD2(1, 1)
+        photoUniforms.cinemaDimFactor = 1.0
+        photoUniforms.maxEdrHeadroom = 1.0
+        if let crop = sourceCrop {
+            let scaleX = Double(destination.width) / Double(crop.width)
+            let scaleY = Double(destination.height) / Double(crop.height)
+            encoder.setViewport(MTLViewport(originX: -Double(crop.minX) * scaleX, originY: -Double(crop.minY) * scaleY,
+                width: Double(source.width) * scaleX, height: Double(source.height) * scaleY, znear: 0, zfar: 1))
+            photoUniforms.cropGateMinUV = SIMD2(Float(crop.minX) / Float(source.width), Float(crop.minY) / Float(source.height))
+            photoUniforms.cropGateMaxUV = SIMD2(Float(crop.maxX) / Float(source.width), Float(crop.maxY) / Float(source.height))
+        }
+        encodePass2(encoder: encoder, pipeline: state, mapped: mapped, mockOut: nil,
+            uniforms: &photoUniforms, previewTexture: source)
+        encoder.endEncoding()
     }
 
     private func abortFrame(

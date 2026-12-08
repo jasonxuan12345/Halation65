@@ -1,4 +1,5 @@
 #include "CommonUniforms.h"
+#include "SDRDisplayFinish.h"
 
 constant bool kEnableDebugView [[function_constant(kFC_EnableDebugView)]];
 constant uint kBaseplateMode   [[function_constant(kFC_BaseplateMode)]];
@@ -44,8 +45,12 @@ static inline half3 applyDisplayFinish(half3 color, float2 uvRot, uint2 pixel,
     // maxH == 2 would jump for genuine >1 EDR highlights on the first ramp frame.
     half shoulder = saturate(2.0h - maxH);
     half mappedPeak = (1.0h - shoulder) * peak + shoulder * compressed;
-    color *= mappedPeak / max(peak, 1e-4h);
-    color = clamp(color, half3(0.0h), half3(maxH));
+    if (!kDisplayExtendedRange && maxH == 1.0h) {
+        color = finishSDRSignal(color);
+    } else {
+        color *= mappedPeak / max(peak, 1e-4h);
+        color = clamp(color, half3(0.0h), half3(maxH));
+    }
     color = clamp(color * half(uniforms.cinemaDimFactor) + displayDither(pixel, uniforms.frameSequenceId),
                   half3(0.0h), half3(maxH));
     bool inside = all(uvRot >= uniforms.cropGateMinUV) && all(uvRot <= uniforms.cropGateMaxUV);

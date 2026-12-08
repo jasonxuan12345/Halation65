@@ -5,6 +5,7 @@ final class PyramidPipeline {
     private let a: [MTLComputePipelineState]
     private let b: MTLComputePipelineState
     private let c: MTLComputePipelineState
+    private let spot: [MTLComputePipelineState]
     let resources: MicroPyramidResources
     let strategy: PyramidHistogramStrategy
     var plainThreadgroupBytes: [Int] { stride(from: 0, to: 6, by: 2).map { a[$0].staticThreadgroupMemoryLength } }
@@ -34,6 +35,12 @@ final class PyramidPipeline {
             }
         }
         a = pipelines
+        spot = try (UInt32(0)...2).map { mode in
+            let values = MTLFunctionConstantValues()
+            var modeValue = mode
+            values.setConstantValue(&modeValue, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
+            return try device.makeComputePipelineState(function: library.makeFunction(name: "pass0MeterROI", constantValues: values))
+        }
         guard let bf = library.makeFunction(name: "pass0BDownsample"),
               let cf = library.makeFunction(name: "pass0CHalationBlur") else { throw Self.failure("缺少 Pass0B/C") }
         b = try device.makeComputePipelineState(function: bf)
@@ -42,6 +49,7 @@ final class PyramidPipeline {
 
     func encode(command: MTLCommandBuffer, luma: MTLTexture, uniforms: inout FrameUniforms,
                 mode: Int, histogram: Bool, slot: Int,
+                meteringPoint: AEMeteringPoint? = nil,
                 counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0,
                 diagnosticCounters: MTLCounterSampleBuffer? = nil) throws {
         precondition((0..<3).contains(mode) && (0..<3).contains(slot))
@@ -57,6 +65,7 @@ final class PyramidPipeline {
             }
             guard let clear = command.makeBlitCommandEncoder(descriptor: descriptor) else { throw Self.failure("直方图清零编码失败") }
             clear.fill(buffer: resources.histRingBuffers[slot], range: 0..<1024, value: 0)
+            if meteringPoint != nil { clear.fill(buffer: resources.spotHistRingBuffers[slot], range: 0..<1024, value: 0) }
             clear.endEncoding()
         }
         let pso = [a[mode * 2 + (histogram ? 1 : 0)], b, c]
@@ -84,6 +93,19 @@ final class PyramidPipeline {
                 if histogram { encoder.setBuffer(resources.histRingBuffers[slot], offset: 0, index: 1) }
             }
             encoder.dispatchThreadgroups(MTLSize(width: [40, 20, 10][stage], height: [23, 12, 6][stage], depth: 1),
+                threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+            encoder.endEncoding()
+        }
+        if histogram, let meteringPoint {
+            guard let encoder = command.makeComputeCommandEncoder() else { throw Self.failure("ROI encoder unavailable") }
+            // One float4 (16 bytes/alignment 16) matches Metal buffer(0).
+            var roi = SIMD4<Float>(Float(meteringPoint.x), Float(meteringPoint.y), 0.08, 0)
+            encoder.label = "Pass0 ROI metering"
+            encoder.setComputePipelineState(spot[mode])
+            encoder.setTexture(luma, index: 0)
+            encoder.setBytes(&roi, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+            encoder.setBuffer(resources.spotHistRingBuffers[slot], offset: 0, index: 1)
+            encoder.dispatchThreadgroups(MTLSize(width: 4, height: 4, depth: 1),
                 threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
             encoder.endEncoding()
         }

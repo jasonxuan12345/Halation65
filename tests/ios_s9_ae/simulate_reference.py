@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PROFILES = {"hlg": (0.148, 0.72, 0.95), "bt1886": (0.148, 0.72, 0.95), "appleLog": (0.165, 0.90, 1.35)}
+PROFILES = {"hlg": (0.185, 0.82, 1.10), "bt1886": (0.148, 0.72, 0.95), "appleLog": (0.165, 0.90, 1.35)}
 checks = 0
 
 
@@ -77,21 +77,26 @@ def log_luma(value):
     return math.log2(max(value, 1e-12))
 
 
-def error(scene, mode, bias=0):
+def error(scene, mode, bias=0, spot_mean=None):
     p50, p75, p95, p98, _ = scene
     key, ceil95, ceil98 = PROFILES[mode]
-    ev_key = math.log2(key) + bias - (0.65 * log_luma(p50) + 0.35 * log_luma(p75))
+    key_log = 0.65 * log_luma(p50) + 0.35 * log_luma(p75)
+    if spot_mean is not None:
+        key_log = 0.6 * log_luma(spot_mean) + 0.4 * key_log
+    ev_key = math.log2(key) + bias - key_log
     ceil = smooth(math.log2(ceil95) + bias - log_luma(p95), math.log2(ceil98) + bias - log_luma(p98), 0.12)
     protect = smooth(ev_key, ceil, 0.14)
     guarded = smooth(protect, ev_key - 1.35, 0.14, maximum=True)
     return smooth(guarded, math.log2(0.032) - log_luma(p50), 0.14, maximum=True)
 
 
-def step(value, smooth_mode=True):
+def step(value, smooth_mode=True, recording=False, dt=1 / 30):
     if abs(value) < (0.03 if smooth_mode else 0.08):
         return 0
     if not smooth_mode:
         return min(0.25, max(-0.25, value))
+    if recording:
+        return math.copysign(min(abs(value) * (1 - math.exp(-dt / 0.65)), 0.6 * dt), value)
     alpha = 1 - math.exp(-(1 / 30) / 0.22)
     return math.copysign(min(0.12, max(min(abs(value), 0.015), abs(value * alpha))), value)
 
@@ -112,10 +117,62 @@ def converge(scene, mode, bias, smooth_mode=True, initial_ev=0):
     return scale
 
 
+def verify_task2_reference():
+    """Independent Option A reference, not execution of Swift or Metal."""
+    tables = {50: [50, 100, 200, 300, 400, 500, 600, 800, 1000, 1200, 1600, 2000],
+              60: [60, 120, 240, 360, 480, 720, 960, 1440, 1920]}
+    for hz, table in tables.items():
+        for fps in (24, 30, 60):
+            default = 1 / (100 if fps == 60 else 50) if hz == 50 else 1 / (120 if fps == 60 else 60)
+            cap = 1 / fps
+            rungs = [1 / d for d in table + list(range(table[-1] + hz, 20001, hz)) if 1 / d <= default]
+            current = (default, 100)
+            active = False
+            for requested in (default * 1600 * 4, default * 1600 / 4):
+                for _ in range(600):
+                    seconds, iso = current
+                    product = seconds * iso
+                    ev = math.log2(requested / product)
+                    if active:
+                        if requested < default * 1600 * 2 ** -0.15 and product <= default * 1600 * 1.001:
+                            active = False
+                    elif iso >= 1600 * 0.98 and ev > 0.25 and requested > default * 1600 * 2 ** 0.25:
+                        active = True
+                    change = step(ev, recording=True)
+                    desired = product * 2 ** change
+                    if active:
+                        new_seconds = min(cap, max(default, desired / 1600))
+                    else:
+                        new_seconds = next((rung for rung in rungs if rung * 25 <= desired), rungs[-1])
+                    new_iso = min(1600, max(25, desired / new_seconds))
+                    actual_change = math.log2(new_seconds * new_iso / product)
+                    check(abs(actual_change) <= 0.6 / 30 + 1e-12, "reference recording transition never snaps brightness")
+                    check(new_seconds <= cap and 25 <= new_iso <= 1600, "reference fallback respects frame/ISO bounds")
+                    check(active or new_seconds in rungs, "reference normal auto shutter stays on integer rung")
+                    if new_seconds > default:
+                        check(active and math.isclose(new_iso, 1600), "reference long shutter requires maxISO fallback")
+                    current = (new_seconds, new_iso)
+                if requested > default * 1600:
+                    check(active and math.isclose(current[0], cap), "reference ultra dark reaches frame cap")
+                else:
+                    check(not active and current[0] in rungs and current[1] < 1600, "reference recovery restores safe shutter and releases ISO")
+                    check(abs(math.log2(requested / (current[0] * current[1]))) < 0.03, "reference recovery converges")
+    scene = (0.18, 0.23, 0.50, 0.70, 5)
+    for mode in PROFILES:
+        check(error(scene, mode, spot_mean=0.08) > error(scene, mode), "reference dark ROI lifts key")
+        check(error(scene, mode, spot_mean=0.6) < error(scene, mode), "reference bright ROI lowers key")
+        check(math.isclose(error(scaled(scene, 2), mode, spot_mean=0.16), error(scene, mode, spot_mean=0.08) - 1),
+              "reference ROI is scale covariant")
+        highlights = (0.18, 0.23, 5, 10, 20)
+        check(error(highlights, mode, spot_mean=0.08) < error(scene, mode, spot_mean=0.08),
+              "reference global highlights constrain ROI lift")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    verify_task2_reference()
     bias = vintage_bias()
     check(-0.45 <= bias < -0.02, "vintage warm sun negative headroom")
     daylight = (0.18, 0.23, 0.50, 0.70, 0.90)

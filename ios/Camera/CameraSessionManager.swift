@@ -31,6 +31,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var colorTimer: DispatchSourceTimer?
     private var cameraControlBridge: AnyObject?
     var onSystemControlsOverlay: ((Bool) -> Void)?
+    var onExposureBiasChanged: ((Double) -> Void)?
     func hardwareControlAudit() async -> [String: String] {
         await withCheckedContinuation { c in queue.async {
             var values = ["shutterAPIAvailable": "false", "sliderSupported": "false"]
@@ -58,6 +59,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 #if H65_LIVE_UI
                 self.uiExposure?.bias = Double(value)
                 #endif
+                self.onExposureBiasChanged?(Double(value))
             }
             bridge.onOverlay = { [weak self] in self?.onSystemControlsOverlay?($0) }
             let supported = bridge.install(session: session, queue: queue)
@@ -77,6 +79,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     #if H65_LIVE_UI
     private var uiExposure: ExposureSettings?
     private var uiAutoWhiteBalance = true
+    private var uiManualWhiteBalance: (deviceID: String, temperature: Double, tint: Double)?
     #endif
     private var device: AVCaptureDevice?
     private var selection: CaptureSelection?
@@ -162,7 +165,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             guard self.exposureAE.recordingToken == token else { completion(); return }
             self.restoreRecordingControls()
             self.exposureAE.setRecording(false)
-            if self.session.isRunning, self.savedControls == nil {
+            if self.exposureAE.recordingLocksExposure, self.session.isRunning, self.savedControls == nil {
                 do { try self.configureExposureAE() }
                 catch { self.exposureAE.setActive(false) }
             }
@@ -205,6 +208,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             }
         } else if d.isFocusModeSupported(.continuousAutoFocus) {
             d.focusMode = .continuousAutoFocus
+            exposureAE.setMeteringPoint(nil)
         }
         #else
         d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
@@ -225,6 +229,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             defer { d.unlockForConfiguration() }
             if d.isWhiteBalanceModeSupported(saved.whiteBalanceMode) { d.whiteBalanceMode = saved.whiteBalanceMode }
             if d.isFocusModeSupported(saved.focusMode) { d.focusMode = saved.focusMode }
+            if d.focusMode == .continuousAutoFocus { exposureAE.setMeteringPoint(nil) }
             // Background sleep may have snapshotted the recording lock. Carry
             // the pre-recording WB/AF modes into that snapshot before wake.
             if let sleep = savedControls {
@@ -242,6 +247,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         timer.setEventHandler { [weak self] in
             guard let self, self.session.isRunning, self.savedControls == nil,
                   let d = self.device, let gains = self.whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { return }
+            if d.focusMode == .continuousAutoFocus { self.exposureAE.setMeteringPoint(nil) }
             let cct = d.temperatureAndTintValues(for: gains).temperature
             let optical = self.opticalSync.snapshot
             let pts = self.frames.sync { self.lastVideoPTS }
@@ -483,6 +489,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             iso: Double(CameraControlLimits.clamp(Float(committed?.iso ?? Double(d.iso)), lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)))
         #if H65_LIVE_UI
         let settings = uiExposure ?? ExposureSettings()
+        exposureAE.setRecordingLocksExposure(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))
         let configured = LiveCapturePolicy.exposure(settings, hardware: nativeLimits, current: nativeInitial)
         let limits = configured.limits, initial = configured.initial
         #else
@@ -542,10 +549,20 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         } catch { completion(false, .invalid) }
     }
 
-    private func configure(_ selection: CaptureSelection, audioEnabled: Bool) throws -> [String: String] {
-        // Mount authorized audio during preview, independently of the legacy
-        // writer's audioEnabled preference. Denied permission never blocks video.
-        var audioEnabled = !forceVideoOnly && audioPipeline != nil &&
+    // Update audio on an already running preview without restarting AE/AWB.
+    func configureAudioCapture(enabled: Bool) async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in queue.async {
+            do {
+                guard let selection = self.selection else { throw SetupError.unavailableSelection }
+                _ = try self.configure(selection, audioEnabled: enabled)
+                c.resume()
+            } catch { c.resume(throwing: error) }
+        } }
+    }
+
+    private func configure(_ selection: CaptureSelection, audioEnabled requestedAudio: Bool) throws -> [String: String] {
+        // Respect mute as well as permission; denied audio never blocks video.
+        var audioEnabled = requestedAudio && !forceVideoOnly && audioPipeline != nil &&
             AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         if audioEnabled, let pipeline = audioPipeline {
             let front = CapabilityProbe.physicalDevices.first(where: { $0.uniqueID == selection.deviceID })?.position == .front
@@ -609,6 +626,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         // Intrinsic-matrix delivery can conflict with EIS; M4 uses lensPosition.
         if self.device?.uniqueID != device.uniqueID { whiteBalanceSanitizer = CameraWhiteBalanceSanitizer() }
         exposureAE.clearCommittedExposure()
+        exposureAE.setMeteringPoint(nil)
         recordingSavedControls = nil; lockedRecordingToken = nil
         self.device = device; self.selection = selection
         opticalSync.configure(deviceID: device.uniqueID,
@@ -628,6 +646,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
 
     private func configureAudio(enabled: Bool) throws {
+        audioOutput.setSampleBufferDelegate(nil, queue: nil)
         if let microphoneInput { session.removeInput(microphoneInput); self.microphoneInput = nil }
         if session.outputs.contains(where: { $0 === audioOutput }) { session.removeOutput(audioOutput) }
         configuredAudio = false
@@ -662,6 +681,7 @@ extension CameraSessionManager {
                 guard self.exposureAE.recordingToken == nil else { throw SetupError.staleRecordingControls }
                 let sanitized = value.sanitized
                 self.uiExposure = sanitized
+                if LiveCapturePolicy.shouldLockExposureDuringRecording(sanitized) { self.exposureAE.setMeteringPoint(nil) }
                 self.exposureAE.setActive(false)
                 self.exposureAE.setActive(true)
                 try self.configureExposureAE()
@@ -670,24 +690,47 @@ extension CameraSessionManager {
             } catch { c.resume(throwing: error) }
         } }
     }
-    func configureUIWhiteBalance(_ value: GradeSettings) async throws {
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in queue.async {
+    @discardableResult
+    func configureUIWhiteBalance(_ value: GradeSettings, captureCurrent: Bool = false) async throws -> GradeSettings {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<GradeSettings, Error>) in queue.async {
             do {
                 guard self.exposureAE.recordingToken == nil, let d = self.device else { throw SetupError.staleRecordingControls }
-                self.uiAutoWhiteBalance = value.autoWhiteBalance
+                if !value.autoWhiteBalance, !captureCurrent, !self.uiAutoWhiteBalance,
+                   d.whiteBalanceMode == .locked, let previous = self.uiManualWhiteBalance,
+                   previous.deviceID == d.uniqueID, previous.temperature == value.temperature, previous.tint == value.tint {
+                    // Texture/compare edits must not reconstruct and re-apply
+                    // the locked gains through a temperature/tint round-trip.
+                    c.resume(returning: value)
+                    return
+                }
                 try d.lockForConfiguration(); defer { d.unlockForConfiguration() }
+                var applied = value
                 if value.autoWhiteBalance, d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                     d.whiteBalanceMode = .continuousAutoWhiteBalance
                 } else {
-                    var gains = d.deviceWhiteBalanceGains(for: .init(temperature: Float(value.temperature), tint: Float(value.tint)))
+                    // Read and lock the exact current gains on the session queue,
+                    // under the same configuration lock. Do not round-trip through
+                    // the UI's 0.5s-old temperature, or discard hardware tint.
+                    let lockingCurrent = captureCurrent && self.uiAutoWhiteBalance
+                    let requested = lockingCurrent ? d.deviceWhiteBalanceGains :
+                        d.deviceWhiteBalanceGains(for: .init(temperature: Float(value.temperature), tint: Float(value.tint)))
+                    guard let gains = self.whiteBalanceSanitizer.sanitize(requested, device: d) else {
+                        throw SetupError.invalidWhiteBalance
+                    }
                     guard gains.redGain.isFinite, gains.greenGain.isFinite, gains.blueGain.isFinite,
                           d.isWhiteBalanceModeSupported(.locked) else { throw SetupError.invalidWhiteBalance }
-                    gains.redGain = min(d.maxWhiteBalanceGain, max(1, gains.redGain))
-                    gains.greenGain = min(d.maxWhiteBalanceGain, max(1, gains.greenGain))
-                    gains.blueGain = min(d.maxWhiteBalanceGain, max(1, gains.blueGain))
-                    d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+                    let wb = d.temperatureAndTintValues(for: gains)
+                    guard wb.temperature.isFinite, wb.tint.isFinite else { throw SetupError.invalidWhiteBalance }
+                    if d.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
+                        d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+                    } else if lockingCurrent { d.whiteBalanceMode = .locked }
+                    else { throw SetupError.invalidWhiteBalance }
+                    applied.temperature = Double(wb.temperature)
+                    applied.tint = Double(wb.tint)
                 }
-                c.resume()
+                self.uiAutoWhiteBalance = value.autoWhiteBalance
+                self.uiManualWhiteBalance = value.autoWhiteBalance ? nil : (d.uniqueID, applied.temperature, applied.tint)
+                c.resume(returning: applied)
             } catch { c.resume(throwing: error) }
         } }
     }
@@ -700,7 +743,22 @@ extension CameraSessionManager {
                     d.focusPointOfInterest = CGPoint(x: point.x, y: point.y)
                     if d.isFocusModeSupported(.autoFocus) { d.focusMode = .autoFocus }
                 }
-                // Tap focus leaves the histogram-driven S9 exposure in custom mode.
+                let settings = self.uiExposure ?? ExposureSettings()
+                if !LiveCapturePolicy.shouldLockExposureDuringRecording(settings) {
+                    self.exposureAE.setMeteringPoint(AEMeteringPoint(x: point.x, y: point.y))
+                }
+                c.resume()
+            } catch { c.resume(throwing: error) }
+        } }
+    }
+    func resetUIFocus() async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in queue.async {
+            do {
+                guard self.exposureAE.recordingToken == nil, let d = self.device else { throw SetupError.staleRecordingControls }
+                try d.lockForConfiguration(); defer { d.unlockForConfiguration() }
+                if d.isFocusPointOfInterestSupported { d.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5) }
+                if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+                self.exposureAE.setMeteringPoint(nil)
                 c.resume()
             } catch { c.resume(throwing: error) }
         } }

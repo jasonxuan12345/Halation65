@@ -102,8 +102,8 @@ struct RecordTrigger: View {
                 .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.70), value: model.phase)
                 .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.70), value: model.isCapturingPhoto)
         }
-        .disabled(model.isCapturingPhoto || model.phase == .starting || model.phase == .stopping || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
-        .accessibilityLabel(model.captureMode == .photo ? "拍照" : (model.isRecording ? "停止录制" : "开始录制"))
+        .disabled(model.isCapturingPhoto || model.phase == .stopping || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
+        .accessibilityLabel(model.captureMode == .photo ? "拍照" : (model.phase == .starting ? "取消开始录制" : (model.isRecording ? "停止录制" : "开始录制")))
         .accessibilityHint(model.isDemo ? "演示模式，不会生成视频文件" : "")
         .accessibilityIdentifier("camera.record")
         .sensoryFeedback(.impact(weight: .medium), trigger: model.phase) { _, _ in model.preferences.haptics }

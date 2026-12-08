@@ -33,6 +33,7 @@ final class MicroPyramidResources {
     let texPreview1080p: MTLTexture
     let texBlueNoise: MTLTexture
     let histRingBuffers: [MTLBuffer]
+    let spotHistRingBuffers: [MTLBuffer]
 
     init(device: MTLDevice) throws {
         func makePrivateTexture(format: MTLPixelFormat, width: Int, height: Int, label: String) throws -> MTLTexture {
@@ -65,6 +66,14 @@ final class MicroPyramidResources {
             }
             buffer.label = "HistRing \(slot)"
             memset(buffer.contents(), 0, histByteLength)
+            return buffer
+        }
+
+        spotHistRingBuffers = try (0..<3).map { slot in
+            guard let buffer = device.makeBuffer(length: histByteLength, options: .storageModeShared) else {
+                throw NSError(domain: "Halation65.Pyramid", code: 2)
+            }
+            buffer.label = "SpotHistRing \(slot)"
             return buffer
         }
 

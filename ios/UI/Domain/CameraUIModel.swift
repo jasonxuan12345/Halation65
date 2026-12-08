@@ -68,9 +68,12 @@ final class CameraUIModel {
     @ObservationIgnored let storageDirectory: URL
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var focusTask: Task<Void, Never>?
+    @ObservationIgnored private var startingAt: Date?
+    @ObservationIgnored private let now: () -> Date
 
-    init(transport: any CameraUITransport, storageDirectory: URL? = nil) {
+    init(transport: any CameraUITransport, storageDirectory: URL? = nil, now: @escaping () -> Date = Date.init) {
         self.transport = transport
+        self.now = now
         self.isReady = transport.isDemo
         self.storageDirectory = storageDirectory ?? FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -114,11 +117,9 @@ final class CameraUIModel {
         guard canAdjust else { return }
         var next = grade
         next[keyPath: keyPath] = value
-        if keyPath == \GradeSettings.autoWhiteBalance, let automatic = value as? Bool, !automatic, !isDemo {
-            next.temperature = telemetry.actualTemperature
-        }
+        let lockCurrent = keyPath == \GradeSettings.autoWhiteBalance && grade.autoWhiteBalance && !next.autoWhiteBalance && !isDemo
         grade = next.sanitized
-        transport.submit(.applyGrade(grade))
+        transport.submit(lockCurrent ? .lockWhiteBalance(grade) : .applyGrade(grade))
         scheduleSave()
     }
 
@@ -260,12 +261,18 @@ final class CameraUIModel {
             isDimmingSuppressed = false
             setComparing(false)
             phase = .starting
+            startingAt = now()
             transport.submit(.setViewfinderActive(true))
             transport.submit(.startRecording)
         case .recording:
             phase = .stopping
             transport.submit(.stopRecording)
-        case .starting, .stopping:
+        case .starting:
+            guard let startingAt, now().timeIntervalSince(startingAt) >= 0.35 else { return }
+            self.startingAt = nil
+            phase = .stopping
+            transport.submit(.stopRecording)
+        case .stopping:
             break
         }
     }
@@ -274,14 +281,17 @@ final class CameraUIModel {
         switch event {
         case .recordingStarted(let date):
             guard phase == .starting else { return }
+            startingAt = nil
             recordingStartedAt = date
             phase = .recording
         case .recordingStopped(let message):
+            startingAt = nil
             phase = .idle
             recordingStartedAt = nil
             isDimmed = false
             notice = message
         case .failure(let message):
+            startingAt = nil
             phase = .idle
             recordingStartedAt = nil
             isDimmed = false
@@ -290,6 +300,7 @@ final class CameraUIModel {
         case .thermal(let state):
             thermal = state
             if state == .critical && (phase == .recording || phase == .starting) {
+                startingAt = nil
                 phase = .stopping
                 transport.submit(.stopRecording)
             }
@@ -314,10 +325,19 @@ final class CameraUIModel {
             preferences = value; lens = effectiveLens; scheduleSave()
         case .gradeRestored(let value):
             grade = value; scheduleSave()
+        case .whiteBalanceLocked(let temperature, let tint):
+            guard !grade.autoWhiteBalance, temperature.isFinite, tint.isFinite else { return }
+            grade.temperature = temperature; grade.tint = tint
+            telemetry.actualTemperature = temperature
+            scheduleSave()
         case .hardwareReadout(let shutter, let iso, let temperature):
             if shutter.isFinite, shutter >= 1 { telemetry.actualShutter = shutter }
             if iso.isFinite { telemetry.actualISO = iso }
             if temperature.isFinite { telemetry.actualTemperature = GradeSettings.clamp(temperature, to: 2000...10000, fallback: 5500) }
+        case .exposureBiasChanged(let value):
+            guard value.isFinite else { return }
+            exposure.bias = GradeSettings.clamp(value, to: -2...2, fallback: exposure.bias)
+            scheduleSave()
         case .movieAvailable(let url): lastMovieURL = url
         case .message(let message): notice = message
         case .photoCaptured(let url, let message):
@@ -361,6 +381,7 @@ final class CameraUIModel {
         if !active {
             flushSave()
             if phase == .recording || phase == .starting {
+                startingAt = nil
                 phase = .stopping
                 transport.submit(.stopRecording)
             }

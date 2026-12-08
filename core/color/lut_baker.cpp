@@ -479,6 +479,10 @@ inline SdrBakeContext BuildSdrBakeContext(
         ? ColorSpaceId::kLinearVGamut : ColorSpaceId::kLinearRec709;
     const BakeMatrices mats = PrepareMatrices(input_space, working_space, params);
     ctx.to_709 = mats.to_output;
+    const float reference_gain = SanitizeClampF(params.sdr_reference_exposure_gain, 0.25f, 4.0f, 1.0f);
+    if (reference_gain != 1.0f) {
+        for (float& coefficient : ctx.to_709.m) coefficient *= reference_gain;
+    }
     ctx.to_camera = mats.to_camera;
     ctx.to_working = mats.to_working;
     ctx.white_balance = mats.white_balance;

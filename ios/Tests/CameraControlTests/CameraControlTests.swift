@@ -6,6 +6,71 @@ import XCTest
 #endif
 
 final class CameraControlTests: XCTestCase {
+    func testAutoRecordingContinuesAEAndRejectsOldContexts() {
+        let ae = ExposureAEController()
+        ae.setRecordingLocksExposure(false)
+        ae.setActive(true)
+        let preview = ae.frameContext!
+        DispatchQueue.concurrentPerform(iterations: 1000) { _ in _ = ae.setRecording(true) }
+        let recording = ae.frameContext!
+        XCTAssertTrue(recording.recording)
+        XCTAssertEqual(recording.epoch, preview.epoch + 1)
+        XCTAssertFalse(ae.accepts(preview))
+        XCTAssertTrue(ae.claimHardwareTarget(.init(seconds: 1/100, iso: 200), context: recording))
+        ae.setRecording(false)
+        XCTAssertNotNil(ae.frameContext)
+        XCTAssertFalse(ae.accepts(recording))
+        ae.setRecordingLocksExposure(true)
+        ae.setRecording(true)
+        XCTAssertNil(ae.frameContext)
+    }
+
+    func testTapMeteringEpochAndReset() {
+        let ae = ExposureAEController()
+        ae.setActive(true)
+        let global = ae.frameContext!
+        let point = AEMeteringPoint(x: 0.2, y: 0.7)
+        ae.setMeteringPoint(point)
+        let spot = ae.frameContext!
+        XCTAssertEqual(spot.meteringPoint, point)
+        XCTAssertFalse(ae.accepts(global))
+        ae.setMeteringPoint(point)
+        XCTAssertTrue(ae.accepts(spot)) // same-point polling does not invalidate frames
+        ae.setMeteringPoint(nil)
+        XCTAssertNil(ae.frameContext?.meteringPoint)
+        XCTAssertFalse(ae.accepts(spot))
+        XCTAssertEqual(AEMeteringPoint(x: -2, y: 3), AEMeteringPoint(x: 0, y: 1))
+    }
+
+    func testStrictRungsAndUltraDarkRecovery() {
+        let limits = AEHardwareLimits(minISO: 25, maxISO: 1600, minSeconds: 1/10000, maxSeconds: 1)
+        for mains in [AEMainsFrequency.hz50, .hz60] { for fps in [24, 30, 60] {
+            let normal = AEShutterPolicy.defaultSeconds(fps: fps, mains: mains)
+            let maxed = AEExposure(seconds: normal, iso: 1600)
+            var gate = AEUltraDarkGate()
+            XCTAssertFalse(gate.update(current: .init(seconds: normal, iso: 1000), error: 3,
+                defaultSeconds: normal, maxISO: 1600))
+            XCTAssertTrue(gate.update(current: maxed, error: 1, defaultSeconds: normal, maxISO: 1600))
+            let extended = AEShutterPolicy.target(current: maxed, step: 3, limits: limits,
+                preferredSeconds: normal, mains: mains, fps: fps, ultraDark: gate.active)
+            XCTAssertEqual(extended.seconds, 1 / Double(fps), accuracy: 1e-10)
+            XCTAssertEqual(extended.iso, 1600)
+            XCTAssertTrue(gate.update(current: extended, error: -4, defaultSeconds: normal, maxISO: 1600))
+            XCTAssertTrue(gate.update(current: maxed, error: -0.1, defaultSeconds: normal, maxISO: 1600))
+            XCTAssertFalse(gate.update(current: maxed, error: -0.2, defaultSeconds: normal, maxISO: 1600))
+            for ev in stride(from: -10.0, through: 10, by: 0.125) {
+                let exposure = AEShutterPolicy.target(current: .init(seconds: normal, iso: 100), step: ev,
+                    limits: limits, preferredSeconds: normal, mains: mains, fps: fps)
+                XCTAssertTrue(AEShutterPolicy.safeRungs(mains: mains, limits: limits, fps: fps).contains(exposure.seconds))
+                XCTAssertLessThanOrEqual(exposure.seconds, normal)
+            }
+        } }
+        XCTAssertEqual(AEInputMode.hlg.keyTarget, 0.185)
+        XCTAssertEqual(AEInputMode.hlg.ceilP95, 0.82)
+        XCTAssertEqual(AEInputMode.hlg.ceilP98, 1.10)
+        XCTAssertLessThanOrEqual(AEMeter.smoothStep(4, dt: 1/30, recording: true), 0.6/30)
+    }
+
     func testS9BlackAndNegativeLogToeHaveBoundedError() {
         for mode in AEInputMode.allCases {
             let scenes = [0.0, -0.05641088].map {
@@ -65,6 +130,35 @@ final class CameraControlTests: XCTestCase {
         var wb = CameraWhiteBalanceSanitizer()
         let calibrated = CameraWhiteBalanceSanitizer.Gains(red: 2, green: 1.1, blue: 1.8)
         XCTAssertEqual(wb.sanitize(.init(red: .nan, green: .infinity, blue: 0), maximum: 4, calibration5500K: { calibrated }), calibrated)
+    }
+
+    func testManualWhiteBalanceKeepsPublishedIlluminantDamp() throws {
+        let queue = DispatchQueue(label: "test.wb.illuminant")
+        let controller = CameraColorController(queue: queue)
+        var requests: [CameraColorController.Request] = []
+        controller.onBakeRequest = { requests.append($0) }
+        controller.configure(mode: .hlg)
+        queue.sync {}
+        controller.observe(.init(aperture: 2, shutterSeconds: 1/50, iso: 800, cctKelvin: 2700))
+        queue.sync {}
+        let warm = try XCTUnwrap(requests.last)
+        XCTAssertGreaterThan(warm.damp, 0.25)
+        controller.didPublish(warm, at: ProcessInfo.processInfo.systemUptime)
+        queue.sync {}
+        var controls = CameraColorControls()
+        controls.freezeIlluminant = true
+        controller.setControls(controls)
+        queue.sync {}
+        XCTAssertEqual(requests.last?.damp, warm.damp)
+        controller.observe(.init(aperture: 2, shutterSeconds: 1/1000, iso: 50, cctKelvin: 6500))
+        queue.sync {}
+        controller.setControls(controls) // manual texture/recipe edit while locked
+        queue.sync {}
+        XCTAssertEqual(requests.last?.damp, warm.damp)
+        controls.freezeIlluminant = false
+        controller.setControls(controls)
+        queue.sync {}
+        XCTAssertEqual(requests.last?.damp, 0)
     }
     func testArbitrationAndWakeRamp() {
         let dark = PreviewPowerPolicyResolver.resolve(fps: 60, thermal: .serious, tripod: true)

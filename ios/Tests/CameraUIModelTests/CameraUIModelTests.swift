@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 private final class TestCameraTransport: CameraUITransport {
-    let isDemo = true
+    var isDemo = true
     var onEvent: ((CameraUIEvent) -> Void)?
     var starts = 0
     var stops = 0
@@ -12,6 +12,9 @@ private final class TestCameraTransport: CameraUITransport {
     var photos = 0
     var captureModes: [CaptureMode] = []
     var selectedLenses: [FocalLengthOption] = []
+    var exposures: [ExposureSettings] = []
+    var grades: [GradeSettings] = []
+    var whiteBalanceLocks = 0
     func submit(_ command: CameraUICommand) {
         switch command {
         case .startRecording: starts += 1
@@ -21,12 +24,36 @@ private final class TestCameraTransport: CameraUITransport {
         case .capturePhoto: photos += 1
         case .setCaptureMode(let mode): captureModes.append(mode)
         case .selectLens(let lens): selectedLenses.append(lens)
+        case .setExposure(let exposure): exposures.append(exposure)
+        case .applyGrade(let grade): grades.append(grade)
+        case .lockWhiteBalance(let grade): grades.append(grade); whiteBalanceLocks += 1
         default: break
         }
     }
 }
 
 final class CameraUIModelTests: XCTestCase {
+    @MainActor func testManualWhiteBalanceUsesSessionSnapshotAndPreservesOtherEdits() throws {
+        let transport = TestCameraTransport()
+        transport.isDemo = false
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.receive(.availability(true, "ready"))
+        transport.grades.removeAll()
+        model.telemetry.actualTemperature = 2700 // deliberately stale hardware poll
+        model.setGrade(\GradeSettings.autoWhiteBalance, false)
+        XCTAssertEqual(transport.whiteBalanceLocks, 1)
+        XCTAssertEqual(transport.grades.last?.temperature, 5500, "Transport must request a live lock, not copy a stale poll")
+        model.setGrade(\GradeSettings.grain, 0.3)
+        model.receive(.whiteBalanceLocked(temperature: 4317, tint: 12.4))
+        XCTAssertEqual(model.grade.temperature, 4317)
+        XCTAssertEqual(model.grade.tint, 12.4)
+        XCTAssertEqual(model.grade.grain, 0.3)
+        XCTAssertEqual(transport.grades.count, 2, "Hardware acknowledgement must not re-submit gains")
+        model.setGrade(\GradeSettings.autoWhiteBalance, true)
+        model.receive(.whiteBalanceLocked(temperature: 3000, tint: -20))
+        XCTAssertEqual(model.grade.temperature, 4317, "A late lock cannot replace resumed AWB state")
+    }
+
     @MainActor func testInitialRecipeIsNeutralStandard() throws {
         let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: try directory())
         XCTAssertEqual(model.grade, GradeSettings())
@@ -159,6 +186,64 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertNil(model.recordingStartedAt)
         transport.onEvent?(.recordingStopped(message: "interrupted"))
         XCTAssertEqual(model.phase, .idle)
+    }
+
+    @MainActor func testStartingCanBeCancelledAfterDebounceAndRejectsLateStart() throws {
+        let transport = TestCameraTransport()
+        let origin = Date(timeIntervalSince1970: 1_000)
+        var now = origin
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory(), now: { now })
+        model.toggleRecording()
+        now = origin.addingTimeInterval(0.349)
+        model.toggleRecording()
+        XCTAssertEqual(model.phase, .starting)
+        XCTAssertEqual(transport.starts, 1)
+        XCTAssertEqual(transport.stops, 0)
+
+        now = origin.addingTimeInterval(0.351)
+        model.toggleRecording()
+        model.toggleRecording()
+        XCTAssertEqual(model.phase, .stopping)
+        XCTAssertEqual(transport.stops, 1)
+        transport.onEvent?(.recordingStarted(now))
+        XCTAssertEqual(model.phase, .stopping)
+        XCTAssertNil(model.recordingStartedAt)
+        transport.onEvent?(.recordingStopped(message: "cancelled"))
+        XCTAssertEqual(model.phase, .idle)
+
+        model.toggleRecording()
+        model.toggleRecording()
+        XCTAssertEqual(model.phase, .starting)
+        XCTAssertEqual(transport.starts, 2)
+        XCTAssertEqual(transport.stops, 1, "A new attempt must get its own debounce window")
+    }
+
+    @MainActor func testHardwareExposureBiasUpdatesPersistWithoutFeedback() throws {
+        let transport = TestCameraTransport()
+        let storage = try directory()
+        let model = CameraUIModel(transport: transport, storageDirectory: storage)
+        let initialCommands = transport.exposures.count
+        let initialExposure = model.exposure
+        transport.onEvent?(.exposureBiasChanged(-1.25))
+        XCTAssertEqual(model.exposure.bias, -1.25)
+        XCTAssertEqual(model.exposure.shutter, initialExposure.shutter)
+        XCTAssertEqual(model.exposure.iso, initialExposure.iso)
+        XCTAssertEqual(transport.exposures.count, initialCommands)
+        transport.onEvent?(.exposureBiasChanged(.nan))
+        XCTAssertEqual(model.exposure.bias, -1.25)
+        model.flushSave()
+        let restoredTransport = TestCameraTransport()
+        let restored = CameraUIModel(transport: restoredTransport, storageDirectory: storage)
+        XCTAssertEqual(restored.exposure.bias, -1.25)
+        XCTAssertEqual(restoredTransport.exposures.last?.bias, -1.25)
+
+        // A hardware event already queued at shutter press must still update
+        // the model, even though adjustment controls are now locked.
+        model.toggleRecording()
+        transport.onEvent?(.exposureBiasChanged(0.75))
+        XCTAssertEqual(model.phase, .starting)
+        XCTAssertEqual(model.exposure.bias, 0.75)
+        XCTAssertEqual(transport.exposures.count, initialCommands)
     }
 
     @MainActor func testCriticalThermalStopsAndBlocksRestart() throws {

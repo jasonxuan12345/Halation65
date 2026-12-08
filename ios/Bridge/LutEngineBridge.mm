@@ -30,7 +30,8 @@ static_assert(offsetof(BakedLut33, rgba16f) == 0);
         p.ambient_cct_kelvin, p.skin_protect_strength, p.hk_density_strength,
         p.highlight_knee_t, p.highlight_desat_eta, p.calib.gamma_calib,
         p.calib.hlg_diffuse_white_signal, p.calib.kappa_override, p.calib.inv_s_contrast,
-        p.calib.path_b_mid_grey_signal, p.calib.soft_knee_tk, p.calib.soft_knee_max_lin};
+        p.calib.path_b_mid_grey_signal, p.calib.soft_knee_tk, p.calib.soft_knee_max_lin,
+        p.sdr_reference_exposure_gain};
 }
 - (NSInteger)loadBaseCube:(NSData *)base lookCube:(NSData *)look {
     return [self loadBaseCube:base baseName:@"base.cube" lookCube:look lookName:@"look.cube"];
@@ -69,7 +70,7 @@ static_assert(offsetof(BakedLut33, rgba16f) == 0);
     const float values[] = {c.baseOpacity, c.lookOpacity, c.whiteBalanceAB, c.whiteBalanceGM,
         c.ambientCctKelvin, c.skinProtect, c.density, c.highlightKnee, c.highlightDesaturation,
         c.gammaCalibration, c.hlgDiffuseWhite, c.kappaOverride, c.inverseSContrast,
-        c.pathBMidGray, c.softKneeStart, c.softKneeMaxLinear};
+        c.pathBMidGray, c.softKneeStart, c.softKneeMaxLinear, c.sdrReferenceExposureGain};
     for (float value : values) if (!std::isfinite(value)) return -1;
     DualLutRecipeParams recipe;
     recipe.idt_mode = static_cast<IdtBaseplateMode>(c.idtMode);
@@ -82,6 +83,7 @@ static_assert(offsetof(BakedLut33, rgba16f) == 0);
     recipe.ambient_cct_kelvin = c.ambientCctKelvin; recipe.skin_protect_strength = c.skinProtect;
     recipe.hk_density_strength = c.density; recipe.highlight_knee_t = c.highlightKnee;
     recipe.highlight_desat_eta = c.highlightDesaturation;
+    recipe.sdr_reference_exposure_gain = c.sdrReferenceExposureGain;
     recipe.calib = {c.gammaCalibration, c.hlgDiffuseWhite, c.kappaOverride, c.inverseSContrast,
         c.pathBMidGray, c.softKneeStart, c.softKneeMaxLinear};
     return static_cast<NSInteger>(LutBaker33::Bake(recipe, _slots[slot]));

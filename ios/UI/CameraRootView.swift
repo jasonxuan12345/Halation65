@@ -7,6 +7,8 @@ struct CameraRootView: View {
     var preview: AnyView
     @State private var portraitTopInset: CGFloat = 48
     @State private var portraitBottomInset: CGFloat = 280
+    @State private var lensesExpanded = false
+    @State private var lensControlBounds = CGRect.zero
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -21,13 +23,19 @@ struct CameraRootView: View {
                         if geometry.size.width > geometry.size.height {
                             landscape(size: geometry.size)
                         } else {
-                            portrait(size: geometry.size, bottomSafeArea: geometry.safeAreaInsets.bottom)
+                            portrait(size: geometry.size, topSafeArea: geometry.safeAreaInsets.top,
+                                     bottomSafeArea: geometry.safeAreaInsets.bottom)
                         }
                     }
                 }
             }.allowsHitTesting(!model.isDimmed)
             if model.isDimmed { CinemaDimOverlay(model: model).zIndex(10) }
         }
+        .coordinateSpace(name: "camera.screen")
+        .onPreferenceChange(LensControlBounds.self) { lensControlBounds = $0 }
+        .simultaneousGesture(SpatialTapGesture(coordinateSpace: .named("camera.screen")).onEnded { tap in
+            if lensesExpanded && !lensControlBounds.contains(tap.location) { lensesExpanded = false }
+        })
         .foregroundStyle(CameraUITheme.text)
         .font(.system(size: 14))
         .tint(CameraUITheme.accent)
@@ -53,14 +61,20 @@ struct CameraRootView: View {
         .onChange(of: scenePhase) { _, phase in model.sceneActive(phase != .background) }
         .onAppear { model.sceneActive(scenePhase != .background) }
         .onDisappear { model.sceneActive(false) }
+        .onChange(of: model.panel) { _, panel in if panel != nil { lensesExpanded = false } }
+        .onChange(of: model.canAdjust) { _, canAdjust in if !canAdjust { lensesExpanded = false } }
+        .onChange(of: model.isSystemOverlayActive) { _, active in if active { lensesExpanded = false } }
     }
 
-    @ViewBuilder private func portrait(size: CGSize, bottomSafeArea: CGFloat) -> some View {
+    @ViewBuilder private func portrait(size: CGSize, topSafeArea: CGFloat, bottomSafeArea: CGFloat) -> some View {
         if model.panel == nil {
             ZStack {
                 CameraViewfinder(model: model, landscape: false, preview: preview,
-                                 topOverlayInset: portraitTopInset, bottomOverlayInset: portraitBottomInset + bottomSafeArea)
-                    .ignoresSafeArea(.container, edges: .bottom)
+                                 topOverlayInset: topSafeArea + portraitTopInset,
+                                 bottomOverlayInset: portraitBottomInset + bottomSafeArea,
+                                 lensesExpanded: lensesExpanded, dismissLenses: { lensesExpanded = false })
+                    // Extend only the preview; the chrome stays in the safe area.
+                    .ignoresSafeArea(.container, edges: [.top, .bottom])
                 VStack(spacing: 0) {
                     CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
                         .background {
@@ -71,7 +85,8 @@ struct CameraRootView: View {
                     Spacer(minLength: 0).allowsHitTesting(false)
                     VStack(spacing: 0) {
                         if !model.isSystemOverlayActive {
-                            ViewfinderQuickControls(model: model, landscape: false).padding(.bottom, 8)
+                            ViewfinderQuickControls(model: model, landscape: false, lensesExpanded: $lensesExpanded)
+                                .padding(.horizontal, 16).padding(.bottom, 8)
                         }
                         PortraitControlDeck(model: model).padding(.top, 8).padding(.bottom, 12)
                     }
@@ -103,7 +118,8 @@ struct CameraRootView: View {
 
     private func landscape(size: CGSize) -> some View {
         HStack(spacing: 0) {
-            CameraViewfinder(model: model, landscape: true, preview: preview)
+            CameraViewfinder(model: model, landscape: true, preview: preview,
+                             lensesExpanded: lensesExpanded, dismissLenses: { lensesExpanded = false })
                 .overlay(alignment: .top) { CameraTopBar(model: model, showsSettings: false).padding(.horizontal, 12).padding(.top, 2) }
                 .overlay(alignment: .bottom) {
                     if model.panel == nil && !model.isSystemOverlayActive {
@@ -112,7 +128,7 @@ struct CameraRootView: View {
                                 RecipeQuickSwitch(model: model)
                                 Spacer()
                             }
-                            ViewfinderQuickControls(model: model, landscape: true)
+                            ViewfinderQuickControls(model: model, landscape: true, lensesExpanded: $lensesExpanded)
                         }.padding(.horizontal, 12).padding(.bottom, 4)
                     }
                 }
@@ -142,6 +158,11 @@ private struct PortraitOverlayHeights: PreferenceKey {
     static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
+}
+
+private struct LensControlBounds: PreferenceKey {
+    static let defaultValue = CGRect.zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
 }
 
 private struct CameraTopBar: View {
@@ -185,7 +206,9 @@ private struct CameraTopBar: View {
             }
         }.frame(height: 44)
             .padding(.horizontal, 6)
-            .background(CameraUITheme.surface.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
+            .background(CameraUITheme.surface.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("camera.topBar")
     }
 }
 
@@ -221,15 +244,45 @@ private struct RecipeQuickSwitch: View {
 private struct ViewfinderQuickControls: View {
     var model: CameraUIModel
     var landscape: Bool
+    @Binding var lensesExpanded: Bool
+    @Namespace private var lensNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         HStack(spacing: 8) {
+            lensControl
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(key: LensControlBounds.self,
+                                               value: geometry.frame(in: .named("camera.screen")))
+                    }
+                }
+            Spacer(minLength: 0)
+            if landscape { ExposureReadout(model: model).fixedSize().layoutPriority(1) }
+            Menu {
+                Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
+                Toggle("斑马纹", isOn: model.preferenceBinding(\.zebra)).disabled(!model.capabilities.advancedMonitoring)
+                Toggle("峰值对焦", isOn: model.preferenceBinding(\.focusPeaking)).disabled(!model.capabilities.advancedMonitoring)
+                Toggle("构图网格", isOn: model.preferenceBinding(\.grid))
+            } label: {
+                Image(systemName: "chart.bar.xaxis").font(.system(size: 17)).frame(width: 44, height: 44)
+                    .background(CameraUITheme.surface.opacity(0.9), in: Circle())
+                    .overlay { Circle().stroke(CameraUITheme.outline.opacity(0.6), lineWidth: 1) }
+            }.disabled(!model.canAdjust).accessibilityLabel("监看辅助")
+                .accessibilityIdentifier("camera.monitoring").fixedSize()
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: lensesExpanded)
+    }
+
+    @ViewBuilder private var lensControl: some View {
+        if lensesExpanded {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(model.capabilities.lenses) { lens in
                         Button { model.selectLens(lens) } label: {
                             Text("\(lens.focalLengthMM)mm")
                                 .font(.system(size: 13, weight: model.lens == lens ? .bold : .medium, design: .monospaced))
-                                .frame(minWidth: 52, minHeight: 48)
+                                .frame(minWidth: 44, minHeight: 36)
                                 .foregroundStyle(model.lens == lens ? CameraUITheme.accent : CameraUITheme.muted)
                                 .background(model.lens == lens ? CameraUITheme.panel : .clear, in: Capsule())
                                 .contentShape(Capsule())
@@ -243,24 +296,41 @@ private struct ViewfinderQuickControls: View {
                 .contentShape(Rectangle())
                 .onTapGesture {} // Consume gaps before the viewfinder's focus gesture.
             }
-            .frame(maxWidth: CGFloat(model.capabilities.lenses.count * 56 + 4))
-            .frame(height: 56)
-            .background(CameraUITheme.surface.opacity(0.9), in: Capsule())
+            // Flexible width yields space to the fixed right-side controls.
+            .frame(minWidth: 44, maxWidth: CGFloat(max(1, model.capabilities.lenses.count) * 48 + 4))
+            .frame(height: 44)
+            .background {
+                Capsule().fill(CameraUITheme.surface.opacity(0.9))
+                    .overlay { Capsule().stroke(CameraUITheme.outline.opacity(0.6), lineWidth: 1) }
+                    .matchedGeometryEffect(id: "lensSurface", in: lensNamespace, anchor: .leading)
+            }
             .clipShape(Capsule())
             .contentShape(Capsule())
             .onTapGesture {}
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("camera.lenses")
-            if landscape { Spacer(minLength: 0); ExposureReadout(model: model) }
-            Menu {
-                Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
-                Toggle("斑马纹", isOn: model.preferenceBinding(\.zebra)).disabled(!model.capabilities.advancedMonitoring)
-                Toggle("峰值对焦", isOn: model.preferenceBinding(\.focusPeaking)).disabled(!model.capabilities.advancedMonitoring)
-                Toggle("构图网格", isOn: model.preferenceBinding(\.grid))
-            } label: {
-                Image(systemName: "chart.bar.xaxis").font(.system(size: 17)).frame(width: 44, height: 44)
-                    .background(CameraUITheme.surface.opacity(0.9), in: Circle())
-            }.disabled(!model.canAdjust).accessibilityLabel("监看辅助")
-        }.frame(maxWidth: .infinity, alignment: .center)
+            .accessibilityLabel("焦段")
+            .accessibilityValue("Expanded")
+            .accessibilityAction(.escape) { lensesExpanded = false }
+            .transition(.opacity)
+        } else {
+            Button { lensesExpanded = true } label: {
+                Text("\(model.lens.focalLengthMM)mm")
+                    .font(CameraUITheme.mono(11)).foregroundStyle(CameraUITheme.accent)
+                    .frame(width: 44, height: 44)
+                    .background {
+                        Circle().fill(CameraUITheme.surface.opacity(0.9))
+                            .overlay { Circle().stroke(CameraUITheme.outline.opacity(0.6), lineWidth: 1) }
+                            .matchedGeometryEffect(id: "lensSurface", in: lensNamespace, anchor: .leading)
+                    }
+                    .contentShape(Circle())
+            }.disabled(!model.canAdjust)
+                .accessibilityIdentifier("camera.lenses")
+                .accessibilityLabel("焦段，\(model.lens.focalLengthMM)mm")
+                .accessibilityValue("Collapsed")
+                .accessibilityHint("轻触选择焦段")
+                .transition(.opacity)
+        }
     }
 }
 

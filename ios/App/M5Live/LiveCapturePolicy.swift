@@ -29,9 +29,7 @@ enum LiveCapturePolicy {
     }
 
     static func shouldLockExposureDuringRecording(_ settings: ExposureSettings) -> Bool {
-        // setRecording(true) stops S9 metering; hold its last committed target
-        // at the trigger in every exposure mode, including full auto.
-        !usesNativeAutoExposure(settings)
+        settings.locked || (!settings.autoShutter && !settings.autoISO)
     }
 
     /// Feed-forward estimate in display-referred LUT space, evaluated only

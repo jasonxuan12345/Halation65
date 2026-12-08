@@ -24,6 +24,8 @@ enum LUTSlot: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 struct GradeSettings: Codable, Equatable, Sendable {
+    // No Base/Look selects the natural SDR reference look in live transport.
+    // Mathematical neutralRec709 is reserved for comparison/diagnostics.
     var baseID = LUTEntry.noneID
     var lookID = LUTEntry.noneID
     var baseStrength = 0.0
@@ -375,6 +377,7 @@ struct FocalLengthOption: Codable, Equatable, Hashable, Identifiable, Sendable {
 
 enum CameraUICommand {
     case applyGrade(GradeSettings)
+    case lockWhiteBalance(GradeSettings)
     case setExposure(ExposureSettings)
     case configure(CameraPreferences)
     case selectLens(FocalLengthOption)
@@ -403,7 +406,9 @@ enum CameraUIEvent {
     case capabilities(CameraUICapabilities)
     case preferencesApplied(CameraPreferences, lens: FocalLengthOption)
     case gradeRestored(GradeSettings)
+    case whiteBalanceLocked(temperature: Double, tint: Double)
     case hardwareReadout(shutter: Double, iso: Double, temperature: Double)
+    case exposureBiasChanged(Double)
     case movieAvailable(URL)
     case message(String)
     case photoCaptured(URL?, message: String)

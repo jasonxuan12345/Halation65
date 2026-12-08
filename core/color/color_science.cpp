@@ -751,8 +751,9 @@ Vec3f EvaluateLmtAndOdt(const Vec3f& c_wb, IdtTargetGamut working_gamut,
     const bool has_effective_base = !is_hdr_odt && has_valid_base && (!Baked || alpha1 > 0.0f);
     const bool has_effective_look = !is_hdr_odt && has_valid_look;
     const bool technical_base = has_effective_base && params.base_lut->detected_role == LutRoleType::kTechnicalBaseLog;
+    const float reference_gain = SanitizeClamp(params.sdr_reference_exposure_gain, 0.25f, 4.0f, 1.0f);
     const Vec3f lin709_ref = is_hdr_odt || (Baked && technical_base && alpha1 == 1.0f)
-        ? lin709_raw : ApplyGentleHighlightShoulder709(lin709_raw);
+        ? lin709_raw : ApplyGentleHighlightShoulder709(reference_gain * lin709_raw);
 
     // HDR 保持场景线性。SDR 参考和 LUT 输出统一进显示线性 OKLab。
     Vec3f ref_code{};

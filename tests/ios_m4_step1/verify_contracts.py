@@ -34,8 +34,10 @@ hop_at = completion.index("self.queue.async {")
 release_at = completion.index("self.recycleGPUSlot(bufferIndex)")
 check(copy_at < release_at < hop_at, "histogram copy and GPU slot return precede serial hop")
 check("self.pyramid.readHistogram(slot:" not in completion[:release_at], "no deferred ring dereference")
-check("let enableHist = workMode == .idle1080p && currentRecording == nil && currentMedia == nil" in renderer,
-      "recording disables histogram PSO even when raw recording admission drops a frame")
+check("let enableHist = (workMode == .idle1080p || liveRecordingMeter)" in renderer
+      and "(currentRecording != nil || currentMedia != nil)" in renderer
+      and "histogramConsumer && !diagnosticAuditsEnabled" in renderer,
+      "live recording retains metering; diagnostic recording stays clean")
 flow = source("ios/Renderer/MetalRenderer.swift")
 check("Array(UnsafeBufferPointer(start: ptr, count: 256))" in flow and "controller?.submit(counts: counts" in flow,
       "owning 1KiB value reaches control queue")

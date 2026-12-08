@@ -39,18 +39,31 @@ final class LivePhotoRecorder: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.halation65.livephoto", qos: .userInitiated)
     private let lock = NSLock()
     private var active = false
+    private var audioEnabled = true // queue only
     private var fps = 30
+    private var frameCrop = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+    private var generation: UInt64 = 0
+    private static let generationKey = "com.halation65.livephoto.generation" as CFString
     private var pool: CVPixelBufferPool?
     private var session: VTCompressionSession?
     private var video: [EncodedFrame] = []
     private var audio: [CMSampleBuffer] = []
     private var pending: PendingCapture?
 
-    func setActive(_ enabled: Bool, fps: Int) {
+    func setActive(_ enabled: Bool, fps: Int, audioEnabled: Bool = true,
+                   xpan: Bool = false, orientation: RecordingOrientation = .landscapeLeft) {
         queue.sync {
+            self.audioEnabled = audioEnabled
+            if !audioEnabled {
+                lock.lock(); audio.removeAll(); lock.unlock()
+            }
             if enabled {
-                if active { return }
-                self.fps = min(max(fps, 1), 30)
+                let crop = StillPhotoEncoder.livePhotoCrop(xpan: xpan, orientation: orientation)
+                let cadence = min(max(fps, 1), 30)
+                if active && frameCrop == crop && self.fps == cadence { return }
+                if active { tearDown() }
+                frameCrop = crop
+                self.fps = cadence
                 createSession()
             } else {
                 tearDown()
@@ -65,25 +78,31 @@ final class LivePhotoRecorder: @unchecked Sendable {
         var buffer: CVPixelBuffer?
         let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
             nil, pool, [kCVPixelBufferPoolAllocationThresholdKey: 4] as CFDictionary, &buffer)
-        return status == kCVReturnSuccess ? buffer : nil
+        guard status == kCVReturnSuccess, let buffer else { return nil }
+        CVBufferSetAttachment(buffer, Self.generationKey, NSNumber(value: generation), .shouldNotPropagate)
+        VideoSDRAttachments.apply(to: buffer, chroma: .center)
+        return buffer
     }
 
     func appendVideo(_ buffer: CVPixelBuffer, pts: CMTime, duration: CMTime) {
         queue.async { [weak self] in
             guard let self, self.active, let session = self.session else { return }
+            guard let attachment = CVBufferCopyAttachment(buffer, Self.generationKey, nil),
+                  (attachment as? NSNumber)?.uint64Value == self.generation else { return }
+            let frameGeneration = self.generation
             let frameDuration = duration.isValid && duration.seconds > 0
                 ? duration : CMTime(value: 1, timescale: Int32(self.fps))
             _ = VTCompressionSessionEncodeFrame(session, imageBuffer: buffer, presentationTimeStamp: pts,
                 duration: frameDuration, frameProperties: nil, infoFlagsOut: nil) { [weak self] status, _, sample in
                 guard let self, status == noErr, let sample else { return }
-                self.storeVideo(sample)
+                self.storeVideo(sample, generation: frameGeneration)
             }
         }
     }
 
     func appendAudio(_ sampleBuffer: CMSampleBuffer) {
         queue.async { [weak self] in
-            guard let self, self.active else { return }
+            guard let self, self.active, self.audioEnabled else { return }
             var copy: CMSampleBuffer?
             _ = CMSampleBufferCreateCopy(allocator: kCFAllocatorDefault, sampleBuffer: sampleBuffer, sampleBufferOut: &copy)
             guard let copy else { return }
@@ -121,8 +140,8 @@ final class LivePhotoRecorder: @unchecked Sendable {
     private func createSession() {
         let attributes: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey: 1920,
-            kCVPixelBufferHeightKey: 1080,
+            kCVPixelBufferWidthKey: Int(frameCrop.width),
+            kCVPixelBufferHeightKey: Int(frameCrop.height),
             kCVPixelBufferMetalCompatibilityKey: true,
             kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]
         ]
@@ -132,12 +151,15 @@ final class LivePhotoRecorder: @unchecked Sendable {
             attributes as CFDictionary, &createdPool)
         var createdSession: VTCompressionSession?
         let sessionStatus = VTCompressionSessionCreate(
-            allocator: kCFAllocatorDefault, width: 1920, height: 1080,
+            allocator: kCFAllocatorDefault, width: Int32(frameCrop.width), height: Int32(frameCrop.height),
             codecType: kCMVideoCodecType_HEVC, encoderSpecification: nil,
             imageBufferAttributes: attributes as CFDictionary, compressedDataAllocator: nil,
             outputCallback: nil, refcon: nil, compressionSessionOut: &createdSession)
         guard poolStatus == kCVReturnSuccess, let createdPool,
-              sessionStatus == noErr, let createdSession else { return }
+              sessionStatus == noErr, let createdSession else {
+            if let createdSession { VTCompressionSessionInvalidate(createdSession) }
+            return
+        }
         _ = VTSessionSetProperty(createdSession, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         _ = VTSessionSetProperty(createdSession, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         _ = VTSessionSetProperty(createdSession, key: kVTCompressionPropertyKey_AverageBitRate, value: 6_000_000 as CFNumber)
@@ -165,26 +187,27 @@ final class LivePhotoRecorder: @unchecked Sendable {
         }
         lock.lock()
         active = false
-        if let session {
-            VTCompressionSessionInvalidate(session)
-        }
+        generation &+= 1
+        let oldSession = session
+        let oldPool = pool
         session = nil
-        if let pool {
-            CVPixelBufferPoolFlush(pool, .excessBuffers)
-        }
         pool = nil
         video.removeAll()
         audio.removeAll()
         lock.unlock()
+        // Invalidate outside the ring lock: an outstanding VT callback may be
+        // finishing storeVideo while XPAN/cadence changes rebuild this session.
+        if let oldSession { VTCompressionSessionInvalidate(oldSession) }
+        if let oldPool { CVPixelBufferPoolFlush(oldPool, .excessBuffers) }
     }
 
-    private func storeVideo(_ sample: CMSampleBuffer) {
+    private func storeVideo(_ sample: CMSampleBuffer, generation: UInt64) {
         var copy: CMSampleBuffer?
         _ = CMSampleBufferCreateCopy(allocator: kCFAllocatorDefault, sampleBuffer: sample, sampleBufferOut: &copy)
         guard let copy else { return }
         let pts = CMSampleBufferGetPresentationTimeStamp(copy).seconds
         lock.lock()
-        guard active else { lock.unlock(); return }
+        guard active, self.generation == generation else { lock.unlock(); return }
         video.append(EncodedFrame(sample: copy, pts: pts, isIDR: Self.isIDR(copy)))
         let cutoff = pts - LivePhotoRingPolicy.maxBufferSeconds
         if let start = LivePhotoRingPolicy.trimToKeyFrame(video.map { ($0.pts, $0.isIDR) }, cutoff: cutoff), start > 0 {
@@ -250,7 +273,8 @@ final class LivePhotoRecorder: @unchecked Sendable {
         writer.metadata = [contentID]
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
         videoInput.expectsMediaDataInRealTime = false
-        let matrix = pending.orientation.matrix(width: 1920, height: 1080)
+        let dimensions = CMVideoFormatDescriptionGetDimensions(format)
+        let matrix = pending.orientation.matrix(width: Double(dimensions.width), height: Double(dimensions.height))
         videoInput.transform = CGAffineTransform(a: CGFloat(matrix[0]), b: CGFloat(matrix[1]),
                                                  c: CGFloat(matrix[2]), d: CGFloat(matrix[3]),
                                                  tx: CGFloat(matrix[4]), ty: CGFloat(matrix[5]))

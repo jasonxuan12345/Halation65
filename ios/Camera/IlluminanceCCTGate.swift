@@ -7,6 +7,8 @@ struct CameraColorControls: Sendable, Equatable {
     var baseOpacity: Float = 1
     var lookOpacity: Float = 1
     var neutralRec709 = false
+    var naturalSDR = false
+    var freezeIlluminant = false
     var whiteBalanceAB: Float = 0
     var whiteBalanceGM: Float = 0
     var sanitized: Self {
@@ -127,7 +129,10 @@ final class CameraColorController: @unchecked Sendable {
     private func request(manual: Bool, revision: UInt64) {
         let state = admission.withLock { $0 }
         guard state.revision == revision, let mode = state.mode, manual || (!state.recording && !state.suspended) else { return }
-        let damp = latest.flatMap { IlluminanceCCTGate.effectiveDamp($0, controls: controls) } ?? 0
+        let measuredDamp = latest.flatMap { IlluminanceCCTGate.effectiveDamp($0, controls: controls) } ?? 0
+        // A hardware WB lock must not simultaneously change the published look.
+        // Keep the last published illuminant compensation until AWB resumes.
+        let damp = controls.freezeIlluminant ? (gate.lastPublishedDamp ?? measuredDamp) : measuredDamp
         onTelemetry?(["requestedDamp": String(damp)])
         let now = ProcessInfo.processInfo.systemUptime
         guard manual || gate.shouldRequestAutomatic(damp: damp, now: now, recording: state.recording) else { return }

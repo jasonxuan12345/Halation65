@@ -133,37 +133,91 @@ for mode in AEInputMode.allCases {
     check(AEMeter.s9Error(daylight, mode: mode, biasEV: -0.3) < normalError, "negative LUT bias lowers target")
     check(AEMeter.s9Error(daylight, mode: mode, biasEV: 0.15) > normalError, "positive user bias raises target")
 }
-for (fps, hz50, hz60) in [(24, 50.0, 48.0), (30, 50.0, 60.0), (60, 100.0, 120.0)] {
+for (fps, hz50, hz60) in [(24, 50.0, 60.0), (30, 50.0, 60.0), (60, 100.0, 120.0)] {
     check(near(AEShutterPolicy.defaultSeconds(fps: fps, mains: .hz50), 1 / hz50), "50Hz table")
     check(near(AEShutterPolicy.defaultSeconds(fps: fps, mains: .hz60), 1 / hz60), "60Hz table")
 }
 check(near(AEShutterPolicy.defaultSeconds(fps: 30, mains: .hz50, professional50Hz: true), 0.01), "50Hz professional shutter")
-check(near(AEShutterPolicy.motionAdjustedSeconds(0.02, rotationMagnitude: 0.6), 0.02), "pan threshold")
-check(near(AEShutterPolicy.motionAdjustedSeconds(0.02, rotationMagnitude: 0.9), 0.02 / 1.5), "continuous pan shutter")
-check(near(AEShutterPolicy.motionAdjustedSeconds(0.02, rotationMagnitude: 2), 0.01), "bounded pan shutter")
 let limits = AEHardwareLimits(minISO: 25, maxISO: 1600, minSeconds: 1 / 20000, maxSeconds: 1 / 30)
-for mains in [AEMainsFrequency.hz50, .hz60] {
-    let boundary = AEShutterPolicy.flickerLimit(mains)
-    var previous = Double.infinity
-    for i in 0...100 {
-        let seconds = boundary * exp2(-Double(i) / 100)
-        let target = AEShutterPolicy.target(current: AEExposure(seconds: seconds, iso: 25), step: -0.1,
-            limits: limits, preferredSeconds: 1 / 50, mains: mains)
-        check(near(target.iso, 25) && near(target.seconds, seconds * exp2(-0.1)), "continuous minISO shutter, no 1/200 rung")
-        check(target.seconds < previous, "continuous bright-scene shortening")
-        previous = target.seconds
+for mains in [AEMainsFrequency.hz50, .hz60] { for fps in [24, 25, 30, 60] {
+    let rungs = AEShutterPolicy.safeRungs(mains: mains, limits: limits, fps: fps)
+    let preferred = AEShutterPolicy.defaultSeconds(fps: fps, mains: mains)
+    for rung in rungs {
+        let multiple = 1 / rung / (mains == .hz50 ? 50.0 : 60.0)
+        check(near(multiple, multiple.rounded()), "integer mains denominator")
+        check(rung <= min(limits.maxSeconds, 1 / Double(fps)) + 1e-12, "frame and hardware cap")
     }
-}
-for ev in stride(from: -10.0, through: 10.0, by: 0.125) {
-    let target = AEShutterPolicy.target(current: AEExposure(seconds: 1 / 60, iso: 100), step: ev,
-        limits: limits, preferredSeconds: 1 / 50, mains: .hz50)
-    check(target.iso >= 25 && target.iso <= 1600 && target.seconds >= limits.minSeconds && target.seconds <= 1 / 50,
-          "hardware limits")
-    let product = 100.0 / 60 * exp2(ev)
-    if product >= 25 * limits.minSeconds && product <= 1600 / 50 {
-        check(near(target.iso * target.seconds, product), "shutter/ISO reallocation preserves EV")
+    for ev in stride(from: -12.0, through: 12.0, by: 0.125) {
+        let target = AEShutterPolicy.target(current: AEExposure(seconds: preferred, iso: 100), step: ev,
+            limits: limits, preferredSeconds: preferred, mains: mains, fps: fps)
+        check(rungs.contains { near($0, target.seconds) }, "normal AE never divides off the mains rungs")
+        check(target.seconds <= preferred && target.iso >= 25 && target.iso <= 1600, "normal limits")
+        let product = preferred * 100 * exp2(ev)
+        if product >= rungs.last! * 25 && product <= preferred * 1600 {
+            check(near(target.seconds * target.iso, product), "rung allocation preserves EV with ISO")
+        }
     }
+    var dark = AEUltraDarkGate()
+    let lowISO = AEExposure(seconds: preferred, iso: 1000)
+    check(!dark.update(current: lowISO, error: 4, defaultSeconds: preferred, maxISO: 1600), "dark cannot extend before maxISO")
+    let atMax = AEExposure(seconds: preferred, iso: 1600)
+    check(!dark.update(current: atMax, error: 0.25, defaultSeconds: preferred, maxISO: 1600), "strict entry EV threshold")
+    check(dark.update(current: atMax, error: 0.3, defaultSeconds: preferred, maxISO: 1600), "ultra-dark entry at ISO ceiling")
+    var exposure = atMax
+    for _ in 0..<30 {
+        exposure = AEShutterPolicy.target(current: exposure, step: 0.1, limits: limits,
+            preferredSeconds: preferred, mains: mains, fps: fps, ultraDark: dark.active)
+    }
+    check(near(exposure.seconds, min(limits.maxSeconds, 1 / Double(fps))) && near(exposure.iso, 1600), "fallback reaches frame cap at maxISO")
+    if exposure.seconds > preferred {
+        check(dark.update(current: exposure, error: -4, defaultSeconds: preferred, maxISO: 1600), "bright recovery ramps long shutter before leaving fallback")
+    }
+    check(dark.update(current: atMax, error: -0.1, defaultSeconds: preferred, maxISO: 1600), "hysteresis retains fallback near boundary")
+    check(!dark.update(current: atMax, error: -0.2, defaultSeconds: preferred, maxISO: 1600), "recovered light returns to safe shutter")
+    let recovered = AEShutterPolicy.target(current: atMax, step: -0.2, limits: limits,
+        preferredSeconds: preferred, mains: mains, fps: fps, ultraDark: dark.active)
+    check(near(recovered.seconds, preferred) && recovered.iso < 1600, "ISO can drop after safe-shutter recovery")
+} }
+// A hardware duration cap can make the nominal default rung unavailable.
+let shortLimits = AEHardwareLimits(minISO: 25, maxISO: 1600, minSeconds: 1/10000, maxSeconds: 1/150)
+let shortTarget = AEShutterPolicy.target(current: .init(seconds: 1/200, iso: 100), step: 0,
+    limits: shortLimits, preferredSeconds: 1/50, mains: .hz50)
+check(near(shortTarget.seconds, 1/200), "restricted hardware selects next legal rung")
+let fixedLimits = AEHardwareLimits(minISO: 25, maxISO: 1600, minSeconds: 1/75, maxSeconds: 1/75)
+check(near(AEShutterPolicy.target(current: .init(seconds: 1/75, iso: 100), step: 1,
+    limits: fixedLimits, preferredSeconds: 1/50, mains: .hz50).seconds, 1/75), "manual shutter priority remains exact")
+for dt in [1.0/60, 1.0/30, 1.0/15] {
+    let recordingStep = AEMeter.smoothStep(4, dt: dt, recording: true)
+    check(recordingStep > 0 && recordingStep <= 0.6 * dt, "recording damping independent of metering cadence")
+    check(recordingStep < AEMeter.smoothStep(4, dt: dt), "recording is gentler than preview")
 }
+check(near(AEInputMode.hlg.keyTarget, 0.185) && near(AEInputMode.hlg.ceilP95, 0.82)
+    && near(AEInputMode.hlg.ceilP98, 1.10), "brighter HLG indoor profile")
+for mode in AEInputMode.allCases {
+    let spotDark = AEMeter.s9Error(daylight, mode: mode, spotMean: 0.04)
+    let spotBright = AEMeter.s9Error(daylight, mode: mode, spotMean: 0.6)
+    check(spotDark > AEMeter.s9Error(daylight, mode: mode) && spotBright < spotDark, "tap region steers metering")
+    check(near(AEMeter.s9Error(daylight, mode: mode, spotMean: .nan), AEMeter.s9Error(daylight, mode: mode)), "invalid ROI uses global key")
+    check(near(AEMeter.s9Error(scaled(daylight, 2), mode: mode, spotMean: 0.08), spotDark - 1), "ROI retains -1 EV/EV covariance")
+    var roiBins = [UInt32](repeating: 0, count: 256)
+    roiBins[64] = 3; roiBins[128] = 1
+    let meter = AEMeter(mode: mode)
+    check(near(meter.mean(roiBins)!, (3 * max(0, mode.linearize(64.0/255)) + max(0, mode.linearize(128.0/255))) / 4), "weighted linear ROI mean")
+    check(meter.mean([]) == nil && meter.mean([UInt32](repeating: 0, count: 256)) == nil, "missing ROI falls back")
+    let highlights = AELinearPercentiles(p25: 0.1, p50: 0.18, p75: 0.23, p95: 5, p98: 10, p99: 20)
+    check(AEMeter.s9Error(highlights, mode: mode, spotMean: 0.1) < spotDark, "global highlights still constrain dark tap")
+}
+var admission = AEControlAdmission()
+admission.active = true; admission.recordingLocksExposure = false
+let beforeRecord = admission.context!
+_ = admission.transition(recording: true)
+check(admission.context?.recording == true && admission.context?.epoch != beforeRecord.epoch, "auto AE admitted while old epochs expire")
+admission.recordingLocksExposure = true
+check(admission.context == nil, "manual recording blocks metering")
+admission.recordingLocksExposure = false; admission.waking = true
+check(admission.context == nil, "wake blocks auto recording AE")
+admission.waking = false; admission.active = false
+check(admission.context == nil, "inactive auto recording blocks AE")
 var gate = AESyncGate()
 let a = gate.begin(at: 10)
 check(!gate.admits(pts: 10, now: 10.1), "wait for completion")

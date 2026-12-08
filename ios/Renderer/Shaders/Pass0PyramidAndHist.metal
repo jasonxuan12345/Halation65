@@ -224,6 +224,26 @@ static inline uint histogramBinFast(float raw) {
     return (c * 305237u + 524288u) >> 20;
 }
 
+// Independent weighted ROI histogram: 64x64 samples over +/-3 sigma.
+// Skip out-of-image samples and normalize by total weight on CPU, so edge
+// taps do not duplicate clamped pixels. Maximum total weight < 4096*1024.
+kernel void pass0MeterROI(
+    texture2d<float, access::sample> texCamY [[texture(0)]],
+    constant float4& roi [[buffer(0)]],
+    device atomic_uint* counts [[buffer(1)]],
+    uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= 64u || gid.y >= 64u) return;
+    constexpr sampler nearestClamp(coord::normalized, address::clamp_to_edge, filter::nearest);
+    float2 offset = ((float2(gid) + 0.5f) / 64.0f - 0.5f) * 6.0f;
+    // Sigma is 8% of image height, circular in source pixel coordinates.
+    float2 sigma = float2(roi.z * float(texCamY.get_height()) / float(texCamY.get_width()), roi.z);
+    float2 uv = roi.xy + offset * sigma;
+    if (any(uv < 0.0f) || any(uv > 1.0f)) return;
+    uint weight = uint(round(1024.0f * fast::exp(-0.5f * dot(offset, offset))));
+    uint bin = histogramBinFast(texCamY.sample(nearestClamp, uv).r);
+    atomic_fetch_add_explicit(&counts[bin], weight, memory_order_relaxed);
+}
+
 // 必须由整个 SIMD-group 全部 lane 一致进入（绝不置于 divergent if 内）；
 // 权重可为 0/1/2/4 任意组合，不硬编码 SIMD 宽度 32。
 static inline void accumulateSlotUniform(

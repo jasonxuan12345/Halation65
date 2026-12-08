@@ -15,15 +15,16 @@ enum AEInputMode: Int, Sendable, CaseIterable {
             let a = 0.17883277, b = 0.28466892, c = 0.55991073
             let scene = p <= 0.5 ? p * p / 3 : (exp((p - c) / a) + b) / 12
             return scene * 3.7741181 // BT.2408 kappa, shared scene-linear scale.
-        case .bt1886: return pow(max(0, p), 2.2) * 1.283
+        // Exact Pass0 approximate Rec.709 curve, including its input floor.
+        case .bt1886: return min(16, pow(max(1e-6, min(1, p)), 2.2) * 1.283)
         }
     }
     var highlightTarget: Double {
         ceilP98
     }
-    var keyTarget: Double { self == .appleLog ? 0.165 : 0.148 }
-    var ceilP95: Double { self == .appleLog ? 0.90 : 0.72 }
-    var ceilP98: Double { self == .appleLog ? 1.35 : 0.95 }
+    var keyTarget: Double { self == .appleLog ? 0.165 : self == .hlg ? 0.185 : 0.148 }
+    var ceilP95: Double { self == .appleLog ? 0.90 : self == .hlg ? 0.82 : 0.72 }
+    var ceilP98: Double { self == .appleLog ? 1.35 : self == .hlg ? 1.10 : 0.95 }
     var darkFloorP50: Double { 0.032 }
     var maxPullDownEV: Double { 1.35 }
 }
@@ -46,6 +47,12 @@ struct AEMeter {
     init(mode: AEInputMode) {
         self.mode = mode
         binToLinearLUT = (0..<256).map { mode.linearize(Double($0) / 255) }
+    }
+    func mean(_ counts: [UInt32]) -> Double? {
+        guard counts.count == 256 else { return nil }
+        let total = counts.reduce(UInt64(0)) { $0 + UInt64($1) }
+        guard total > 0 else { return nil }
+        return zip(counts, binToLinearLUT).reduce(0.0) { $0 + Double($1.0) * max(0, $1.1) } / Double(total)
     }
     func percentiles(_ counts: [UInt32]) -> AELinearPercentiles? {
         guard counts.count == 256 else { return nil }
@@ -76,11 +83,13 @@ struct AEMeter {
     private static func smoothMax(_ a: Double, _ b: Double, eps: Double) -> Double {
         0.5 * (a + b + hypot(a - b, eps))
     }
-    static func s9Error(_ l: AELinearPercentiles, mode: AEInputMode, biasEV: Double = 0) -> Double {
+    static func s9Error(_ l: AELinearPercentiles, mode: AEInputMode, biasEV: Double = 0,
+                        spotMean: Double? = nil) -> Double {
         // The floor bounds dark-frame telemetry while preserving proportional
         // scaling above 1e-12, well below the +/-20 EV regression range.
         func logLuma(_ value: Double) -> Double { log2(max(value, 1e-12)) }
-        let keyLog = 0.65 * logLuma(l.p50) + 0.35 * logLuma(l.p75)
+        let globalKeyLog = 0.65 * logLuma(l.p50) + 0.35 * logLuma(l.p75)
+        let keyLog = spotMean.flatMap { $0.isFinite && $0 >= 0 ? 0.6 * logLuma($0) + 0.4 * globalKeyLog : nil } ?? globalKeyLog
         let evKey = log2(mode.keyTarget) + biasEV - keyLog
         let evCeil95 = log2(mode.ceilP95) + biasEV - logLuma(l.p95)
         let evCeil98 = log2(mode.ceilP98) + biasEV - logLuma(l.p98)
@@ -95,9 +104,14 @@ struct AEMeter {
     static func step(_ error: Double) -> Double {
         error.isFinite && abs(error) >= 0.08 ? min(0.25, max(-0.25, error)) : 0
     }
-    static func smoothStep(_ error: Double, dt: Double) -> Double {
+    static func smoothStep(_ error: Double, dt: Double, recording: Bool = false) -> Double {
         guard error.isFinite, abs(error) >= 0.03 else { return 0 }
         let clampedDt = dt.isFinite ? min(0.2, max(1.0 / 120.0, dt)) : (1.0 / 30.0)
+        if recording {
+            // Slower time constant and a cadence-independent 0.6 EV/s cap.
+            let magnitude = min(abs(error) * (1 - exp(-clampedDt / 0.65)), 0.6 * clampedDt)
+            return error > 0 ? magnitude : -magnitude
+        }
         // 指数趋近（时间常数 ~0.22s），大误差收敛快、小误差细腻，单步上限 0.12 EV 防台阶
         let alpha = 1.0 - exp(-clampedDt / 0.22)
         let raw = error * alpha
@@ -115,25 +129,62 @@ struct AEHardwareLimits: Sendable {
 enum AEShutterPolicy {
     static func defaultSeconds(fps: Int, mains: AEMainsFrequency, professional50Hz: Bool = false) -> Double {
         if mains == .hz50 { return fps == 60 || (fps == 30 && professional50Hz) ? 1 / 100 : 1 / 50 }
-        return 1 / (2 * Double(fps))
+        return fps >= 60 ? 1 / 120 : 1 / 60
     }
     static func flickerLimit(_ mains: AEMainsFrequency) -> Double { mains == .hz50 ? 1 / 100 : 1 / 120 }
-    static func motionAdjustedSeconds(_ seconds: Double, rotationMagnitude: Double) -> Double {
-        seconds / (rotationMagnitude > 0.6 ? min(2, rotationMagnitude / 0.6) : 1)
+    static func safeRungs(mains: AEMainsFrequency, limits: AEHardwareLimits, fps: Int) -> [Double] {
+        let cap = min(limits.maxSeconds, 1.0 / Double(max(1, fps)))
+        let denominators: [Double] = mains == .hz50
+            ? [50, 100, 200, 300, 400, 500, 600, 800, 1000, 1200, 1600, 2000]
+            : [60, 120, 240, 360, 480, 720, 960, 1440, 1920]
+        var seconds = denominators.map { 1 / $0 }
+        // Continue integer mains multiples for devices that support shorter exposures.
+        let base = mains == .hz50 ? 50.0 : 60.0
+        var denominator = denominators.last! + base
+        while 1 / denominator >= limits.minSeconds {
+            seconds.append(1 / denominator); denominator += base
+        }
+        return seconds.filter { $0 >= limits.minSeconds && $0 <= cap + 1e-12 }
     }
     static func target(current: AEExposure, step: Double, limits: AEHardwareLimits,
-                       preferredSeconds: Double, mains: AEMainsFrequency) -> AEExposure {
-        let ceiling = min(limits.maxSeconds, max(limits.minSeconds, preferredSeconds))
-        let product = current.seconds * current.iso * exp2(step)
-        var seconds = ceiling
-        if product < limits.minISO * ceiling {
-            // At the ISO floor first use the last useful anti-flicker shutter.
-            // Below it, vary continuously; there is deliberately no 1/200 rung.
-            seconds = min(ceiling, max(limits.minSeconds, flickerLimit(mains)))
+                       preferredSeconds: Double, mains: AEMainsFrequency, fps: Int = 30,
+                       ultraDark: Bool = false) -> AEExposure {
+        let frameCap = min(limits.maxSeconds, 1.0 / Double(max(1, fps)))
+        // Fixed shutter priority/manual values must never be quantized.
+        if limits.minSeconds == limits.maxSeconds {
+            return AEExposure(seconds: limits.minSeconds,
+                iso: min(limits.maxISO, max(limits.minISO, current.seconds * current.iso * exp2(step) / limits.minSeconds)))
         }
+        let rungs = safeRungs(mains: mains, limits: limits, fps: fps)
+        // A device range containing no legal rung can only honor its hardware boundary.
+        let ceiling = rungs.first(where: { $0 <= preferredSeconds + 1e-12 }) ?? rungs.first ?? min(limits.minSeconds, frameCap)
+        let product = current.seconds * current.iso * exp2(step)
+        if ultraDark {
+            let seconds = min(frameCap, max(ceiling, product / limits.maxISO))
+            return AEExposure(seconds: seconds, iso: min(limits.maxISO, max(limits.minISO, product / seconds)))
+        }
+        let seconds = rungs.first(where: { $0 <= ceiling + 1e-12 && $0 * limits.minISO <= product }) ?? rungs.last ?? ceiling
         let iso = min(limits.maxISO, max(limits.minISO, product / seconds))
-        seconds = min(ceiling, max(limits.minSeconds, product / iso))
         return AEExposure(seconds: seconds, iso: iso)
+    }
+}
+
+struct AEUltraDarkGate {
+    private(set) var active = false
+    mutating func update(current: AEExposure, error: Double, defaultSeconds: Double, maxISO: Double) -> Bool {
+        guard error.isFinite else { return active }
+        let capacity = defaultSeconds * maxISO
+        let required = current.seconds * current.iso * exp2(error)
+        if active {
+            // Recover with 0.15 EV of headroom; this lets ISO leave its ceiling
+            // without oscillating at the 0.25 EV entry threshold.
+            // First ramp the current exposure product back into the safe
+            // range; exiting earlier would snap a long shutter on recovery.
+            if required < capacity * exp2(-0.15) && current.seconds * current.iso <= capacity * 1.001 { active = false }
+        } else if current.iso >= maxISO * 0.98 && error > 0.25 && required > capacity * exp2(0.25) {
+            active = true
+        }
+        return active
     }
 }
 
@@ -178,15 +229,31 @@ struct AESyncGate {
     }
 }
 
-struct AEControlContext: Sendable { let epoch: UInt64; let mode: AEInputMode }
+struct AEMeteringPoint: Sendable, Equatable {
+    let x: Double, y: Double
+    init(x: Double, y: Double) {
+        self.x = x.isFinite ? min(1, max(0, x)) : 0.5
+        self.y = y.isFinite ? min(1, max(0, y)) : 0.5
+    }
+}
+struct AEControlContext: Sendable {
+    let epoch: UInt64; let mode: AEInputMode
+    var recording = false
+    var meteringPoint: AEMeteringPoint? = nil
+}
 struct AEControlAdmission {
     var epoch: UInt64 = 0
     var mode: AEInputMode = .bt1886
     var active = false, recording = false, waking = false
+    var recordingLocksExposure = true
+    var meteringPoint: AEMeteringPoint?
     var settled = false
     var recordingToken: UInt64?
     var committedExposure: AEExposure?
-    var context: AEControlContext? { active && !recording && !waking ? AEControlContext(epoch: epoch, mode: mode) : nil }
+    var context: AEControlContext? {
+        active && !(recording && recordingLocksExposure) && !waking
+            ? AEControlContext(epoch: epoch, mode: mode, recording: recording, meteringPoint: meteringPoint) : nil
+    }
     mutating func transition(recording: Bool) -> (Bool, UInt64) {
         if self.recording == recording { return (false, recordingToken ?? epoch) }
         epoch &+= 1; self.recording = recording; settled = false
@@ -214,8 +281,9 @@ final class ExposureAEController: @unchecked Sendable {
     private var lastPTS = -Double.infinity
     private var ndGate = AENDRecommendationGate()
     private var ndRecommended = false
-    private var filteredShutter = 1.0 / 60
+    private var ultraDarkGate = AEUltraDarkGate()
     private var lastMeterTime: Double?
+    private var feedbackEpoch: UInt64?
     // These closures are installed once before capture.
     var apply: ((AEExposure, Context, @escaping (Bool, CMTime) -> Void) -> Void)?
     var onNDRecommendation: ((Bool) -> Void)?
@@ -230,6 +298,19 @@ final class ExposureAEController: @unchecked Sendable {
     var recordingToken: UInt64? { controlEpoch.withLock { $0.recordingToken } }
     var currentControlEpoch: UInt64 { controlEpoch.withLock { $0.epoch } }
     var lastCommittedExposure: AEExposure? { controlEpoch.withLock { $0.committedExposure } }
+    var recordingLocksExposure: Bool { controlEpoch.withLock { $0.recordingLocksExposure } }
+    func setRecordingLocksExposure(_ locked: Bool) {
+        controlEpoch.withLock {
+            guard $0.recordingLocksExposure != locked else { return }
+            $0.recordingLocksExposure = locked; $0.epoch &+= 1; $0.settled = false
+        }
+    }
+    func setMeteringPoint(_ point: AEMeteringPoint?) {
+        controlEpoch.withLock {
+            guard $0.meteringPoint != point else { return }
+            $0.meteringPoint = point; $0.epoch &+= 1; $0.settled = false
+        }
+    }
     func clearCommittedExposure() { controlEpoch.withLock { $0.committedExposure = nil } }
     func publishAutomaticColor(action: () -> Void) -> Bool {
         controlEpoch.withLock {
@@ -259,7 +340,6 @@ final class ExposureAEController: @unchecked Sendable {
         let transition = controlEpoch.withLock { $0.transition(recording: recording) }
         if transition.0 {
             onRecordingChanged?(recording)
-            controlQueue.async { self.resetFeedback() }
             MotionTelemetryService.shared.setRecording(recording)
         }
         return transition.1
@@ -275,7 +355,8 @@ final class ExposureAEController: @unchecked Sendable {
         controlQueue.async {
             self.meter = AEMeter(mode: mode); self.fps = fps
             self.limits = limits; self.current = initial
-            self.filteredShutter = AEShutterPolicy.defaultSeconds(fps: fps, mains: self.mains)
+            self.feedbackEpoch = context.epoch
+            self.ultraDarkGate = AEUltraDarkGate()
             self.resetFeedback()
             if waitForInitialSync { self.initialSerial = self.gate.begin(at: ProcessInfo.processInfo.systemUptime) }
         }
@@ -302,18 +383,26 @@ final class ExposureAEController: @unchecked Sendable {
         initialSerial = nil
         if ndRecommended { ndRecommended = false; onNDRecommendation?(false) }
     }
-    func submit(counts: [UInt32], pts: CMTime, context: Context) {
+    func submit(counts: [UInt32], pts: CMTime, context: Context, spotCounts: [UInt32]? = nil) {
         controlQueue.async {
             guard self.accepts(context), let limits = self.limits, pts.isNumeric,
                   pts.seconds > self.lastPTS else { return }
+            if self.feedbackEpoch != context.epoch {
+                // Recording/focus changes invalidate queued setters. Rebase
+                // on the last hardware claim, retaining its in-flight sync gate.
+                self.current = self.lastCommittedExposure ?? self.current
+                self.lastMeterTime = nil; self.feedbackEpoch = context.epoch
+            }
             let now = ProcessInfo.processInfo.systemUptime
             let admitted = self.gate.admits(pts: pts.seconds, now: now)
             self.telemetry?.update(["aeSyncTimeouts": String(self.gate.timeoutCount), "aePreSyncDrops": String(self.gate.preSyncDrops)])
             guard admitted, let l = self.meter.percentiles(counts) else { return }
             self.lastPTS = pts.seconds
-            let error = AEMeter.s9Error(l, mode: self.meter.mode, biasEV: self.bias + self.lutHeadroomBiasEV)
-            let dt = max(0, now - (self.lastMeterTime ?? now))
-            let step = self.smoothMode ? AEMeter.smoothStep(error, dt: dt) : AEMeter.step(error)
+            let spotMean = context.meteringPoint == nil ? nil : spotCounts.flatMap { self.meter.mean($0) }
+            let error = AEMeter.s9Error(l, mode: self.meter.mode, biasEV: self.bias + self.lutHeadroomBiasEV, spotMean: spotMean)
+            let dt = self.lastMeterTime.map { max(0, now - $0) } ?? (1.0 / Double(self.fps))
+            let step = self.smoothMode || context.recording
+                ? AEMeter.smoothStep(error, dt: dt, recording: context.recording) : AEMeter.step(error)
             let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
             self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),
                 "meterEpoch": String(context.epoch), "Y_p50": String(encoded.values[0]), "Y_p95": String(encoded.values[1]),
@@ -321,14 +410,15 @@ final class ExposureAEController: @unchecked Sendable {
                 "deltaEV": String(error), "stepEV": String(step), "userExposureBiasEV": String(self.bias),
                 "lutBiasEV": String(self.lutHeadroomBiasEV), "L_p25": String(l.p25),
                 "L_p75": String(l.p75), "L_p98": String(l.p98)])
-            let motion = MotionTelemetryService.shared.snapshot(at: now)?.rotationMagnitude ?? 0
-            let preferred = AEShutterPolicy.motionAdjustedSeconds(
-                AEShutterPolicy.defaultSeconds(fps: self.fps, mains: self.mains,
-                    professional50Hz: self.professional50Hz), rotationMagnitude: motion)
-            self.filteredShutter += (preferred - self.filteredShutter) * (1 - exp(-dt / 0.25))
+            let preferred = AEShutterPolicy.defaultSeconds(fps: self.fps, mains: self.mains,
+                professional50Hz: self.professional50Hz)
+            let safeDefault = AEShutterPolicy.safeRungs(mains: self.mains, limits: limits, fps: self.fps)
+                .first(where: { $0 <= preferred + 1e-12 }) ?? min(preferred, limits.maxSeconds, 1.0 / Double(self.fps))
+            let ultraDark = self.ultraDarkGate.update(current: self.current, error: error,
+                defaultSeconds: safeDefault, maxISO: limits.maxISO)
             self.lastMeterTime = now
             let target = AEShutterPolicy.target(current: self.current, step: step, limits: limits,
-                preferredSeconds: self.filteredShutter, mains: self.mains)
+                preferredSeconds: preferred, mains: self.mains, fps: self.fps, ultraDark: ultraDark)
             let shutterUnchanged = abs(log2(target.seconds / self.current.seconds)) <= 0.01
             let isoUnchanged = abs(log2(target.iso / self.current.iso)) <= 0.01
             self.controlEpoch.withLock {

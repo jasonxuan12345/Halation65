@@ -127,5 +127,11 @@ check(epoch.withLock { $0.epoch } == original.epoch + 1, "concurrent duplicate t
 check(epoch.withLock { $0.context == nil && $0.recordingToken != nil }, "record lock invalidates every old context")
 _ = epoch.withLock { $0.transition(recording: false) }
 check(epoch.withLock { $0.context!.epoch != original.epoch && $0.recordingToken == nil }, "stop never revives stale targets")
+epoch.withLock { $0.recordingLocksExposure = false }
+let autoPreview = epoch.withLock { $0.context! }
+DispatchQueue.concurrentPerform(iterations: 10000) { _ in _ = epoch.withLock { $0.transition(recording: true) } }
+check(epoch.withLock { $0.context?.recording == true && $0.epoch == autoPreview.epoch + 1 }, "auto recording stays admitted under concurrent duplicate triggers")
+_ = epoch.withLock { $0.transition(recording: false) }
+check(epoch.withLock { $0.context != nil && $0.recordingToken == nil }, "auto stop stays admitted")
 #endif
 print("M4 Step6 PASS \(checks) combined production logic checks")

@@ -52,7 +52,8 @@ for autoShutter in [false, true] { for autoISO in [false, true] { for locked in 
     var settings = ExposureSettings()
     settings.autoShutter = autoShutter; settings.autoISO = autoISO; settings.locked = locked
     require(!LiveCapturePolicy.usesNativeAutoExposure(settings), "all modes use S9")
-    require(LiveCapturePolicy.shouldLockExposureDuringRecording(settings), "all modes lock on record")
+    require(LiveCapturePolicy.shouldLockExposureDuringRecording(settings) == (locked || (!autoShutter && !autoISO)),
+            "only manual or locked exposure locks on record")
 } } }
 
 let scenes: [(String, AELinearPercentiles, Double)] = [

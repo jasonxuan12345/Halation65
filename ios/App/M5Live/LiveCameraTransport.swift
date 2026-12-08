@@ -34,6 +34,7 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var desiredLens = FocalLengthOption.demoWide
     @ObservationIgnored private var acceptedLens = FocalLengthOption.demoWide
     @ObservationIgnored private var configurationRevision = 0
+    @ObservationIgnored private var pendingReconfigure = false
     @ObservationIgnored private var orientation = RecordingOrientation.portrait
     @ObservationIgnored private var recordingOrientation = RecordingOrientation.portrait
     @ObservationIgnored private var active = true
@@ -50,7 +51,7 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var configurationTask: Task<Void, Never>?
     @ObservationIgnored private var gradeTask: Task<Void, Never>?
     @ObservationIgnored private var exposureTask: Task<Void, Never>?
-    @ObservationIgnored private var recordTask: Task<Void, Never>?
+    @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var stopTask: Task<Void, Never>?
     @ObservationIgnored private var telemetryTask: Task<Void, Never>?
     @ObservationIgnored private var gradeRevision = 0
@@ -60,6 +61,7 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var lastDimmed = false
     @ObservationIgnored private var lastHardwarePoll = 0.0
     @ObservationIgnored private let livePhoto = LivePhotoRecorder()
+    @ObservationIgnored private var captureCurrentWhiteBalance = false
     @ObservationIgnored private var captureMode = CaptureMode.video
 
     private var movies: URL {
@@ -99,6 +101,13 @@ final class LiveCameraTransport: CameraUITransport {
             }
             camera.onSystemControlsOverlay = { [weak self] active in
                 Task { @MainActor in self?.onEvent?(.systemOverlay(active)) }
+            }
+            camera.onExposureBiasChanged = { [weak self] value in
+                Task { @MainActor in
+                    guard let self, value.isFinite else { return }
+                    self.exposure.bias = GradeSettings.clamp(value, to: -2...2, fallback: self.exposure.bias)
+                    self.onEvent?(.exposureBiasChanged(self.exposure.bias))
+                }
             }
             camera.exposureAE.onNDRecommendation = { [weak self] needed in
                 if needed { Task { @MainActor in self?.onEvent?(.message("高光较亮，建议使用外置 ND")) } }
@@ -151,6 +160,12 @@ final class LiveCameraTransport: CameraUITransport {
             }
         case .applyGrade(let value):
             guard !recording, !starting else { return }
+            if value.autoWhiteBalance { captureCurrentWhiteBalance = false }
+            grade = value
+            enqueueGrade()
+        case .lockWhiteBalance(let value):
+            guard !recording, !starting else { return }
+            captureCurrentWhiteBalance = true
             grade = value
             enqueueGrade()
         case .setExposure(let value):
@@ -207,7 +222,7 @@ final class LiveCameraTransport: CameraUITransport {
         previewIsLandscape = value.isLandscape
         guard next != orientation else { return }
         orientation = next
-        if !recording && !starting { updateMonitor() }
+        if !recording && !starting { updateMonitor(); syncLivePhotoState() }
     }
 
     private func selectedRoute() throws -> (route: CaptureSelection, lens: FocalLengthOption) {
@@ -236,7 +251,12 @@ final class LiveCameraTransport: CameraUITransport {
     }
 
     private func enqueueConfiguration() {
-        guard !recording, !starting, capability != nil else { return }
+        guard capability != nil else { return }
+        guard !recording, !starting, stopTask == nil else {
+            pendingReconfigure = true
+            return
+        }
+        pendingReconfigure = false
         configurationRevision += 1
         ready = false; preparing = true; status = "正在配置相机…"; onEvent?(.availability(false, status))
         syncLivePhotoState()
@@ -248,10 +268,16 @@ final class LiveCameraTransport: CameraUITransport {
         }
     }
 
+    private func flushPendingConfiguration() {
+        guard pendingReconfigure, active, !recording, !starting, stopTask == nil else { return }
+        enqueueConfiguration()
+    }
+
     private func configure() async {
         guard let renderer, let worker, active else { return }
         let revision = configurationRevision
         do {
+            camera.exposureAE.setMainsFrequency(preferences.mainsFrequency == 50 ? .hz50 : .hz60)
             let (route, selectedLens) = try selectedRoute()
             let changed = route != selection
             if changed {
@@ -267,7 +293,11 @@ final class LiveCameraTransport: CameraUITransport {
             if changed || !camera.session.isRunning {
                 _ = try await camera.start(selection: route,
                     audioEnabled: preferences.microphone != "静音" && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
+            } else {
+                try await camera.configureAudioCapture(enabled:
+                    preferences.microphone != "静音" && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
             }
+            if selectedLens != acceptedLens { try await camera.resetUIFocus() }
             try await camera.zoomUI(selectedLens.zoomFactor)
             selection = route
             acceptedLens = selectedLens
@@ -284,7 +314,6 @@ final class LiveCameraTransport: CameraUITransport {
             updateMonitor()
             await renderer.setSleeping(false)
             try await camera.configureUIExposure(exposure)
-            camera.exposureAE.setMainsFrequency(preferences.mainsFrequency == 50 ? .hz50 : .hz60)
             ready = true; preparing = false; status = "相机已就绪"
             publishCapabilities(route)
             onEvent?(.preferencesApplied(preferences, lens: selectedLens))
@@ -362,12 +391,25 @@ final class LiveCameraTransport: CameraUITransport {
                 loadedLUTPair = pair
             }
             guard revision == gradeRevision, !Task.isCancelled else { return }
-            try await camera.configureUIWhiteBalance(wanted)
+            let captureWB = captureCurrentWhiteBalance
+            captureCurrentWhiteBalance = false
+            let applied = try await camera.configureUIWhiteBalance(wanted, captureCurrent: captureWB)
+            // A newer texture edit may arrive during the hardware await. Merge
+            // only WB fields, and never replace a newer user WB edit or AWB toggle.
+            if !grade.autoWhiteBalance {
+                // Merge each unchanged axis independently: a temperature edit
+                // during lock still needs the captured hardware tint, and vice versa.
+                if grade.temperature == wanted.temperature { grade.temperature = applied.temperature }
+                if grade.tint == wanted.tint { grade.tint = applied.tint }
+                onEvent?(.whiteBalanceLocked(temperature: grade.temperature, tint: grade.tint))
+            }
+            guard revision == gradeRevision, !Task.isCancelled else { return }
             var controls = CameraColorControls()
             controls.baseOpacity = comparing || !baseEnabled ? 0 : Float(wanted.baseStrength)
             controls.lookOpacity = comparing || !lookEnabled ? 0 : Float(wanted.lookStrength)
-            controls.neutralRec709 = comparing || (controls.baseOpacity <= 0 && controls.lookOpacity <= 0)
-            controls.preserveAmbientWarmth = !wanted.autoWhiteBalance
+            controls.neutralRec709 = comparing
+            controls.naturalSDR = !comparing && controls.baseOpacity <= 0 && controls.lookOpacity <= 0
+            controls.freezeIlluminant = !wanted.autoWhiteBalance
             camera.colorController.setControls(controls)
             var optical = OpticalControlParams.defaults(for: selection.tier)
             optical.desharpStrength = comparing ? 0 : Float(wanted.deSharpen)
@@ -394,7 +436,7 @@ final class LiveCameraTransport: CameraUITransport {
             }.value
             guard revision == gradeRevision, !Task.isCancelled else { return }
             camera.exposureAE.setLutHeadroomBiasEV(lutBias)
-            acceptedGrade = wanted; lastGradeError = nil
+            acceptedGrade = applied; lastGradeError = nil
         } catch {
             guard revision == gradeRevision, !Task.isCancelled else { return }
             lastGradeError = error.localizedDescription
@@ -409,7 +451,9 @@ final class LiveCameraTransport: CameraUITransport {
         exposureTask = Task { [weak self] in
             await previous?.value
             do { try await Task.sleep(for: .milliseconds(70)); try Task.checkCancellation() } catch { return }
-            guard let self, self.ready, !self.recording, !self.starting else { return }
+            // A start awaits this task before locking controls. Let an edit
+            // already queued before shutter press finish its debounce/apply.
+            guard let self, self.ready, !self.recording else { return }
             do { try await self.camera.configureUIExposure(self.exposure) }
             catch { self.onEvent?(.failure(error.localizedDescription)) }
         }
@@ -422,7 +466,8 @@ final class LiveCameraTransport: CameraUITransport {
 
     private func syncLivePhotoState() {
         let on = captureMode == .photo && preferences.livePhoto && ready && active && viewing && !recording && !starting
-        livePhoto.setActive(on, fps: selection?.fps ?? 24)
+        livePhoto.setActive(on, fps: selection?.fps ?? 24, audioEnabled: preferences.microphone != "静音",
+                            xpan: preferences.aspect == .xpan, orientation: orientation)
         renderer?.setLivePhotoEnabled(on)
     }
 
@@ -478,7 +523,7 @@ final class LiveCameraTransport: CameraUITransport {
         recordingOrientation = orientation
         syncLivePhotoState()
         let pendingGrade = gradeTask, pendingExposure = exposureTask
-        recordTask = Task { [weak self] in
+        startTask = Task { [weak self] in
             guard let self, let recorder = self.recorder, let renderer = self.renderer, let selection = self.selection else { return }
             do {
                 await pendingGrade?.value; await pendingExposure?.value
@@ -490,24 +535,41 @@ final class LiveCameraTransport: CameraUITransport {
                 _ = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                 try Task.checkCancellation()
                 guard self.active, !self.stopRequested else { throw CancellationError() }
-                _ = try await self.camera.start(selection: selection, audioEnabled: audioGranted)
-                try await self.camera.configureUIExposure(self.exposure)
-                try await self.camera.configureUIWhiteBalance(self.grade)
-                var warmup = CaptureWarmupGate(), warmed = false
-                for _ in 0..<160 {
-                    try Task.checkCancellation()
-                    if warmup.observe(await self.camera.warmupObservation(previewFrames: await renderer.completedPreviewFrames())) {
-                        warmed = true; break
-                    }
-                    try await Task.sleep(for: .milliseconds(100))
+                let initial = await self.camera.warmupObservation(previewFrames: await renderer.completedPreviewFrames())
+                if initial.running {
+                    try await self.camera.configureAudioCapture(enabled: audioGranted)
+                } else {
+                    _ = try await self.camera.start(selection: selection, audioEnabled: audioGranted)
+                    try await self.camera.configureUIExposure(self.exposure)
+                    try await self.camera.configureUIWhiteBalance(self.grade)
                 }
-                guard warmed else { throw UIDataError.invalid("曝光或白平衡尚未稳定，请保持场景稳定后重试。") }
+                // Recording needs live frames, not settled AE/AWB. A running
+                // preview passes on the first check; a restarted session must
+                // produce new capture and preview frames beyond its old totals.
+                let deadline = ProcessInfo.processInfo.systemUptime + 3
+                var flowing = false
+                repeat {
+                    try Task.checkCancellation()
+                    let observation = await self.camera.warmupObservation(previewFrames: await renderer.completedPreviewFrames())
+                    if observation.running,
+                       observation.captureFrames > (initial.running ? 0 : initial.captureFrames),
+                       observation.previewFrames > (initial.running ? 0 : initial.previewFrames) {
+                        flowing = true; break
+                    }
+                    guard ProcessInfo.processInfo.systemUptime < deadline else { break }
+                    try await Task.sleep(for: .milliseconds(50))
+                } while true
+                guard flowing else { throw UIDataError.invalid("相机未能输出有效画面，无法开始录制，请重试。") }
+                try Task.checkCancellation()
+                guard self.active, !self.stopRequested else { throw CancellationError() }
                 self.updateMonitor()
                 let profile: VideoEncodingProfile = self.preferences.codec == .hevc8
                     ? .hevc8BitSDR_1_1_1(width: Int(selection.width), height: Int(selection.height), fps: selection.fps)
                     : .hevc10BitSDR_1_1_1(width: Int(selection.width), height: Int(selection.height), fps: selection.fps)
                 let audioAudit = await self.camera.audioAudit()
                 let withAudio = audioGranted && audioAudit["audioMode"] == "pureCinema"
+                try Task.checkCancellation()
+                guard self.active, !self.stopRequested else { throw CancellationError() }
                 let id = try await recorder.start(profile: profile, orientation: self.recordingOrientation,
                                                    withAudio: withAudio, exportDirectory: self.movies)
                 self.recordingID = id
@@ -519,39 +581,57 @@ final class LiveCameraTransport: CameraUITransport {
                     try await Task.sleep(for: .milliseconds(50))
                 }
                 guard began else { throw UIDataError.invalid("未收到有效视频首帧，录制未开始。") }
+                try Task.checkCancellation()
+                guard self.active, !self.stopRequested else { throw CancellationError() }
                 self.starting = false
                 self.onEvent?(.recordingStarted(Date()))
                 if !withAudio { self.onEvent?(.message("当前为静音录制")) }
             } catch {
-                self.starting = false
+                var result: VideoRecorderCoordinator.Result?
                 if recorder.state != .idle {
-                    let result = await recorder.stop(reason: error is CancellationError ? "cancelled" : "startFailed")
-                    await self.finish(result)
+                    result = await recorder.stop(reason: error is CancellationError ? "cancelled" : "startFailed")
                 }
+                self.starting = false
+                // Preflight can finish with no transport and no result. Always
+                // restore preview controls and release the renderer sleep fence.
+                await self.finish(result)
                 if error is CancellationError {
-                    if recorder.result?.hasVideo != true { self.onEvent?(.recordingStopped(message: "录制已取消")) }
+                    if result == nil { self.onEvent?(.recordingStopped(message: "录制已取消")) }
+                } else {
+                    let message = (error as NSError).domain == "M3.StoragePreflight"
+                        ? "可用存储空间不足（需至少 2 GB），无法开始录制"
+                        : error.localizedDescription
+                    self.onEvent?(.failure(message))
                 }
-                else { self.onEvent?(.failure(error.localizedDescription)) }
             }
         }
     }
 
     private func stop(reason: String) {
-        stopRequested = true; recordTask?.cancel()
+        stopRequested = true; startTask?.cancel()
         recorder?.requestStop(reason: reason)
         guard stopTask == nil else { return }
         stopTask = Task { [weak self] in
             guard let self else { return }
-            await self.recordTask?.value
+            await self.startTask?.value
             if let recorder = self.recorder {
                 let result = await recorder.stop(reason: reason)
                 await self.finish(result)
             }
             self.starting = false; self.stopTask = nil
+            self.flushPendingConfiguration()
         }
     }
 
     private func finish(_ result: VideoRecorderCoordinator.Result?) async {
+        if active {
+            renderer?.updateControlState(workMode: .idle1080p, debugViewMode: .normal,
+                                         diagnosticAuditsEnabled: false, opticalParams: currentOptical)
+            await renderer?.setSleeping(false)
+            updateMonitor()
+            syncLivePhotoState()
+        }
+        defer { flushPendingConfiguration() }
         guard let result, !handledIDs.contains(result.id) else { return }
         handledIDs.insert(result.id); recordingID = nil
         if result.hasVideo {
@@ -566,14 +646,6 @@ final class LiveCameraTransport: CameraUITransport {
             let imported = recovery?.audit().contains { $0.file == result.clip.movie && $0.result == "imported" } ?? false
             onEvent?(.recordingStopped(message: imported ? "录像已保存到相册和本机" : "录像已封包，可在最近录像中播放或导出"))
         } else { onEvent?(.recordingStopped(message: "本次没有有效视频，未生成录像")) }
-        if active {
-            renderer?.updateControlState(workMode: .idle1080p, debugViewMode: .normal,
-                                         diagnosticAuditsEnabled: false, opticalParams: currentOptical)
-            await renderer?.setSleeping(false)
-            updateMonitor()
-            try? await camera.configureUIExposure(exposure)
-            syncLivePhotoState()
-        }
     }
 
     private func sceneChanged(_ value: Bool) {
@@ -593,6 +665,8 @@ final class LiveCameraTransport: CameraUITransport {
                 await self.camera.stop()
             }
         } else if capability != nil {
+            // enqueueConfiguration retains this request while a start/stop is
+            // unwinding, including a preflight failure with a nil result.
             enqueueConfiguration()
         } else if permissionDenied, AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
             permissionDenied = false; bootstrapped = false

@@ -77,11 +77,16 @@ final class MetalRenderer: @unchecked Sendable {
     // Invoke inside addCompletedHandler, before releasing the GPU frame slot.
     // No MTLBuffer, pointer or ring index is dispatched to controlQueue.
     func copyHistogram(_ buffer: MTLBuffer, pts: CMTime,
-                       context: ExposureAEController.Context?, controller: ExposureAEController?) -> [UInt32] {
+                       context: ExposureAEController.Context?, controller: ExposureAEController?,
+                       spotBuffer: MTLBuffer? = nil) -> [UInt32] {
         precondition(buffer.length >= 1024)
         let ptr = buffer.contents().bindMemory(to: UInt32.self, capacity: 256)
         let counts = Array(UnsafeBufferPointer(start: ptr, count: 256))
-        if let context { controller?.submit(counts: counts, pts: pts, context: context) }
+        let spotCounts: [UInt32]? = spotBuffer.map {
+            precondition($0.length >= 1024)
+            return Array(UnsafeBufferPointer(start: $0.contents().bindMemory(to: UInt32.self, capacity: 256), count: 256))
+        }
+        if let context { controller?.submit(counts: counts, pts: pts, context: context, spotCounts: spotCounts) }
         return counts
     }
 #endif

@@ -16,6 +16,19 @@ enum StillPhotoEncoder {
         return CGRect(x: 0, y: (height - cropH) / 2, width: width, height: cropH)
     }
 
+    // Movie buffers remain in sensor orientation; the track rotates afterwards,
+    // just as the still rotates before cropping. HEVC 4:2:0 needs even dimensions.
+    static func livePhotoCrop(xpan: Bool, orientation: RecordingOrientation) -> CGRect {
+        guard xpan else { return CGRect(x: 0, y: 0, width: 1920, height: 1080) }
+        let portrait = orientation == .portrait || orientation == .portraitUpsideDown
+        let rotated = cropRectForXPAN(width: portrait ? 1080 : 1920, height: portrait ? 1920 : 1080)
+        let width = portrait ? rotated.height : rotated.width
+        let height = portrait ? rotated.width : rotated.height
+        let evenWidth = min(1920, Int((width / 2).rounded()) * 2)
+        let evenHeight = min(1080, Int((height / 2).rounded()) * 2)
+        return CGRect(x: (1920 - evenWidth) / 2, y: (1080 - evenHeight) / 2, width: evenWidth, height: evenHeight)
+    }
+
     static func encodeAndSave(texture: MTLTexture, orientation: RecordingOrientation, xpan: Bool, directory: URL, assetIdentifier: String? = nil) throws -> URL {
         let image = try rotate(try makeCGImage(texture), orientation: orientation)
         let cropped: CGImage
@@ -60,7 +73,9 @@ enum StillPhotoEncoder {
                          from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
         let data = Data(bytes) as CFData
         guard let provider = CGDataProvider(data: data),
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              // Pass2 SDR signal uses the same 709 color space as the preview
+              // layer and paired movie. An sRGB tag changes midtone rendering.
+              let space = CGColorSpace(name: CGColorSpace.itur_709),
               let image = CGImage(
                   width: texture.width, height: texture.height,
                   bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row, space: space,
@@ -82,7 +97,8 @@ enum StillPhotoEncoder {
         case .portraitUpsideDown: rotated = ci.oriented(.left)
         case .landscapeRight: rotated = ci.oriented(.down)
         }
-        guard let out = ciContext.createCGImage(rotated, from: rotated.extent) else {
+        guard let space = CGColorSpace(name: CGColorSpace.itur_709),
+              let out = ciContext.createCGImage(rotated, from: rotated.extent, format: .BGRA8, colorSpace: space) else {
             throw NSError(domain: "Halation65.StillPhoto", code: 8,
                           userInfo: [NSLocalizedDescriptionKey: "照片旋转失败"])
         }

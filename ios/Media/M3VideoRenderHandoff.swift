@@ -4,6 +4,9 @@ import Metal
 // Step2 GPU/VT handoff plus Step3 diagnostic AAC. Production recorder state,
 // background budget, fragments and recovery belong to Step4.
 final class M3VideoRenderHandoff: @unchecked Sendable {
+    // acquire() returns writable VIDEO-RANGE YCbCr (r8/rg8 or r16/rg16).
+    // Pass1 has already finished the display-referred SDR RGB signal before
+    // applying the 709 YCbCr matrix. VT consumes these codes, not linear light.
     struct AudioSnapshot: Codable {
         var appendedFrames = 0
         var discardedEarlyPackets = 0

@@ -92,6 +92,10 @@ inline constexpr Mat3f kMat2020ToVGamut{{
 }};
 
 // BT.2020 -> Rec.709 (D65)
+// Each row sums to 1: M * (t,t,t) = (t,t,t). HLG/Apple Log IDTs
+// decode each channel with the same scalar function before this matrix, so
+// neutral input cannot acquire a green/cyan offset here. Correct hardware WB
+// tint at capture; adding an empirical channel bias would break D65 neutrals.
 inline constexpr Mat3f kMat2020To709{{
     1.6604910021f, -0.5876411388f, -0.0728498633f,
     -0.1245504745f, 1.1328998971f, -0.0083494226f,

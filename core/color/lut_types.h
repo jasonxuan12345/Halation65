@@ -313,6 +313,9 @@ struct DualLutRecipeParams {
     float hk_density_strength   = 0.25f;             ///< k_density 减色密度强度
     float highlight_knee_t      = 0.82f;             ///< T_knee 软肩起点 (录中锁死)
     float highlight_desat_eta   = 0.65f;             ///< eta_desat 归白脱色强度
+    // Non-identity SDR reference look only; 1 preserves all legacy/neutral math.
+    // Applied in scene-linear Rec.709 before the existing C1 highlight shoulder.
+    float sdr_reference_exposure_gain = 1.0f;
 };
 
 /**

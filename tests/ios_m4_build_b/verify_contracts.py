@@ -12,6 +12,13 @@ assert "RecordingPreviewGate.shouldSkipPreview" in renderer
 assert "shouldDropCameraFrame(recording: isRecordingLive(), admitted: admitted)" in renderer
 assert "waitForRecordingSlot" in renderer
 assert "holdingPermit" in renderer
+assert "(workMode == .idle1080p || liveRecordingMeter)" in renderer
+assert "(currentRecording != nil || currentMedia != nil)" in renderer
+assert "histogramConsumer && !diagnosticAuditsEnabled" in renderer
+assert "uiHistogramHandler != nil" in renderer
+ae = read("ios/Camera/ExposureAEController.swift")
+assert "!(recording && recordingLocksExposure)" in ae
+assert "recording: context.recording" in ae
 flow = read("ios/Renderer/MetalRenderer.swift")
 assert "struct RecordingPreviewGate" in flow and "waitForRecordingSlot" in flow
 assert "pendingPresentations >= 1" in flow and "previousDivisor > 1 && currentDivisor == 1" in flow

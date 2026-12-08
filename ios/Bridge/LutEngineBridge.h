@@ -8,6 +8,7 @@ typedef struct {
     float ambientCctKelvin, skinProtect, density, highlightKnee, highlightDesaturation;
     float gammaCalibration, hlgDiffuseWhite, kappaOverride, inverseSContrast;
     float pathBMidGray, softKneeStart, softKneeMaxLinear;
+    float sdrReferenceExposureGain;
 } H65ColorRecipe;
 
 typedef struct {

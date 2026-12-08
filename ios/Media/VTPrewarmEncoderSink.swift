@@ -112,6 +112,8 @@ final class VTPrewarmEncoderSink: VideoEncoderSinkProtocol {
             }
             try set(created, kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: d.fps))
             try set(created, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2)
+            // Metadata describes Pass1's finished SDR signal. VT must not be
+            // compensated with an extra sRGB -> gamma-2.4 transfer in the shader.
             try set(created, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2)
             try set(created, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
             // VT has no public ChromaLocation compression property. Set both

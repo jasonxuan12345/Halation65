@@ -37,10 +37,109 @@ final class CameraUIFlowTests: XCTestCase {
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: fullWidth, object: nil)], timeout: 5), .completed)
         XCTAssertEqual(viewfinder.frame.height / viewfinder.frame.width, 16.0 / 9.0, accuracy: 0.02)
+        XCTAssertEqual(viewfinder.frame.minY, app.windows.firstMatch.frame.minY, accuracy: 1,
+                       "The portrait preview must start at the screen's top edge")
+        let topBar = app.descendants(matching: .any).matching(identifier: "camera.topBar").firstMatch
+        XCTAssertTrue(topBar.exists)
+        XCTAssertGreaterThan(topBar.frame.minY, viewfinder.frame.minY)
+        XCTAssertLessThan(topBar.frame.maxY, viewfinder.frame.midY)
+        XCTAssertGreaterThan(app.staticTexts["演示"].frame.minY, topBar.frame.maxY,
+                             "The demo badge must sit below the safe-area top bar")
         for identifier in ["camera.record", "camera.recipeMenu", "camera.lenses", "camera.captureMode", "camera.deck.调节", "camera.deck.配方库"] {
             XCTAssertTrue(app.descendants(matching: .any).matching(identifier: identifier).firstMatch.isHittable, identifier)
         }
         capture("16-portrait-full-width-preview", app: app)
+    }
+
+    func testLensControlExpandsSelectsAndDismissesWithoutFocusingInBothOrientations() {
+        let app = launch()
+        for landscape in [false, true] {
+            XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
+            assertOrientation(landscape: landscape, app: app)
+            let collapsed = assertLensControl(expanded: false, app: app)
+            let leadingEdge = collapsed.frame.minX
+            let monitoring = app.buttons["camera.monitoring"]
+            XCTAssertEqual(collapsed.frame.width, 44, accuracy: 1)
+            XCTAssertEqual(collapsed.frame.height, monitoring.frame.height, accuracy: 1)
+            XCTAssertFalse(app.buttons["camera.lens.demo-ultra"].exists)
+
+            collapsed.tap()
+            let expanded = assertLensControl(expanded: true, app: app)
+            XCTAssertTrue(expanded.isHittable)
+            XCTAssertEqual(expanded.frame.height, 44, accuracy: 1)
+            XCTAssertEqual(expanded.frame.minX, leadingEdge, accuracy: 1)
+            XCTAssertLessThanOrEqual(expanded.frame.maxX, monitoring.frame.minX - 8)
+            if landscape {
+                let exposure = app.buttons["1/48"]
+                XCTAssertTrue(exposure.isHittable)
+                XCTAssertLessThanOrEqual(expanded.frame.maxX, exposure.frame.minX)
+            }
+
+            let lensID = landscape ? "demo-wide" : "demo-ultra"
+            let focalLength = landscape ? "24mm" : "13mm"
+            let lens = app.buttons["camera.lens.\(lensID)"]
+            XCTAssertTrue(lens.isHittable)
+            lens.tap()
+            let selected = NSPredicate { _, _ in lens.isSelected }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: nil)], timeout: 3), .completed)
+            XCTAssertEqual(assertLensControl(expanded: true, app: app).frame.minX, leadingEdge, accuracy: 1)
+            capture(landscape ? "18-landscape-lenses-expanded" : "17-portrait-lenses-expanded", app: app)
+
+            let viewfinder = app.descendants(matching: .any).matching(identifier: "camera.viewfinder").firstMatch
+            let focus = app.descendants(matching: .any).matching(identifier: "camera.focusPoint").firstMatch
+            let previewCenter = viewfinder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            XCTAssertFalse(focus.exists)
+            previewCenter.tap()
+            let dismissed = assertLensControl(expanded: false, app: app)
+            XCTAssertTrue(dismissed.isHittable)
+            XCTAssertTrue(dismissed.label.contains(focalLength))
+            XCTAssertFalse(lens.exists)
+            XCTAssertFalse(focus.exists, "Dismissing the lens tray must consume the tap without focusing")
+
+            // The next tap still performs ordinary tap-to-focus.
+            previewCenter.tap()
+            XCTAssertTrue(focus.waitForExistence(timeout: 2))
+            XCTAssertTrue(focus.waitForNonExistence(timeout: 3))
+        }
+    }
+
+    func testLensControlCollapsesWhenOpeningPanelOrStartingRecording() {
+        let app = launch()
+        app.buttons["camera.lenses"].tap()
+        _ = assertLensControl(expanded: true, app: app)
+        let topBar = app.descendants(matching: .any).matching(identifier: "camera.topBar").firstMatch
+        topBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        _ = assertLensControl(expanded: false, app: app)
+
+        app.buttons["camera.lenses"].tap()
+        _ = assertLensControl(expanded: true, app: app)
+        app.buttons["camera.deck.调节"].tap()
+        XCTAssertTrue(app.buttons["收起面板"].waitForExistence(timeout: 3))
+        app.buttons["收起面板"].tap()
+        _ = assertLensControl(expanded: false, app: app)
+
+        app.buttons["camera.lenses"].tap()
+        _ = assertLensControl(expanded: true, app: app)
+        app.buttons["camera.record"].tap()
+        XCTAssertTrue(app.buttons["停止录制"].waitForExistence(timeout: 3))
+        let collapsed = assertLensControl(expanded: false, app: app)
+        XCTAssertFalse(collapsed.isEnabled)
+        XCTAssertFalse(app.buttons["camera.lens.demo-wide"].exists)
+        app.buttons["camera.record"].tap()
+        XCTAssertTrue(app.buttons["camera.deck.调节"].waitForExistence(timeout: 3))
+        XCTAssertTrue(assertLensControl(expanded: false, app: app).isEnabled)
+    }
+
+    @discardableResult
+    private func assertLensControl(expanded: Bool, app: XCUIApplication) -> XCUIElement {
+        let control = app.descendants(matching: .any).matching(identifier: "camera.lenses").firstMatch
+        let state = expanded ? "Expanded" : "Collapsed"
+        let settled = NSPredicate { _, _ in
+            control.exists && (control.value as? String) == state && abs(control.frame.height - 44) < 1
+                && (expanded || abs(control.frame.width - 44) < 1)
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 3), .completed)
+        return control
     }
 
     func testHomeRecipeMenuSelectsRecipeAndOpensLibrary() {

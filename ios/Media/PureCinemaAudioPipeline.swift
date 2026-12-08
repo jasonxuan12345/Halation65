@@ -20,7 +20,8 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
     private var baselineOverflow: UInt64 = 0
     private var routeEvents = 0
     private var sourceSelection = "unconfigured"
-    private var preparedFront: Bool? // camera control queue only
+    private let sessionLock = NSLock() // camera configuration / interruption recovery
+    private var preparedFront: Bool? // sessionLock
     var onPCM: ((CMSampleBuffer) -> Void)? // assigned once before capture
 
     init() throws {
@@ -49,8 +50,29 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
             }
         })
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] n in
-            guard (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue == AVAudioSession.InterruptionType.began.rawValue else { return }
-            self?.control.async { [weak self] in self?.stopForFailure("interruptionBegan") }
+            guard let raw = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            let options = AVAudioSession.InterruptionOptions(rawValue:
+                (n.userInfo?[AVAudioSessionInterruptionOptionKey] as? NSNumber)?.uintValue ?? 0)
+            self?.control.async { [weak self] in
+                guard let self else { return }
+                switch type {
+                case .began:
+                    self.stopForFailure("interruptionBegan")
+                case .ended:
+                    self.sessionLock.lock()
+                    let front = self.preparedFront
+                    self.preparedFront = nil
+                    self.sessionLock.unlock()
+                    // A route can still look valid after deactivation. Clear
+                    // the cache on every end; resume now only when permitted.
+                    if options.contains(.shouldResume), let front {
+                        do { try self.prepareSession(front: front) }
+                        catch { NSLog("Audio interruption recovery failed: %@", String(describing: error)) }
+                    }
+                @unknown default: break
+                }
+            }
         })
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in
             self?.control.async { [weak self] in self?.stopForFailure("mediaServicesReset") }
@@ -72,8 +94,9 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
         observers.removeAll()
     }
 
-    // Camera control queue, preview configuration only; never called at shutter.
+    // Session mutations are serialized with interruption recovery.
     func prepareSession(front: Bool) throws {
+        sessionLock.lock(); defer { sessionLock.unlock() }
         let session = AVAudioSession.sharedInstance()
         if preparedFront == front, session.mode == .measurement,
            session.currentRoute.inputs.contains(where: { $0.portType == .builtInMic }) { return }

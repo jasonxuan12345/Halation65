@@ -15,7 +15,7 @@ final class M0LutStressRunner: @unchecked Sendable {
         recipe.ambientCctKelvin = Float(request.equivalentCCT)
         recipe.baseOpacity = request.controls.baseOpacity; recipe.lookOpacity = request.controls.lookOpacity
         recipe.whiteBalanceAB = request.controls.whiteBalanceAB; recipe.whiteBalanceGM = request.controls.whiteBalanceGM
-        if request.controls.neutralRec709 {
+        if request.controls.neutralRec709 || request.controls.naturalSDR {
             // Standard Rec.709/BT.1886 output, rather than the legacy sRGB ODT.
             recipe.odtMode = 0
             recipe.density = 0
@@ -26,6 +26,11 @@ final class M0LutStressRunner: @unchecked Sendable {
                 recipe.softKneeStart = 0.96
                 recipe.softKneeMaxLinear = 1.0
             }
+        }
+        if request.controls.naturalSDR && !request.controls.neutralRec709 {
+            // 标准原色: +0.38 EV in linear light, before the C1 shoulder.
+            // Equal-channel gain keeps black at zero and D65 neutrals neutral.
+            recipe.sdrReferenceExposureGain = 1.30
         }
         return recipe
     }

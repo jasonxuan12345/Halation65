@@ -1,4 +1,5 @@
 #include "lut_baker.h"
+#include "color_science.h"
 #include "tetrahedral_ref.h"
 
 #include <algorithm>
@@ -71,6 +72,28 @@ int main() {
             if (std::fabs(recovered - 0.18) > 0.0006) ++failures;
             std::printf("BT1886 mid %.7f -> Rec709 %.7f -> linear %.7f (no 1.53x gain)\n", mid, output.r, recovered);
         }
+        // The natural SDR look is opt-in; never change the neutral reference.
+        DualLutRecipeParams natural = recipe;
+        natural.sdr_reference_exposure_gain = 1.30f;
+        BakedLut33 natural_baked{};
+        if (LutBaker33::Bake(natural, natural_baked) != BakeStatus::kOk) return 1;
+        float previous = -1.0f;
+        for (int i = 0; i <= 32; ++i) {
+            const float code = static_cast<float>(i) / 32.0f;
+            const Vec3f input{code, code, code};
+            const Vec3f actual = SampleBakedLut33Tetrahedral(natural_baked, input);
+            if (!Near(actual, EvaluateFullColorPipelinePoint(input, natural), 0.0006f)) ++failures;
+            if (!Near(actual, {actual.r, actual.r, actual.r}, 0.0006f)) ++failures;
+            if (!(actual.r >= previous && actual.r >= 0.0f && actual.r < 1.0f)) ++failures;
+            if (i == 0 && mode != IdtBaseplateMode::kMaster10BitAppleLog && actual.r != 0.0f) ++failures;
+            previous = actual.r;
+        }
+        const Vec3f mid_input{0.5f, 0.5f, 0.5f};
+        const Vec3f before = SampleBakedLut33Tetrahedral(baked, mid_input);
+        const Vec3f after = SampleBakedLut33Tetrahedral(natural_baked, mid_input);
+        if (!(after.r > before.r + 0.025f)) ++failures;
+        std::printf("Natural SDR mode=%u mid %.7f -> %.7f; peak %.7f\n",
+                    static_cast<unsigned>(mode), before.r, after.r, previous);
     }
     std::printf("Neutral Rec709 bake: %s\n", failures == 0 ? "PASS" : "FAIL");
     return failures == 0 ? 0 : 1;

@@ -1,5 +1,6 @@
 #include "CommonUniforms.h"
 #include "M0QuadReduction.h"
+#include "SDRDisplayFinish.h"
 
 constant uint kBaseplateMode      [[function_constant(kFC_BaseplateMode)]];
 constant uint kPipelineWorkMode   [[function_constant(kFC_PipelineWorkMode)]];
@@ -16,9 +17,10 @@ static inline bool recordingOutput8Bit() {
 }
 
 static inline float3 recordingSignal(half3 rgb, bool transfer) {
-    float3 signal = saturate(float3(rgb));
-    return transfer ? select((signal + 0.055f) / 1.055f,
-        pow(signal / 12.92f, float3(1.0f / 2.4f)), signal <= 0.04045f) : signal;
+    // The legacy function-constant name is retained for diagnostic PSOs.
+    // false is the bit-exact M0 raw LUT packer. true is production SDR:
+    // match Pass2's SDR shoulder, with no second output transfer.
+    return transfer ? float3(finishSDRSignal(rgb)) : saturate(float3(rgb));
 }
 static inline float recordingY(float3 rgb) { return dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)); }
 static inline float2 recordingUV(float3 rgb) {
