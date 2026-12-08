@@ -144,9 +144,10 @@ struct AEMeter {
             if clampedDt <= 0.05 { magnitude = min(magnitude, 0.065) }
             return error > 0 ? magnitude : -magnitude
         }
-        let tau = absError >= 0.8 ? 0.10 : 0.18
-        let rateCap = absError >= 0.8 ? 4.5 : 2.6
-        let magnitude = min(absError * (1.0 - exp(-clampedDt / tau)), rateCap * clampedDt)
+        let tau = absError >= 0.8 ? 0.12 : 0.22
+        let rateCap = absError >= 0.8 ? 4.0 : 2.2
+        let maxStep = min(rateCap * clampedDt, 0.50)
+        let magnitude = min(maxStep, absError * (1.0 - exp(-clampedDt / tau)))
         return error > 0 ? magnitude : -magnitude
     }
 }
