@@ -42,7 +42,9 @@ struct CameraViewfinder: View {
                     if let focus = model.focusPoint {
                         RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.accent, lineWidth: 1)
                             .frame(width: 44, height: 44)
+                            .background(Color.black.opacity(0.001))
                             .accessibilityElement(children: .ignore)
+                            .accessibilityAddTraits(.isImage)
                             .accessibilityLabel("对焦点")
                             .accessibilityIdentifier("camera.focusPoint")
                             .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
@@ -86,6 +88,7 @@ struct CameraViewfinder: View {
                         state = value && model.panel == .adjustments
                     })
                 .onChange(of: compareHeld) { _, value in model.setComparing(value) }
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("camera.viewfinder")
                 .position(x: geometry.size.width / 2, y: centerY)
             }.frame(width: geometry.size.width, height: geometry.size.height)
