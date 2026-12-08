@@ -74,7 +74,7 @@ int main() {
         }
         // The natural SDR look is opt-in; never change the neutral reference.
         DualLutRecipeParams natural = recipe;
-        natural.sdr_reference_exposure_gain = 1.30f;
+        natural.sdr_reference_exposure_gain = 1.15f;
         BakedLut33 natural_baked{};
         if (LutBaker33::Bake(natural, natural_baked) != BakeStatus::kOk) return 1;
         float previous = -1.0f;

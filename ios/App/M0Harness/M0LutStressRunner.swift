@@ -28,9 +28,15 @@ final class M0LutStressRunner: @unchecked Sendable {
             }
         }
         if request.controls.naturalSDR && !request.controls.neutralRec709 {
-            // 标准原色: +0.38 EV in linear light, before the C1 shoulder.
+            // 标准原色: +0.20 EV in linear light, before the C1 shoulder.
             // Equal-channel gain keeps black at zero and D65 neutrals neutral.
-            recipe.sdrReferenceExposureGain = 1.30
+            recipe.sdrReferenceExposureGain = 1.15
+            if request.damp > 0 {
+                // Standard Rec.709 has no Look LUT for ApplyDualIlluminantWarmDamp;
+                // gently cool heavy indoor tungsten bias while preserving daylight & neutral parity.
+                let adjusted = Double(recipe.whiteBalanceAB) - request.damp * 0.45
+                recipe.whiteBalanceAB = Float(min(1.0, max(-1.0, adjusted)))
+            }
         }
         return recipe
     }

@@ -88,12 +88,12 @@ final class LiveIntegrationTests: XCTestCase {
         for mode in AEInputMode.allCases {
             var controls = CameraColorControls()
             controls.baseOpacity = 0; controls.lookOpacity = 0; controls.naturalSDR = true
-            func recipe() -> H65ColorRecipe {
+            func recipe(damp: Double = 0) -> H65ColorRecipe {
                 M0LutStressRunner.colorRecipe(for: .init(revision: 0, serial: 0, mode: mode,
-                    controls: controls, damp: 0, automatic: false))
+                    controls: controls, damp: damp, automatic: false))
             }
             let natural = recipe()
-            XCTAssertEqual(natural.sdrReferenceExposureGain, 1.30)
+            XCTAssertEqual(natural.sdrReferenceExposureGain, 1.15)
             let bridge = LutEngineBridge()
             let slot = bridge.reserveWriteSlot()
             XCTAssertGreaterThanOrEqual(slot, 0)
@@ -105,8 +105,12 @@ final class LiveIntegrationTests: XCTestCase {
             XCTAssertGreaterThan(output.x, reference709(input, mode: mode).x + 0.025)
             XCTAssertEqual(output.x, output.y, accuracy: 0.0006)
             XCTAssertEqual(output.x, output.z, accuracy: 0.0006)
+            XCTAssertEqual(recipe(damp: 0.30).whiteBalanceAB, Float(-0.30 * 0.45), accuracy: 1e-6)
             controls.neutralRec709 = true
             XCTAssertEqual(recipe().sdrReferenceExposureGain, 1, "Explicit neutral always wins")
+            let neutralWarm = recipe(damp: 0.30)
+            XCTAssertEqual(neutralWarm.whiteBalanceAB, 0)
+            XCTAssertEqual(neutralWarm.sdrReferenceExposureGain, 1)
         }
     }
 
