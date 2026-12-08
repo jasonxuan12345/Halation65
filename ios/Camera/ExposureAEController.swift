@@ -511,7 +511,6 @@ final class ExposureAEController: @unchecked Sendable {
                 self.stepRamp(now: now, context: context, limits: limits, latestError: error)
                 return
             }
-            let dt = self.lastMeterTime.map { max(0, now - $0) } ?? (1.0 / Double(self.fps))
             let step = AEMeter.step(error)
             let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
             self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),
