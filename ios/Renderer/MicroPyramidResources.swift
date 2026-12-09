@@ -22,6 +22,8 @@ final class MicroPyramidResources {
     static let pyramid2Height = 90
     static let previewWidth = 1920
     static let previewHeight = 1080
+    static let photoPreviewWidth = 1440
+    static let photoPreviewHeight = 1080
     static let histogramBins = 256
     static let sourceWidth = 3840
     static let sourceHeight = 2160
@@ -34,6 +36,7 @@ final class MicroPyramidResources {
     let texPyr0B: MTLTexture
     let texPyr0C: MTLTexture
     let texPreview1080p: MTLTexture
+    let texPreviewPhoto4x3: MTLTexture
     let texBlueNoise: MTLTexture
     let histRingBuffers: [MTLBuffer]
     let spotHistRingBuffers: [MTLBuffer]
@@ -61,6 +64,9 @@ final class MicroPyramidResources {
             format: .r16Float, width: Self.pyramid2Width, height: Self.pyramid2Height, label: "Pass0C Halation")
         texPreview1080p = try makePrivateTexture(
             format: .bgr10a2Unorm, width: Self.previewWidth, height: Self.previewHeight, label: "SLC Preview 1080p")
+        texPreviewPhoto4x3 = try makePrivateTexture(
+            format: .bgr10a2Unorm, width: Self.photoPreviewWidth, height: Self.photoPreviewHeight,
+            label: "SLC Preview Photo 4x3")
 
         let histByteLength = Self.histogramBins * MemoryLayout<UInt32>.stride
         histRingBuffers = try (0..<3).map { slot in

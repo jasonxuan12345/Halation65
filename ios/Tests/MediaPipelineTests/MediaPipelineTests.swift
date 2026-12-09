@@ -59,6 +59,16 @@ final class MediaPipelineTests: XCTestCase {
         XCTAssertEqual(RecordingOrientation.portraitUpsideDown.matrix(width: 1920, height: 1080), [0, -1, 1, 0, 0, 1920])
     }
 
+    func test4032x3024MakeUniformsSourceScale() {
+        let params = OpticalControlParams.defaults(for: .s)
+        let u = OpticalModulator().makeUniforms(tier: .s, topLeftChroma: true, params: params,
+            rotationQuadrants: 0, histSlot: 0, frameSeq: 0, debugViewMode: 0,
+            sourceWidth: 4032, sourceHeight: 3024)
+        XCTAssertEqual(u.invSource4KSize.x, 1.0 / 4032.0, accuracy: 1e-8)
+        XCTAssertEqual(u.invSource4KSize.y, 1.0 / 3024.0, accuracy: 1e-8)
+        XCTAssertEqual(u.vignetteAspect, 4032.0 / 3024.0, accuracy: 1e-8)
+    }
+
     func test1080pMakeUniformsSourceScale() {
         let params = OpticalControlParams.defaults(for: .s)
         let u4k = OpticalModulator().makeUniforms(tier: .s, topLeftChroma: true, params: params,

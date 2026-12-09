@@ -61,8 +61,8 @@ final class PyramidPipeline {
                 counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0,
                 diagnosticCounters: MTLCounterSampleBuffer? = nil) throws {
         precondition((0..<3).contains(mode) && (0..<3).contains(slot))
-        precondition((luma.width == 3840 && luma.height == 2160)
-            || (luma.width == 1920 && luma.height == 1080))
+        precondition(luma.width > 0 && luma.height > 0
+            && luma.width.isMultiple(of: 2) && luma.height.isMultiple(of: 2))
         if histogram {
             let descriptor = MTLBlitPassDescriptor()
             if let diagnosticCounters {
@@ -100,7 +100,9 @@ final class PyramidPipeline {
                 encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
                 if histogram { encoder.setBuffer(resources.histRingBuffers[slot], offset: 0, index: 1) }
             }
-            encoder.dispatchThreadgroups(MTLSize(width: [40, 20, 10][stage], height: [23, 12, 6][stage], depth: 1),
+            let groupWidth = stage == 0 ? max(40, (luma.width + 95) / 96) : [40, 20, 10][stage]
+            let groupHeight = stage == 0 ? max(23, (luma.height + 95) / 96) : [23, 12, 6][stage]
+            encoder.dispatchThreadgroups(MTLSize(width: groupWidth, height: groupHeight, depth: 1),
                 threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
             encoder.endEncoding()
         }

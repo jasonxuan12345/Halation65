@@ -9,6 +9,7 @@ final class LiveCameraTransport: CameraUITransport {
     var renderer: M0ProbeRenderer?
     var status = "正在准备相机…"
     var previewIsLandscape = false
+    var isPhotoMode = false
     var preparing = true
     var permissionDenied = false
     @ObservationIgnored var onEvent: ((CameraUIEvent) -> Void)?
@@ -51,6 +52,7 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var handledIDs = Set<UUID>()
     @ObservationIgnored private var currentPolicy = EffectivePreviewPowerPolicy()
     @ObservationIgnored private var configurationTask: Task<Void, Never>?
+    @ObservationIgnored private var modalityTask: Task<Void, Never>?
     @ObservationIgnored private var gradeTask: Task<Void, Never>?
     @ObservationIgnored private var exposureTask: Task<Void, Never>?
     @ObservationIgnored private var startTask: Task<Void, Never>?
@@ -201,8 +203,10 @@ final class LiveCameraTransport: CameraUITransport {
             power.touch()
             let isFront = cameraPosition == .front
             let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
+            let naturalAspect: Double? = captureMode == .photo
+                ? (previewIsLandscape ? 4.0 / 3 : 3.0 / 4) : nil
             let mapped = LiveCapturePolicy.focusPoint(point, orientation: effective, xpan: preferences.aspect == .xpan,
-                                                      mirrored: isFront)
+                                                      mirrored: isFront, naturalAspect: naturalAspect)
             Task { do { try await camera.focusUI(mapped) } catch { onEvent?(.failure(error.localizedDescription)) } }
         case .startRecording: start()
         case .stopRecording: stop(reason: "user")
@@ -227,6 +231,7 @@ final class LiveCameraTransport: CameraUITransport {
         case .setCaptureMode(let mode):
             guard !recording, !starting else { return }
             captureMode = mode
+            isPhotoMode = mode == .photo
             syncLivePhotoState()
             guard ready, capability != nil else { return }
             Task { await syncCaptureModality() }
@@ -366,8 +371,13 @@ final class LiveCameraTransport: CameraUITransport {
                     preferences.microphone != "静音" && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
             }
             if captureMode == .photo {
-                renderer.setPhotoPreviewP3(true)
+                if !changed { await renderer.setSleeping(true) }
                 try await camera.switchCaptureModality(.photo)
+                renderer.setPhotoPreviewP3(true)
+            } else if camera.captureModality != .video {
+                if !changed { await renderer.setSleeping(true) }
+                try await camera.switchCaptureModality(.video)
+                renderer.setPhotoPreviewP3(false)
             }
             if selectedLens != acceptedLens { try await camera.resetUIFocus() }
             try await camera.zoomUI(selectedLens.zoomFactor)
@@ -389,6 +399,7 @@ final class LiveCameraTransport: CameraUITransport {
                 desiredBackLens = selectedLens
             }
             acceptedPreferences = preferences
+            isPhotoMode = captureMode == .photo
             updateMonitor()
             await renderer.setSleeping(false)
             try await camera.configureUIExposure(exposure)
@@ -396,8 +407,8 @@ final class LiveCameraTransport: CameraUITransport {
             publishCapabilities(route)
             onEvent?(.preferencesApplied(preferences, lens: selectedLens))
             onEvent?(.availability(true, status))
-            enqueueGrade()
             syncLivePhotoState()
+            enqueueGrade()
         } catch {
             guard revision == configurationRevision else { return }
             if selection != nil { preferences = acceptedPreferences }
@@ -543,26 +554,43 @@ final class LiveCameraTransport: CameraUITransport {
         let captureMirrored = isFront && preferences.frontCameraMirror
         let on = captureMode == .photo && preferences.livePhoto && ready && active && viewing && !recording && !starting
         livePhoto.setActive(on, fps: selection?.fps ?? 24, audioEnabled: preferences.microphone != "静音",
-                            xpan: preferences.aspect == .xpan, orientation: effective, mirrored: captureMirrored)
+                            xpan: preferences.aspect == .xpan, orientation: effective, mirrored: captureMirrored,
+                            photo4x3: captureMode == .photo)
         renderer?.setLivePhotoEnabled(on)
     }
 
     private func syncCaptureModality() async {
-        let photo = captureMode == .photo
-        renderer?.setPhotoPreviewP3(photo)
-        do {
-            try await camera.switchCaptureModality(photo ? .photo : .video)
-            enqueueGrade()
-        } catch {
-            renderer?.setPhotoPreviewP3(camera.captureModality == .photo)
-            onEvent?(.failure(error.localizedDescription))
+        let previous = modalityTask
+        modalityTask = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            await self.configurationTask?.value
+            let photo = self.captureMode == .photo
+            await self.renderer?.setSleeping(true)
+            do {
+                try await self.camera.switchCaptureModality(photo ? .photo : .video)
+                self.renderer?.setPhotoPreviewP3(photo)
+                self.updateMonitor()
+                self.syncLivePhotoState()
+                self.enqueueGrade()
+            } catch {
+                let actualPhoto = self.camera.captureModality == .photo
+                self.captureMode = actualPhoto ? .photo : .video
+                self.isPhotoMode = actualPhoto
+                self.renderer?.setPhotoPreviewP3(actualPhoto)
+                self.syncLivePhotoState()
+                self.onEvent?(.failure(error.localizedDescription))
+            }
+            await self.renderer?.setSleeping(false)
         }
+        await modalityTask?.value
     }
 
     private func captureStill() {
         guard ready, active, viewing, !recording, !starting, let renderer else {
             onEvent?(.failure("相机仍在准备，请稍后重试。")); return
         }
+        let pendingModality = modalityTask
         let isFront = cameraPosition == .front
         let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
         let captureMirrored = isFront && preferences.frontCameraMirror
@@ -572,8 +600,9 @@ final class LiveCameraTransport: CameraUITransport {
             let ring = renderer.ring
             let paired = livePhoto
             Task {
+                await pendingModality?.value
                 do {
-                    let rawPayload = try await camera.captureHighQualityPhoto()
+                    let rawPayload = try await camera.captureHighQualityPhoto(mirrored: captureMirrored)
                     let opticalSnapshot = currentOptical
                     let photos = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                         .appendingPathComponent("Photos", isDirectory: true)
@@ -631,6 +660,7 @@ final class LiveCameraTransport: CameraUITransport {
             return
         }
         Task {
+            await pendingModality?.value
             do {
                 let photos = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                     .appendingPathComponent("Photos", isDirectory: true)
@@ -683,6 +713,7 @@ final class LiveCameraTransport: CameraUITransport {
             guard let self, let recorder = self.recorder, let renderer = self.renderer, let selection = self.selection else { return }
             do {
                 await pendingGrade?.value; await pendingExposure?.value
+                await self.modalityTask?.value
                 try Task.checkCancellation()
                 if let error = self.lastGradeError { throw UIDataError.invalid(error) }
                 let audioGranted: Bool

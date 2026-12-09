@@ -7,7 +7,9 @@ struct LiveMetalPreview: View {
         Group {
             if let renderer = transport.renderer {
                 GeometryReader { geometry in
-                    let naturalAspect: CGFloat = transport.previewIsLandscape ? 16 / 9 : 9 / 16
+                    let naturalAspect: CGFloat = transport.isPhotoMode
+                        ? (transport.previewIsLandscape ? 4 / 3 : 3 / 4)
+                        : (transport.previewIsLandscape ? 16 / 9 : 9 / 16)
                     let surfaceWidth = max(geometry.size.width, geometry.size.height * naturalAspect)
                     LiveMetalSurface(renderer: renderer, hardware: transport.hardware,
                                      orientationChanged: transport.orientationChanged)

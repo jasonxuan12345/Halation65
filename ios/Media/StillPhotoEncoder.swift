@@ -19,15 +19,18 @@ enum StillPhotoEncoder {
 
     // Movie buffers remain in sensor orientation; the track rotates afterwards,
     // just as the still rotates before cropping. HEVC 4:2:0 needs even dimensions.
-    static func livePhotoCrop(xpan: Bool, orientation: RecordingOrientation) -> CGRect {
-        guard xpan else { return CGRect(x: 0, y: 0, width: 1920, height: 1080) }
+    static func livePhotoCrop(xpan: Bool, orientation: RecordingOrientation,
+                              sourceWidth: Int = 1920, sourceHeight: Int = 1080) -> CGRect {
+        guard xpan else { return CGRect(x: 0, y: 0, width: sourceWidth, height: sourceHeight) }
         let portrait = orientation == .portrait || orientation == .portraitUpsideDown
-        let rotated = cropRectForXPAN(width: portrait ? 1080 : 1920, height: portrait ? 1920 : 1080)
+        let rotated = cropRectForXPAN(width: portrait ? sourceHeight : sourceWidth,
+                                      height: portrait ? sourceWidth : sourceHeight)
         let width = portrait ? rotated.height : rotated.width
         let height = portrait ? rotated.width : rotated.height
-        let evenWidth = min(1920, Int((width / 2).rounded()) * 2)
-        let evenHeight = min(1080, Int((height / 2).rounded()) * 2)
-        return CGRect(x: (1920 - evenWidth) / 2, y: (1080 - evenHeight) / 2, width: evenWidth, height: evenHeight)
+        let evenWidth = min(sourceWidth, Int((width / 2).rounded()) * 2)
+        let evenHeight = min(sourceHeight, Int((height / 2).rounded()) * 2)
+        return CGRect(x: (sourceWidth - evenWidth) / 2, y: (sourceHeight - evenHeight) / 2,
+                      width: evenWidth, height: evenHeight)
     }
 
     static func cropSizeAlignedTo4(width: Int, height: Int, xpan: Bool) -> (width: Int, height: Int) {

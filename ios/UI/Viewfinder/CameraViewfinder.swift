@@ -14,7 +14,8 @@ struct CameraViewfinder: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let aspect: CGFloat = model.preferences.aspect == .xpan ? 2.39 : (landscape ? 16 / 9 : 9 / 16)
+            let aspect: CGFloat = model.preferences.aspect == .xpan ? 2.39
+                : (model.captureMode == .photo ? (landscape ? 4 / 3 : 3 / 4) : (landscape ? 16 / 9 : 9 / 16))
             let width = min(geometry.size.width, geometry.size.height * aspect)
             let height = width / aspect
             let windowHeight = max(0, geometry.size.height - topOverlayInset - bottomOverlayInset)
@@ -22,7 +23,12 @@ struct CameraViewfinder: View {
             // in the unobscured viewing window; landscape retains its normal center.
             let centerY = model.preferences.aspect == .xpan && windowHeight >= height
                 ? topOverlayInset + windowHeight / 2
-                : (!landscape && model.preferences.aspect != .xpan ? height / 2 : geometry.size.height / 2)
+                : (!landscape && model.preferences.aspect != .xpan
+                    ? (model.captureMode == .photo
+                        ? (windowHeight >= height ? topOverlayInset + windowHeight / 2
+                            : max(height / 2, topOverlayInset + windowHeight / 2))
+                        : height / 2)
+                    : geometry.size.height / 2)
             ZStack {
                 CameraUITheme.surface
                 ZStack {

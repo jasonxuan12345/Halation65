@@ -117,6 +117,31 @@ final class LiveIntegrationTests: XCTestCase {
         }
     }
 
+    func testLivePhoto4x3CropUses1440By1080() {
+        for orientation in RecordingOrientation.allCases {
+            let full = StillPhotoEncoder.livePhotoCrop(
+                xpan: false, orientation: orientation, sourceWidth: 1440, sourceHeight: 1080)
+            XCTAssertEqual(full, CGRect(x: 0, y: 0, width: 1440, height: 1080))
+            let crop = StillPhotoEncoder.livePhotoCrop(
+                xpan: true, orientation: orientation, sourceWidth: 1440, sourceHeight: 1080)
+            let portrait = orientation == .portrait || orientation == .portraitUpsideDown
+            let width = portrait ? crop.height : crop.width
+            let height = portrait ? crop.width : crop.height
+            XCTAssertEqual(width / height, StillPhotoEncoder.xpanAspect, accuracy: 0.004)
+            XCTAssertEqual(Int(crop.width) % 2, 0)
+            XCTAssertEqual(Int(crop.height) % 2, 0)
+            XCTAssertEqual(crop.midX, 720)
+            XCTAssertEqual(crop.midY, 540)
+        }
+    }
+
+    func testPhotoXPANFocusUses4x3NaturalAspect() {
+        let base = FocusPoint(x: 0.5, y: 0.8)
+        let portrait4x3 = LiveCapturePolicy.focusPoint(base, orientation: .portrait, xpan: true, naturalAspect: 3.0 / 4)
+        let portrait169 = LiveCapturePolicy.focusPoint(base, orientation: .portrait, xpan: true)
+        XCTAssertNotEqual(portrait4x3.y, portrait169.y)
+    }
+
     func testLivePhotoXPANCropMatchesRotatedStillInEveryOrientation() {
         for orientation in RecordingOrientation.allCases {
             let crop = StillPhotoEncoder.livePhotoCrop(xpan: true, orientation: orientation)

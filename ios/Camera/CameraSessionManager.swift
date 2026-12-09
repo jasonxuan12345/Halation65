@@ -887,7 +887,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                             defer { self.session.commitConfiguration() }
                             try d.lockForConfiguration()
                             defer { d.unlockForConfiguration() }
+                            let previousZoom = d.videoZoomFactor
                             d.activeFormat = photoFormat
+                            d.videoZoomFactor = min(max(previousZoom, d.minAvailableVideoZoomFactor),
+                                                    d.maxAvailableVideoZoomFactor)
                             d.automaticallyAdjustsVideoHDREnabled = true
                             d.activeColorSpace = .P3_D65
                             let previewFPS: Int32 = 30
@@ -925,7 +928,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                             self.photoController.removeFromSession(self.session)
                             try d.lockForConfiguration()
                             defer { d.unlockForConfiguration() }
+                            let previousZoom = d.videoZoomFactor
                             d.activeFormat = format
+                            d.videoZoomFactor = min(max(previousZoom, d.minAvailableVideoZoomFactor),
+                                                    d.maxAvailableVideoZoomFactor)
                             d.automaticallyAdjustsVideoHDREnabled = false
                             d.activeColorSpace = selection.tier.colorSpace
                             d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
@@ -955,14 +961,15 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
     }
 
-    func captureHighQualityPhoto(flashMode: AVCaptureDevice.FlashMode = .off) async throws -> RawCapturedPhotoPayload {
+    func captureHighQualityPhoto(flashMode: AVCaptureDevice.FlashMode = .off,
+                                 mirrored: Bool = false) async throws -> RawCapturedPhotoPayload {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<RawCapturedPhotoPayload, Error>) in
             queue.async {
                 guard self.captureModality == .photo else {
                     c.resume(throwing: SetupError.unavailableSelection)
                     return
                 }
-                self.photoController.capture24MPPhoto(flashMode: flashMode) { c.resume(with: $0) }
+                self.photoController.capture24MPPhoto(flashMode: flashMode, mirrored: mirrored) { c.resume(with: $0) }
             }
         }
     }

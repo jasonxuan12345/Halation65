@@ -51,32 +51,37 @@ final class PhotoCaptureOutputController: NSObject {
 
     /// [v1.1 补丁 1] 修复布尔反转与低清预览漏洞：强制预览宽度 >= 1920px 且为 4:3 P3_D65 格式
     static func selectBestPhotoFormat(for device: AVCaptureDevice) -> AVCaptureDevice.Format? {
-        let candidates = device.formats.filter { format in
-            let dims = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-            let is4By3 = abs(Double(dims.width) / Double(max(dims.height, 1)) - (4.0 / 3.0)) < 0.03
-            let isHighResPreview = dims.width >= 1920
-            let supports30fps = format.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30.0 }
-            let supportsP3 = format.supportedColorSpaces.contains(.P3_D65)
-            let maxPhotoW = format.supportedMaxPhotoDimensions.map(\.width).max() ?? 0
-            return is4By3 && isHighResPreview && supports30fps && supportsP3 && maxPhotoW >= 4032
+        func pick(from candidates: [AVCaptureDevice.Format]) -> AVCaptureDevice.Format? {
+            candidates.max(by: { a, b in
+                let maxA = a.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0
+                let maxB = b.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0
+                if maxA != maxB { return maxA < maxB }
+                if a.isVideoBinned != b.isVideoBinned { return a.isVideoBinned && !b.isVideoBinned }
+                let dimA = CMVideoFormatDescriptionGetDimensions(a.formatDescription)
+                let dimB = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
+                return dimA.width < dimB.width
+            })
         }
-
-        return candidates.max(by: { a, b in
-            let maxA = a.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0
-            let maxB = b.supportedMaxPhotoDimensions.map { Int($0.width) * Int($0.height) }.max() ?? 0
-            if maxA != maxB { return maxA < maxB }
-            // 同等最大照片像素下，优先非 binned 高画质预览流
-            if a.isVideoBinned != b.isVideoBinned { return a.isVideoBinned && !b.isVideoBinned }
-            let dimA = CMVideoFormatDescriptionGetDimensions(a.formatDescription)
-            let dimB = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
-            return dimA.width < dimB.width
-        }) ?? device.formats.filter {
+        func photoCandidates(minPreviewWidth: Int32) -> [AVCaptureDevice.Format] {
+            device.formats.filter { format in
+                let dims = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+                let is4By3 = abs(Double(dims.width) / Double(max(dims.height, 1)) - (4.0 / 3.0)) < 0.03
+                let supports30fps = format.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30.0 }
+                let supportsP3 = format.supportedColorSpaces.contains(.P3_D65)
+                let maxPhotoW = format.supportedMaxPhotoDimensions.map(\.width).max() ?? 0
+                return is4By3 && dims.width >= minPreviewWidth && supports30fps && supportsP3 && maxPhotoW >= 4032
+            }
+        }
+        if let best = pick(from: photoCandidates(minPreviewWidth: 1920)) { return best }
+        if let fallback = pick(from: photoCandidates(minPreviewWidth: 1440)) { return fallback }
+        return device.formats.filter {
             $0.supportedColorSpaces.contains(.P3_D65) && ($0.supportedMaxPhotoDimensions.map(\.width).max() ?? 0) >= 4032
         }.last
     }
 
     func capture24MPPhoto(
         flashMode: AVCaptureDevice.FlashMode = .off,
+        mirrored: Bool = false,
         completion: @escaping (Result<RawCapturedPhotoPayload, Error>) -> Void
     ) {
         let settings: AVCapturePhotoSettings
@@ -103,6 +108,10 @@ final class PhotoCaptureOutputController: NSObject {
         inFlightDelegates[uid] = proxy
         stateLock.unlock()
 
+        if let conn = photoOutput.connection(with: .video), conn.isVideoMirroringSupported {
+            conn.automaticallyAdjustsVideoMirroring = false
+            conn.isVideoMirrored = mirrored
+        }
         photoOutput.capturePhoto(with: settings, delegate: proxy)
     }
 }

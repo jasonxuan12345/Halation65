@@ -22,10 +22,11 @@ enum LiveCapturePolicy {
     }
 
     static func focusPoint(_ point: FocusPoint, orientation: RecordingOrientation, xpan: Bool = false,
-                           mirrored: Bool = false) -> FocusPoint {
+                           mirrored: Bool = false, naturalAspect: Double? = nil) -> FocusPoint {
         var p = FocusPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
         if xpan {
-            let natural = orientation == .portrait || orientation == .portraitUpsideDown ? 9.0 / 16 : 16.0 / 9
+            let natural = naturalAspect ?? (orientation == .portrait || orientation == .portraitUpsideDown
+                ? 9.0 / 16 : 16.0 / 9)
             p.y = 0.5 + (p.y - 0.5) * natural / 2.39
         }
         if mirrored { p.x = 1 - p.x }

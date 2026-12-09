@@ -52,14 +52,17 @@ final class LivePhotoRecorder: @unchecked Sendable {
     private var pending: PendingCapture?
 
     func setActive(_ enabled: Bool, fps: Int, audioEnabled: Bool = true,
-                   xpan: Bool = false, orientation: RecordingOrientation = .landscapeLeft, mirrored: Bool = false) {
+                   xpan: Bool = false, orientation: RecordingOrientation = .landscapeLeft,
+                   mirrored: Bool = false, photo4x3: Bool = false) {
         queue.sync {
             self.audioEnabled = audioEnabled
             if !audioEnabled {
                 lock.lock(); audio.removeAll(); lock.unlock()
             }
             if enabled {
-                let crop = StillPhotoEncoder.livePhotoCrop(xpan: xpan, orientation: orientation)
+                let crop = StillPhotoEncoder.livePhotoCrop(
+                    xpan: xpan, orientation: orientation,
+                    sourceWidth: photo4x3 ? 1440 : 1920, sourceHeight: 1080)
                 let cadence = min(max(fps, 1), 30)
                 if active && frameCrop == crop && self.fps == cadence { return }
                 if active { tearDown() }

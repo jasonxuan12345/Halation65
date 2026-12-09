@@ -743,12 +743,23 @@ final class M0ProbeRenderer: @unchecked Sendable {
             return
         }
         let sourceFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
-        let photo420v = photoPreviewP3 && sourceFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        guard sourceFormat == tier.pixelFormat || photo420v else {
-            telemetry.formatErrors += 1
-            windowRef?.formatErrors += 1
-            frameFlow.endFrame()
-            return
+        let format420v = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        if photoPreviewP3 {
+            guard sourceFormat == format420v else {
+                frameFlow.endFrame()
+                return
+            }
+        } else {
+            guard sourceFormat == tier.pixelFormat else {
+                if sourceFormat == format420v {
+                    frameFlow.endFrame()
+                    return
+                }
+                telemetry.formatErrors += 1
+                windowRef?.formatErrors += 1
+                frameFlow.endFrame()
+                return
+            }
         }
         let mapped: MappedCameraFrame
         do {
@@ -769,13 +780,29 @@ final class M0ProbeRenderer: @unchecked Sendable {
             frameFlow.endFrame()
             return
         }
-        guard lease.tier == tier || (photoPreviewP3 && lease.tier == .s) else {
-            telemetry.formatErrors += 1
-            windowRef?.formatErrors += 1
-            ring.release(lease)
-            frameFlow.endFrame()
-            return
+        if photoPreviewP3 {
+            guard lease.tier == .s else {
+                ring.release(lease)
+                frameFlow.endFrame()
+                return
+            }
+        } else {
+            guard lease.tier == tier else {
+                if lease.tier == .s {
+                    ring.release(lease)
+                    frameFlow.endFrame()
+                    return
+                }
+                telemetry.formatErrors += 1
+                windowRef?.formatErrors += 1
+                ring.release(lease)
+                frameFlow.endFrame()
+                return
+            }
         }
+        let photo420v = photoPreviewP3
+        let previewTex = mapped.luma.width * 3 == mapped.luma.height * 4
+            ? pyramid.texPreviewPhoto4x3 : pyramid.texPreview1080p
 
         let currentRecording = recording
         let currentMedia = mediaRecording
@@ -962,7 +989,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 // or output bit depth. Mock M0 packing remains raw/bit-exact.
                 recordingTransfer: !currentDiagnostics && currentWorkMode != .idle1080p && (currentMedia != nil || currentRecording != nil),
                 uniforms: &uniforms, textures: [mapped.luma, mapped.chroma, lease.texture,
-                    pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, pyramid.texPreview1080p,
+                    pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, previewTex,
                     mockOut?.luma, mockOut?.chroma], counters: counterBuffer, counterBase: counterBase + 2,
                 outputChromaLeft: currentWorkMode != .idle1080p && currentMedia?.outputChromaLeft == true,
                 isPhotoPreviewP3: photoPreviewP3)
@@ -1027,7 +1054,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             }
             encodePass2(
                 encoder: p2Enc, pipeline: p2PSO, mapped: mapped,
-                mockOut: mockOut, uniforms: &uniforms)
+                mockOut: mockOut, uniforms: &uniforms, previewTexture: previewTex)
             p2Enc.endEncoding()
             displayAudit.pass2Encoded += 1
             if oddFairRecording { displayAudit.oddPass2Encoded += 1 }
@@ -1041,7 +1068,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 if let capEnc = command.makeRenderCommandEncoder(descriptor: capPass) {
                     encodePass2(
                         encoder: capEnc, pipeline: capPSO, mapped: mapped,
-                        mockOut: mockOut, uniforms: &uniforms)
+                        mockOut: mockOut, uniforms: &uniforms, previewTexture: previewTex)
                     capEnc.endEncoding()
                 }
             }
@@ -1092,9 +1119,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
             do {
                 // The pool dimensions describe the actual XPAN center crop in
                 // unrotated sensor space, not a 16:9 frame with black bars.
-                let crop = CGRect(x: (1920 - liveTexture.width) / 2,
-                    y: (1080 - liveTexture.height) / 2, width: liveTexture.width, height: liveTexture.height)
-                try encodePhotoSDR(command: command, destination: liveTexture, source: pyramid.texPreview1080p,
+                let crop = CGRect(x: (previewTex.width - liveTexture.width) / 2,
+                    y: (previewTex.height - liveTexture.height) / 2,
+                    width: liveTexture.width, height: liveTexture.height)
+                try encodePhotoSDR(command: command, destination: liveTexture, source: previewTex,
                     mapped: mapped, uniforms: uniforms, sourceCrop: crop)
             } catch { liveBuffer = nil }
         }
