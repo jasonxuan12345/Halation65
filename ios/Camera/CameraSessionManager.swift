@@ -105,6 +105,13 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
     private var savedControls: SavedControls?
     private var cinemaAWBEnabled = true
+    private var cinemaAWBState = CinemaAWBEstimator.CinemaAWBState()
+    private struct AgileFocusTracker {
+        var accumGyroAngleDeg = 0.0
+        var lastMotionUptime: Double?
+        var highDiffSince: Double?
+    }
+    private var agileFocus = AgileFocusTracker()
     // Assigned once before capture; delegate ownership stays in the harness.
     var onFrame: ((CMSampleBuffer) -> Void)?
     var onDrop: ((CMSampleBuffer) -> Void)?
@@ -214,6 +221,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             d.focusMode = .continuousAutoFocus
             exposureAE.setMeteringPoint(nil)
         }
+        applySmoothAutoFocusPolicy(device: d, recording: true)
         #else
         d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
         d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
@@ -234,6 +242,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             if d.isWhiteBalanceModeSupported(saved.whiteBalanceMode) { d.whiteBalanceMode = saved.whiteBalanceMode }
             if d.isFocusModeSupported(saved.focusMode) { d.focusMode = saved.focusMode }
             if d.focusMode == .continuousAutoFocus { exposureAE.setMeteringPoint(nil) }
+            applySmoothAutoFocusPolicy(device: d, recording: false)
             // Background sleep may have snapshotted the recording lock. Carry
             // the pre-recording WB/AF modes into that snapshot before wake.
             if let sleep = savedControls {
@@ -267,6 +276,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 "actualThermalState": String(ProcessInfo.processInfo.thermalState.rawValue), "gyroMag": motion.map { String($0.rotationMagnitude) } ?? ""])
             self.colorController.observe(CameraIlluminanceSample(aperture: Double(d.lensAperture),
                 shutterSeconds: d.exposureDuration.seconds, iso: Double(d.iso), cctKelvin: Double(cct)))
+            self.evaluateAgileContinuousFocus(motion: motion, lensPosition: optical.lensPosition,
+                now: ProcessInfo.processInfo.systemUptime)
         }
         colorTimer = timer; timer.resume()
     }
@@ -506,6 +517,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             guard d.isExposureModeSupported(.custom) else { throw SetupError.unavailableSelection }
             try d.lockForConfiguration()
             defer { d.unlockForConfiguration() }
+            applySmoothAutoFocusPolicy(device: d, recording: exposureAE.recordingToken != nil)
             var duration = CMTime(seconds: initial.seconds, preferredTimescale: 1_000_000_000)
             if CMTimeCompare(duration, d.activeFormat.minExposureDuration) < 0 { duration = d.activeFormat.minExposureDuration }
             let maximum = CMTimeMinimum(d.activeFormat.maxExposureDuration, d.activeVideoMinFrameDuration)
@@ -652,6 +664,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         // Intrinsic-matrix delivery can conflict with EIS; M4 uses lensPosition.
         if self.device?.uniqueID != device.uniqueID {
             whiteBalanceSanitizer = CameraWhiteBalanceSanitizer()
+            cinemaAWBState = CinemaAWBEstimator.CinemaAWBState()
             exposureAE.updateDetectedFaces([])
         }
         exposureAE.clearCommittedExposure()
@@ -741,12 +754,15 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             guard let gains = self.whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { return }
             let wb = d.temperatureAndTintValues(for: gains)
             guard wb.temperature.isFinite, wb.tint.isFinite else { return }
-            guard let residual = CinemaAWBEstimator.estimateResidual(grid: grid) else { return }
+            let (faceSkin, faceWeight) = self.exposureAE.awbFaceContext(grid: grid)
             let sceneEV = IlluminanceCCTGate.sceneEV100(CameraIlluminanceSample(
                 aperture: Double(d.lensAperture), shutterSeconds: d.exposureDuration.seconds,
                 iso: Double(d.iso), cctKelvin: Double(wb.temperature)), ndStops: 0)
-            let stepped = CinemaAWBEstimator.step(currentTemp: Double(wb.temperature), currentTint: Double(wb.tint),
-                residual: residual, sceneEV100: sceneEV)
+            var state = self.cinemaAWBState
+            guard let stepped = CinemaAWBEstimator.fuse(grid: grid, faceSkin: faceSkin,
+                smoothedFaceWeight: faceWeight, currentTemp: Double(wb.temperature),
+                currentTint: Double(wb.tint), sceneEV100: sceneEV, state: &state) else { return }
+            self.cinemaAWBState = state
             guard stepped.applied else { return }
             let requested = d.deviceWhiteBalanceGains(for: .init(temperature: Float(stepped.temperature), tint: Float(stepped.tint)))
             guard let sanitized = self.whiteBalanceSanitizer.sanitize(requested, device: d) else { return }
@@ -756,6 +772,55 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 d.setWhiteBalanceModeLocked(with: sanitized, completionHandler: nil)
             } catch { NSLog("Cinema AWB apply failed: %@", String(describing: error)) }
         }
+    }
+
+    private func applySmoothAutoFocusPolicy(device d: AVCaptureDevice, recording: Bool) {
+        if #available(iOS 18.0, *) { d.isSmoothAutoFocusEnabled = recording }
+    }
+
+    private func isUserAEAFLocked() -> Bool {
+        if exposureAE.frameContext?.meteringPoint != nil { return true }
+        #if H65_LIVE_UI
+        if !uiAutoWhiteBalance { return true }
+        #endif
+        guard let d = device else { return false }
+        return d.focusMode == .locked
+    }
+
+    private func evaluateAgileContinuousFocus(motion: MotionTelemetrySample?, lensPosition: Float, now: Double) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard session.isRunning, savedControls == nil, exposureAE.recordingToken == nil, !isUserAEAFLocked() else {
+            agileFocus = AgileFocusTracker()
+            return
+        }
+        if let motion, let last = agileFocus.lastMotionUptime, motion.uptime >= last {
+            let dt = min(0.5, max(0, motion.uptime - last))
+            agileFocus.accumGyroAngleDeg += motion.rotationMagnitude * dt * (180.0 / .pi)
+        }
+        agileFocus.lastMotionUptime = motion?.uptime
+        if motion?.rotationMagnitude ?? 0 < 0.08 { agileFocus.accumGyroAngleDeg *= 0.9 }
+
+        let centerRelDiff = abs(Double(lensPosition) - 0.5)
+        if centerRelDiff > 0.38 {
+            if agileFocus.highDiffSince == nil { agileFocus.highDiffSince = now }
+        } else {
+            agileFocus.highDiffSince = nil
+        }
+        let highDiffDuration = agileFocus.highDiffSince.map { now - $0 } ?? 0
+        let shouldReCAF = (agileFocus.accumGyroAngleDeg > 12.0 && centerRelDiff > 0.15)
+            || (centerRelDiff > 0.38 && highDiffDuration > 0.6)
+        guard shouldReCAF, let d = device else { return }
+        agileFocus.accumGyroAngleDeg = 0
+        agileFocus.highDiffSince = nil
+        do {
+            try d.lockForConfiguration()
+            defer { d.unlockForConfiguration() }
+            d.isSubjectAreaChangeMonitoringEnabled = false
+            if d.isFocusModeSupported(.continuousAutoFocus) {
+                d.focusMode = .continuousAutoFocus
+                exposureAE.setMeteringPoint(nil)
+            }
+        } catch { NSLog("Agile CAF switch failed: %@", String(describing: error)) }
     }
 
     private func lockCinemaWhiteBalanceIfSupported(device d: AVCaptureDevice) {

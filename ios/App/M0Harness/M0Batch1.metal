@@ -46,7 +46,7 @@ kernel void m2UniformContract(constant FrameUniforms &u [[buffer(0)]],
     out[24] = u.rotationQuadrants;
     out[25] = u.histRingSlotIndex;
     out[26] = u.frameSequenceId;
-    out[27] = u.debugViewMode;
+    out[27] = as_type<uint>(u.shadowLiftParam);
     out[28] = sizeof(FrameUniforms);
     out[29] = alignof(FrameUniforms);
     out[30] = kFC_BaseplateMode;

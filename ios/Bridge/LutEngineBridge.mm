@@ -2,11 +2,121 @@
 #include "LutSlotState.h"
 #include "lut_baker.h"
 #include "cube_parser.h"
+#include "cst_transform.h"
+#include "tetrahedral_ref.h"
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <cstddef>
 #include <mach/mach.h>
 
 using namespace lut_engine::color;
+
+static DualLutRecipeParams RecipeFromH65ColorRecipe(
+    const H65ColorRecipe& c, const ParsedCubeLut* base, const ParsedCubeLut* look) {
+    DualLutRecipeParams recipe;
+    recipe.idt_mode = static_cast<IdtBaseplateMode>(c.idtMode);
+    recipe.odt_mode = static_cast<OdtOutputMode>(c.odtMode);
+    recipe.base_input_gamut_override = static_cast<CameraGamutId>(c.gamutOverride);
+    recipe.base_lut = base;
+    recipe.look_lut = look;
+    recipe.base_opacity = c.baseOpacity;
+    recipe.look_opacity = c.lookOpacity;
+    recipe.wb_ab_offset = c.whiteBalanceAB;
+    recipe.wb_gm_offset = c.whiteBalanceGM;
+    recipe.ambient_cct_kelvin = c.ambientCctKelvin;
+    recipe.skin_protect_strength = c.skinProtect;
+    recipe.hk_density_strength = c.density;
+    recipe.highlight_knee_t = c.highlightKnee;
+    recipe.highlight_desat_eta = c.highlightDesaturation;
+    recipe.sdr_reference_exposure_gain = c.sdrReferenceExposureGain;
+    recipe.calib = {c.gammaCalibration, c.hlgDiffuseWhite, c.kappaOverride, c.inverseSContrast,
+        c.pathBMidGray, c.softKneeStart, c.softKneeMaxLinear};
+    return recipe;
+}
+
+static inline float solveExact8BitMidGrayInput(const ColorCalibrationConfig& calib) {
+    float lo = 0.25f, hi = 0.65f;
+    for (int i = 0; i < 12; ++i) {
+        const float mid = 0.5f * (lo + hi);
+        const Vec3f lin = ApplyIdtPathB_8BitFallback({mid, mid, mid}, calib, IdtTargetGamut::kLinearRec709);
+        if (lin.g < 0.18f) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return 0.5f * (lo + hi);
+}
+
+static inline void getExactIdtInputAnchors(
+    IdtBaseplateMode idtMode, const ColorCalibrationConfig& calib, float& outMidIn, float& outHiIn) {
+    if (idtMode == IdtBaseplateMode::kMaster10BitAppleLog) {
+        outMidIn = 0.488272f;
+        outHiIn = 0.780300f;
+    } else if (idtMode == IdtBaseplateMode::kMaster10BitHlg) {
+        const float kappa = ResolvePathAKappa(calib);
+        const float eMid = 0.18f / std::max(kappa, 1e-4f);
+        outMidIn = (eMid <= 1.0f / 12.0f) ? std::sqrt(3.0f * eMid) : 0.37832f;
+        const float eHi = 2.04f / std::max(kappa, 1e-4f);
+        outHiIn = (eHi <= 1.0f / 12.0f)
+            ? std::sqrt(3.0f * eHi)
+            : (0.17883277f * std::log(12.0f * eHi - 0.28466892f) + 0.55991073f);
+    } else {
+        outMidIn = solveExact8BitMidGrayInput(calib);
+        outHiIn = 0.850000f;
+    }
+}
+
+static inline float decodeOdtToLinearScalar(float v, OdtOutputMode odtMode) {
+    const float c = std::max(v, 0.0f);
+    if (static_cast<uint8_t>(odtMode) == 3) {
+        return (c <= 0.04045f) ? (c / 12.92f) : std::pow((c + 0.055f) / 1.055f, 2.4f);
+    }
+    return std::pow(c, 2.4f);
+}
+
+static inline float decodeOdtToLinearLuma(const Vec3f& enc, OdtOutputMode odtMode) {
+    return 0.2126f * decodeOdtToLinearScalar(enc.r, odtMode)
+         + 0.7152f * decodeOdtToLinearScalar(enc.g, odtMode)
+         + 0.0722f * decodeOdtToLinearScalar(enc.b, odtMode);
+}
+
+static inline float maxChannelLin(const Vec3f& enc, OdtOutputMode odtMode) {
+    const float peakEnc = std::max({enc.r, enc.g, enc.b});
+    return std::max(decodeOdtToLinearScalar(peakEnc, odtMode), 1e-4f);
+}
+
+static H65BakedLutExposureMeta evaluateBakedLutExposureMeta(
+    const BakedLut33& baked,
+    const BakedLut33& neutralRefBaked,
+    const DualLutRecipeParams& params) {
+    float midIn = 0.488272f, hiIn = 0.780300f;
+    getExactIdtInputAnchors(params.idt_mode, params.calib, midIn, hiIn);
+
+    const auto midOut = SampleBakedLut33Tetrahedral(baked, {midIn, midIn, midIn});
+    const auto refMidOut = SampleBakedLut33Tetrahedral(neutralRefBaked, {midIn, midIn, midIn});
+    const float yLinMid = std::max(decodeOdtToLinearLuma(midOut, params.odt_mode), 1e-4f);
+    const float yRefLinMid = std::max(decodeOdtToLinearLuma(refMidOut, params.odt_mode), 1e-4f);
+    const float midtoneBiasEV = std::clamp(std::log2(yLinMid / yRefLinMid), -1.2f, 1.2f);
+
+    const float lowCh = hiIn * 0.25f;
+    const Vec3f probes[4] = {
+        {hiIn, hiIn, hiIn},
+        {hiIn, lowCh, lowCh},
+        {lowCh, hiIn, lowCh},
+        {lowCh, lowCh, hiIn},
+    };
+    float maxRatioLin = 1e-4f;
+    for (int i = 0; i < 4; ++i) {
+        const auto pBaked = SampleBakedLut33Tetrahedral(baked, probes[i]);
+        const auto pRef = SampleBakedLut33Tetrahedral(neutralRefBaked, probes[i]);
+        const float ratio = maxChannelLin(pBaked, params.odt_mode) / maxChannelLin(pRef, params.odt_mode);
+        maxRatioLin = std::max(maxRatioLin, ratio);
+    }
+    const float headroomBiasEV = std::clamp(std::log2(maxRatioLin), -0.8f, 1.0f);
+    return {midtoneBiasEV, headroomBiasEV};
+}
 static_assert(sizeof(BakedLut33::rgba16f) == 287496);
 static_assert(alignof(BakedLut33) == 64);
 static_assert(offsetof(BakedLut33, rgba16f) == 0);
@@ -72,21 +182,20 @@ static_assert(offsetof(BakedLut33, rgba16f) == 0);
         c.gammaCalibration, c.hlgDiffuseWhite, c.kappaOverride, c.inverseSContrast,
         c.pathBMidGray, c.softKneeStart, c.softKneeMaxLinear, c.sdrReferenceExposureGain};
     for (float value : values) if (!std::isfinite(value)) return -1;
-    DualLutRecipeParams recipe;
-    recipe.idt_mode = static_cast<IdtBaseplateMode>(c.idtMode);
-    recipe.odt_mode = static_cast<OdtOutputMode>(c.odtMode);
-    recipe.base_input_gamut_override = static_cast<CameraGamutId>(c.gamutOverride);
-    recipe.base_lut = _hasLuts ? &_baseLut : nullptr;
-    recipe.look_lut = _hasLuts ? &_lookLut : nullptr;
-    recipe.base_opacity = c.baseOpacity; recipe.look_opacity = c.lookOpacity;
-    recipe.wb_ab_offset = c.whiteBalanceAB; recipe.wb_gm_offset = c.whiteBalanceGM;
-    recipe.ambient_cct_kelvin = c.ambientCctKelvin; recipe.skin_protect_strength = c.skinProtect;
-    recipe.hk_density_strength = c.density; recipe.highlight_knee_t = c.highlightKnee;
-    recipe.highlight_desat_eta = c.highlightDesaturation;
-    recipe.sdr_reference_exposure_gain = c.sdrReferenceExposureGain;
-    recipe.calib = {c.gammaCalibration, c.hlgDiffuseWhite, c.kappaOverride, c.inverseSContrast,
-        c.pathBMidGray, c.softKneeStart, c.softKneeMaxLinear};
+    const DualLutRecipeParams recipe = RecipeFromH65ColorRecipe(
+        c, _hasLuts ? &_baseLut : nullptr, _hasLuts ? &_lookLut : nullptr);
     return static_cast<NSInteger>(LutBaker33::Bake(recipe, _slots[slot]));
+}
+- (H65BakedLutExposureMeta)exposureMetaForSlot:(NSInteger)slot recipe:(H65ColorRecipe)c {
+    NSParameterAssert(slot >= 0 && slot < 3);
+    const DualLutRecipeParams recipe = RecipeFromH65ColorRecipe(
+        c, _hasLuts ? &_baseLut : nullptr, _hasLuts ? &_lookLut : nullptr);
+    DualLutRecipeParams neutralRecipe = recipe;
+    neutralRecipe.base_lut = nullptr;
+    neutralRecipe.look_lut = nullptr;
+    BakedLut33 neutralRefBaked{};
+    LutBaker33::Bake(neutralRecipe, neutralRefBaked);
+    return evaluateBakedLutExposureMeta(_slots[static_cast<size_t>(slot)], neutralRefBaked, recipe);
 }
 - (const void *)bytesForSlot:(NSInteger)slot {
     NSParameterAssert(slot >= 0 && slot < 3);

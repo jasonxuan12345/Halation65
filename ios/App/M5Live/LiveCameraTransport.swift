@@ -88,6 +88,9 @@ final class LiveCameraTransport: CameraUITransport {
             render.opticalSync = camera.opticalSync
             render.m4Telemetry = camera.m4Telemetry
             worker = M0LutStressRunner(ring: render.ring)
+            worker?.onBakedExposureMeta = { [exposureAE = camera.exposureAE] meta in
+                exposureAE.setLutMeta(meta)
+            }
             let controller = camera.colorController
             let producer = worker
             controller.onBakeRequest = { [weak producer, weak controller] request in
@@ -492,18 +495,7 @@ final class LiveCameraTransport: CameraUITransport {
             guard await worker.awaitUIPublication(controller: camera.colorController, controlQueue: camera.exposureAE.controlQueue) else {
                 throw UIDataError.invalid("调色纹理尚未就绪，请重新选择配方后重试。")
             }
-            guard revision == gradeRevision else { return }
-            // Parsing up to two imported cubes is recipe work; keep it off
-            // the main actor and reject a result superseded during that work.
-            let isComparing = comparing
-            let directory = library.directory
-            let lutBias = await Task.detached(priority: .userInitiated) {
-                LiveCapturePolicy.lutHeadroomBiasEV(
-                    base: baseEnabled ? base : nil, look: lookEnabled ? look : nil,
-                    grade: wanted, comparing: isComparing, directory: directory)
-            }.value
             guard revision == gradeRevision, !Task.isCancelled else { return }
-            camera.exposureAE.setLutHeadroomBiasEV(lutBias)
             acceptedGrade = applied; lastGradeError = nil
         } catch {
             guard revision == gradeRevision, !Task.isCancelled else { return }

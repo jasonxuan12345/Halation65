@@ -28,13 +28,19 @@ struct LensBreathingProfile: Codable, Equatable {
 struct LensBreathingFilter {
     private(set) var value: Float = 1
     private var lastTime: Double?
-    mutating func reset() { value = 1; lastTime = nil }
+    private var smoothedPosition: Float = 1
+    private var lastRawPosition: Float = 1
+    mutating func reset() { value = 1; lastTime = nil; smoothedPosition = 1; lastRawPosition = 1 }
     mutating func update(position: Float, autofocusSupported: Bool, profile: LensBreathingProfile, uptime: Double) -> Float {
         guard autofocusSupported, position.isFinite, uptime.isFinite else { reset(); return 1 }
-        let target = profile.scale(at: position)
         let dt = min(1, max(0, uptime - (lastTime ?? uptime)))
         lastTime = uptime
-        value += (target - value) * Float(1 - exp(-dt / 0.25))
+        if abs(position - lastRawPosition) >= 0.006 {
+            lastRawPosition = position
+            smoothedPosition += (position - smoothedPosition) * Float(1 - exp(-dt / 0.09))
+        }
+        let target = profile.scale(at: smoothedPosition)
+        value += (target - value) * Float(1 - exp(-dt / 0.09))
         value = min(1.10, max(0.92, value))
         return value
     }

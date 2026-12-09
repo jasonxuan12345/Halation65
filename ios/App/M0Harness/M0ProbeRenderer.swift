@@ -852,11 +852,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
             telemetry.inFlightHighWaterMark = inFlight
         }
 
-        #if H65_LIVE_UI
-        let histStride: UInt32 = (exposureAE?.isAdjustingExposure == true) ? 1 : 2
-        #else
-        let histStride: UInt32 = 4
-        #endif
+        let recordingNow = currentRecording != nil || currentMedia != nil
+        let histStride: UInt32 = (!recordingNow && workMode == .idle1080p)
+            ? MetalRenderer.pass0AHistogramStride(activeCaptureFPS: captureFPS)
+            : (captureFPS <= 30 ? 2 : 4)
         let aeContext = exposureAE?.frameContext
         #if H65_LIVE_UI
         let histogramConsumer = aeContext != nil || uiHistogramHandler != nil
@@ -875,6 +874,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let currentDebugView = debugViewMode
         let currentDiagnostics = diagnosticAuditsEnabled
         let topLeft = mapped.chromaTopLeft
+        let samplePTS = CMSampleBufferGetPresentationTimeStamp(sample)
+        let ptsSec = samplePTS.isNumeric ? samplePTS.seconds : 0
+        let shadowLift: Float = (!currentDiagnostics && exposureAE != nil)
+            ? (exposureAE?.shadowLiftSample(at: ptsSec, idtMode: tier.idtMode) ?? 0) : 0
         var uniforms = modulator.makeUniforms(
             tier: tier,
             topLeftChroma: topLeft,
@@ -883,6 +886,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             histSlot: UInt32(histSlot),
             frameSeq: seq,
             debugViewMode: currentDebugView.rawValue,
+            shadowLiftParam: shadowLift,
             focalLengthNormScale: opticalSync?.snapshot.focalScale ?? 1,
             sourceWidth: mapped.luma.width,
             sourceHeight: mapped.luma.height)

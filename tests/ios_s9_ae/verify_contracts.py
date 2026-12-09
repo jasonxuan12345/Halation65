@@ -37,18 +37,29 @@ importer = read("ios/UI/Domain/CubeLUTImporter.swift")
 check("var isTechnicalLogBase: Bool" in importer and "return (cube.size, cube.title, cube.isTechnicalLogBase)" in importer
       and "baseCube?.isTechnicalLogBase == true ? nil : baseCube" in policy
       and "if let displayBaseCube" in policy, "reuse technical classification and skip Log-domain base probes")
-check("self.bias + self.lutHeadroomBiasEV" in ae, "submit combines biases")
-check("value.isFinite ? min(0.25, max(-0.6, value)) : 0" in ae, "LUT setter clamps finite values")
+check("lutMeta.headroomBiasEV" in ae and "proStepEV" in ae, "submit uses Pro AE and lutMeta bias")
+check("value.isFinite ? Float(min(1.0, max(-0.8, value))) : 0" in ae, "LUT headroom setter clamps finite values")
 check("guard !comparing else { return 0 }" in policy and "max(-0.45" in policy, "comparison reset and policy clamp")
 check("gainEV(0.50)" in policy and "gainEV(0.75)" in policy, "middle and shoulder LUT samples")
 check("grade.baseStrength" in policy and "grade.lookStrength" in policy and "grade.halation" in policy, "recipe strengths are included")
 check("CubeLUTImporter.parseCube" in policy and "parseCube" not in ae, "cube parsing stays outside frame control path")
 apply = transport.split("private func applyGrade", 1)[1].split("private func enqueueExposure", 1)[0]
-check(apply.index("await worker.awaitUIPublication") < apply.index("setLutHeadroomBiasEV"), "LUT bias follows successful publication")
-check("base: baseEnabled ? base : nil" in apply and "look: lookEnabled ? look : nil" in apply, "disabled LUT slots do not reserve headroom")
+check("onBakedExposureMeta" in transport and "setLutMeta" in transport, "LUT exposure meta follows bake publication")
+check("await worker.awaitUIPublication" in apply, "grade apply waits for LUT publication")
 columns = read("ios/Camera/M4TelemetryRecorder.swift")
 check(all(f'"{key}"' in columns for key in ("L_p50", "L_p95", "L_p99", "deltaEV", "stepEV", "userExposureBiasEV", "L_p98", "lutBiasEV")), "existing telemetry and new diagnostics are exported")
 check("Tests/CameraControlTests" in read("ios/project-live.yml"), "live simulator includes camera control tests")
+camera_tests = read("ios/Tests/CameraControlTests/CameraControlTests.swift")
+for gate in (
+    "testIdtMidGrayAndFourProbeHeadroomZeroBias",
+    "testManualEVBiasDoesNotTriggerShadowLift",
+    "test50HzIndoorShutterIronCageAnd24FpsDefault",
+    "testWindowBacklightAndFastPreviewStep",
+    "testProBacklitFaceDualAnchorAndRealTone",
+    "testCinemaAWBMonotonicWarmRetention",
+    "testProBayesianAWBGamutHullAndFaceAnchor",
+):
+    check(gate in camera_tests, f"v3.1 Pro gate test present: {gate}")
 workflow = read(".github/workflows/ios-m5-live-build.yml")
 check("tests/ios_s9_ae/verify_contracts.py" in workflow and "tests/ios_m4_step1/main.swift" in workflow,
       "live CI verifies S9 contracts and standalone AE")

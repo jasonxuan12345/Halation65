@@ -32,7 +32,7 @@ int main() {
     static_assert(offsetof(FrameUniforms, rotationQuadrants) == 96);
     static_assert(offsetof(FrameUniforms, histRingSlotIndex) == 100);
     static_assert(offsetof(FrameUniforms, frameSequenceId) == 104);
-    static_assert(offsetof(FrameUniforms, debugViewMode) == 108);
+    static_assert(offsetof(FrameUniforms, shadowLiftParam) == 108);
 
     static_assert(sizeof(PyramidAuditResult) == 16);
     static_assert(sizeof(MockEncodeAuditResult) == 16);

@@ -187,4 +187,219 @@ final class CameraControlTests: XCTestCase {
             XCTAssertTrue(zip(lut, lut.dropFirst()).allSatisfy { $0.0 < $0.1 })
         }
     }
+
+    // MARK: - v3.1 Pro Gate (手册 4.1 · 7/7)
+
+    func testManualEVBiasDoesNotTriggerShadowLift() {
+        let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1 / 10000, maxSeconds: 1)
+        let ae = ExposureAEController()
+        _ = ae.configure(mode: .bt1886, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 320))
+        ae.controlQueue.sync {}
+        let scene = AELinearPercentiles(p25: 0.08, p50: 0.18, p75: 0.23, p95: 0.45, p98: 0.55, p99: 0.65)
+        for bias in stride(from: 0.0, through: -2.0, by: -0.25) {
+            ae.setUserExposureBiasEV(bias)
+            let pro: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
+                ae.proStepEV(l: scene, pts: 1.0, recording: false, dt: 1 / 30,
+                    faceSkin: FaceSkinTelemetry(), hwEV100: 8.0)
+            }
+            XCTAssertEqual(pro.pullDown, 0, accuracy: 1e-5, "bias \(bias)")
+        }
+    }
+
+    func test50HzIndoorShutterIronCageAnd24FpsDefault() {
+        let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1 / 10000, maxSeconds: 1)
+        let ae = ExposureAEController()
+        _ = ae.configure(mode: .bt1886, fps: 24, limits: limits, initial: .init(seconds: 1 / 50, iso: 200))
+        ae.setMainsFrequency(.hz50)
+        ae.controlQueue.sync {}
+        let product24 = 200.0 * (1.0 / 50.0)
+        let at24: AEExposure = ae.controlQueue.sync {
+            ae.exposureForProduct(product24, limits: limits, lP50: 0.18, hwEV100: 6.5)
+        }
+        XCTAssertEqual(at24.seconds, 1.0 / 50.0, accuracy: 1e-6)
+
+        _ = ae.configure(mode: .bt1886, fps: 60, limits: limits, initial: .init(seconds: 1 / 100, iso: 400))
+        ae.controlQueue.sync {}
+        let product60 = 400.0 * 0.01
+        let at60: AEExposure = ae.controlQueue.sync {
+            ae.exposureForProduct(product60, limits: limits, lP50: 0.50, hwEV100: 8.5)
+        }
+        XCTAssertEqual(at60.seconds, 1.0 / 100.0, accuracy: 1e-6)
+    }
+
+    func testWindowBacklightAndFastPreviewStep() {
+        let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1 / 10000, maxSeconds: 1)
+        let ae = ExposureAEController()
+        _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 100))
+        ae.controlQueue.sync {}
+        var previousEffective = Float.infinity
+        for step in 0..<30 {
+            let window = 0.35 + Double(step) * 0.2
+            let l = AELinearPercentiles(p25: 0.002, p50: 0.01 + window * 0.01, p75: window * 0.6,
+                                        p95: window * 2.2, p98: window * 2.8, p99: window * 3.2)
+            let pro: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
+                ae.proStepEV(l: l, pts: Double(step), recording: false, dt: 1 / 30,
+                    faceSkin: FaceSkinTelemetry(), hwEV100: 10.0)
+            }
+            XCTAssertLessThanOrEqual(pro.effective, previousEffective + 1e-4)
+            previousEffective = pro.effective
+        }
+        let jump = AELinearPercentiles(p25: 0.002, p50: 0.01, p75: 0.15, p95: 8.0, p98: 9.0, p99: 10.0)
+        var err = Float.infinity
+        for step in 0..<5 {
+            let pro: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
+                ae.proStepEV(l: jump, pts: 100 + Double(step), recording: false, dt: 1 / 30,
+                    faceSkin: FaceSkinTelemetry(), hwEV100: 12.0)
+            }
+            err = min(err, abs(pro.effective))
+        }
+        XCTAssertLessThan(err, 0.25)
+    }
+
+    func testProBacklitFaceDualAnchorAndRealTone() {
+        let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1 / 10000, maxSeconds: 1)
+        let ae = ExposureAEController()
+        _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 100))
+        ae.controlQueue.sync {}
+
+        var skin = FaceSkinTelemetry()
+        skin.isValid = true
+        skin.areaRatio = 0.12
+        skin.confidence = 0.9
+        skin.skinP75LinY = 0.03
+        skin.skinP95LinY = 0.12
+        let backlit = AELinearPercentiles(p25: 0.01, p50: 0.04, p75: 0.08, p95: 8.0, p98: 9.0, p99: 10.0)
+        ae.controlQueue.sync {
+            for i in 0..<6 {
+                _ = ae.proStepEV(l: backlit, pts: Double(i), recording: false, dt: 1 / 30, faceSkin: skin, hwEV100: 11)
+            }
+        }
+        var sensorP75Low = Double(skin.skinP75LinY)
+        _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 100))
+        ae.controlQueue.sync {}
+        for i in 0..<10 {
+            let pro: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
+                ae.proStepEV(l: backlit, pts: Double(20 + i), recording: false, dt: 1 / 30,
+                    faceSkin: skin, hwEV100: 11)
+            }
+            sensorP75Low *= exp2(Double(pro.step))
+        }
+        XCTAssertGreaterThanOrEqual(sensorP75Low, 0.12)
+
+        var sensorP75High = Double(skin.skinP75LinY)
+        _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 1200))
+        ae.controlQueue.sync {}
+        for i in 0..<10 {
+            let pro: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
+                ae.proStepEV(l: backlit, pts: Double(40 + i), recording: false, dt: 1 / 30,
+                    faceSkin: skin, hwEV100: 11)
+            }
+            sensorP75High *= exp2(Double(pro.step))
+        }
+        XCTAssertGreaterThanOrEqual(sensorP75High, 0.20)
+        XCTAssertGreaterThan(sensorP75High, sensorP75Low)
+
+        skin.skinP75LinY = 0.06
+        skin.skinP95LinY = 0.66
+        let side = AELinearPercentiles(p25: 0.02, p50: 0.06, p75: 0.1, p95: 2.0, p98: 2.5, p99: 3.0)
+        ae.controlQueue.sync {
+            for i in 0..<5 {
+                _ = ae.proStepEV(l: side, pts: Double(60 + i), recording: false, dt: 1 / 30,
+                    faceSkin: skin, hwEV100: 9)
+            }
+        }
+        let shine: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
+            ae.proStepEV(l: side, pts: 70, recording: false, dt: 1 / 30, faceSkin: skin, hwEV100: 9)
+        }
+        var sensorP95 = Double(skin.skinP95LinY)
+        for _ in 0..<8 { sensorP95 *= exp2(Double(shine.step)) }
+        XCTAssertLessThanOrEqual(sensorP95, 0.69)
+        let antiShineCeil = log2(0.68 / Double(skin.skinP95LinY))
+        XCTAssertLessThan(Double(shine.step), antiShineCeil + 0.35)
+
+        skin.skinP75LinY = 0.09
+        skin.skinP95LinY = 0.20
+        let flat = AELinearPercentiles(p25: 0.06, p50: 0.12, p75: 0.16, p95: 0.22, p98: 0.24, p99: 0.26)
+        let backlightEV = log2(Float(flat.p95) / max(skin.skinP75LinY, 1e-4))
+        XCTAssertLessThan(backlightEV, 1.8)
+        let bt = max(0, min(1, (backlightEV - 1.8) / (3.2 - 1.8)))
+        let wBacklit = bt * bt * (3 - 2 * bt)
+        XCTAssertLessThan(wBacklit, 0.01)
+        let frontal: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
+            ae.proStepEV(l: flat, pts: 80, recording: false, dt: 1 / 30, faceSkin: skin, hwEV100: 8)
+        }
+        XCTAssertLessThan(abs(frontal.step), 0.35)
+    }
+
+    func testCinemaAWBMonotonicWarmRetention() {
+        let rawCCT = 3200.0
+        var previous = 0.0
+        for ev in stride(from: 5.0, through: 12.0, by: 0.25) {
+            let ratio = CinemaAWBEstimator.keepWarmRatio(estimatedRawCCT: rawCCT, sceneEV100: ev)
+            XCTAssertGreaterThanOrEqual(ratio, previous - 1e-6)
+            XCTAssertGreaterThanOrEqual(ratio, 0.26)
+            previous = ratio
+        }
+        let at875 = CinemaAWBEstimator.keepWarmRatio(estimatedRawCCT: rawCCT, sceneEV100: 8.875)
+        let at890 = CinemaAWBEstimator.keepWarmRatio(estimatedRawCCT: rawCCT, sceneEV100: 8.9)
+        let at900 = CinemaAWBEstimator.keepWarmRatio(estimatedRawCCT: rawCCT, sceneEV100: 9.0)
+        XCTAssertGreaterThanOrEqual(at890, at875 - 1e-6)
+        XCTAssertGreaterThanOrEqual(at900, at890 - 1e-6)
+    }
+
+    func testProBayesianAWBGamutHullAndFaceAnchor() {
+        var warmWood = [SIMD4<Float>](repeating: .zero, count: CinemaAWBEstimator.gridWidth * CinemaAWBEstimator.gridHeight)
+        let wood = SIMD4<Float>(0.42, 0.28, 0.12, 0.55)
+        for i in warmWood.indices { warmWood[i] = wood }
+
+        var state3500 = CinemaAWBEstimator.CinemaAWBState()
+        state3500.smoothedTargetMired = 1_000_000.0 / 3500
+        let baseline = CinemaAWBEstimator.fuse(grid: warmWood, faceSkin: FaceSkinTelemetry(),
+            smoothedFaceWeight: 0, currentTemp: 3500, currentTint: 0, sceneEV100: 7.0, state: &state3500)
+        guard let anchored = baseline else { return XCTFail("3500K anchor fuse failed") }
+        var stateDrift = state3500
+        for _ in 0..<4 {
+            _ = CinemaAWBEstimator.fuse(grid: warmWood, faceSkin: FaceSkinTelemetry(),
+                smoothedFaceWeight: 0, currentTemp: anchored.temperature, currentTint: anchored.tint,
+                sceneEV100: 7.0, awbTemporalAlpha: 0.6, state: &stateDrift)
+        }
+        let driftK = 1_000_000.0 / stateDrift.smoothedTargetMired
+        XCTAssertLessThan(abs(driftK - 3500), 40)
+
+        var stateCross = CinemaAWBEstimator.CinemaAWBState()
+        stateCross.smoothedTargetMired = 1_000_000.0 / 5600
+        var lastTemp = 5600.0
+        for _ in 0..<12 {
+            guard let stepped = CinemaAWBEstimator.fuse(grid: warmWood, faceSkin: FaceSkinTelemetry(),
+                smoothedFaceWeight: 0, currentTemp: lastTemp, currentTint: 0, sceneEV100: 7.0,
+                awbTemporalAlpha: 0.55, state: &stateCross) else { break }
+            lastTemp = stepped.temperature
+        }
+        XCTAssertGreaterThan(lastTemp, 3400)
+        XCTAssertLessThan(lastTemp, 4100)
+    }
+
+    func testIdtMidGrayAndFourProbeHeadroomZeroBias() {
+        let bridge = LutEngineBridge()
+        let cases: [(idt: Int, odt: Int)] = [
+            (2, 0), (0, 0), (1, 0), (1, 3),
+        ]
+        for spec in cases {
+            var recipe = LutEngineBridge.defaultRecipe(mode: spec.idt)
+            recipe.odtMode = UInt32(spec.odt)
+            XCTAssertEqual(bridge.bakeSlot(0, recipe: recipe), 0)
+            let meta = bridge.exposureMeta(slot: 0, recipe: recipe)
+            XCTAssertLessThan(abs(meta.midtoneBiasEV), 1e-5, "idt \(spec.idt) odt \(spec.odt)")
+            XCTAssertLessThan(abs(meta.headroomBiasEV), 1e-5, "idt \(spec.idt) odt \(spec.odt)")
+        }
+        let redPush = Data(("TITLE \"red headroom\"\nLUT_3D_SIZE 2\n" +
+            "0 0 0\n2 0 0\n0 1 0\n2 1 0\n0 0 1\n2 0 1\n0 1 1\n2 1 1\n").utf8)
+        XCTAssertEqual(bridge.loadCubes(base: M2StressFixtures.baseCube, look: redPush), 0)
+        var boosted = LutEngineBridge.defaultRecipe(mode: 2)
+        boosted.lookOpacity = 1.0
+        boosted.baseOpacity = 1.0
+        XCTAssertEqual(bridge.bakeSlot(1, recipe: boosted), 0)
+        let pushed = bridge.exposureMeta(slot: 1, recipe: boosted)
+        XCTAssertGreaterThan(pushed.headroomBiasEV, 0)
+    }
 }

@@ -73,8 +73,9 @@ fragment half4 pass2Fragment(
 {
     constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
     float2 uvRot = rotateQuadrantsUV(in.uv, uniforms.rotationQuadrants);
+    const uint debugViewMode = as_type<uint>(uniforms.shadowLiftParam);
 
-    if (!kEnableDebugView || uniforms.debugViewMode == kDebugView_Normal) {
+    if (!kEnableDebugView || debugViewMode == kDebugView_Normal) {
         half3 color = texPreview1080.sample(linearClamp, uvRot).rgb;
         if (kEnableAssistLut) {
             half3 uvLut = saturate(color) * (32.0h / 33.0h) + (0.5h / 33.0h);
@@ -83,7 +84,7 @@ fragment half4 pass2Fragment(
         return half4(applyDisplayFinish(color, uvRot, uint2(in.position.xy), uniforms), 1.0h);
     }
 
-    if (uniforms.debugViewMode == kDebugView_Stripes10Bit) {
+    if (debugViewMode == kDebugView_Stripes10Bit) {
         uint2 pixel = min(uint2(uvRot * float2(texCamY.get_width(), texCamY.get_height())),
                           uint2(texCamY.get_width() - 1u, texCamY.get_height() - 1u));
         float luma = texCamY.read(pixel).r;
@@ -93,20 +94,20 @@ fragment half4 pass2Fragment(
         return half4(half3(half(fract(yFull * 64.0f))), 1.0h);
     }
 
-    if (uniforms.debugViewMode == kDebugView_Pyr0A) {
+    if (debugViewMode == kDebugView_Pyr0A) {
         half3 p = texPyr0A.sample(linearClamp, uvRot).rgb;
         if (!all(isfinite(p))) return half4(1.0h, 0.0h, 1.0h, 1.0h);
         return half4(saturate(half3(p.r, p.g * 0.25h, p.b * 0.25h)), 1.0h);
     }
 
-    if (uniforms.debugViewMode == kDebugView_Pyr0CHalation) {
+    if (debugViewMode == kDebugView_Pyr0CHalation) {
         half h = texPyr0C.sample(linearClamp, uvRot).r;
         if (!isfinite(h)) return half4(1.0h, 0.0h, 1.0h, 1.0h);
         half v = saturate(h * 0.5h);
         return half4(v, v * v * 0.4h, 0.0h, 1.0h);
     }
 
-    if (uniforms.debugViewMode == kDebugView_NanOverlay) {
+    if (debugViewMode == kDebugView_NanOverlay) {
         half3 preview = texPreview1080.sample(linearClamp, uvRot).rgb;
         half3 pA = texPyr0A.sample(linearClamp, uvRot).rgb;
         half3 pB = texPyr0B.sample(linearClamp, uvRot).rgb;

@@ -17,6 +17,11 @@ typedef struct {
     uint32_t seriousThermal1Tap;
 } H65OpticalControls;
 
+typedef struct {
+    float midtoneBiasEV;   // 当前 3D LUT 相比无 LUT 中性基准的中灰明度偏移 (EV)
+    float headroomBiasEV;  // 当前 3D LUT 相比无 LUT 中性基准的高光推高偏移 (EV, >0 需减曝保护)
+} H65BakedLutExposureMeta;
+
 @interface LutEngineBridge : NSObject
 + (H65ColorRecipe)defaultRecipeForMode:(NSInteger)mode NS_SWIFT_NAME(defaultRecipe(mode:));
 // Cold path. Parse both cubes before replacing either; single producer only.
@@ -39,5 +44,7 @@ typedef struct {
 - (void)cancelWrite;
 - (NSInteger)acquireReadSlot;
 - (void)releaseReadSlot:(NSInteger)slot;
+- (H65BakedLutExposureMeta)exposureMetaForSlot:(NSInteger)slot recipe:(H65ColorRecipe)recipe
+    NS_SWIFT_NAME(exposureMeta(slot:recipe:));
 @end
 NS_ASSUME_NONNULL_END

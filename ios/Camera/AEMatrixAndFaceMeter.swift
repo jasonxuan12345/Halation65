@@ -1,6 +1,16 @@
 import Foundation
 import simd
 
+struct FaceSkinTelemetry: Sendable, Equatable {
+    var isValid: Bool = false
+    var areaRatio: Float = 0
+    var confidence: Float = 0
+    var skinP75LinY: Float = 0
+    var skinP95LinY: Float = 0
+    var meanLogRG: Float = 0
+    var meanLogBG: Float = 0
+}
+
 struct AEFaceBox: Sendable, Equatable {
     let id: Int
     let x: Double, y: Double, width: Double, height: Double
@@ -10,12 +20,18 @@ struct AEFaceBox: Sendable, Equatable {
     var centerY: Double { y + height * 0.5 }
 }
 
+private struct AEMatrixCell {
+    let x: Int, y: Int, logY: Double, w: Double
+    let r: Float, g: Float, b: Float, linearY: Float
+}
+
 struct AEMatrixMeter: Sendable {
     struct Result: Sendable {
         let matrixLogY: Double
         let faceLogY: Double?
         let faceWeight: Double
         let trackedFaceID: Int?
+        let faceSkin: FaceSkinTelemetry
     }
 
     static let gridWidth = 32
@@ -25,24 +41,26 @@ struct AEMatrixMeter: Sendable {
                          facePriorityEnabled: Bool = true) -> Result? {
         guard grid.count == gridWidth * gridHeight else { return nil }
 
-        struct Cell { let x: Int, y: Int, logY: Double, w: Double }
-        var valid: [Cell] = []
+        var valid: [AEMatrixCell] = []
         valid.reserveCapacity(grid.count)
 
         for y in 0..<gridHeight {
             for x in 0..<gridWidth {
                 let cell = grid[y * gridWidth + x]
-                let r = Double(cell.x), g = Double(cell.y), b = Double(cell.z)
+                let r = cell.x, g = cell.y, b = cell.z
                 guard r.isFinite, g.isFinite, b.isFinite else { continue }
                 let yLuma = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b
                 guard yLuma > 1e-6 else { continue }
-                valid.append(Cell(x: x, y: y, logY: log2(yLuma), w: Double(cell.w)))
+                valid.append(AEMatrixCell(x: x, y: y, logY: log2(Double(yLuma)), w: Double(cell.w),
+                                          r: r, g: g, b: b, linearY: yLuma))
             }
         }
         guard valid.count >= 32 else { return nil }
 
         let sortedLogY = valid.map(\.logY).sorted()
         let medLogY = sortedLogY[sortedLogY.count / 2]
+        let brightCellRatio = Double(valid.filter { $0.logY > medLogY + 2.2 }.count) / Double(valid.count)
+        let brightExempt = brightCellRatio > 0.08
 
         var sumWLogY = 0.0, sumW = 0.0
         for cell in valid {
@@ -51,16 +69,17 @@ struct AEMatrixMeter: Sendable {
             let dx = (u - 0.5) / 0.36, dy = (v - 0.5) / 0.36
             let wCenter = 0.20 + 0.80 * exp(-0.5 * (dx * dx + dy * dy))
             let outlierDist = max(0.0, abs(cell.logY - medLogY) - 2.2)
-            let wOutlier = exp(-outlierDist * 1.2)
+            let wOutlier = brightExempt && cell.logY > medLogY + 2.2 ? 1.0 : exp(-outlierDist * 1.2)
             let wClip = cell.w >= 0.98 ? 0.25 : 1.0
             let w = wCenter * wOutlier * wClip
             sumWLogY += w * cell.logY
             sumW += w
         }
         let matrixLogY = sumWLogY / max(sumW, 1e-9)
+        let invalidSkin = FaceSkinTelemetry()
 
         guard facePriorityEnabled, !faces.isEmpty else {
-            return Result(matrixLogY: matrixLogY, faceLogY: nil, faceWeight: 0, trackedFaceID: nil)
+            return Result(matrixLogY: matrixLogY, faceLogY: nil, faceWeight: 0, trackedFaceID: nil, faceSkin: invalidSkin)
         }
 
         let eligible = faces.filter {
@@ -73,7 +92,7 @@ struct AEMatrixMeter: Sendable {
             let sr = sqrt(rhs.area) * (0.6 + 0.4 * exp(-2.0 * dr * dr)) * (rhs.id == trackedFaceID ? 1.15 : 1.0)
             return sl < sr
         }) else {
-            return Result(matrixLogY: matrixLogY, faceLogY: nil, faceWeight: 0, trackedFaceID: nil)
+            return Result(matrixLogY: matrixLogY, faceLogY: nil, faceWeight: 0, trackedFaceID: nil, faceSkin: invalidSkin)
         }
 
         func averageLogY(in rect: (x: Double, y: Double, w: Double, h: Double)) -> Double? {
@@ -110,7 +129,62 @@ struct AEMatrixMeter: Sendable {
         let t = min(1.0, max(0.0, (primary.area - 0.008) / (0.06 - 0.008)))
         let smooth = t * t * (3 - 2 * t)
         let faceWeight = 0.35 + 0.43 * smooth
-        return Result(matrixLogY: matrixLogY, faceLogY: faceLogY, faceWeight: faceWeight, trackedFaceID: primary.id)
+        let faceSkin = extractFaceSkinTelemetry(face: primary, valid: valid)
+        return Result(matrixLogY: matrixLogY, faceLogY: faceLogY, faceWeight: faceWeight,
+                      trackedFaceID: primary.id, faceSkin: faceSkin)
+    }
+
+    private static func extractFaceSkinTelemetry(face: AEFaceBox, valid: [AEMatrixCell]) -> FaceSkinTelemetry {
+        let rx = Float(0.35 * face.width), ry = Float(0.35 * face.height)
+        guard rx > 1e-4, ry > 1e-4 else { return FaceSkinTelemetry() }
+        let cx = Float(face.centerX), cy = Float(face.centerY)
+
+        struct SkinSample { var y: Float; var logRG: Float; var logBG: Float }
+        var skin: [SkinSample] = []
+        var fallback: [Float] = []
+        for cell in valid {
+            let u = (Float(cell.x) + 0.5) / Float(gridWidth)
+            let v = (Float(cell.y) + 0.5) / Float(gridHeight)
+            let dx = (u - cx) / rx, dy = (v - cy) / ry
+            guard dx * dx + dy * dy <= 1 else { continue }
+            guard cell.linearY > 0.008, cell.linearY < 3.5, cell.g > 1e-4 else { continue }
+            let logRG = logf(max(cell.r, 1e-4) / cell.g)
+            let logBG = logf(max(cell.b, 1e-4) / cell.g)
+            let logU = logRG, logV = logBG
+            let chromaOK = (logU >= 0.12 && logU <= 1.25) && (logV >= -0.95 && logV <= -0.02) && ((logU + 0.85 * logV) >= 0.02)
+            if chromaOK {
+                skin.append(SkinSample(y: cell.linearY, logRG: logRG, logBG: logBG))
+            } else {
+                fallback.append(cell.linearY)
+            }
+        }
+
+        var telemetry = FaceSkinTelemetry()
+        telemetry.areaRatio = Float(face.area)
+        let sampleYs: [Float]
+        var chromaConf: Float = 0
+        if skin.count >= 2 {
+            sampleYs = skin.map(\.y)
+            chromaConf = min(1, Float(skin.count) / 6)
+            telemetry.meanLogRG = skin.map(\.logRG).reduce(0, +) / Float(skin.count)
+            telemetry.meanLogBG = skin.map(\.logBG).reduce(0, +) / Float(skin.count)
+        } else if fallback.count >= 2 {
+            let sorted = fallback.sorted()
+            let cut = max(1, Int(Float(sorted.count) * 0.35))
+            sampleYs = Array(sorted.dropFirst(cut))
+            chromaConf = 0
+        } else {
+            return telemetry
+        }
+        guard sampleYs.count >= 1 else { return telemetry }
+        let ordered = sampleYs.sorted()
+        let p75 = ordered[Int(Float(ordered.count - 1) * 0.75)]
+        let p95 = ordered[Int(Float(ordered.count - 1) * 0.95)]
+        telemetry.skinP75LinY = p75
+        telemetry.skinP95LinY = p95
+        telemetry.confidence = chromaConf * min(1, Float(ordered.count) / 4)
+        telemetry.isValid = ordered.count >= 2
+        return telemetry
     }
 }
 

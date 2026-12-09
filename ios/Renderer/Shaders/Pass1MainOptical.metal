@@ -43,6 +43,24 @@ static inline float2 m3LeftAverage(threadgroup half2* values, uint2 local) {
         float2(values[a+1u]) + float2(values[b+1u])) * 0.125f;
 }
 
+static inline half approxSceneLinear(half yFull) {
+    float y = clamp(float(yFull), 0.0f, 1.0f);
+    if (kBaseplateMode == 2u) {
+        if (y < 0.2085553f) {
+            float l = -0.05641088f + sqrt(max(y, 0.0f) * (1.0f / 47.28711236f));
+            return half(max(l, 0.0f));
+        }
+        float l = fast::exp2((y - 0.69336945f) * (1.0f / 0.08550479f)) - 0.00964052f;
+        return half(clamp(l, 0.0f, 64.0f));
+    }
+    if (kBaseplateMode == 0u) {
+        float scaled = y * (1.0f / 3.7741f);
+        if (scaled <= (1.0f / 12.0f)) return half(sqrt(max(scaled * 3.0f, 0.0f)));
+        return half((fast::exp((y - 0.55991073f) * (1.0f / 0.17883277f)) + 0.28466892f) * (3.7741f / 12.0f));
+    }
+    return half(clamp(fast::powr(max(y, 1e-6f), 2.2f) * 1.283f, 0.0f, 16.0f));
+}
+
 static inline half decodeLumaFull(float raw) {
     if (kBaseplateMode == 1u) {
         return saturate(half(raw * (255.0f / 219.0f) - (16.0f / 219.0f)));
@@ -259,28 +277,70 @@ kernel void pass1MainOptical(
         yFull = saturate(yFull - hp * half(clamp(uniforms.desharpStrength, 0.0f, 1.0f) * 0.45f));
     }
 
-    // 2. Mid-Frequency Perceptual 2nd-Order Butterworth Flat-Top Inverse LTM
     half3 pyrB = texPyr0B.sample(linearClamp, uvNorm).rgb;
     half halC  = texPyr0C.sample(linearClamp, uvNorm).r;
-    if (uniforms.invLtmStrength > 0.0f) yFull = applyInverseLTM(yFull, pyrB, uniforms);
 
-    // 3. YCbCr -> Camera RGB
     half2 chroma = decodeChromaCentered(texCamUV.sample(linearClamp, uvC).rg);
     half3 rgbCam;
-    if (kBaseplateMode != 1u) {
-        // BT.2020 YCbCr -> RGB
-        rgbCam = half3(
-            yFull + 1.4746h * chroma.y,
-            yFull - 0.164553h * chroma.x - 0.571353h * chroma.y,
-            yFull + 1.8814h * chroma.x);
+    if (uniforms.shadowLiftParam < 0.01f) {
+        if (uniforms.invLtmStrength > 0.0f) yFull = applyInverseLTM(yFull, pyrB, uniforms);
+        if (kBaseplateMode != 1u) {
+            rgbCam = half3(
+                yFull + 1.4746h * chroma.y,
+                yFull - 0.164553h * chroma.x - 0.571353h * chroma.y,
+                yFull + 1.8814h * chroma.x);
+        } else {
+            rgbCam = half3(
+                yFull + 1.5748h * chroma.y,
+                yFull - 0.187324h * chroma.x - 0.468124h * chroma.y,
+                yFull + 1.8556h * chroma.x);
+        }
+        rgbCam = saturate(rgbCam);
     } else {
-        // BT.709 YCbCr -> RGB
-        rgbCam = half3(
-            yFull + 1.5748h * chroma.y,
-            yFull - 0.187324h * chroma.x - 0.468124h * chroma.y,
-            yFull + 1.8556h * chroma.x);
+        half3 rgbEncoded;
+        if (kBaseplateMode != 1u) {
+            rgbEncoded = half3(
+                yFull + 1.4746h * chroma.y,
+                yFull - 0.164553h * chroma.x - 0.571353h * chroma.y,
+                yFull + 1.8814h * chroma.x);
+        } else {
+            rgbEncoded = half3(
+                yFull + 1.5748h * chroma.y,
+                yFull - 0.187324h * chroma.x - 0.468124h * chroma.y,
+                yFull + 1.8556h * chroma.x);
+        }
+        rgbEncoded = saturate(rgbEncoded);
+
+        half yPerc = sqrt(clamp(approxSceneLinear(yFull), 0.0h, 16.0h) * 0.0625h);
+        half3 lumaWeights = (kBaseplateMode == 1u) ? half3(0.2126h, 0.7152h, 0.0722h)
+                                                    : half3(0.2627h, 0.6780h, 0.0593h);
+        half yEnc = dot(rgbEncoded, lumaWeights);
+        half subBlackWeight = smoothstep(half(uniforms.noiseFloorY) * 0.10h,
+                                         half(uniforms.noiseFloorY) * 0.28h,
+                                         yPerc);
+        rgbEncoded = mix(half3(yEnc), rgbEncoded, subBlackWeight);
+
+        half shadowMask = (1.0h - smoothstep(0.035h, 0.175h, yPerc)) * subBlackWeight;
+        half liftParam  = half(uniforms.shadowLiftParam);
+
+        if (kBaseplateMode == 2u) {
+            half wToe        = smoothstep(0.15h, 0.34h, yEnc);
+            half deltaP      = liftParam * shadowMask * wToe;
+            half3 chromaDiff = rgbEncoded - half3(yEnc);
+            half chromaComp  = 1.0h + deltaP * (1.6h * (1.0h - wToe));
+            rgbEncoded = clamp(half3(yEnc + deltaP) + chromaDiff * chromaComp, half3(0.0h), half3(1.0h));
+        } else {
+            rgbEncoded = min(rgbEncoded + rgbEncoded * (liftParam * shadowMask), half3(1.0h));
+        }
+
+        yFull = dot(rgbEncoded, lumaWeights);
+        if (uniforms.invLtmStrength > 0.0f) {
+            half yAdj = applyInverseLTM(yFull, pyrB, uniforms);
+            rgbEncoded += half3(yAdj - yFull);
+            yFull = yAdj;
+        }
+        rgbCam = rgbEncoded;
     }
-    rgbCam = saturate(rgbCam);
 
     // 4. Low-Frequency Pre-LUT cos^4(theta) Vignette (locked to 0.5, 0.5) & Dual-Kernel Halation
     if (uniforms.vignetteStrength > 0.0f || uniforms.halationStrength > 0.0f) {

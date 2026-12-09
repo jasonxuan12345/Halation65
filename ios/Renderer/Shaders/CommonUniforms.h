@@ -67,7 +67,7 @@ typedef struct H65_ALIGN16 FrameUniforms {
     uint32_t rotationQuadrants;      // offset 96
     uint32_t histRingSlotIndex;      // offset 100
     uint32_t frameSequenceId;        // offset 104
-    uint32_t debugViewMode;          // offset 108; M0 uses M2's reserved word, ABI unchanged
+    float    shadowLiftParam;        // offset 108; [v3.1 Pro] 编码域暗部托底系数 (平光 0.0f)
 } FrameUniforms;
 
 // Compile this contract wherever the host header is included, not only in tests.
@@ -98,7 +98,7 @@ H65_CHECK_OFFSET(cropGateMaxUV, 88);
 H65_CHECK_OFFSET(rotationQuadrants, 96);
 H65_CHECK_OFFSET(histRingSlotIndex, 100);
 H65_CHECK_OFFSET(frameSequenceId, 104);
-H65_CHECK_OFFSET(debugViewMode, 108);
+H65_CHECK_OFFSET(shadowLiftParam, 108);
 #undef H65_CHECK_OFFSET
 #endif
 

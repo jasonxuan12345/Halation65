@@ -8,6 +8,7 @@ final class M0LutStressRunner: @unchecked Sendable {
     private var uiPublishedSerial: UInt64 = 0
     #endif
     private let ring: LutTextureRing
+    var onBakedExposureMeta: ((AELutExposureMeta) -> Void)?
     init(ring: LutTextureRing) { self.ring = ring }
 
     static func colorRecipe(for request: CameraColorController.Request) -> H65ColorRecipe {
@@ -48,6 +49,7 @@ final class M0LutStressRunner: @unchecked Sendable {
                 #if H65_LIVE_UI
                 self.uiPublishedSerial = max(self.uiPublishedSerial, request.serial)
                 #endif
+                if let meta = result.exposureMeta { self.onBakedExposureMeta?(meta) }
                 controller.didPublish(request, at: ProcessInfo.processInfo.systemUptime)
             }
             else if result.contended, controller.isCurrent(request) {

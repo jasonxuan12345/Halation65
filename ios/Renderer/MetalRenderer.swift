@@ -74,6 +74,10 @@ struct RecordingPreviewGate {
 // M3VideoRenderHandoff, called by M0ProbeRenderer's command completion handler.
 final class MetalRenderer: @unchecked Sendable {
 #if os(iOS)
+    static func pass0AHistogramStride(activeCaptureFPS: Int) -> UInt32 {
+        activeCaptureFPS <= 30 ? 2 : 4
+    }
+
     // Invoke inside addCompletedHandler, before releasing the GPU frame slot.
     // No MTLBuffer, pointer or ring index is dispatched to controlQueue.
     func copyHistogram(_ buffer: MTLBuffer, pts: CMTime,

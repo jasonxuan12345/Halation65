@@ -14,6 +14,7 @@ final class LutTextureRing {
         let published: Bool
         let contended: Bool
         let status: Int
+        let exposureMeta: AELutExposureMeta?
     }
     private let bridge = LutEngineBridge()
     private final class Slot {
@@ -66,7 +67,7 @@ final class LutTextureRing {
               publication: ((() -> Void) -> Bool)? = nil) -> BakeResult {
         let slot = bridge.reserveWriteSlot()
         guard slot >= 0 else {
-            return BakeResult(milliseconds: 0, published: false, contended: true, status: 0)
+            return BakeResult(milliseconds: 0, published: false, contended: true, status: 0, exposureMeta: nil)
         }
         let start = CACurrentMediaTime()
         var controls = recipe
@@ -75,8 +76,11 @@ final class LutTextureRing {
         let milliseconds = (CACurrentMediaTime() - start) * 1000
         guard status == 0 else {
             bridge.cancelWrite()
-            return BakeResult(milliseconds: milliseconds, published: false, contended: false, status: status)
+            return BakeResult(milliseconds: milliseconds, published: false, contended: false, status: status, exposureMeta: nil)
         }
+        let bakedMeta = bridge.exposureMeta(slot: slot, recipe: controls)
+        let exposureMeta = AELutExposureMeta(midtoneBiasEV: bakedMeta.midtoneBiasEV,
+                                             headroomBiasEV: bakedMeta.headroomBiasEV)
         slots[slot].texture.replace(region: MTLRegionMake3D(0, 0, 0, 33, 33, 33),
                                mipmapLevel: 0, slice: 0, withBytes: bridge.bytes(forSlot: slot),
                                bytesPerRow: 264, bytesPerImage: 8712)
@@ -87,10 +91,10 @@ final class LutTextureRing {
         if let publication {
             guard publication({ self.bridge.publishSlot(slot) }) else {
                 bridge.cancelWrite()
-                return BakeResult(milliseconds: milliseconds, published: false, contended: false, status: 0)
+                return BakeResult(milliseconds: milliseconds, published: false, contended: false, status: 0, exposureMeta: nil)
             }
         } else { bridge.publishSlot(slot) }
-        return BakeResult(milliseconds: milliseconds, published: true, contended: false, status: 0)
+        return BakeResult(milliseconds: milliseconds, published: true, contended: false, status: 0, exposureMeta: exposureMeta)
     }
 
     func acquire() -> Lease? {

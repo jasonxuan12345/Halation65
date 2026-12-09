@@ -272,6 +272,11 @@ struct AEControlContext: Sendable {
     var recording = false
     var meteringPoint: AEMeteringPoint? = nil
 }
+struct AELutExposureMeta: Sendable, Equatable {
+    var midtoneBiasEV: Float = 0
+    var headroomBiasEV: Float = 0
+}
+
 struct AEControlAdmission {
     var epoch: UInt64 = 0
     var mode: AEInputMode = .bt1886
@@ -316,14 +321,14 @@ final class ExposureAEController: @unchecked Sendable {
     private var lastMeterTime: Double?
     private var feedbackEpoch: UInt64?
     private var desiredProduct: Double?
-    private var exposureHistory: [(pts: Double, product: Double)] = []
+    private var exposureHistory: [(pts: Double, product: Double, pullDownEV: Float)] = []
     private var lastRampTime: Double?
     // These closures are installed once before capture.
     var apply: ((AEExposure, Context, @escaping (Bool, CMTime) -> Void) -> Void)?
     var onNDRecommendation: ((Bool) -> Void)?
     var onRecordingChanged: ((Bool) -> Void)?
     private var bias = 0.0
-    private var lutHeadroomBiasEV = 0.0
+    private var lutMeta = AELutExposureMeta()
     private var mains: AEMainsFrequency = .hz50
     private var professional50Hz = false
     var smoothMode = false
@@ -332,6 +337,10 @@ final class ExposureAEController: @unchecked Sendable {
     private var latestFaces: [AEFaceBox] = []
     private var latestAperture: Double?
     private var facePriorityEnabled = true
+    private var smoothedFaceWeight: Float = 0
+    private var pendingPullDownEV: Float = 0
+    private var lastSceneLP50: Double = 0.18
+    private var lastHwEV100: Double = 10
 
     var frameContext: Context? { controlEpoch.withLock { $0.context } }
     var recordingToken: UInt64? { controlEpoch.withLock { $0.recordingToken } }
@@ -411,7 +420,7 @@ final class ExposureAEController: @unchecked Sendable {
             self.feedbackEpoch = context.epoch
             self.ultraDarkGate = AEUltraDarkGate()
             self.resetFeedback()
-            self.exposureHistory = [(-Double.infinity, initial.seconds * initial.iso)]
+            self.exposureHistory = [(-Double.infinity, initial.seconds * initial.iso, 0)]
             if waitForInitialSync { self.initialSerial = self.gate.begin(at: ProcessInfo.processInfo.systemUptime) }
         }
         return context
@@ -422,7 +431,7 @@ final class ExposureAEController: @unchecked Sendable {
             self.gate.complete(serial: serial, syncPTS: sync.isNumeric ? sync.seconds : nil)
             if sync.isNumeric {
                 let product = self.current.seconds * self.current.iso
-                self.exposureHistory.append((sync.seconds, product))
+                self.exposureHistory.append((sync.seconds, product, 0))
                 self.trimExposureHistory()
             }
             self.telemetry?.update(["syncPTS": sync.isNumeric ? String(sync.seconds) : ""])
@@ -434,8 +443,30 @@ final class ExposureAEController: @unchecked Sendable {
             self.hysteresis.forceEngage()
         }
     }
+    func setLutMeta(_ meta: AELutExposureMeta) {
+        controlQueue.async { self.lutMeta = meta }
+    }
     func setLutHeadroomBiasEV(_ value: Double) {
-        controlQueue.async { self.lutHeadroomBiasEV = value.isFinite ? min(0.25, max(-0.6, value)) : 0 }
+        controlQueue.async { self.lutMeta.headroomBiasEV = value.isFinite ? Float(min(1.0, max(-0.8, value))) : 0 }
+    }
+    func activePullDownEV(at pts: Double) -> Float {
+        controlQueue.sync { self.pullDownEV(at: pts) }
+    }
+    func shadowLiftSample(at pts: Double, idtMode: Int) -> Float {
+        controlQueue.sync {
+            OpticalModulator().computeShadowLiftUniform(
+                activePullDownEV: self.pullDownEV(at: pts),
+                currentISO: Float(self.current.iso),
+                idtMode: idtMode)
+        }
+    }
+    func awbFaceContext(grid: [SIMD4<Float>]) -> (FaceSkinTelemetry, Float) {
+        controlQueue.sync {
+            let mat = AEMatrixMeter.evaluate(grid: grid, faces: self.latestFaces,
+                trackedFaceID: self.faceTracker.trackedFaceID,
+                facePriorityEnabled: self.facePriorityEnabled)
+            return (mat?.faceSkin ?? FaceSkinTelemetry(), self.smoothedFaceWeight)
+        }
     }
     func setMainsFrequency(_ frequency: AEMainsFrequency, professional50Hz: Bool = false) {
         controlQueue.async { self.mains = frequency; self.professional50Hz = professional50Hz }
@@ -447,6 +478,114 @@ final class ExposureAEController: @unchecked Sendable {
         if ndRecommended { ndRecommended = false; onNDRecommendation?(false) }
     }
 
+    private func pullDownEV(at pts: Double) -> Float {
+        var pull: Float = 0
+        for entry in exposureHistory where entry.pts <= pts { pull = entry.pullDownEV }
+        return pull
+    }
+
+    private static func fSmoothstep(_ e0: Float, _ e1: Float, _ x: Float) -> Float {
+        let t = min(1, max(0, (x - e0) / (e1 - e0)))
+        return t * t * (3 - 2 * t)
+    }
+
+    private func matrixKeyErrorEV(l: AELinearPercentiles, spotMean: Double?, matrixLogY: Double?,
+                                  faceLogY: Double?, faceWeight: Double) -> Double {
+        func logL(_ value: Double) -> Double { log2(max(value, 1e-12)) }
+        let rawGlobalLog = 0.65 * logL(l.p50) + 0.35 * logL(l.p75)
+        let globalKeyLog = matrixLogY.map { 0.75 * $0 + 0.25 * rawGlobalLog } ?? rawGlobalLog
+        let keyLog: Double
+        if let spotKey = spotMean.flatMap({ $0.isFinite && $0 >= 0 ? 0.6 * logL($0) + 0.4 * globalKeyLog : nil }) {
+            keyLog = spotKey
+        } else if let fLog = faceLogY, fLog.isFinite, faceWeight > 0 {
+            let fw = min(0.85, max(0, faceWeight))
+            keyLog = (1.0 - fw) * globalKeyLog + fw * (fLog - 0.30)
+        } else {
+            keyLog = globalKeyLog
+        }
+        return log2(meter.mode.keyTarget) - keyLog
+    }
+
+    func proStepEV(l: AELinearPercentiles, pts: Double, recording: Bool, dt: Float,
+                   faceSkin: FaceSkinTelemetry, hwEV100: Double,
+                   spotMean: Double? = nil, matrixLogY: Double? = nil,
+                   faceLogY: Double? = nil, faceWeight: Double = 0) -> (step: Float, pullDown: Float, effective: Float) {
+        func logL(_ value: Double) -> Double { log2(max(value, 1e-12)) }
+        let deltaEVP99 = log2(meter.mode.ceilP98) - logL(l.p99)
+        let deltaEVP95 = log2(meter.mode.ceilP95) - logL(l.p95)
+        let deltaEVFloorP50 = log2(meter.mode.darkFloorP50) - logL(l.p50)
+        let wPinpoint = Double(Self.fSmoothstep(1.5, 3.0, Float(logL(l.p99) - logL(l.p95))))
+        let deltaEVGuard = min(deltaEVP95, deltaEVFloorP50)
+        var sceneEffective = Float(deltaEVP99 + (max(deltaEVP99, deltaEVGuard) - deltaEVP99) * wPinpoint)
+
+        let rawFaceConf: Float = (facePriorityEnabled && faceSkin.isValid)
+            ? Self.fSmoothstep(0.020, 0.075, faceSkin.areaRatio) * faceSkin.confidence : 0
+        let faceAlpha = dt / (0.35 + dt)
+        smoothedFaceWeight += faceAlpha * (rawFaceConf - smoothedFaceWeight)
+
+        if smoothedFaceWeight > 0.01, faceSkin.isValid, faceSkin.skinP75LinY > 1e-4 {
+            let backlightContrastEV = log2(max(Float(l.p95), 1e-4) / max(faceSkin.skinP75LinY, 1e-4))
+            let wBacklit = Self.fSmoothstep(1.8, 3.2, backlightContrastEV)
+            let snrGate = OpticalModulator.computeSnrGate(currentISO: Float(current.iso))
+            let allowedSensorUnderEV: Float = 0.80 * snrGate
+            let skinFloorLin = 0.22 * exp2(-0.5 * lutMeta.midtoneBiasEV - allowedSensorUnderEV)
+            let deltaEVFaceFloor = log2(skinFloorLin / max(faceSkin.skinP75LinY, 1e-4))
+            let deltaEVFaceAntiShineCeil = log2(0.68 / max(faceSkin.skinP95LinY, 1e-4))
+            let safeFaceTarget = min(deltaEVFaceFloor, min(deltaEVFaceAntiShineCeil, Float(deltaEVP99) + 1.35))
+            let activeFaceBlend = smoothedFaceWeight * wBacklit
+            sceneEffective = sceneEffective * (1 - activeFaceBlend) + max(sceneEffective, safeFaceTarget) * activeFaceBlend
+        }
+
+        let sceneEV100Median = Float(hwEV100 + log2(max(l.p50, 1e-4) / 0.18))
+        let tDark = 1 - Self.fSmoothstep(2.0, 4.5, sceneEV100Median)
+        let evAdaptiveBias = -0.15 * tDark
+        let totalBias = Float(bias) - lutMeta.headroomBiasEV + evAdaptiveBias
+        let biasedEffective = sceneEffective + totalBias
+
+        let absErr = abs(biasedEffective)
+        let step: Float
+        if absErr < 0.08 {
+            step = 0
+        } else if recording {
+            step = min(0.20, max(-0.20, biasedEffective * 0.45))
+        } else if absErr > 1.20 {
+            step = min(2.0, max(-2.0, biasedEffective * 0.75))
+        } else {
+            step = min(0.35, max(-0.35, biasedEffective * 0.50))
+        }
+
+        let frameProduct = exposureProduct(at: pts)
+        let rawKey = matrixKeyErrorEV(l: l, spotMean: spotMean, matrixLogY: matrixLogY,
+                                      faceLogY: faceLogY, faceWeight: faceWeight)
+        let biasedKey = Float(rawKey) + totalBias
+        let desiredKeyProduct = frameProduct * exp2(Double(biasedKey))
+        let minP = limits.map { $0.minSeconds * $0.minISO } ?? frameProduct
+        let maxP = limits.map { $0.maxSeconds * $0.maxISO } ?? frameProduct
+        let commandedProduct = min(maxP, max(minP, frameProduct * exp2(Double(step))))
+        let pullDown = max(0, Float(log2(max(desiredKeyProduct, 1e-9) / max(commandedProduct, 1e-9))))
+        return (step, pullDown, biasedEffective)
+    }
+
+    func exposureForProduct(_ product: Double, limits: AEHardwareLimits, lP50: Double, hwEV100: Double) -> AEExposure {
+        let sceneEV100Median = hwEV100 + log2(max(lP50, 1e-4) / 0.18)
+        if mains == .hz50, sceneEV100Median < 10.8 {
+            if fps >= 50 {
+                let seconds = 1.0 / 100.0
+                let iso = min(limits.maxISO, max(limits.minISO, product / seconds))
+                return AEExposure(seconds: seconds, iso: iso)
+            }
+            let prodAt50 = 0.020 * (limits.minISO * 1.05)
+            var seconds = 1.0 / 50.0
+            if product < prodAt50 * exp2(-0.15) { seconds = 1.0 / 100.0 }
+            else if product > prodAt50 * exp2(0.20) { seconds = 1.0 / 50.0 }
+            let iso = min(limits.maxISO, max(limits.minISO, product / seconds))
+            return AEExposure(seconds: seconds, iso: iso)
+        }
+        let preferred = AEShutterPolicy.defaultSeconds(fps: fps, mains: mains, professional50Hz: professional50Hz)
+        return AEShutterPolicy.target(current: current, step: log2(product / max(current.seconds * current.iso, 1e-12)),
+            limits: limits, preferredSeconds: preferred, mains: mains, fps: fps)
+    }
+
     private func trimExposureHistory() {
         guard exposureHistory.count > 16 else { return }
         exposureHistory.sort { $0.pts < $1.pts }
@@ -456,6 +595,12 @@ final class ExposureAEController: @unchecked Sendable {
             exposureHistory.insert(anchor, at: 0)
             if exposureHistory.count > 16 { exposureHistory.removeFirst() }
         }
+    }
+
+    private func recordExposureSync(_ sync: CMTime, product: Double, pullDown: Float) {
+        guard sync.isNumeric else { return }
+        exposureHistory.append((sync.seconds, product, pullDown))
+        trimExposureHistory()
     }
 
     private func exposureProduct(at pts: Double) -> Double {
@@ -494,13 +639,24 @@ final class ExposureAEController: @unchecked Sendable {
     }
 
     private func applyRampStep(remEV: Double, rampDt: Double, context: Context, limits: AEHardwareLimits, now: Double) {
-        let step = AEMeter.smoothStep(remEV, dt: rampDt, recording: context.recording)
-        let preferred = AEShutterPolicy.defaultSeconds(fps: fps, mains: mains, professional50Hz: professional50Hz)
-        let safeDefault = AEShutterPolicy.safeRungs(mains: mains, limits: limits, fps: fps)
-            .first(where: { $0 <= preferred + 1e-12 }) ?? min(preferred, limits.maxSeconds, 1.0 / Double(fps))
-        let ultraDark = ultraDarkGate.update(current: current, error: remEV, defaultSeconds: safeDefault, maxISO: limits.maxISO)
-        let target = AEShutterPolicy.target(current: current, step: step, limits: limits,
-            preferredSeconds: preferred, mains: mains, fps: fps, ultraDark: ultraDark)
+        let rampStep = AEMeter.smoothStep(remEV, dt: rampDt, recording: context.recording)
+        let currentProduct = current.seconds * current.iso
+        let minP = limits.minSeconds * limits.minISO
+        let maxP = limits.maxSeconds * limits.maxISO
+        let commandedProduct = min(maxP, max(minP, currentProduct * exp2(rampStep)))
+        let sceneEV100 = lastHwEV100 + log2(max(lastSceneLP50, 1e-4) / 0.18)
+        let target: AEExposure
+        if mains == .hz50, sceneEV100 < 10.8 {
+            target = exposureForProduct(commandedProduct, limits: limits,
+                lP50: lastSceneLP50, hwEV100: lastHwEV100)
+        } else {
+            let preferred = AEShutterPolicy.defaultSeconds(fps: fps, mains: mains, professional50Hz: professional50Hz)
+            let safeDefault = AEShutterPolicy.safeRungs(mains: mains, limits: limits, fps: fps)
+                .first(where: { $0 <= preferred + 1e-12 }) ?? min(preferred, limits.maxSeconds, 1.0 / Double(fps))
+            let ultraDark = ultraDarkGate.update(current: current, error: remEV, defaultSeconds: safeDefault, maxISO: limits.maxISO)
+            target = AEShutterPolicy.target(current: current, step: rampStep, limits: limits,
+                preferredSeconds: preferred, mains: mains, fps: fps, ultraDark: ultraDark)
+        }
         let smooth = smoothMode || context.recording
         let evThreshold = smooth ? 0.005 : 0.01
         let shutterUnchanged = abs(log2(target.seconds / current.seconds)) <= evThreshold
@@ -518,8 +674,7 @@ final class ExposureAEController: @unchecked Sendable {
                 }
                 if accepted, sync.isNumeric {
                     let product = target.seconds * target.iso
-                    self.exposureHistory.append((sync.seconds, product))
-                    self.trimExposureHistory()
+                    self.recordExposureSync(sync, product: product, pullDown: self.pendingPullDownEV)
                 }
                 self.telemetry?.update(["syncPTS": sync.isNumeric ? String(sync.seconds) : ""])
             }
@@ -537,7 +692,7 @@ final class ExposureAEController: @unchecked Sendable {
                 self.current = self.lastCommittedExposure ?? self.current
                 self.lastMeterTime = nil; self.feedbackEpoch = context.epoch
                 self.desiredProduct = nil
-                self.exposureHistory = [(-Double.infinity, self.current.seconds * self.current.iso)]
+                self.exposureHistory = [(-Double.infinity, self.current.seconds * self.current.iso, 0)]
                 self.lastRampTime = nil
                 self.hysteresis.reset(); self.faceTracker.reset()
             }
@@ -549,71 +704,67 @@ final class ExposureAEController: @unchecked Sendable {
             guard admitted, let l = self.meter.percentiles(counts) else { return }
             self.lastPTS = pts.seconds
             let spotMean = context.meteringPoint == nil ? nil : spotCounts.flatMap { self.meter.mean($0) }
+            var mat: AEMatrixMeter.Result?
+            var tracked = (faceLogY: nil as Double?, weight: 0.0, justAcquired: false)
+            if let grid {
+                mat = AEMatrixMeter.evaluate(grid: grid, faces: self.latestFaces,
+                    trackedFaceID: self.faceTracker.trackedFaceID,
+                    facePriorityEnabled: self.facePriorityEnabled && context.meteringPoint == nil)
+                tracked = self.faceTracker.update(faceLogY: mat?.faceLogY, rawWeight: mat?.faceWeight ?? 0,
+                    faceID: mat?.trackedFaceID, now: now)
+                if tracked.justAcquired { self.hysteresis.forceEngage() }
+            }
+            let frameProduct = self.exposureProduct(at: pts.seconds)
+            let hwEV100 = self.latestAperture.map {
+                2.0 * log2($0) - log2(max(frameProduct / 100.0, 1e-12))
+            } ?? self.lastHwEV100
+            let meterDt: Float
+            if let lastMeter = self.lastMeterTime {
+                meterDt = Float(min(0.05, max(1.0 / 120.0, now - lastMeter)))
+            } else {
+                meterDt = Float(1.0 / Double(max(1, self.fps)))
+            }
+            self.lastSceneLP50 = l.p50
+            self.lastHwEV100 = hwEV100
+            let faceSkin = mat?.faceSkin ?? FaceSkinTelemetry()
+            let pro = self.proStepEV(l: l, pts: pts.seconds, recording: context.recording, dt: meterDt,
+                faceSkin: faceSkin, hwEV100: hwEV100, spotMean: spotMean,
+                matrixLogY: mat?.matrixLogY, faceLogY: tracked.faceLogY, faceWeight: tracked.weight)
+            self.pendingPullDownEV = pro.pullDown
+            let minProduct = limits.minSeconds * limits.minISO
+            let maxProduct = limits.maxSeconds * limits.maxISO
+            let commandedProduct = min(maxProduct, max(minProduct, frameProduct * exp2(Double(pro.step))))
+            let target = self.exposureForProduct(commandedProduct, limits: limits, lP50: l.p50, hwEV100: hwEV100)
+            self.lastMeterTime = now
+            let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
+            let lutBias = Double(self.lutMeta.headroomBiasEV)
+            self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),
+                "meterEpoch": String(context.epoch), "Y_p50": String(encoded.values[0]), "Y_p95": String(encoded.values[1]),
+                "Y_p99": String(encoded.values[2]), "L_p50": String(l.p50), "L_p95": String(l.p95), "L_p99": String(l.p99),
+                "deltaEV": String(pro.effective), "stepEV": String(pro.step), "userExposureBiasEV": String(self.bias),
+                "lutBiasEV": String(lutBias), "L_p25": String(l.p25),
+                "L_p75": String(l.p75), "L_p98": String(l.p98)])
+
             if self.smoothMode || context.recording {
-                let frameProduct = self.exposureProduct(at: pts.seconds)
-                let sceneEV100: Double? = (grid != nil)
-                    ? self.latestAperture.map { 2.0 * log2($0) - log2(max(frameProduct / 100.0, 1e-12)) }
-                    : nil
-                var mat: AEMatrixMeter.Result?
-                var tracked = (faceLogY: nil as Double?, weight: 0.0, justAcquired: false)
-                if let grid {
-                    mat = AEMatrixMeter.evaluate(grid: grid, faces: self.latestFaces,
-                        trackedFaceID: self.faceTracker.trackedFaceID,
-                        facePriorityEnabled: self.facePriorityEnabled && context.meteringPoint == nil)
-                    tracked = self.faceTracker.update(faceLogY: mat?.faceLogY, rawWeight: mat?.faceWeight ?? 0,
-                        faceID: mat?.trackedFaceID, now: now)
-                    if tracked.justAcquired { self.hysteresis.forceEngage() }
-                }
-                let error = AEMeter.s9Error(l, mode: self.meter.mode, biasEV: self.bias + self.lutHeadroomBiasEV,
-                    spotMean: spotMean, matrixLogY: mat?.matrixLogY, faceLogY: tracked.faceLogY,
-                    faceWeight: tracked.weight, sceneEV100: sceneEV100)
-                let minProduct = limits.minSeconds * limits.minISO
-                let maxProduct = limits.maxSeconds * limits.maxISO
-                let rawDesired = min(maxProduct, max(minProduct, frameProduct * exp2(error)))
                 let currentProduct = self.current.seconds * self.current.iso
-                let remEV = log2(rawDesired / max(currentProduct, 1e-12))
+                let remEV = log2(commandedProduct / max(currentProduct, 1e-12))
                 if self.hysteresis.shouldAdjust(errorEV: remEV, now: now, recording: context.recording) {
-                    self.desiredProduct = rawDesired
+                    self.desiredProduct = commandedProduct
                 } else {
                     self.desiredProduct = nil
                     self.controlEpoch.withLock {
                         if $0.epoch == context.epoch { $0.settled = true }
                     }
                 }
-                self.lastMeterTime = now
-                let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
-                self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),
-                    "meterEpoch": String(context.epoch), "Y_p50": String(encoded.values[0]), "Y_p95": String(encoded.values[1]),
-                    "Y_p99": String(encoded.values[2]), "L_p50": String(l.p50), "L_p95": String(l.p95), "L_p99": String(l.p99),
-                    "deltaEV": String(error), "stepEV": "0", "userExposureBiasEV": String(self.bias),
-                    "lutBiasEV": String(self.lutHeadroomBiasEV), "L_p25": String(l.p25),
-                    "L_p75": String(l.p75), "L_p98": String(l.p98)])
-                self.stepRamp(now: now, context: context, limits: limits, latestError: error)
+                self.stepRamp(now: now, context: context, limits: limits, latestError: Double(pro.effective))
                 return
             }
-            let error = AEMeter.s9Error(l, mode: self.meter.mode, biasEV: self.bias + self.lutHeadroomBiasEV, spotMean: spotMean)
-            let step = AEMeter.step(error)
-            let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
-            self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),
-                "meterEpoch": String(context.epoch), "Y_p50": String(encoded.values[0]), "Y_p95": String(encoded.values[1]),
-                "Y_p99": String(encoded.values[2]), "L_p50": String(l.p50), "L_p95": String(l.p95), "L_p99": String(l.p99),
-                "deltaEV": String(error), "stepEV": String(step), "userExposureBiasEV": String(self.bias),
-                "lutBiasEV": String(self.lutHeadroomBiasEV), "L_p25": String(l.p25),
-                "L_p75": String(l.p75), "L_p98": String(l.p98)])
-            let preferred = AEShutterPolicy.defaultSeconds(fps: self.fps, mains: self.mains,
-                professional50Hz: self.professional50Hz)
-            let safeDefault = AEShutterPolicy.safeRungs(mains: self.mains, limits: limits, fps: self.fps)
-                .first(where: { $0 <= preferred + 1e-12 }) ?? min(preferred, limits.maxSeconds, 1.0 / Double(self.fps))
-            let ultraDark = self.ultraDarkGate.update(current: self.current, error: error,
-                defaultSeconds: safeDefault, maxISO: limits.maxISO)
-            self.lastMeterTime = now
-            let target = AEShutterPolicy.target(current: self.current, step: step, limits: limits,
-                preferredSeconds: preferred, mains: self.mains, fps: self.fps, ultraDark: ultraDark)
+
             let shutterUnchanged = abs(log2(target.seconds / self.current.seconds)) <= 0.01
             let isoUnchanged = abs(log2(target.iso / self.current.iso)) <= 0.01
             self.controlEpoch.withLock {
                 if $0.epoch == context.epoch {
-                    $0.settled = (shutterUnchanged && isoUnchanged) || (self.smoothMode && abs(error) < 0.04)
+                    $0.settled = (shutterUnchanged && isoUnchanged) || abs(pro.effective) < 0.04
                 }
             }
             let short = target.iso <= limits.minISO * 1.001 && target.seconds < AEShutterPolicy.flickerLimit(self.mains) - 1e-7
@@ -623,11 +774,15 @@ final class ExposureAEController: @unchecked Sendable {
             guard let apply = self.apply else { return }
             let serial = self.gate.begin(at: now)
             let previous = self.current
+            let pullDown = pro.pullDown
             apply(target, context) { accepted, sync in
                 self.controlQueue.async {
                     guard self.accepts(context), self.gate.serial == serial else { return }
                     if !accepted { self.current = previous }
                     self.gate.complete(serial: serial, syncPTS: sync.isNumeric ? sync.seconds : nil)
+                    if accepted, sync.isNumeric {
+                        self.recordExposureSync(sync, product: target.seconds * target.iso, pullDown: pullDown)
+                    }
                     self.telemetry?.update(["syncPTS": sync.isNumeric ? String(sync.seconds) : ""])
                 }
             }

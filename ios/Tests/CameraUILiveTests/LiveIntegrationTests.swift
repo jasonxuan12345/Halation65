@@ -626,7 +626,7 @@ final class LiveIntegrationTests: XCTestCase {
             r: normR, g: 1.0, b: normB,
             deltaMired: (1_000_000.0 / cctRes) - CinemaAWBEstimator.d65Mired,
             deltaDuv: duvRes - CinemaAWBEstimator.d65Duv,
-            confidence: 0.8, grayCellCount: 48)
+            confidence: 0.8, grayCellCount: 48, keepWarmRatio: 0.26)
         let indoor = CinemaAWBEstimator.step(currentTemp: 3600, currentTint: 0, residual: residual, sceneEV100: 5.5)
         let daylight = CinemaAWBEstimator.step(currentTemp: 3600, currentTint: 0, residual: residual, sceneEV100: 11.0)
         XCTAssertTrue(indoor.applied)

@@ -55,6 +55,35 @@ final class OpticalModulator {
     private var phase = GrainPhaseSequence()
     func nextGrainPhase() -> SIMD2<Float> { phase.next() }
 
+    static func computeSnrGate(currentISO: Float) -> Float {
+        let isoT = smoothstep(edge0: 160, edge1: 800, x: currentISO)
+        return 1 - isoT
+    }
+
+    private static func smoothstep(edge0: Float, edge1: Float, x: Float) -> Float {
+        let t = min(1, max(0, (x - edge0) / (edge1 - edge0)))
+        return t * t * (3 - 2 * t)
+    }
+
+    func computeShadowLiftUniform(
+        activePullDownEV: Float,
+        currentISO: Float,
+        idtMode: Int
+    ) -> Float {
+        guard activePullDownEV > 0.04 else { return 0 }
+        let isoT = Self.smoothstep(edge0: 160, edge1: 800, x: currentISO)
+        let maxAllowedLiftEV = isoT * 0.25 + (1 - isoT) * 1.15
+        let targetLiftEV = min(activePullDownEV * 0.75, maxAllowedLiftEV)
+        switch idtMode {
+        case 2:
+            return 0.08550479 * targetLiftEV
+        case 0:
+            return powf(2, targetLiftEV / 2) - 1
+        default:
+            return powf(2, targetLiftEV / 2.4) - 1
+        }
+    }
+
     func makeUniforms(
         tier: CaptureTier,
         topLeftChroma: Bool,
@@ -62,7 +91,8 @@ final class OpticalModulator {
         rotationQuadrants: UInt32,
         histSlot: UInt32,
         frameSeq: UInt32,
-        debugViewMode: UInt32,
+        shadowLiftParam: Float = 0,
+        debugViewMode: UInt32 = 0,
         focalLengthNormScale: Float = 1,
         sourceWidth: Int = 3840,
         sourceHeight: Int = 2160
@@ -95,6 +125,6 @@ final class OpticalModulator {
             rotationQuadrants: rotationQuadrants,
             histRingSlotIndex: histSlot,
             frameSequenceId: frameSeq,
-            debugViewMode: debugViewMode)
+            shadowLiftParam: shadowLiftParam != 0 ? shadowLiftParam : Float(bitPattern: debugViewMode))
     }
 }

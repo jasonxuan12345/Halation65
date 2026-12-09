@@ -1,17 +1,34 @@
 import Foundation
 import simd
 
-/// Host-testable cinema AWB: grayness-index residual illuminant + Planckian Duv + partial adaptation.
+/// Host-testable cinema AWB: Pro 三源贝叶斯融合（灰点 / 人脸轨迹 / 色域凸包）+ 单调留暖 + Planckian Duv.
 struct CinemaAWBEstimator: Sendable {
     static let d65CCT = 6504.0
     static let d65Mired = 1_000_000.0 / 6504.0
     static let d65Duv = 0.0032
     static let gridWidth = 32
     static let gridHeight = 18
+    static let kLogRBToMiredScale = 160.0
+    static let kDuvToTintScale = 3000.0
+
+    struct CinemaAWBState: Sendable {
+        var smoothedTargetMired: Double = d65Mired
+        var smoothedTargetTint: Double = 0
+    }
 
     struct Residual: Sendable {
         let r, g, b, deltaMired, deltaDuv, confidence: Double
         let grayCellCount: Int
+        let keepWarmRatio: Double
+    }
+
+    private struct AnalyzedCell {
+        var linearY: Double
+        var u: Double, v: Double
+        var deltaMired: Double
+        var deltaDuv: Double
+        var wGi: Double
+        var inTopGray: Bool
     }
 
     static func uvFromLinearRec709(r: Double, g: Double, b: Double) -> (u: Double, v: Double) {
@@ -72,7 +89,14 @@ struct CinemaAWBEstimator: Sendable {
         return t * t * (3 - 2 * t)
     }
 
-    static func estimateResidual(grid: [SIMD4<Float>]) -> Residual? {
+    /// v3.1 Pro 单调留暖比率（手册 4.1 #6）；`rawCCT` 为融合后估计色温。
+    static func keepWarmRatio(estimatedRawCCT: Double, sceneEV100: Double) -> Double {
+        let wWarmCCT = 1.0 - smoothstep(3100.0, 4400.0, estimatedRawCCT)
+        let tSunsetEV = smoothstep(8.2, 10.2, sceneEV100)
+        return wWarmCCT * (0.26 + (0.50 - 0.26) * tSunsetEV)
+    }
+
+    private static func analyzeCells(grid: [SIMD4<Float>]) -> [AnalyzedCell]? {
         guard grid.count == gridWidth * gridHeight else { return nil }
         let n = gridWidth * gridHeight
         var logR = [Double](repeating: 0, count: n)
@@ -94,101 +118,192 @@ struct CinemaAWBEstimator: Sendable {
             }
         }
 
-        struct Candidate { var x, y: Int; var gi: Double }
-        var candidates = [Candidate]()
+        struct RawCell {
+            var linearY, u, v, deltaMired, deltaDuv, gi, w: Double
+        }
+        var raw = [RawCell]()
+        raw.reserveCapacity(n / 4)
+
         for y in 1..<(gridHeight - 1) {
             for x in 1..<(gridWidth - 1) {
                 let i = y * gridWidth + x
                 guard valid[i] else { continue }
                 let cell = grid[i]
-                let uv = uvFromLinearRec709(r: Double(cell.x), g: Double(cell.y), b: Double(cell.z))
+                let r = Double(cell.x), g = Double(cell.y), b = Double(cell.z)
+                let uv = uvFromLinearRec709(r: r, g: g, b: b)
                 let (cctC, duvC) = cctAndDuv(u: uv.u, v: uv.v)
-                guard abs(duvC - d65Duv) <= 0.024,
-                      abs(1e6 / cctC - d65Mired) <= 140.0 else { continue }
-
+                let duvGate = abs(duvC - d65Duv) <= 0.024 && abs(1e6 / cctC - d65Mired) <= 140.0
                 func grad(_ logs: [Double], _ xi: Int, _ yi: Int) -> Double {
                     let j = yi * gridWidth + xi
-                    let neighbors = [(xi - 1, yi), (xi + 1, yi), (xi, yi - 1), (xi, yi + 1)]
                     var sum = 0.0, count = 0
-                    for (nx, ny) in neighbors {
+                    for (nx, ny) in [(xi - 1, yi), (xi + 1, yi), (xi, yi - 1), (xi, yi + 1)] {
                         let ni = ny * gridWidth + nx
                         guard valid[ni] else { continue }
                         sum += abs(logs[ni] - logs[j])
                         count += 1
                     }
-                    guard count > 0 else { return 0.0 }
-                    return sum / Double(count)
+                    return count > 0 ? sum / Double(count) : 0
                 }
+                let dMean = (grad(logR, x, y) + grad(logG, x, y) + grad(logB, x, y)) / 3.0
                 let dR = grad(logR, x, y), dG = grad(logG, x, y), dB = grad(logB, x, y)
-                let dMean = (dR + dG + dB) / 3.0
                 let giEdge = sqrt(((dR - dMean) * (dR - dMean) + (dG - dMean) * (dG - dMean)
                     + (dB - dMean) * (dB - dMean)) / 3.0) / (dMean + 0.015)
                 let giDuv = abs(duvC - d65Duv) / 0.015
                 let gi = 0.6 * giEdge + 0.4 * giDuv
-                candidates.append(Candidate(x: x, y: y, gi: gi))
+                guard duvGate else { continue }
+                let u = log(max(r, 1e-4) / max(g, 1e-4))
+                let v = log(max(b, 1e-4) / max(g, 1e-4))
+                let linearY = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b
+                let normR = r / max(g, 1e-5), normB = b / max(g, 1e-5)
+                let uvRes = uvFromLinearRec709(r: normR, g: 1.0, b: normB)
+                let (cctRes, duvRes) = cctAndDuv(u: uvRes.u, v: uvRes.v)
+                raw.append(RawCell(linearY: linearY, u: u, v: v,
+                    deltaMired: (1_000_000.0 / cctRes) - d65Mired, deltaDuv: duvRes - d65Duv,
+                    gi: gi, w: Double(cell.w)))
             }
         }
-        guard candidates.count >= 12 else { return nil }
-        candidates.sort { $0.gi < $1.gi }
-        let keep = max(12, candidates.count * 15 / 100)
-        let selected = candidates.prefix(keep)
-
-        var sumR = 0.0, sumG = 0.0, sumB = 0.0, totalW = 0.0
-        for c in selected {
-            let cell = grid[c.y * gridWidth + c.x]
-            let gi = c.gi
-            let w = exp(-gi * 2.0)
-                * smoothstep(0.05, 0.25, Double(cell.w))
-                * (1.0 - smoothstep(0.84, 0.95, Double(cell.w)))
-            sumR += Double(cell.x) * w; sumG += Double(cell.y) * w; sumB += Double(cell.z) * w
-            totalW += w
+        guard raw.count >= 12 else { return nil }
+        let sortedGi = raw.map(\.gi).sorted()
+        let giCut = sortedGi[max(0, raw.count * 85 / 100 - 1)]
+        return raw.map { item in
+            AnalyzedCell(linearY: item.linearY, u: item.u, v: item.v,
+                         deltaMired: item.deltaMired, deltaDuv: item.deltaDuv,
+                         wGi: exp(-item.gi * 2.0) * smoothstep(0.05, 0.25, item.w) * (1.0 - smoothstep(0.84, 0.95, item.w)),
+                         inTopGray: item.gi <= giCut)
         }
-        guard totalW > 1e-9, sumG > 1e-9 else { return nil }
-        let rRes = sumR / totalW, gRes = sumG / totalW, bRes = sumB / totalW
-        let normR = rRes / gRes, normB = bRes / gRes
-        let uvRes = uvFromLinearRec709(r: normR, g: 1.0, b: normB)
-        let (cctRes, duvRes) = cctAndDuv(u: uvRes.u, v: uvRes.v)
-        let deltaMired = (1_000_000.0 / cctRes) - d65Mired
-        let deltaDuv = duvRes - d65Duv
-        let confidence = min(1.0, Double(selected.count) / 48.0)
+    }
+
+    static func fuse(grid: [SIMD4<Float>], faceSkin: FaceSkinTelemetry, smoothedFaceWeight: Float,
+                     currentTemp: Double, currentTint: Double, sceneEV100: Double?,
+                     awbTemporalAlpha: Double = 0.28,
+                     state: inout CinemaAWBState) -> (temperature: Double, tint: Double, applied: Bool)? {
+        guard let cells = analyzeCells(grid) else { return nil }
+        let baseMired = 1_000_000.0 / min(9500, max(2200, currentTemp))
+        let baseTint = currentTint
+
+        var grayMiredSum = 0.0, grayDuvSum = 0.0, grayWeightSum = 0.0
+        var sceneMeanU = 0.0, sceneMeanV = 0.0, lumaSumAll = 1e-5
+        var sceneCells = 0
+
+        for cell in grid {
+            let r = Double(cell.x), g = Double(cell.y), b = Double(cell.z)
+            guard r.isFinite, g.isFinite, b.isFinite, r + g + b > 1e-4 else { continue }
+            let linearY = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b
+            guard linearY > 0.004 else { continue }
+            sceneCells += 1
+            let wLuma = smoothstep(0.015, 0.22, linearY)
+            let u = log(max(r, 1e-4) / max(g, 1e-4))
+            let v = log(max(b, 1e-4) / max(g, 1e-4))
+            sceneMeanU += u * wLuma
+            sceneMeanV += v * wLuma
+            lumaSumAll += wLuma
+        }
+        sceneMeanU /= lumaSumAll
+        sceneMeanV /= lumaSumAll
+
+        for cell in cells where cell.inTopGray {
+            let gi = hypot(cell.u, cell.v)
+            let wPlanckNeutral = 1.0 - smoothstep(0.14, 0.28, gi)
+            let w = cell.wGi * smoothstep(0.015, 0.22, cell.linearY) * wPlanckNeutral
+            grayMiredSum += cell.deltaMired * w
+            grayDuvSum += cell.deltaDuv * w
+            grayWeightSum += w
+        }
+
+        let grayCoverage = grayWeightSum / Double(max(cells.count, 1))
+        let confGray = smoothstep(0.008, 0.040, grayCoverage)
+
+        var confFaceAWB = 0.0
+        var faceEstDeltaMired = 0.0
+        let fw = Double(smoothedFaceWeight)
+        if faceSkin.isValid, fw > 0.20 {
+            let skinRBShift = Double(faceSkin.meanLogRG - faceSkin.meanLogBG) - 0.87
+            faceEstDeltaMired = min(160, max(-130, skinRBShift * kLogRBToMiredScale))
+            confFaceAWB = min(0.45, fw * 0.55) * (1.0 - 0.5 * confGray)
+        }
+
+        let rbDiffScene = sceneMeanU - sceneMeanV
+        let hullExcessWarm = max(0.0, rbDiffScene - 0.52)
+        let hullExcessCool = min(0.0, rbDiffScene + 0.42)
+        let hullDeltaMired = min(150, max(-120, (hullExcessWarm + hullExcessCool) * kLogRBToMiredScale))
+        let confHull = abs(hullDeltaMired) > 3.0 ? (0.16 * (1.0 - confGray)) : 0.0
+
+        let totalConf = confGray + confFaceAWB + confHull
+        guard totalConf > 1e-4 else { return nil }
+
+        let grayDeltaMired = grayWeightSum > 1e-5 ? grayMiredSum / grayWeightSum : 0.0
+        let grayDeltaDuv = grayWeightSum > 1e-5 ? grayDuvSum / grayWeightSum : 0.0
+        let fusedDeltaMired = (confGray * grayDeltaMired + confFaceAWB * faceEstDeltaMired + confHull * hullDeltaMired) / totalConf
+        let fusedDeltaDuv = (confGray / totalConf) * grayDeltaDuv
+
+        let estimatedRawCCT = 1_000_000.0 / (baseMired + fusedDeltaMired)
+        let wWarmCCT = 1.0 - smoothstep(3100.0, 4400.0, estimatedRawCCT)
+        let tSunsetEV = sceneEV100.map { smoothstep(8.2, 10.2, $0) } ?? 0.0
+        let keepWarmRatio = wWarmCCT * (0.26 + (0.50 - 0.26) * tSunsetEV)
+        let alphaCCT = 1.0 - keepWarmRatio
+
+        let freshTargetMired = baseMired + fusedDeltaMired * alphaCCT
+        let freshTargetTint = min(6.0, max(-6.0, baseTint + fusedDeltaDuv * kDuvToTintScale))
+
+        let effectiveStepAlpha = min(1.0, totalConf) * awbTemporalAlpha
+        state.smoothedTargetMired += (freshTargetMired - state.smoothedTargetMired) * effectiveStepAlpha
+        state.smoothedTargetTint += (freshTargetTint - state.smoothedTargetTint) * effectiveStepAlpha
+
+        let nextTemp = min(9000.0, max(2300.0, 1_000_000.0 / state.smoothedTargetMired))
+        let nextTint = min(6.0, max(-6.0, state.smoothedTargetTint))
+        let applied = abs(log2(nextTemp / max(currentTemp, 1))) > 0.008 || abs(nextTint - currentTint) > 0.35
+        guard applied else { return (currentTemp, currentTint, false) }
+        return (nextTemp, nextTint, true)
+    }
+
+    static func estimateResidual(grid: [SIMD4<Float>]) -> Residual? {
+        guard let cells = analyzeCells(grid) else { return nil }
+        var grayMiredSum = 0.0, grayDuvSum = 0.0, grayWeightSum = 0.0
+        var sumR = 0.0, sumG = 0.0, sumB = 0.0
+        var count = 0
+        for cell in cells where cell.inTopGray {
+            let gi = hypot(cell.u, cell.v)
+            let wPlanckNeutral = 1.0 - smoothstep(0.14, 0.28, gi)
+            let w = cell.wGi * smoothstep(0.015, 0.22, cell.linearY) * wPlanckNeutral
+            guard w > 1e-6 else { continue }
+            grayMiredSum += cell.deltaMired * w
+            grayDuvSum += cell.deltaDuv * w
+            grayWeightSum += w
+            let r = exp(cell.u), g = 1.0, b = exp(cell.v)
+            sumR += r * w; sumG += g * w; sumB += b * w
+            count += 1
+        }
+        guard grayWeightSum > 1e-9, count >= 6 else { return nil }
+        let deltaMired = grayMiredSum / grayWeightSum
+        let deltaDuv = grayDuvSum / grayWeightSum
+        let normR = sumR / sumG, normB = sumB / sumG
+        let estimatedRawCCT = 1_000_000.0 / (d65Mired + deltaMired)
+        let wWarmCCT = 1.0 - smoothstep(3100.0, 4400.0, estimatedRawCCT)
+        let confidence = min(1.0, Double(count) / 48.0)
         return Residual(r: normR, g: 1.0, b: normB, deltaMired: deltaMired, deltaDuv: deltaDuv,
-                        confidence: confidence, grayCellCount: selected.count)
+                        confidence: confidence, grayCellCount: count,
+                        keepWarmRatio: wWarmCCT * 0.26)
     }
 
     static func step(currentTemp: Double, currentTint: Double, residual: Residual,
                      sceneEV100: Double?) -> (temperature: Double, tint: Double, applied: Bool) {
         let clampedTemp = min(9500, max(2200, currentTemp))
         let mCurr = 1_000_000.0 / clampedTemp
-        let mTrue = min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, mCurr + residual.deltaMired))
-        let tTrue = 1_000_000.0 / mTrue
+        let tSunsetEV = sceneEV100.map { smoothstep(8.2, 10.2, $0) } ?? 0.0
+        let keepWarmRatio = residual.keepWarmRatio * (1.0 + tSunsetEV * (0.50 / 0.26 - 1.0))
+        let alphaCCT = 1.0 - keepWarmRatio
+        let mTrue = min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, mCurr + residual.deltaMired * alphaCCT))
 
-        let evWeight = sceneEV100.map { 1.0 - smoothstep(0, 1, ($0 - 7.0) / 2.0) } ?? 0.0
-        let m5000 = 200.0
-        let mTarget: Double
-        if mTrue > m5000 && evWeight > 0 {
-            mTarget = mTrue - 0.18 * (mTrue - m5000) * evWeight
-        } else {
-            mTarget = mTrue
-        }
-
-        let kTint = 3000.0
-        let rawTintTarget = currentTint + kTint * residual.deltaDuv
-        let tintTarget: Double
-        if tTrue < 5000.0 && evWeight > 0.25 {
-            tintTarget = min(24.0, max(-4.0, rawTintTarget))
-        } else {
-            tintTarget = min(12.0, max(-8.0, rawTintTarget))
-        }
-
-        let dM = mTarget - mCurr, dT = tintTarget - currentTint
-        if abs(dM) < 3.0 && abs(dT) < 1.2 {
+        let tintTarget = min(6.0, max(-6.0, currentTint + kDuvToTintScale * residual.deltaDuv))
+        let dM = mTrue - mCurr, dT = tintTarget - currentTint
+        if abs(dM) < 3.0 && abs(dT) < 0.8 {
             return (currentTemp, currentTint, false)
         }
         let alpha = min(0.35, max(0.10, 0.28 * residual.confidence))
         let stepM = min(18.0, max(-18.0, dM * alpha))
-        let stepTint = min(4.0, max(-4.0, dT * alpha))
+        let stepTint = min(2.0, max(-2.0, dT * alpha))
         let nextTemp = min(9000.0, max(2300.0, 1_000_000.0 / (mCurr + stepM)))
-        let nextTint = min(28.0, max(-12.0, currentTint + stepTint))
+        let nextTint = min(6.0, max(-6.0, currentTint + stepTint))
         return (nextTemp, nextTint, true)
     }
 }

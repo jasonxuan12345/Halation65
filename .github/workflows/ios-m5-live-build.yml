@@ -64,9 +64,15 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :GitCommitHash' "$INFO")" = "$(git rev-parse HEAD)"
           test "$(/usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$INFO")" = true
           cd "$RUNNER_TEMP/h65-live-package"
-          zip -qry "$RUNNER_TEMP/Halation65-M5Live-unsigned.ipa" Payload
-          unzip -tq "$RUNNER_TEMP/Halation65-M5Live-unsigned.ipa"
+          zip -qry "$RUNNER_TEMP/Halation65-v3.1-pro-unsigned.ipa" Payload
+          unzip -tq "$RUNNER_TEMP/Halation65-v3.1-pro-unsigned.ipa"
+          cp "$RUNNER_TEMP/Halation65-v3.1-pro-unsigned.ipa" "$RUNNER_TEMP/Halation65-M5Live-unsigned.ipa"
       - name: Upload device test package
+        uses: actions/upload-artifact@v6
+        with:
+          name: Halation65-v3.1-pro-unsigned.ipa
+          path: ${{ runner.temp }}/Halation65-v3.1-pro-unsigned.ipa
+      - name: Upload legacy M5 Live package alias
         uses: actions/upload-artifact@v6
         with:
           name: Halation65-M5Live-unsigned.ipa
@@ -92,6 +98,14 @@ jobs:
               f.write('id=' + selected['udid'] + '\n')
           print(selected['name'])
           PY
+      - name: Run v3.1 Pro camera gate tests (7/7)
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/Halation65Live.xcodeproj -scheme Halation65Live \
+            -configuration Debug -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}' \
+            -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/h65-live-simulator" \
+            -only-testing:CameraUIModelTests/CameraControlTests \
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/h65-live-v31-gate.log"
       - name: Test production bridge and UI flows using simulator-safe mock capture
         run: |
           set -euo pipefail
@@ -99,6 +113,7 @@ jobs:
             -configuration Debug -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}' \
             -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/h65-live-simulator" \
             -resultBundlePath "$RUNNER_TEMP/h65-live-tests.xcresult" \
+            -skip-testing:CameraUIModelTests/CameraControlTests \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/h65-live-tests.log"
       - name: Surface test errors
         if: failure()
@@ -119,5 +134,6 @@ jobs:
           name: Halation65-M5Live-checks
           path: |
             ${{ runner.temp }}/h65-live-*.log
+            ${{ runner.temp }}/h65-live-v31-gate.log
             ${{ runner.temp }}/h65-live-tests.xcresult
             ${{ runner.temp }}/h65-live-screenshots
