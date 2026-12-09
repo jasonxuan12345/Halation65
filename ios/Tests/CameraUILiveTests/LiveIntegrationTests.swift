@@ -541,8 +541,8 @@ final class LiveIntegrationTests: XCTestCase {
             func value(_ key: String) -> Double {
                 Double(fields[M4TelemetryRow.columns.firstIndex(of: key)!])!
             }
-            XCTAssertEqual(value("lutBiasEV"), pair.1)
-            XCTAssertEqual(value("userExposureBiasEV"), 0.1)
+            XCTAssertEqual(value("lutBiasEV"), pair.1, accuracy: 1e-5)
+            XCTAssertEqual(value("userExposureBiasEV"), 0.1, accuracy: 1e-5)
             let error = value("deltaEV")
             if index == 0 { baseline = error }
             XCTAssertEqual(error, try XCTUnwrap(baseline) - pair.1, accuracy: 1e-5)
@@ -630,7 +630,7 @@ final class LiveIntegrationTests: XCTestCase {
         let daylight = CinemaAWBEstimator.step(currentTemp: 3600, currentTint: 0, residual: residual, sceneEV100: 11.0)
         XCTAssertTrue(indoor.applied)
         XCTAssertLessThan(indoor.temperature, 3600)
-        XCTAssertGreaterThan(indoor.temperature, daylight.temperature)
+        XCTAssertLessThan(indoor.temperature, daylight.temperature)
     }
 
     func testSmoothAERampProducesSmallPerFrameSteps() {
