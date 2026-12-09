@@ -885,8 +885,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
             rotationQuadrants: rotationQuadrants,
             histSlot: UInt32(histSlot),
             frameSeq: seq,
-            debugViewMode: currentDebugView.rawValue,
             shadowLiftParam: shadowLift,
+            debugViewMode: currentDebugView.rawValue,
             focalLengthNormScale: opticalSync?.snapshot.focalScale ?? 1,
             sourceWidth: mapped.luma.width,
             sourceHeight: mapped.luma.height)

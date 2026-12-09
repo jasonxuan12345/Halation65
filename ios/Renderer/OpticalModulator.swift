@@ -125,6 +125,6 @@ final class OpticalModulator {
             rotationQuadrants: rotationQuadrants,
             histRingSlotIndex: histSlot,
             frameSequenceId: frameSeq,
-            shadowLiftParam: shadowLiftParam != 0 ? shadowLiftParam : Float(bitPattern: debugViewMode))
+            shadowLiftParam: debugViewMode != 0 ? Float(bitPattern: debugViewMode) : shadowLiftParam)
     }
 }

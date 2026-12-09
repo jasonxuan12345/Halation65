@@ -48,7 +48,7 @@ check("lockForConfiguration(" not in ae, "controller cannot lock camera hardware
 check("H65_LIVE_UI" not in ae and "LUTEntry" not in ae and "GradeSettings" not in ae,
       "standalone AE math has no live UI dependency")
 check("func s9Error(" in ae and "hypot(a - b, eps)" in ae, "smooth S9 metering available to host tests")
-check("self.bias + self.lutHeadroomBiasEV" in ae, "separate user and LUT biases feed S9")
+check("lutMeta.headroomBiasEV" in ae, "separate user and LUT biases feed S9")
 check(all(f'"{key}"' in ae for key in ("L_p50", "L_p95", "L_p99", "deltaEV", "stepEV", "userExposureBiasEV")),
       "M4 telemetry names preserved")
 camera = source("ios/Camera/CameraSessionManager.swift")

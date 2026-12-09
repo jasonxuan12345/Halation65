@@ -779,12 +779,12 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
 
     private func isUserAEAFLocked() -> Bool {
-        if exposureAE.frameContext?.meteringPoint != nil { return true }
-        #if H65_LIVE_UI
-        if !uiAutoWhiteBalance { return true }
-        #endif
         guard let d = device else { return false }
-        return d.focusMode == .locked
+        if d.focusMode == .locked { return true }
+        #if H65_LIVE_UI
+        if uiExposure?.locked == true { return true }
+        #endif
+        return false
     }
 
     private func evaluateAgileContinuousFocus(motion: MotionTelemetrySample?, lensPosition: Float, now: Double) {
@@ -818,6 +818,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             d.isSubjectAreaChangeMonitoringEnabled = false
             if d.isFocusModeSupported(.continuousAutoFocus) {
                 d.focusMode = .continuousAutoFocus
+                if d.isFocusPointOfInterestSupported { d.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5) }
                 exposureAE.setMeteringPoint(nil)
             }
         } catch { NSLog("Agile CAF switch failed: %@", String(describing: error)) }

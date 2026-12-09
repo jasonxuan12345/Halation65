@@ -14,6 +14,7 @@ struct CinemaAWBEstimator: Sendable {
     struct CinemaAWBState: Sendable {
         var smoothedTargetMired: Double = d65Mired
         var smoothedTargetTint: Double = 0
+        var initialized: Bool = false
     }
 
     struct Residual: Sendable {
@@ -162,9 +163,8 @@ struct CinemaAWBEstimator: Sendable {
                     gi: gi, w: Double(cell.w)))
             }
         }
-        guard raw.count >= 12 else { return nil }
         let sortedGi = raw.map(\.gi).sorted()
-        let giCut = sortedGi[max(0, raw.count * 85 / 100 - 1)]
+        let giCut = sortedGi.isEmpty ? 0 : sortedGi[max(0, raw.count * 85 / 100 - 1)]
         return raw.map { item in
             AnalyzedCell(linearY: item.linearY, u: item.u, v: item.v,
                          deltaMired: item.deltaMired, deltaDuv: item.deltaDuv,
@@ -200,6 +200,7 @@ struct CinemaAWBEstimator: Sendable {
         }
         sceneMeanU /= lumaSumAll
         sceneMeanV /= lumaSumAll
+        guard sceneCells > 0 else { return nil }
 
         for cell in cells where cell.inTopGray {
             let gi = hypot(cell.u, cell.v)
@@ -210,13 +211,13 @@ struct CinemaAWBEstimator: Sendable {
             grayWeightSum += w
         }
 
-        let grayCoverage = grayWeightSum / Double(max(cells.count, 1))
+        let grayCoverage = grayWeightSum / Double(max(sceneCells, 1))
         let confGray = smoothstep(0.008, 0.040, grayCoverage)
 
         var confFaceAWB = 0.0
         var faceEstDeltaMired = 0.0
         let fw = Double(smoothedFaceWeight)
-        if faceSkin.isValid, fw > 0.20 {
+        if faceSkin.isValid, faceSkin.hasValidChroma, fw > 0.20 {
             let skinRBShift = Double(faceSkin.meanLogRG - faceSkin.meanLogBG) - 0.87
             faceEstDeltaMired = min(160, max(-130, skinRBShift * kLogRBToMiredScale))
             confFaceAWB = min(0.45, fw * 0.55) * (1.0 - 0.5 * confGray)
@@ -229,14 +230,15 @@ struct CinemaAWBEstimator: Sendable {
         let confHull = abs(hullDeltaMired) > 3.0 ? (0.16 * (1.0 - confGray)) : 0.0
 
         let totalConf = confGray + confFaceAWB + confHull
-        guard totalConf > 1e-4 else { return nil }
+        guard totalConf > 1e-4 else { return (currentTemp, currentTint, false) }
 
         let grayDeltaMired = grayWeightSum > 1e-5 ? grayMiredSum / grayWeightSum : 0.0
         let grayDeltaDuv = grayWeightSum > 1e-5 ? grayDuvSum / grayWeightSum : 0.0
         let fusedDeltaMired = (confGray * grayDeltaMired + confFaceAWB * faceEstDeltaMired + confHull * hullDeltaMired) / totalConf
         let fusedDeltaDuv = (confGray / totalConf) * grayDeltaDuv
 
-        let estimatedRawCCT = 1_000_000.0 / (baseMired + fusedDeltaMired)
+        let clampedMired = min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, baseMired + fusedDeltaMired))
+        let estimatedRawCCT = 1_000_000.0 / clampedMired
         let wWarmCCT = 1.0 - smoothstep(3100.0, 4400.0, estimatedRawCCT)
         let tSunsetEV = sceneEV100.map { smoothstep(8.2, 10.2, $0) } ?? 0.0
         let keepWarmRatio = wWarmCCT * (0.26 + (0.50 - 0.26) * tSunsetEV)
@@ -245,6 +247,11 @@ struct CinemaAWBEstimator: Sendable {
         let freshTargetMired = baseMired + fusedDeltaMired * alphaCCT
         let freshTargetTint = min(6.0, max(-6.0, baseTint + fusedDeltaDuv * kDuvToTintScale))
 
+        if !state.initialized {
+            state.smoothedTargetMired = baseMired
+            state.smoothedTargetTint = min(6.0, max(-6.0, baseTint))
+            state.initialized = true
+        }
         let effectiveStepAlpha = min(1.0, totalConf) * awbTemporalAlpha
         state.smoothedTargetMired += (freshTargetMired - state.smoothedTargetMired) * effectiveStepAlpha
         state.smoothedTargetTint += (freshTargetTint - state.smoothedTargetTint) * effectiveStepAlpha
@@ -257,7 +264,7 @@ struct CinemaAWBEstimator: Sendable {
     }
 
     static func estimateResidual(grid: [SIMD4<Float>]) -> Residual? {
-        guard let cells = analyzeCells(grid) else { return nil }
+        guard let cells = analyzeCells(grid), cells.count >= 12 else { return nil }
         var grayMiredSum = 0.0, grayDuvSum = 0.0, grayWeightSum = 0.0
         var sumR = 0.0, sumG = 0.0, sumB = 0.0
         var count = 0

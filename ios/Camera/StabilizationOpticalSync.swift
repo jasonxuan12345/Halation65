@@ -34,11 +34,13 @@ struct LensBreathingFilter {
     mutating func update(position: Float, autofocusSupported: Bool, profile: LensBreathingProfile, uptime: Double) -> Float {
         guard autofocusSupported, position.isFinite, uptime.isFinite else { reset(); return 1 }
         let dt = min(1, max(0, uptime - (lastTime ?? uptime)))
-        lastTime = uptime
-        if abs(position - lastRawPosition) >= 0.006 {
+        if lastTime == nil {
             lastRawPosition = position
-            smoothedPosition += (position - smoothedPosition) * Float(1 - exp(-dt / 0.09))
+            smoothedPosition = position
         }
+        lastTime = uptime
+        if abs(position - lastRawPosition) >= 0.006 { lastRawPosition = position }
+        smoothedPosition += (lastRawPosition - smoothedPosition) * Float(1 - exp(-dt / 0.09))
         let target = profile.scale(at: smoothedPosition)
         value += (target - value) * Float(1 - exp(-dt / 0.09))
         value = min(1.10, max(0.92, value))

@@ -54,9 +54,8 @@ static inline half approxSceneLinear(half yFull) {
         return half(clamp(l, 0.0f, 64.0f));
     }
     if (kBaseplateMode == 0u) {
-        float scaled = y * (1.0f / 3.7741f);
-        if (scaled <= (1.0f / 12.0f)) return half(sqrt(max(scaled * 3.0f, 0.0f)));
-        return half((fast::exp((y - 0.55991073f) * (1.0f / 0.17883277f)) + 0.28466892f) * (3.7741f / 12.0f));
+        if (y <= 0.5f) return half((y * y) * (3.7741f / 3.0f));
+        return half(clamp((fast::exp((y - 0.55991073f) * (1.0f / 0.17883277f)) + 0.28466892f) * (3.7741f / 12.0f), 0.0f, 64.0f));
     }
     return half(clamp(fast::powr(max(y, 1e-6f), 2.2f) * 1.283f, 0.0f, 16.0f));
 }
@@ -282,7 +281,7 @@ kernel void pass1MainOptical(
 
     half2 chroma = decodeChromaCentered(texCamUV.sample(linearClamp, uvC).rg);
     half3 rgbCam;
-    if (uniforms.shadowLiftParam < 0.01f) {
+    if (uniforms.shadowLiftParam <= 1e-6f) {
         if (uniforms.invLtmStrength > 0.0f) yFull = applyInverseLTM(yFull, pyrB, uniforms);
         if (kBaseplateMode != 1u) {
             rgbCam = half3(

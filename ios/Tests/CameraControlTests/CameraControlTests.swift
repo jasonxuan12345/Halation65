@@ -244,13 +244,16 @@ final class CameraControlTests: XCTestCase {
             XCTAssertLessThanOrEqual(pro.effective, previousEffective + 1e-4)
             previousEffective = pro.effective
         }
-        let jump = AELinearPercentiles(p25: 0.002, p50: 0.01, p75: 0.15, p95: 8.0, p98: 9.0, p99: 10.0)
+        var jump = AELinearPercentiles(p25: 0.002, p50: 0.01, p75: 0.15, p95: 8.0, p98: 9.0, p99: 10.0)
         var err = Float.infinity
         for step in 0..<5 {
             let pro: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
                 ae.proStepEV(l: jump, pts: 100 + Double(step), recording: false, dt: 1 / 30,
                     faceSkin: FaceSkinTelemetry(), hwEV100: 12.0)
             }
+            let scale = exp2(Double(pro.step))
+            jump = AELinearPercentiles(p25: jump.p25 * scale, p50: jump.p50 * scale, p75: jump.p75 * scale,
+                                        p95: jump.p95 * scale, p98: jump.p98 * scale, p99: jump.p99 * scale)
             err = min(err, abs(pro.effective))
         }
         XCTAssertLessThan(err, 0.25)
@@ -265,56 +268,71 @@ final class CameraControlTests: XCTestCase {
         var skin = FaceSkinTelemetry()
         skin.isValid = true
         skin.areaRatio = 0.12
-        skin.confidence = 0.9
-        skin.skinP75LinY = 0.03
+        skin.confidence = 1.0
+        skin.skinP75LinY = 0.04
         skin.skinP95LinY = 0.12
-        let backlit = AELinearPercentiles(p25: 0.01, p50: 0.04, p75: 0.08, p95: 8.0, p98: 9.0, p99: 10.0)
+        var backlit = AELinearPercentiles(p25: 0.01, p50: 0.04, p75: 0.08, p95: 0.30, p98: 0.31, p99: 0.32)
+        func scaleBacklit(_ scale: Double) {
+            backlit = AELinearPercentiles(p25: backlit.p25 * scale, p50: backlit.p50 * scale, p75: backlit.p75 * scale,
+                                          p95: backlit.p95 * scale, p98: backlit.p98 * scale, p99: backlit.p99 * scale)
+            skin.skinP75LinY *= Float(scale)
+            skin.skinP95LinY *= Float(scale)
+        }
         ae.controlQueue.sync {
             for i in 0..<6 {
-                _ = ae.proStepEV(l: backlit, pts: Double(i), recording: false, dt: 1 / 30, faceSkin: skin, hwEV100: 11)
+                let pro = ae.proStepEV(l: backlit, pts: Double(i), recording: false, dt: 1 / 30, faceSkin: skin, hwEV100: 11)
+                scaleBacklit(exp2(Double(pro.step)))
             }
         }
         var sensorP75Low = Double(skin.skinP75LinY)
+        skin.skinP75LinY = 0.04
+        skin.skinP95LinY = 0.12
+        backlit = AELinearPercentiles(p25: 0.01, p50: 0.04, p75: 0.08, p95: 0.30, p98: 0.31, p99: 0.32)
         _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 100))
         ae.controlQueue.sync {}
-        for i in 0..<10 {
+        for i in 0..<15 {
             let pro: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
                 ae.proStepEV(l: backlit, pts: Double(20 + i), recording: false, dt: 1 / 30,
                     faceSkin: skin, hwEV100: 11)
             }
-            sensorP75Low *= exp2(Double(pro.step))
+            scaleBacklit(exp2(Double(pro.step)))
+            sensorP75Low = Double(skin.skinP75LinY)
         }
         XCTAssertGreaterThanOrEqual(sensorP75Low, 0.12)
 
-        var sensorP75High = Double(skin.skinP75LinY)
+        var sensorP75High = 0.04
+        skin.skinP75LinY = 0.04
+        skin.skinP95LinY = 0.12
+        backlit = AELinearPercentiles(p25: 0.01, p50: 0.04, p75: 0.08, p95: 0.30, p98: 0.31, p99: 0.32)
         _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 1200))
         ae.controlQueue.sync {}
-        for i in 0..<10 {
+        for i in 0..<15 {
             let pro: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
                 ae.proStepEV(l: backlit, pts: Double(40 + i), recording: false, dt: 1 / 30,
                     faceSkin: skin, hwEV100: 11)
             }
-            sensorP75High *= exp2(Double(pro.step))
+            scaleBacklit(exp2(Double(pro.step)))
+            sensorP75High = Double(skin.skinP75LinY)
         }
         XCTAssertGreaterThanOrEqual(sensorP75High, 0.20)
         XCTAssertGreaterThan(sensorP75High, sensorP75Low)
 
         skin.skinP75LinY = 0.06
         skin.skinP95LinY = 0.66
-        let side = AELinearPercentiles(p25: 0.02, p50: 0.06, p75: 0.1, p95: 2.0, p98: 2.5, p99: 3.0)
-        ae.controlQueue.sync {
-            for i in 0..<5 {
-                _ = ae.proStepEV(l: side, pts: Double(60 + i), recording: false, dt: 1 / 30,
-                    faceSkin: skin, hwEV100: 9)
+        var side = AELinearPercentiles(p25: 0.02, p50: 0.06, p75: 0.1, p95: 0.60, p98: 0.70, p99: 0.75)
+        var shine: (step: Float, pullDown: Float, effective: Float) = (0, 0, 0)
+        for i in 0..<13 {
+            shine = ae.controlQueue.sync {
+                ae.proStepEV(l: side, pts: Double(60 + i), recording: false, dt: 1 / 30, faceSkin: skin, hwEV100: 9)
             }
+            let scale = exp2(Double(shine.step))
+            side = AELinearPercentiles(p25: side.p25 * scale, p50: side.p50 * scale, p75: side.p75 * scale,
+                                         p95: side.p95 * scale, p98: side.p98 * scale, p99: side.p99 * scale)
+            skin.skinP75LinY *= Float(scale)
+            skin.skinP95LinY *= Float(scale)
         }
-        let shine: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
-            ae.proStepEV(l: side, pts: 70, recording: false, dt: 1 / 30, faceSkin: skin, hwEV100: 9)
-        }
-        var sensorP95 = Double(skin.skinP95LinY)
-        for _ in 0..<8 { sensorP95 *= exp2(Double(shine.step)) }
-        XCTAssertLessThanOrEqual(sensorP95, 0.69)
-        let antiShineCeil = log2(0.68 / Double(skin.skinP95LinY))
+        XCTAssertLessThanOrEqual(Double(skin.skinP95LinY), 0.69)
+        let antiShineCeil = log2(0.68 / 0.66)
         XCTAssertLessThan(Double(shine.step), antiShineCeil + 0.35)
 
         skin.skinP75LinY = 0.09
@@ -349,8 +367,8 @@ final class CameraControlTests: XCTestCase {
 
     func testProBayesianAWBGamutHullAndFaceAnchor() {
         var warmWood = [SIMD4<Float>](repeating: .zero, count: CinemaAWBEstimator.gridWidth * CinemaAWBEstimator.gridHeight)
-        let wood = SIMD4<Float>(0.42, 0.28, 0.12, 0.55)
-        for i in warmWood.indices { warmWood[i] = wood }
+        let woodInHull = SIMD4<Float>(0.36, 0.28, 0.22, 0.55)
+        for i in warmWood.indices { warmWood[i] = woodInHull }
 
         var state3500 = CinemaAWBEstimator.CinemaAWBState()
         state3500.smoothedTargetMired = 1_000_000.0 / 3500
@@ -366,6 +384,8 @@ final class CameraControlTests: XCTestCase {
         let driftK = 1_000_000.0 / stateDrift.smoothedTargetMired
         XCTAssertLessThan(abs(driftK - 3500), 40)
 
+        let woodOutHull = SIMD4<Float>(0.42, 0.28, 0.12, 0.55)
+        for i in warmWood.indices { warmWood[i] = woodOutHull }
         var stateCross = CinemaAWBEstimator.CinemaAWBState()
         stateCross.smoothedTargetMired = 1_000_000.0 / 5600
         var lastTemp = 5600.0

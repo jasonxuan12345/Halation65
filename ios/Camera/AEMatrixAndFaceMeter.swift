@@ -3,6 +3,7 @@ import simd
 
 struct FaceSkinTelemetry: Sendable, Equatable {
     var isValid: Bool = false
+    var hasValidChroma: Bool = false
     var areaRatio: Float = 0
     var confidence: Float = 0
     var skinP75LinY: Float = 0
@@ -162,17 +163,19 @@ struct AEMatrixMeter: Sendable {
         var telemetry = FaceSkinTelemetry()
         telemetry.areaRatio = Float(face.area)
         let sampleYs: [Float]
-        var chromaConf: Float = 0
+        let usedChromaSkin: Bool
         if skin.count >= 2 {
             sampleYs = skin.map(\.y)
-            chromaConf = min(1, Float(skin.count) / 6)
+            telemetry.hasValidChroma = true
+            usedChromaSkin = true
             telemetry.meanLogRG = skin.map(\.logRG).reduce(0, +) / Float(skin.count)
             telemetry.meanLogBG = skin.map(\.logBG).reduce(0, +) / Float(skin.count)
         } else if fallback.count >= 2 {
+            usedChromaSkin = false
             let sorted = fallback.sorted()
             let cut = max(1, Int(Float(sorted.count) * 0.35))
             sampleYs = Array(sorted.dropFirst(cut))
-            chromaConf = 0
+            telemetry.hasValidChroma = false
         } else {
             return telemetry
         }
@@ -182,7 +185,11 @@ struct AEMatrixMeter: Sendable {
         let p95 = ordered[Int(Float(ordered.count - 1) * 0.95)]
         telemetry.skinP75LinY = p75
         telemetry.skinP95LinY = p95
-        telemetry.confidence = chromaConf * min(1, Float(ordered.count) / 4)
+        if usedChromaSkin {
+            telemetry.confidence = min(1, Float(skin.count) / 6) * min(1, Float(ordered.count) / 4)
+        } else {
+            telemetry.confidence = min(1, Float(ordered.count) / 4) * 0.5
+        }
         telemetry.isValid = ordered.count >= 2
         return telemetry
     }

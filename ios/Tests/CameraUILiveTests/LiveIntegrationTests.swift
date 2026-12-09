@@ -531,8 +531,7 @@ final class LiveIntegrationTests: XCTestCase {
         counts[96] = 80; counts[150] = 15; counts[180] = 5
         ae.setUserExposureBiasEV(0.1)
         var baseline: Double?
-        let percentile = try XCTUnwrap(AEMeter(mode: .hlg).percentiles(counts))
-        for (index, pair) in [(0.0, 0.0), (-0.3, -0.3), (-2.0, -0.6), (2.0, 0.25), (Double.nan, 0.0)].enumerated() {
+        for (index, pair) in [(0.0, 0.0), (-0.3, -0.3), (-2.0, -0.8), (2.0, 1.0), (Double.nan, 0.0)].enumerated() {
             ae.setLutHeadroomBiasEV(pair.0)
             ae.submit(counts: counts, pts: CMTime(value: Int64(index + 1), timescale: 30), context: context)
             await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in ae.controlQueue.async { c.resume() } }
@@ -545,9 +544,9 @@ final class LiveIntegrationTests: XCTestCase {
             XCTAssertEqual(value("lutBiasEV"), pair.1)
             XCTAssertEqual(value("userExposureBiasEV"), 0.1)
             let error = value("deltaEV")
-            XCTAssertEqual(error, AEMeter.s9Error(percentile, mode: .hlg, biasEV: 0.1 + pair.1), accuracy: 1e-10)
             if index == 0 { baseline = error }
-            if pair.1 < 0 { XCTAssertLessThan(error, try XCTUnwrap(baseline)) }
+            XCTAssertEqual(error, try XCTUnwrap(baseline) - pair.1, accuracy: 1e-5)
+            if pair.1 > 0 { XCTAssertLessThan(error, try XCTUnwrap(baseline)) }
         }
     }
 

@@ -321,6 +321,7 @@ final class ExposureAEController: @unchecked Sendable {
     private var lastMeterTime: Double?
     private var feedbackEpoch: UInt64?
     private var desiredProduct: Double?
+    private var desiredKeyProduct: Double?
     private var exposureHistory: [(pts: Double, product: Double, pullDownEV: Float)] = []
     private var lastRampTime: Double?
     // These closures are installed once before capture.
@@ -473,7 +474,7 @@ final class ExposureAEController: @unchecked Sendable {
     }
     private func resetFeedback() {
         gate = AESyncGate(); lastPTS = -.infinity; lastMeterTime = nil; ndGate = AENDRecommendationGate()
-        initialSerial = nil; desiredProduct = nil; exposureHistory = []; lastRampTime = nil
+        initialSerial = nil; desiredProduct = nil; desiredKeyProduct = nil; exposureHistory = []; lastRampTime = nil
         hysteresis.reset(); faceTracker.reset()
         if ndRecommended { ndRecommended = false; onNDRecommendation?(false) }
     }
@@ -563,6 +564,7 @@ final class ExposureAEController: @unchecked Sendable {
         let maxP = limits.map { $0.maxSeconds * $0.maxISO } ?? frameProduct
         let commandedProduct = min(maxP, max(minP, frameProduct * exp2(Double(step))))
         let pullDown = max(0, Float(log2(max(desiredKeyProduct, 1e-9) / max(commandedProduct, 1e-9))))
+        self.desiredKeyProduct = desiredKeyProduct
         return (step, pullDown, biasedEffective)
     }
 
@@ -575,7 +577,7 @@ final class ExposureAEController: @unchecked Sendable {
                 return AEExposure(seconds: seconds, iso: iso)
             }
             let prodAt50 = 0.020 * (limits.minISO * 1.05)
-            var seconds = 1.0 / 50.0
+            var seconds = abs(current.seconds - 1.0 / 100.0) < 1e-4 ? (1.0 / 100.0) : (1.0 / 50.0)
             if product < prodAt50 * exp2(-0.15) { seconds = 1.0 / 100.0 }
             else if product > prodAt50 * exp2(0.20) { seconds = 1.0 / 50.0 }
             let iso = min(limits.maxISO, max(limits.minISO, product / seconds))
@@ -624,7 +626,12 @@ final class ExposureAEController: @unchecked Sendable {
         controlEpoch.withLock {
             if $0.epoch == context.epoch { $0.settled = abs(remEV) < 0.035 }
         }
-        if abs(remEV) < 0.03 { return }
+        if abs(remEV) < 0.03 {
+            let sceneEV100 = lastHwEV100 + log2(max(lastSceneLP50, 1e-4) / 0.18)
+            let need50Hz60fpsLock = mains == .hz50 && sceneEV100 < 10.8 && fps >= 50
+                && abs(current.seconds - 0.010) > 1e-4
+            if !need50Hz60fpsLock { return }
+        }
         if let lastRampTime {
             let elapsed = now - lastRampTime
             guard elapsed >= 0.014 else { return }
@@ -663,6 +670,9 @@ final class ExposureAEController: @unchecked Sendable {
         let isoUnchanged = abs(log2(target.iso / current.iso)) <= evThreshold
         guard !shutterUnchanged || !isoUnchanged else { return }
         guard let apply else { return }
+        let rampPullDown = desiredKeyProduct.map {
+            max(0, Float(log2(max($0, 1e-9) / max(commandedProduct, 1e-9))))
+        } ?? pendingPullDownEV
         let serial = gate.begin(at: now)
         let previous = current
         apply(target, context) { accepted, sync in
@@ -672,9 +682,13 @@ final class ExposureAEController: @unchecked Sendable {
                     if !accepted { self.current = previous }
                     self.gate.complete(serial: serial, syncPTS: sync.isNumeric ? sync.seconds : nil)
                 }
-                if accepted, sync.isNumeric {
-                    let product = target.seconds * target.iso
-                    self.recordExposureSync(sync, product: product, pullDown: self.pendingPullDownEV)
+                if accepted {
+                    let syncPTS = sync.isNumeric ? sync
+                        : (self.lastPTS.isFinite ? CMTime(seconds: self.lastPTS + 0.050, preferredTimescale: 1_000_000_000) : .invalid)
+                    if syncPTS.isNumeric {
+                        let product = target.seconds * target.iso
+                        self.recordExposureSync(syncPTS, product: product, pullDown: rampPullDown)
+                    }
                 }
                 self.telemetry?.update(["syncPTS": sync.isNumeric ? String(sync.seconds) : ""])
             }
@@ -692,6 +706,7 @@ final class ExposureAEController: @unchecked Sendable {
                 self.current = self.lastCommittedExposure ?? self.current
                 self.lastMeterTime = nil; self.feedbackEpoch = context.epoch
                 self.desiredProduct = nil
+                self.desiredKeyProduct = nil
                 self.exposureHistory = [(-Double.infinity, self.current.seconds * self.current.iso, 0)]
                 self.lastRampTime = nil
                 self.hysteresis.reset(); self.faceTracker.reset()
@@ -746,18 +761,25 @@ final class ExposureAEController: @unchecked Sendable {
                 "L_p75": String(l.p75), "L_p98": String(l.p98)])
 
             if self.smoothMode || context.recording {
-                let currentProduct = self.current.seconds * self.current.iso
-                let remEV = log2(commandedProduct / max(currentProduct, 1e-12))
-                if self.hysteresis.shouldAdjust(errorEV: remEV, now: now, recording: context.recording) {
-                    self.desiredProduct = commandedProduct
-                } else {
+                if !context.recording && abs(pro.effective) > 1.20 {
                     self.desiredProduct = nil
-                    self.controlEpoch.withLock {
-                        if $0.epoch == context.epoch { $0.settled = true }
+                    self.desiredKeyProduct = nil
+                    self.lastRampTime = nil
+                } else {
+                    let fullDesiredProduct = min(maxProduct, max(minProduct, frameProduct * exp2(Double(pro.effective))))
+                    let currentProduct = self.current.seconds * self.current.iso
+                    let remEV = log2(fullDesiredProduct / max(currentProduct, 1e-12))
+                    if self.hysteresis.shouldAdjust(errorEV: remEV, now: now, recording: context.recording) {
+                        self.desiredProduct = fullDesiredProduct
+                    } else {
+                        self.desiredProduct = nil
+                        self.controlEpoch.withLock {
+                            if $0.epoch == context.epoch { $0.settled = true }
+                        }
                     }
+                    self.stepRamp(now: now, context: context, limits: limits, latestError: Double(pro.effective))
+                    return
                 }
-                self.stepRamp(now: now, context: context, limits: limits, latestError: Double(pro.effective))
-                return
             }
 
             let shutterUnchanged = abs(log2(target.seconds / self.current.seconds)) <= 0.01
@@ -780,8 +802,12 @@ final class ExposureAEController: @unchecked Sendable {
                     guard self.accepts(context), self.gate.serial == serial else { return }
                     if !accepted { self.current = previous }
                     self.gate.complete(serial: serial, syncPTS: sync.isNumeric ? sync.seconds : nil)
-                    if accepted, sync.isNumeric {
-                        self.recordExposureSync(sync, product: target.seconds * target.iso, pullDown: pullDown)
+                    if accepted {
+                        let syncPTS = sync.isNumeric ? sync
+                            : (self.lastPTS.isFinite ? CMTime(seconds: self.lastPTS + 0.050, preferredTimescale: 1_000_000_000) : .invalid)
+                        if syncPTS.isNumeric {
+                            self.recordExposureSync(syncPTS, product: target.seconds * target.iso, pullDown: pullDown)
+                        }
                     }
                     self.telemetry?.update(["syncPTS": sync.isNumeric ? String(sync.seconds) : ""])
                 }
