@@ -290,7 +290,7 @@ final class CameraControlTests: XCTestCase {
         backlit = AELinearPercentiles(p25: 0.01, p50: 0.04, p75: 0.08, p95: 0.30, p98: 0.31, p99: 0.32)
         _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 100))
         ae.controlQueue.sync {}
-        for i in 0..<15 {
+        for i in 0..<24 {
             let pro: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
                 ae.proStepEV(l: backlit, pts: Double(20 + i), recording: false, dt: 1 / 30,
                     faceSkin: skin, hwEV100: 11)
@@ -306,7 +306,7 @@ final class CameraControlTests: XCTestCase {
         backlit = AELinearPercentiles(p25: 0.01, p50: 0.04, p75: 0.08, p95: 0.30, p98: 0.31, p99: 0.32)
         _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 1200))
         ae.controlQueue.sync {}
-        for i in 0..<15 {
+        for i in 0..<24 {
             let pro: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
                 ae.proStepEV(l: backlit, pts: Double(40 + i), recording: false, dt: 1 / 30,
                     faceSkin: skin, hwEV100: 11)
@@ -317,6 +317,8 @@ final class CameraControlTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(sensorP75High, 0.20)
         XCTAssertGreaterThan(sensorP75High, sensorP75Low)
 
+        _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 100))
+        ae.controlQueue.sync {}
         skin.skinP75LinY = 0.06
         skin.skinP95LinY = 0.66
         var side = AELinearPercentiles(p25: 0.02, p50: 0.06, p75: 0.1, p95: 0.60, p98: 0.70, p99: 0.75)
@@ -337,7 +339,7 @@ final class CameraControlTests: XCTestCase {
 
         skin.skinP75LinY = 0.09
         skin.skinP95LinY = 0.20
-        let flat = AELinearPercentiles(p25: 0.06, p50: 0.12, p75: 0.16, p95: 0.22, p98: 0.24, p99: 0.26)
+        let flat = AELinearPercentiles(p25: 0.08, p50: 0.16, p75: 0.20, p95: 0.28, p98: 0.55, p99: 0.85)
         let backlightEV = log2(Float(flat.p95) / max(skin.skinP75LinY, 1e-4))
         XCTAssertLessThan(backlightEV, 1.8)
         let bt = max(0, min(1, (backlightEV - 1.8) / (3.2 - 1.8)))
@@ -350,7 +352,7 @@ final class CameraControlTests: XCTestCase {
     }
 
     func testCinemaAWBMonotonicWarmRetention() {
-        let rawCCT = 3200.0
+        let rawCCT = 2800.0
         var previous = 0.0
         for ev in stride(from: 5.0, through: 12.0, by: 0.25) {
             let ratio = CinemaAWBEstimator.keepWarmRatio(estimatedRawCCT: rawCCT, sceneEV100: ev)

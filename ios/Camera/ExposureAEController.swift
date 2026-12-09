@@ -534,7 +534,7 @@ final class ExposureAEController: @unchecked Sendable {
             let deltaEVFaceAntiShineCeil = log2(0.68 / max(faceSkin.skinP95LinY, 1e-4))
             let safeFaceTarget = min(deltaEVFaceFloor, min(deltaEVFaceAntiShineCeil, Float(deltaEVP99) + 1.35))
             let activeFaceBlend = smoothedFaceWeight * wBacklit
-            sceneEffective = sceneEffective * (1 - activeFaceBlend) + max(sceneEffective, safeFaceTarget) * activeFaceBlend
+            sceneEffective = sceneEffective * (1 - activeFaceBlend) + safeFaceTarget * activeFaceBlend
         }
 
         let sceneEV100Median = Float(hwEV100 + log2(max(l.p50, 1e-4) / 0.18))
