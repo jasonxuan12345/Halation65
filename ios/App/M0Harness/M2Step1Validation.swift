@@ -217,7 +217,7 @@ final class M2Step1Validation: @unchecked Sendable {
         u.grainSigma = 17; u.previewGrainCompGain = 18; u.maxEdrHeadroom = 19; u.cinemaDimFactor = 20
         u.cropGateMinUV = SIMD2(21, 22); u.cropGateMaxUV = SIMD2(23, 24)
         u.rotationQuadrants = 25; u.histRingSlotIndex = 26; u.frameSequenceId = 27
-        u.shadowLiftParam = Float(bitPattern: 28)
+        u.shadowLiftParam = Float(bitPattern: 28 as UInt32)
         withUnsafeBytes(of: &u) { input.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         encoder.setComputePipelineState(pipeline)
         encoder.setBuffer(input, offset: 0, index: 0); encoder.setBuffer(output, offset: 0, index: 1)

@@ -407,7 +407,7 @@ final class CameraControlTests: XCTestCase {
         for spec in cases {
             var recipe = LutEngineBridge.defaultRecipe(mode: spec.idt)
             recipe.odtMode = UInt32(spec.odt)
-            XCTAssertEqual(bridge.bakeSlot(0, recipe: recipe), 0)
+            XCTAssertEqual(bridge.bake(slot: 0, recipe: recipe), 0)
             let meta = bridge.exposureMeta(slot: 0, recipe: recipe)
             XCTAssertLessThan(abs(meta.midtoneBiasEV), 1e-5, "idt \(spec.idt) odt \(spec.odt)")
             XCTAssertLessThan(abs(meta.headroomBiasEV), 1e-5, "idt \(spec.idt) odt \(spec.odt)")
@@ -418,7 +418,7 @@ final class CameraControlTests: XCTestCase {
         var boosted = LutEngineBridge.defaultRecipe(mode: 2)
         boosted.lookOpacity = 1.0
         boosted.baseOpacity = 1.0
-        XCTAssertEqual(bridge.bakeSlot(1, recipe: boosted), 0)
+        XCTAssertEqual(bridge.bake(slot: 1, recipe: boosted), 0)
         let pushed = bridge.exposureMeta(slot: 1, recipe: boosted)
         XCTAssertGreaterThan(pushed.headroomBiasEV, 0)
     }
