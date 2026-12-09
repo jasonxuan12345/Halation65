@@ -61,4 +61,36 @@ enum DeviceTierPolicy {
         }
         return nil
     }
+
+    static func selectPhotoFormat(for device: AVCaptureDevice) -> AVCaptureDevice.Format? {
+        PhotoCaptureOutputController.selectBestPhotoFormat(for: device)
+    }
+}
+
+struct PhotoFormatCapability: Equatable {
+    let formatIndex: Int
+    let previewWidth: Int32
+    let previewHeight: Int32
+    let maxPhotoWidth: Int32
+    let maxPhotoHeight: Int32
+    let isVideoBinned: Bool
+    var supports24MP: Bool { maxPhotoWidth >= 5712 }
+    var supports12MP: Bool { maxPhotoWidth >= 4032 }
+}
+
+enum PhotoFormatPolicy {
+    static func capability(of format: AVCaptureDevice.Format, index: Int) -> PhotoFormatCapability {
+        let dims = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+        let photo = format.supportedMaxPhotoDimensions.max {
+            Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height)
+        }
+        return PhotoFormatCapability(formatIndex: index, previewWidth: dims.width, previewHeight: dims.height,
+            maxPhotoWidth: photo?.width ?? 0, maxPhotoHeight: photo?.height ?? 0, isVideoBinned: format.isVideoBinned)
+    }
+
+    static func select(for device: AVCaptureDevice) -> PhotoFormatCapability? {
+        guard let format = DeviceTierPolicy.selectPhotoFormat(for: device),
+              let index = device.formats.firstIndex(where: { $0 === format }) else { return nil }
+        return capability(of: format, index: index)
+    }
 }

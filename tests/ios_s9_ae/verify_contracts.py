@@ -21,7 +21,27 @@ ae = read("ios/Camera/ExposureAEController.swift")
 camera = read("ios/Camera/CameraSessionManager.swift")
 policy = read("ios/App/M5Live/LiveCapturePolicy.swift")
 transport = read("ios/App/M5Live/LiveCameraTransport.swift")
-check(".continuousAutoExposure" not in camera, "camera never enables native AE")
+def function_body(marker):
+    start = camera.index(marker)
+    match = re.search(r"\n    (?:private )?func ", camera[start + len(marker):])
+    end = len(camera) if match is None else start + len(marker) + match.start()
+    return camera[start:end]
+
+
+switch_body = function_body("func switchCaptureModality")
+photo_body, video_body = switch_body.split("mode == .video", 1)
+check(".continuousAutoExposure" in photo_body and "mode == .photo" in photo_body, "photo modality enables native AE")
+check(".continuousAutoExposure" not in video_body, "video restore does not enable native AE")
+check(camera.count(".continuousAutoExposure") == photo_body.count(".continuousAutoExposure"),
+      "native AE only inside switchCaptureModality")
+for label, marker in (
+    ("configure", "private func configure(_ selection:"),
+    ("configureExposureAE", "private func configureExposureAE"),
+    ("applyExposure", "private func applyExposure"),
+    ("lockRecordingControlsNow", "private func lockRecordingControlsNow"),
+    ("resumeFromDeepSleep", "func resumeFromDeepSleep"),
+):
+    check(".continuousAutoExposure" not in function_body(marker), f"{label} never enables native AE")
 native_policy = policy.split("static func usesNativeAutoExposure", 1)[1].split("}", 1)[0]
 check("false" in native_policy and "autoShutter" not in native_policy, "native AE is disabled in every mode")
 check("settings.locked || (!settings.autoShutter && !settings.autoISO)" in policy, "only manual/locked recording locks S9")
