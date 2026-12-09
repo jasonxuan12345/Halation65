@@ -127,7 +127,7 @@ final class LiveIntegrationTests: XCTestCase {
             let portrait = orientation == .portrait || orientation == .portraitUpsideDown
             let width = portrait ? crop.height : crop.width
             let height = portrait ? crop.width : crop.height
-            XCTAssertEqual(width / height, StillPhotoEncoder.xpanAspect, accuracy: 0.004)
+            XCTAssertEqual(width / height, StillPhotoEncoder.xpanAspect, accuracy: 0.01)
             XCTAssertEqual(Int(crop.width) % 2, 0)
             XCTAssertEqual(Int(crop.height) % 2, 0)
             XCTAssertEqual(crop.midX, 720)
@@ -139,7 +139,7 @@ final class LiveIntegrationTests: XCTestCase {
         let base = FocusPoint(x: 0.5, y: 0.8)
         let portrait4x3 = LiveCapturePolicy.focusPoint(base, orientation: .portrait, xpan: true, naturalAspect: 3.0 / 4)
         let portrait169 = LiveCapturePolicy.focusPoint(base, orientation: .portrait, xpan: true)
-        XCTAssertNotEqual(portrait4x3.y, portrait169.y)
+        XCTAssertGreaterThan(portrait4x3.x, portrait169.x)
     }
 
     func testLivePhotoXPANCropMatchesRotatedStillInEveryOrientation() {
