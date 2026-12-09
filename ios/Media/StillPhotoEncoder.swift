@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 enum StillPhotoEncoder {
     static let xpanAspect = 2.39
+    static let xpan24MPAspect = 65.0 / 24.0
     private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
     static func cropRectForXPAN(width: Int, height: Int) -> CGRect {
@@ -27,6 +28,24 @@ enum StillPhotoEncoder {
         let evenWidth = min(1920, Int((width / 2).rounded()) * 2)
         let evenHeight = min(1080, Int((height / 2).rounded()) * 2)
         return CGRect(x: (1920 - evenWidth) / 2, y: (1080 - evenHeight) / 2, width: evenWidth, height: evenHeight)
+    }
+
+    static func cropSizeAlignedTo4(width: Int, height: Int, xpan: Bool) -> (width: Int, height: Int) {
+        let rawOutW: Int
+        let rawOutH: Int
+        if xpan {
+            if Double(width) / Double(height) >= xpan24MPAspect {
+                rawOutH = height
+                rawOutW = Int(Double(height) * 65.0 / 24.0)
+            } else {
+                rawOutW = width
+                rawOutH = Int(Double(width) * 24.0 / 65.0)
+            }
+        } else {
+            rawOutW = width
+            rawOutH = height
+        }
+        return (rawOutW & ~3, rawOutH & ~3)
     }
 
     static func encodeAndSave(texture: MTLTexture, orientation: RecordingOrientation, xpan: Bool, directory: URL,
@@ -64,6 +83,15 @@ enum StillPhotoEncoder {
                           userInfo: [NSLocalizedDescriptionKey: "图片编码失败"])
         }
         try (data as Data).write(to: url, options: .atomic)
+        return url
+    }
+
+    static func saveHeicData(_ data: Data, directory: URL) throws -> URL {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd_HHmmss_SSS"
+        let url = directory.appendingPathComponent("H65_\(formatter.string(from: Date())).heic")
+        try data.write(to: url, options: .atomic)
         return url
     }
 

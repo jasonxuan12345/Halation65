@@ -34,6 +34,30 @@ int main() {
     static_assert(offsetof(FrameUniforms, frameSequenceId) == 104);
     static_assert(offsetof(FrameUniforms, shadowLiftParam) == 108);
 
+    static_assert(sizeof(StillPhotoUniforms) == 96, "StillPhotoUniforms must be 96 bytes");
+    static_assert(alignof(StillPhotoUniforms) == 16, "StillPhotoUniforms must be 16-byte aligned");
+    static_assert(offsetof(StillPhotoUniforms, srcWidth) == 0);
+    static_assert(offsetof(StillPhotoUniforms, srcHeight) == 4);
+    static_assert(offsetof(StillPhotoUniforms, outWidth) == 8);
+    static_assert(offsetof(StillPhotoUniforms, outHeight) == 12);
+    static_assert(offsetof(StillPhotoUniforms, cropOriginUV) == 16);
+    static_assert(offsetof(StillPhotoUniforms, cropSpanUV) == 24);
+    static_assert(offsetof(StillPhotoUniforms, opticalScale) == 32);
+    static_assert(offsetof(StillPhotoUniforms, ispInvSExponent) == 36);
+    static_assert(offsetof(StillPhotoUniforms, inGainMapMinLog2) == 40);
+    static_assert(offsetof(StillPhotoUniforms, inGainMapMaxLog2) == 44);
+    static_assert(offsetof(StillPhotoUniforms, inGainMapGamma) == 48);
+    static_assert(offsetof(StillPhotoUniforms, inOffsetSDR) == 52);
+    static_assert(offsetof(StillPhotoUniforms, inOffsetHDR) == 56);
+    static_assert(offsetof(StillPhotoUniforms, hasInputGainMap) == 60);
+    static_assert(offsetof(StillPhotoUniforms, deDeepFusionDering) == 64);
+    static_assert(offsetof(StillPhotoUniforms, halationStrength) == 68);
+    static_assert(offsetof(StillPhotoUniforms, vignetteStrength) == 72);
+    static_assert(offsetof(StillPhotoUniforms, grainSigma) == 76);
+    static_assert(offsetof(StillPhotoUniforms, filmMaxHeadroomLog2) == 80);
+    static_assert(offsetof(StillPhotoUniforms, _pad0) == 84);
+    static_assert(offsetof(StillPhotoUniforms, grainPhaseOffset) == 88);
+
     static_assert(sizeof(PyramidAuditResult) == 16);
     static_assert(sizeof(MockEncodeAuditResult) == 16);
     static_assert(kFC_BaseplateMode == 0);
@@ -45,6 +69,7 @@ int main() {
     static_assert(kFC_EnableDebugView == 6);
     static_assert(kFC_RecordingBT1886 == 7);
     static_assert(kFC_Output8Bit == 10);
+    static_assert(kFC_IsPhotoPreviewP3 == 11);
 
     // Verify 10-bit x420 MSB-aligned round-trip quantization via UNorm16 floats.
     for (uint32_t code10 = 64u; code10 <= 960u; ++code10) {
@@ -61,6 +86,6 @@ int main() {
         assert(raw8 == code8);
     }
 
-    std::cout << "CommonUniforms ABI (112B) + x420/420v UNorm round-trip: PASS\n";
+    std::cout << "CommonUniforms ABI (112B) + StillPhotoUniforms (96B) + x420/420v UNorm round-trip: PASS\n";
     return 0;
 }

@@ -63,6 +63,7 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var lastDimmed = false
     @ObservationIgnored private var lastHardwarePoll = 0.0
     @ObservationIgnored private let livePhoto = LivePhotoRecorder()
+    @ObservationIgnored private var stillPhotoPipeline: StillPhotoMetalPipeline?
     @ObservationIgnored private var captureCurrentWhiteBalance = false
     @ObservationIgnored private var captureMode = CaptureMode.video
 
@@ -84,6 +85,7 @@ final class LiveCameraTransport: CameraUITransport {
         do {
             status = "正在探测镜头和拍摄格式…"
             let render = try M0ProbeRenderer()
+            stillPhotoPipeline = try StillPhotoMetalPipeline(device: render.device)
             render.exposureAE = camera.exposureAE
             render.opticalSync = camera.opticalSync
             render.m4Telemetry = camera.m4Telemetry
@@ -223,8 +225,11 @@ final class LiveCameraTransport: CameraUITransport {
         case .capturePhoto:
             captureStill()
         case .setCaptureMode(let mode):
+            guard !recording, !starting else { return }
             captureMode = mode
             syncLivePhotoState()
+            guard ready, capability != nil else { return }
+            Task { await syncCaptureModality() }
         }
     }
 
@@ -360,6 +365,10 @@ final class LiveCameraTransport: CameraUITransport {
                 try await camera.configureAudioCapture(enabled:
                     preferences.microphone != "静音" && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
             }
+            if captureMode == .photo {
+                renderer.setPhotoPreviewP3(true)
+                try await camera.switchCaptureModality(.photo)
+            }
             if selectedLens != acceptedLens { try await camera.resetUIFocus() }
             try await camera.zoomUI(selectedLens.zoomFactor)
             selection = route
@@ -482,7 +491,7 @@ final class LiveCameraTransport: CameraUITransport {
             controls.naturalSDR = !comparing && controls.baseOpacity <= 0 && controls.lookOpacity <= 0
             controls.freezeIlluminant = !wanted.autoWhiteBalance
             camera.colorController.setControls(controls)
-            var optical = OpticalControlParams.defaults(for: selection.tier)
+            var optical = OpticalControlParams.defaults(for: captureMode == .photo ? .s : selection.tier)
             optical.desharpStrength = comparing ? 0 : Float(wanted.deSharpen)
             optical.invLtmStrength = comparing ? 0 : Float(wanted.microContrast)
             optical.vignetteStrength = comparing ? 0 : Float(wanted.vignette)
@@ -538,6 +547,18 @@ final class LiveCameraTransport: CameraUITransport {
         renderer?.setLivePhotoEnabled(on)
     }
 
+    private func syncCaptureModality() async {
+        let photo = captureMode == .photo
+        renderer?.setPhotoPreviewP3(photo)
+        do {
+            try await camera.switchCaptureModality(photo ? .photo : .video)
+            enqueueGrade()
+        } catch {
+            renderer?.setPhotoPreviewP3(camera.captureModality == .photo)
+            onEvent?(.failure(error.localizedDescription))
+        }
+    }
+
     private func captureStill() {
         guard ready, active, viewing, !recording, !starting, let renderer else {
             onEvent?(.failure("相机仍在准备，请稍后重试。")); return
@@ -547,6 +568,68 @@ final class LiveCameraTransport: CameraUITransport {
         let captureMirrored = isFront && preferences.frontCameraMirror
         let xpan = preferences.aspect == .xpan
         let live = preferences.livePhoto
+        if captureMode == .photo, let pipeline = stillPhotoPipeline {
+            let ring = renderer.ring
+            let paired = livePhoto
+            Task {
+                do {
+                    let rawPayload = try await camera.captureHighQualityPhoto()
+                    let opticalSnapshot = currentOptical
+                    let photos = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                        .appendingPathComponent("Photos", isDirectory: true)
+                    try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
+                    let assetID = live ? UUID().uuidString : nil
+                    let saved = try await Task.detached(priority: .userInitiated) { () async throws -> (url: URL, message: String) in
+                        let pkg = try IsoHdrHeicEncoder.decodeCapturedPackage(from: rawPayload.heicFileData)
+                        let rendered = try pipeline.render(
+                            primaryCGImage: pkg.orientedPrimaryCGImage,
+                            inputGainMap: pkg.orientedGainMapCGImage,
+                            inGainMinLog2: pkg.inGainMinLog2,
+                            inGainMaxLog2: pkg.inGainMaxLog2,
+                            inGamma: pkg.inGamma,
+                            lutRing: ring,
+                            xpan: xpan,
+                            hdrEnabled: true,
+                            opticalParams: opticalSnapshot)
+                        let heicData = try IsoHdrHeicEncoder.encodeFilmHdrHeic(
+                            gradedBaseBuffer: rendered.sdr,
+                            filmGainMapBuffer: rendered.gainMap,
+                            filmMaxHeadroomLog2: log2f(2.45),
+                            sourceMetadata: pkg.sanitizedMetadata,
+                            livePhotoAssetID: assetID)
+                        let url = try StillPhotoEncoder.saveHeicData(heicData, directory: photos)
+                        var movieURL: URL?
+                        if live, let assetID {
+                            movieURL = try await paired.capturePairedMovie(
+                                assetIdentifier: assetID, shutterPTS: rawPayload.captureTimestamp,
+                                orientation: effective, directory: photos, mirrored: captureMirrored)
+                        }
+                        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                        var imported = false
+                        if status == .authorized || status == .limited {
+                            imported = await withCheckedContinuation { continuation in
+                                PHPhotoLibrary.shared().performChanges({
+                                    let request = PHAssetCreationRequest.forAsset()
+                                    request.addResource(with: .photo, fileURL: url, options: nil)
+                                    if let movieURL {
+                                        request.addResource(with: .pairedVideo, fileURL: movieURL, options: nil)
+                                    }
+                                }, completionHandler: { ok, _ in continuation.resume(returning: ok) })
+                            }
+                        }
+                        let savedLive = live && movieURL != nil
+                        let message = imported
+                            ? (savedLive ? "实况照片已保存到相册" : "照片已保存到相册")
+                            : (savedLive ? "实况照片已保存到本机" : "照片已保存到本机")
+                        return (url, message)
+                    }.value
+                    self.onEvent?(.photoCaptured(saved.url, message: saved.message))
+                } catch {
+                    self.onEvent?(.failure(error.localizedDescription))
+                }
+            }
+            return
+        }
         Task {
             do {
                 let photos = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
