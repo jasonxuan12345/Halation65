@@ -177,7 +177,7 @@ struct CinemaAWBEstimator: Sendable {
                      currentTemp: Double, currentTint: Double, sceneEV100: Double?,
                      awbTemporalAlpha: Double = 0.28,
                      state: inout CinemaAWBState) -> (temperature: Double, tint: Double, applied: Bool)? {
-        guard let cells = analyzeCells(grid) else { return nil }
+        guard let cells = analyzeCells(grid: grid) else { return nil }
         let baseMired = 1_000_000.0 / min(9500, max(2200, currentTemp))
         let baseTint = currentTint
 
@@ -264,7 +264,7 @@ struct CinemaAWBEstimator: Sendable {
     }
 
     static func estimateResidual(grid: [SIMD4<Float>]) -> Residual? {
-        guard let cells = analyzeCells(grid), cells.count >= 12 else { return nil }
+        guard let cells = analyzeCells(grid: grid), cells.count >= 12 else { return nil }
         var grayMiredSum = 0.0, grayDuvSum = 0.0, grayWeightSum = 0.0
         var sumR = 0.0, sumG = 0.0, sumB = 0.0
         var count = 0
