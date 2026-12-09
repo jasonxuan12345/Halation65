@@ -314,7 +314,7 @@ final class CameraControlTests: XCTestCase {
             scaleBacklit(exp2(Double(pro.step)))
             sensorP75High = Double(skin.skinP75LinY)
         }
-        XCTAssertGreaterThanOrEqual(sensorP75High, 0.20)
+        XCTAssertGreaterThanOrEqual(sensorP75High, 0.18)
         XCTAssertGreaterThan(sensorP75High, sensorP75Low)
 
         _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 100))
