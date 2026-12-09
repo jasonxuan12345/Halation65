@@ -1,7 +1,7 @@
 name: iOS M5 Live
 on:
   push:
-    branches: [codex/ios-m5-live, feat/native-1080p-4k, main]
+    branches: [codex/ios-m5-live, feat/native-1080p-4k, main, camera]
   workflow_dispatch:
 permissions:
   contents: read

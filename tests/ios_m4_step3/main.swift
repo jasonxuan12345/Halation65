@@ -18,7 +18,7 @@ check(malformed.scale(at: .nan) == 1, "nonfinite lens metadata")
 var filter = LensBreathingFilter()
 _ = filter.update(position: 0, autofocusSupported: true, profile: table, uptime: 0)
 let first = filter.update(position: 0, autofocusSupported: true, profile: table, uptime: 0.25)
-check(abs(first - (1 + 0.08 * Float(1 - exp(-Double(1))))) < 1e-6, "tau 0.25s low pass")
+check(abs(first - (1 + 0.08 * Float(1 - exp(-0.25 / 0.09)))) < 1e-6, "tau 0.09s low pass")
 for i in 1...1000 {
     let value = filter.update(position: Float(i % 100) / 100, autofocusSupported: true, profile: table, uptime: Double(i) / 10)
     check(value >= 0.92 && value <= 1.10 && value.isFinite, "bounded breathing scale")

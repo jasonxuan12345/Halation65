@@ -6,7 +6,7 @@ final class OpticalPipeline {
     private static func key(_ tier: CaptureTier, _ mode: PipelineWorkMode, _ topLeft: Bool,
                             _ serious: Bool, _ transfer: Bool, _ left: Bool, _ eightBit: Bool,
                             _ photoPreviewP3: Bool = false) -> Int {
-        (((((((tier.idtMode * 3 + mode.rawValue) * 2 + (topLeft ? 1 : 0)) * 2 + (serious ? 1 : 0)) * 2 + (transfer ? 1 : 0)) * 2 + (left ? 1 : 0)) * 2 + (eightBit ? 1 : 0)) * 2 + (photoPreviewP3 ? 1 : 0)
+        (((((((tier.idtMode * 3 + mode.rawValue) * 2 + (topLeft ? 1 : 0)) * 2 + (serious ? 1 : 0)) * 2 + (transfer ? 1 : 0)) * 2 + (left ? 1 : 0)) * 2 + (eightBit ? 1 : 0)) * 2 + (photoPreviewP3 ? 1 : 0))
     }
     init(device: MTLDevice, library: MTLLibrary) throws {
         for tier in CaptureTier.allCases {
