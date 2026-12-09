@@ -128,7 +128,7 @@ final class MicroPyramidResources {
     }
 
     // Deterministic 64x64 tileable high-frequency noise (void-and-cluster style rank permutation).
-    private static func generateTileableBlueNoise64x64() -> [UInt8] {
+    static func generateTileableBlueNoise64x64() -> [UInt8] {
         let n = 64
         let count = n * n
         var energy = [Float](repeating: 0, count: count)

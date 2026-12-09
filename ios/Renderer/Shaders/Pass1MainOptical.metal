@@ -9,6 +9,11 @@ constant bool kRecordingBT1886 [[function_constant(kFC_RecordingBT1886)]];
 constant bool kSeriousThermal1Tap [[function_constant(kFC_SeriousThermal1Tap)]];
 constant bool kOutputChromaLeft [[function_constant(kFC_OutputChromaLeft)]];
 constant bool kOutput8Bit [[function_constant(kFC_Output8Bit)]];
+constant bool kIsPhotoPreviewP3 [[function_constant(kFC_IsPhotoPreviewP3)]];
+
+static inline bool isPhotoPreviewP3() {
+    return is_function_constant_defined(kIsPhotoPreviewP3) && kIsPhotoPreviewP3;
+}
 
 static inline bool recordingOutput8Bit() {
     // Existing diagnostic kernels may omit the new constant. Their old matched
@@ -341,8 +346,42 @@ kernel void pass1MainOptical(
         rgbCam = rgbEncoded;
     }
 
-    // 4. Low-Frequency Pre-LUT cos^4(theta) Vignette (locked to 0.5, 0.5) & Dual-Kernel Halation
-    if (uniforms.vignetteStrength > 0.0f || uniforms.halationStrength > 0.0f) {
+    // 4. PHOTO preview: sRGB Display P3, hue-preserving 0.18 inverse S, Apple Log LUT.
+    //    VIDEO keeps the pre-LUT cos^4 vignette locked to (uvNorm - 0.5).
+    if (isPhotoPreviewP3()) {
+        float3 srgbCode = float3(rgbCam);
+        float3 rgbDispP3 = select(
+            pow((max(srgbCode, 0.0f) + 0.055f) * (1.0f / 1.055f), 2.4f),
+            srgbCode * (1.0f / 12.92f),
+            srgbCode <= 0.04045f);
+        if (uniforms.vignetteStrength > 0.0f) {
+            float2 d = (uvNorm - 0.5f) * float2(uniforms.vignetteAspect, 1.0f) * 0.55f;
+            float cos2 = 1.0f / (1.0f + dot(d, d));
+            rgbDispP3 *= mix(1.0f, cos2 * cos2, clamp(uniforms.vignetteStrength, 0.0f, 1.0f));
+        }
+        float yDisp = dot(rgbDispP3, float3(0.2290f, 0.6917f, 0.0793f));
+        float ySafe = max(yDisp, 0.002f);
+        float yFlat = 0.18f * pow(ySafe * (1.0f / 0.18f), 0.82f);
+        float3 rgbFlatP3 = rgbDispP3 * (yFlat / ySafe);
+        if (uniforms.halationStrength > 0.0f) {
+            half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
+            half damp = fast::exp2(-half(uniforms.halationDampRate) * yFull * yFull);
+            half hAmt = hEnergy * half(uniforms.halationStrength) * damp * 0.35h;
+            rgbFlatP3 += float3(float(hAmt), float(hAmt) * 0.28f, 0.0f);
+        }
+        float3 rgbScene2020 = float3(
+            dot(rgbFlatP3, float3( 0.753833f, 0.198597f, 0.047570f)),
+            dot(rgbFlatP3, float3( 0.045744f, 0.941777f, 0.012479f)),
+            dot(rgbFlatP3, float3(-0.001210f, 0.017602f, 0.983609f)));
+        constexpr float R0 = -0.05641088f;
+        constexpr float Rt = 0.01000000f;
+        float3 r = clamp(rgbScene2020, R0, 12.0f);
+        float3 toeVal = 47.28711236f * (r - R0) * (r - R0);
+        float3 logVal = 0.08550479f * log2(max(r + 0.00964052f, 1e-6f)) + 0.69336945f;
+        float3 outEnc = select(logVal, toeVal, r < Rt);
+        outEnc = select(outEnc, float3(0.0f), r <= R0);
+        rgbCam = half3(clamp(outEnc, 0.0f, 1.0f));
+    } else if (uniforms.vignetteStrength > 0.0f || uniforms.halationStrength > 0.0f) {
         half3 linCam = approxSignalToLinear3(rgbCam);
         if (uniforms.vignetteStrength > 0.0f) {
             float2 d = (uvNorm - 0.5f) * float2(uniforms.vignetteAspect, 1.0f) * 0.55f;

@@ -32,7 +32,8 @@ enum H65FunctionConstantIndex : uint32_t {
     kFC_EnableDebugView     = 6, // bool: Pass 2 diagnostic debug views
     kFC_DisplayExtendedRange = 8, // bool: decode display signal for linear EDR surface
     kFC_OutputChromaLeft = 9, // bool: 32x8 / 30x8 apron 6-tap Left output; false=Center box
-    kFC_Output8Bit = 10 // bool: destination encoding depth, independent of camera IDT
+    kFC_Output8Bit = 10, // bool: destination encoding depth, independent of camera IDT
+    kFC_IsPhotoPreviewP3 = 11 // bool: PHOTO viewfinder bridges sRGB Display P3 into the Apple Log LUT
 };
 
 enum H65DebugViewMode : uint32_t {
@@ -70,6 +71,31 @@ typedef struct H65_ALIGN16 FrameUniforms {
     float    shadowLiftParam;        // offset 108; [v3.1 Pro] 编码域暗部托底系数 (平光 0.0f)
 } FrameUniforms;
 
+// 96-byte still-photo contract. v1.1 patch 6: no invLtmStrength, explicit _pad0.
+typedef struct H65_ALIGN16 StillPhotoUniforms {
+    uint32_t    srcWidth;            // offset 0
+    uint32_t    srcHeight;           // offset 4
+    uint32_t    outWidth;            // offset 8
+    uint32_t    outHeight;           // offset 12
+    h65_float2  cropOriginUV;        // offset 16
+    h65_float2  cropSpanUV;          // offset 24
+    float       opticalScale;        // offset 32
+    float       ispInvSExponent;     // offset 36
+    float       inGainMapMinLog2;    // offset 40
+    float       inGainMapMaxLog2;    // offset 44
+    float       inGainMapGamma;      // offset 48
+    float       inOffsetSDR;         // offset 52
+    float       inOffsetHDR;         // offset 56
+    float       hasInputGainMap;     // offset 60
+    float       deDeepFusionDering;  // offset 64
+    float       halationStrength;    // offset 68
+    float       vignetteStrength;    // offset 72
+    float       grainSigma;          // offset 76
+    float       filmMaxHeadroomLog2; // offset 80
+    float       _pad0;               // offset 84
+    h65_float2  grainPhaseOffset;    // offset 88
+} StillPhotoUniforms;
+
 // Compile this contract wherever the host header is included, not only in tests.
 #if defined(__cplusplus) && !defined(__METAL_VERSION__)
 #include <stddef.h>
@@ -100,6 +126,32 @@ H65_CHECK_OFFSET(histRingSlotIndex, 100);
 H65_CHECK_OFFSET(frameSequenceId, 104);
 H65_CHECK_OFFSET(shadowLiftParam, 108);
 #undef H65_CHECK_OFFSET
+static_assert(sizeof(StillPhotoUniforms) == 96, "StillPhotoUniforms size changed");
+static_assert(alignof(StillPhotoUniforms) == 16, "StillPhotoUniforms alignment changed");
+#define H65_CHECK_STILL(field, offset) \
+    static_assert(offsetof(StillPhotoUniforms, field) == offset, "StillPhotoUniforms offset: " #field)
+H65_CHECK_STILL(srcWidth, 0);
+H65_CHECK_STILL(srcHeight, 4);
+H65_CHECK_STILL(outWidth, 8);
+H65_CHECK_STILL(outHeight, 12);
+H65_CHECK_STILL(cropOriginUV, 16);
+H65_CHECK_STILL(cropSpanUV, 24);
+H65_CHECK_STILL(opticalScale, 32);
+H65_CHECK_STILL(ispInvSExponent, 36);
+H65_CHECK_STILL(inGainMapMinLog2, 40);
+H65_CHECK_STILL(inGainMapMaxLog2, 44);
+H65_CHECK_STILL(inGainMapGamma, 48);
+H65_CHECK_STILL(inOffsetSDR, 52);
+H65_CHECK_STILL(inOffsetHDR, 56);
+H65_CHECK_STILL(hasInputGainMap, 60);
+H65_CHECK_STILL(deDeepFusionDering, 64);
+H65_CHECK_STILL(halationStrength, 68);
+H65_CHECK_STILL(vignetteStrength, 72);
+H65_CHECK_STILL(grainSigma, 76);
+H65_CHECK_STILL(filmMaxHeadroomLog2, 80);
+H65_CHECK_STILL(_pad0, 84);
+H65_CHECK_STILL(grainPhaseOffset, 88);
+#undef H65_CHECK_STILL
 #endif
 
 typedef struct H65_ALIGN16 PyramidAuditResult {

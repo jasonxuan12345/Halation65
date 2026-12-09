@@ -106,6 +106,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
     private var stillPhotoRequest: StillPhotoRequest?
     private var livePhotoEnabled = false
+    private var photoPreviewP3 = false
     private var profileFrameRequest: (id: UUID, reply: CheckedContinuation<Bool, Never>)?
     private var profileFrame: MappedCameraFrame?
     private var activeWindow: ActiveWindow?
@@ -685,6 +686,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
         queue.async { self.livePhotoEnabled = enabled }
     }
 
+    func setPhotoPreviewP3(_ enabled: Bool) {
+        queue.async { self.photoPreviewP3 = enabled }
+    }
+
     func captureStillPhoto(orientation: RecordingOrientation, xpan: Bool, directory: URL,
                            assetIdentifier: String? = nil, mirrored: Bool = false) async throws -> (url: URL, pts: CMTime) {
         try await withCheckedThrowingContinuation { continuation in
@@ -737,7 +742,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
             frameFlow.endFrame()
             return
         }
-        guard CVPixelBufferGetPixelFormatType(pixelBuffer) == tier.pixelFormat else {
+        let sourceFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
+        let photo420v = photoPreviewP3 && sourceFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        guard sourceFormat == tier.pixelFormat || photo420v else {
             telemetry.formatErrors += 1
             windowRef?.formatErrors += 1
             frameFlow.endFrame()
@@ -762,7 +769,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             frameFlow.endFrame()
             return
         }
-        guard lease.tier == tier else {
+        guard lease.tier == tier || (photoPreviewP3 && lease.tier == .s) else {
             telemetry.formatErrors += 1
             windowRef?.formatErrors += 1
             ring.release(lease)
@@ -937,7 +944,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         // Pass 0 executes on EVERY encoded frame; only histogram work is 1/4.
         do {
             try pass0.encode(command: command, luma: mapped.luma, uniforms: &uniforms,
-                mode: tier.idtMode, histogram: enableHist, slot: histSlot,
+                mode: photo420v ? 1 : tier.idtMode, histogram: enableHist, slot: histSlot,
                 meteringPoint: aeContext?.meteringPoint,
                 chroma: mapped.chroma, awbGrid: enableGrid,
                 counters: counterBuffer, counterBase: counterBase)
@@ -949,7 +956,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
         // --- Pass 1: Spatial 3-band optical pipeline + LUT + IDLE / REC DualOut / NoPreviewWrite ---
         do {
-            try pass1.encode(command: command, tier: tier, mode: currentWorkMode, topLeft: topLeft,
+            try pass1.encode(command: command, tier: photoPreviewP3 ? .b : tier, mode: currentWorkMode, topLeft: topLeft,
                 serious: m4PowerEnabled ? effectivePower.serious1Tap : opticalParams.seriousThermal1Tap,
                 // Output semantics depend on the sink, never on the input IDT
                 // or output bit depth. Mock M0 packing remains raw/bit-exact.
@@ -957,7 +964,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 uniforms: &uniforms, textures: [mapped.luma, mapped.chroma, lease.texture,
                     pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, pyramid.texPreview1080p,
                     mockOut?.luma, mockOut?.chroma], counters: counterBuffer, counterBase: counterBase + 2,
-                outputChromaLeft: currentWorkMode != .idle1080p && currentMedia?.outputChromaLeft == true)
+                outputChromaLeft: currentWorkMode != .idle1080p && currentMedia?.outputChromaLeft == true,
+                isPhotoPreviewP3: photoPreviewP3)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
                        pendingStill: stillTexture == nil ? nil : captureRequest)
@@ -976,12 +984,13 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
         if let stillTexture, let stillSource {
             do {
-                try pass1.encode(command: command, tier: tier, mode: .idle1080p, topLeft: topLeft,
+                try pass1.encode(command: command, tier: photoPreviewP3 ? .b : tier, mode: .idle1080p, topLeft: topLeft,
                     serious: m4PowerEnabled ? effectivePower.serious1Tap : opticalParams.seriousThermal1Tap,
                     recordingTransfer: false, uniforms: &uniforms,
                     textures: [mapped.luma, mapped.chroma, lease.texture,
                         pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, stillSource,
-                        nil, nil])
+                        nil, nil],
+                    isPhotoPreviewP3: photoPreviewP3)
                 try encodePhotoSDR(command: command, destination: stillTexture, source: stillSource,
                     mapped: mapped, uniforms: uniforms)
             } catch {
