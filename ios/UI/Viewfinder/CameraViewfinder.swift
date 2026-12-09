@@ -12,23 +12,43 @@ struct CameraViewfinder: View {
     @State private var shutterFlash = false
     @Environment(\.scenePhase) private var scenePhase
 
+    private var viewfinderAspect: CGFloat {
+        if model.preferences.aspect == .xpan {
+            return 2.39
+        }
+        if model.captureMode == .photo {
+            return landscape ? (4.0 / 3.0) : (3.0 / 4.0)
+        }
+        return landscape ? (16.0 / 9.0) : (9.0 / 16.0)
+    }
+
+    /// Portrait 9:16 starts at the physical top edge. XPAN remains centered in the unobscured window; landscape uses container center.
+    private func resolvedCenterY(viewHeight: CGFloat, containerHeight: CGFloat, windowHeight: CGFloat) -> CGFloat {
+        if model.preferences.aspect == .xpan && windowHeight >= viewHeight {
+            return topOverlayInset + windowHeight / 2
+        }
+        if !landscape && model.preferences.aspect != .xpan {
+            if model.captureMode == .photo {
+                if windowHeight >= viewHeight {
+                    return topOverlayInset + windowHeight / 2
+                }
+                return max(viewHeight / 2, topOverlayInset + windowHeight / 2)
+            }
+            return viewHeight / 2
+        }
+        return containerHeight / 2
+    }
+
     var body: some View {
         GeometryReader { geometry in
-            let aspect: CGFloat = model.preferences.aspect == .xpan ? 2.39
-                : (model.captureMode == .photo ? (landscape ? 4 / 3 : 3 / 4) : (landscape ? 16 / 9 : 9 / 16))
+            let aspect = viewfinderAspect
             let width = min(geometry.size.width, geometry.size.height * aspect)
             let height = width / aspect
             let windowHeight = max(0, geometry.size.height - topOverlayInset - bottomOverlayInset)
-            // Portrait 9:16 starts at the physical top edge. XPAN remains centered
-            // in the unobscured viewing window; landscape retains its normal center.
-            let centerY = model.preferences.aspect == .xpan && windowHeight >= height
-                ? topOverlayInset + windowHeight / 2
-                : (!landscape && model.preferences.aspect != .xpan
-                    ? (model.captureMode == .photo
-                        ? (windowHeight >= height ? topOverlayInset + windowHeight / 2
-                            : max(height / 2, topOverlayInset + windowHeight / 2))
-                        : height / 2)
-                    : geometry.size.height / 2)
+            let centerY = resolvedCenterY(
+                viewHeight: height,
+                containerHeight: geometry.size.height,
+                windowHeight: windowHeight)
             ZStack {
                 CameraUITheme.surface
                 ZStack {

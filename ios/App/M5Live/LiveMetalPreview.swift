@@ -3,17 +3,23 @@ import QuartzCore
 
 struct LiveMetalPreview: View {
     var transport: LiveCameraTransport
+
+    private var naturalAspect: CGFloat {
+        if transport.isPhotoMode {
+            return transport.previewIsLandscape ? (4.0 / 3.0) : (3.0 / 4.0)
+        }
+        return transport.previewIsLandscape ? (16.0 / 9.0) : (9.0 / 16.0)
+    }
+
     var body: some View {
         Group {
             if let renderer = transport.renderer {
                 GeometryReader { geometry in
-                    let naturalAspect: CGFloat = transport.isPhotoMode
-                        ? (transport.previewIsLandscape ? 4 / 3 : 3 / 4)
-                        : (transport.previewIsLandscape ? 16 / 9 : 9 / 16)
-                    let surfaceWidth = max(geometry.size.width, geometry.size.height * naturalAspect)
+                    let aspect = naturalAspect
+                    let surfaceWidth = max(geometry.size.width, geometry.size.height * aspect)
                     LiveMetalSurface(renderer: renderer, hardware: transport.hardware,
                                      orientationChanged: transport.orientationChanged)
-                        .frame(width: surfaceWidth, height: surfaceWidth / naturalAspect)
+                        .frame(width: surfaceWidth, height: surfaceWidth / aspect)
                         // Fill the supplied viewport without an independent position
                         // offset; wider crops (XPAN) still use the sensor's center.
                         .frame(width: geometry.size.width, height: geometry.size.height)
