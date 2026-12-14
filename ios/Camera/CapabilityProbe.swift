@@ -103,13 +103,17 @@ enum CapabilityProbe {
             let savedMin = device.activeVideoMinFrameDuration
             let savedMax = device.activeVideoMaxFrameDuration
             let savedAutomaticHDR = device.automaticallyAdjustsVideoHDREnabled
+            let savedVideoHDR = device.isVideoHDREnabled
             try device.lockForConfiguration()
             defer {
                 device.activeFormat = savedFormat
+                device.automaticallyAdjustsVideoHDREnabled = savedAutomaticHDR
+                if !savedAutomaticHDR && savedFormat.isVideoHDRSupported {
+                    device.isVideoHDREnabled = savedVideoHDR
+                }
                 device.activeColorSpace = savedColor
                 device.activeVideoMinFrameDuration = savedMin
                 device.activeVideoMaxFrameDuration = savedMax
-                device.automaticallyAdjustsVideoHDREnabled = savedAutomaticHDR
                 device.unlockForConfiguration()
             }
             for (index, format) in device.formats.enumerated() {
@@ -123,20 +127,28 @@ enum CapabilityProbe {
                     for tier in CaptureTier.allCases {
                         let supported = format.supportedColorSpaces.contains(tier.colorSpace)
                         var pixels: [OSType] = []
+                        var rowError: String? = supported ? nil : "colorSpace unsupported"
                         if supported {
                             device.activeFormat = format
                             device.automaticallyAdjustsVideoHDREnabled = false
+                            if format.isVideoHDRSupported {
+                                device.isVideoHDREnabled = false
+                            }
                             device.activeColorSpace = tier.colorSpace
+                            if device.activeColorSpace != tier.colorSpace {
+                                rowError = "colorSpace silent fallback \(device.activeColorSpace)"
+                            } else {
+                                pixels = output.availableVideoPixelFormatTypes
+                            }
                             device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: Int32(fps))
                             device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: Int32(fps))
-                            pixels = output.availableVideoPixelFormatTypes
                         }
                         rows.append(FormatCapability(formatIndex: index,
                             nativeSubtype: fourCC(CMFormatDescriptionGetMediaSubType(format.formatDescription)),
                             width: size.width, height: size.height, fps: fps, colorSpace: tier.rawValue,
                             outputPixelFormats: pixels, outputPixelFormatNames: pixels.map(fourCC),
                             standardStabilization: format.isVideoStabilizationModeSupported(.standard),
-                            error: supported ? nil : "colorSpace unsupported",
+                            error: rowError,
                             videoFieldOfView: format.videoFieldOfView,
                             maxZoomFactor: Double(format.videoMaxZoomFactor),
                             isVideoBinned: format.isVideoBinned))

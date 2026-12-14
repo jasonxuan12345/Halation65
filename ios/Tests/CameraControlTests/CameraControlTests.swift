@@ -1,5 +1,6 @@
 import XCTest
 import CoreVideo
+import AVFoundation
 #if H65_LIVE_UI
 @testable import Halation65UI
 #else
@@ -514,5 +515,17 @@ final class CameraControlTests: XCTestCase {
         }
         return LensCapability(id: "wide", name: "Wide", type: "wide", position: "back",
             isVirtual: false, formats: formats, supportsCameraControl: false, error: nil)
+    }
+
+    func testValidateAppliedColorSpaceAcceptsMatchAndRejectsP3Fallback() {
+        XCTAssertNoThrow(try CameraSessionManager.validateAppliedColorSpace(expected: .HLG_BT2020, actual: .HLG_BT2020))
+        XCTAssertNoThrow(try CameraSessionManager.validateAppliedColorSpace(expected: .appleLog, actual: .appleLog))
+        for expected: AVCaptureColorSpace in [.HLG_BT2020, .appleLog] {
+            XCTAssertThrowsError(try CameraSessionManager.validateAppliedColorSpace(expected: expected, actual: .P3_D65)) { error in
+                guard case .colorSpaceRejected = error as? CameraSessionManager.SetupError else {
+                    return XCTFail("expected colorSpaceRejected")
+                }
+            }
+        }
     }
 }

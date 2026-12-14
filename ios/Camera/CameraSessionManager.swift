@@ -5,7 +5,7 @@ import simd
 // Callback closures are installed once before the first session start.
 final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, AVCaptureMetadataOutputObjectsDelegate, @unchecked Sendable {
     enum SetupError: LocalizedError {
-        case unavailableSelection, connectionRejected, pixelFormatRejected, invalidWhiteBalance, staleRecordingControls
+        case unavailableSelection, connectionRejected, pixelFormatRejected, invalidWhiteBalance, staleRecordingControls, colorSpaceRejected
         var errorDescription: String? {
             switch self {
             case .unavailableSelection: "所选物理镜头 / 帧率 / 底片档不可用。"
@@ -13,7 +13,45 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             case .pixelFormatRejected: "当前格式不支持要求的 x420 / 420v 输出。"
             case .invalidWhiteBalance: "相机白平衡增益与5500K标定不可用。"
             case .staleRecordingControls: "录制锁参请求已失效。"
+            case .colorSpaceRejected: "色彩空间被系统静默回退，已拒绝该配置。"
             }
+        }
+    }
+
+    // Caller holds lockForConfiguration. Order: format → HDR → color space → frame duration.
+    static func applyVideoHardwareConfiguration(
+        to device: AVCaptureDevice,
+        format: AVCaptureDevice.Format,
+        expectedColorSpace: AVCaptureColorSpace,
+        fps: Int,
+        enableSystemVideoHDR: Bool
+    ) throws {
+        device.activeFormat = format
+        if enableSystemVideoHDR {
+            device.automaticallyAdjustsVideoHDREnabled = true
+        } else {
+            device.automaticallyAdjustsVideoHDREnabled = false
+            if device.activeFormat.isVideoHDRSupported {
+                device.isVideoHDREnabled = false
+            }
+        }
+        device.activeColorSpace = expectedColorSpace
+        try validateAppliedColorSpace(expected: expectedColorSpace, actual: device.activeColorSpace)
+        let frameDuration = CMTime(value: 1, timescale: Int32(fps))
+        device.activeVideoMinFrameDuration = frameDuration
+        device.activeVideoMaxFrameDuration = frameDuration
+    }
+
+    static func validateAppliedColorSpace(
+        expected: AVCaptureColorSpace,
+        actual: AVCaptureColorSpace
+    ) throws {
+        guard expected == actual else {
+            // XCTest 下 assertionFailure 会 SIGTRAP，单测要能接住抛错。
+            if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+                assertionFailure("色彩空间被静默回退：期望 \(expected)，实际 \(actual)")
+            }
+            throw SetupError.colorSpaceRejected
         }
     }
     let session: AVCaptureSession = {
@@ -615,13 +653,17 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         if self.selection == selection, let device = self.device {
             if device.automaticallyAdjustsVideoHDREnabled != enableSystemVideoHDR {
                 try device.lockForConfiguration()
+                defer { device.unlockForConfiguration() }
                 if enableSystemVideoHDR {
                     device.automaticallyAdjustsVideoHDREnabled = true
                 } else {
                     device.automaticallyAdjustsVideoHDREnabled = false
+                    if device.activeFormat.isVideoHDRSupported {
+                        device.isVideoHDREnabled = false
+                    }
                     device.activeColorSpace = selection.tier.colorSpace
+                    try Self.validateAppliedColorSpace(expected: selection.tier.colorSpace, actual: device.activeColorSpace)
                 }
-                device.unlockForConfiguration()
                 configuration["activeColorSpace"] = String(describing: device.activeColorSpace)
             }
             if configuredAudio != audioEnabled {
@@ -668,16 +710,13 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         session.sessionPreset = .inputPriority
         try configureAudio(enabled: audioEnabled)
         try device.lockForConfiguration()
-        device.activeFormat = format
-        if enableSystemVideoHDR {
-            device.automaticallyAdjustsVideoHDREnabled = true
-        } else {
-            device.automaticallyAdjustsVideoHDREnabled = false
-        }
-        device.activeColorSpace = selection.tier.colorSpace
-        device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
-        device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
-        device.unlockForConfiguration()
+        defer { device.unlockForConfiguration() }
+        try Self.applyVideoHardwareConfiguration(
+            to: device,
+            format: format,
+            expectedColorSpace: selection.tier.colorSpace,
+            fps: selection.fps,
+            enableSystemVideoHDR: enableSystemVideoHDR)
         guard output.availableVideoPixelFormatTypes.contains(selection.tier.pixelFormat) else {
             throw SetupError.pixelFormatRejected
         }
@@ -956,17 +995,14 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                             try d.lockForConfiguration()
                             defer { d.unlockForConfiguration() }
                             let previousZoom = d.videoZoomFactor
-                            d.activeFormat = format
+                            try Self.applyVideoHardwareConfiguration(
+                                to: d,
+                                format: format,
+                                expectedColorSpace: selection.tier.colorSpace,
+                                fps: selection.fps,
+                                enableSystemVideoHDR: self.systemVideoHDREnabled)
                             d.videoZoomFactor = min(max(previousZoom, d.minAvailableVideoZoomFactor),
                                                     d.maxAvailableVideoZoomFactor)
-                            if self.systemVideoHDREnabled {
-                                d.automaticallyAdjustsVideoHDREnabled = true
-                            } else {
-                                d.automaticallyAdjustsVideoHDREnabled = false
-                            }
-                            d.activeColorSpace = selection.tier.colorSpace
-                            d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
-                            d.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
                             guard self.output.availableVideoPixelFormatTypes.contains(pixelFormat) else {
                                 throw SetupError.pixelFormatRejected
                             }
