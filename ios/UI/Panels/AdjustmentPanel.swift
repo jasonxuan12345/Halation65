@@ -83,6 +83,19 @@ struct WhiteBalanceControls: View {
         VStack(spacing: 14) {
             Toggle("自动白平衡", isOn: model.gradeBinding(\.autoWhiteBalance))
                 .font(.system(size: 13)).tint(CameraUITheme.accent).frame(minHeight: 44)
+            HStack(spacing: 6) {
+                ForEach(AWBWarmMode.allCases) { mode in
+                    let selected = model.preferences.awbWarmMode == mode
+                    Button {
+                        model.setPreference(\.awbWarmMode, mode)
+                    } label: {
+                        Text(mode.rawValue).font(.system(size: 12, weight: selected ? .semibold : .regular))
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .background(selected ? CameraUITheme.accent.opacity(0.22) : CameraUITheme.surface,
+                                        in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+            }
             WhiteBalancePad(temperature: model.gradeBinding(\.temperature), tint: model.gradeBinding(\.tint),
                             haptics: model.preferences.haptics)
                 .disabled(model.grade.autoWhiteBalance)

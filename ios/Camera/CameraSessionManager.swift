@@ -159,6 +159,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
     private var savedControls: SavedControls?
     private var cinemaAWBEnabled = true
+    private var cinemaAWBWarmProfile = CinemaAWBWarmProfile.standard
     private var cinemaAWBState = CinemaAWBEstimator.CinemaAWBState()
     private struct AgileFocusTracker {
         var accumGyroAngleDeg = 0.0
@@ -842,6 +843,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         exposureAE.updateDetectedFaces(boxes)
     }
 
+    func setCinemaAWBWarmProfile(_ profile: CinemaAWBWarmProfile) {
+        queue.async { self.cinemaAWBWarmProfile = profile }
+    }
+
     func setCinemaAWBEnabled(_ enabled: Bool) {
         queue.async {
             self.cinemaAWBEnabled = enabled
@@ -877,7 +882,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             var state = self.cinemaAWBState
             guard let stepped = CinemaAWBEstimator.fuse(grid: grid, faceSkin: faceSkin,
                 smoothedFaceWeight: faceWeight, currentTemp: Double(wb.temperature),
-                currentTint: Double(wb.tint), sceneEV100: sceneEV, state: &state) else { return }
+                currentTint: Double(wb.tint), sceneEV100: sceneEV, profile: self.cinemaAWBWarmProfile,
+                state: &state) else { return }
             self.cinemaAWBState = state
             guard stepped.applied else { return }
             let requested = d.deviceWhiteBalanceGains(for: .init(temperature: Float(stepped.temperature), tint: Float(stepped.tint)))

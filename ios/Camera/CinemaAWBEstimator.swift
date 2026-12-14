@@ -2,6 +2,12 @@ import Foundation
 import simd
 
 /// Host-testable cinema AWB: Pro 三源贝叶斯融合（灰点 / 人脸轨迹 / 色域凸包）+ 单调留暖 + Planckian Duv.
+enum CinemaAWBWarmProfile: String, Codable, Equatable, Sendable {
+    case standard = "AWB"
+    case warm = "AWBw"
+    case cool = "AWBc"
+}
+
 struct CinemaAWBEstimator: Sendable {
     static let d65CCT = 6504.0
     static let d65Mired = 1_000_000.0 / 6504.0
@@ -91,10 +97,16 @@ struct CinemaAWBEstimator: Sendable {
     }
 
     /// v3.1 Pro 单调留暖比率（手册 4.1 #6）；`rawCCT` 为融合后估计色温。
-    static func keepWarmRatio(estimatedRawCCT: Double, sceneEV100: Double) -> Double {
+    static func keepWarmRatio(estimatedRawCCT: Double, sceneEV100: Double,
+                              profile: CinemaAWBWarmProfile = .standard) -> Double {
         let wWarmCCT = 1.0 - smoothstep(3100.0, 4400.0, estimatedRawCCT)
-        let tSunsetEV = smoothstep(8.2, 10.2, sceneEV100)
-        return wWarmCCT * (0.26 + (0.50 - 0.26) * tSunsetEV)
+        switch profile {
+        case .cool: return 0.0
+        case .warm: return wWarmCCT * 0.50
+        case .standard:
+            let tSunsetEV = smoothstep(8.2, 10.2, sceneEV100)
+            return wWarmCCT * (0.26 + (0.50 - 0.26) * tSunsetEV)
+        }
     }
 
     private static func analyzeCells(grid: [SIMD4<Float>]) -> [AnalyzedCell]? {
@@ -176,6 +188,7 @@ struct CinemaAWBEstimator: Sendable {
     static func fuse(grid: [SIMD4<Float>], faceSkin: FaceSkinTelemetry, smoothedFaceWeight: Float,
                      currentTemp: Double, currentTint: Double, sceneEV100: Double?,
                      awbTemporalAlpha: Double = 0.28,
+                     profile: CinemaAWBWarmProfile = .standard,
                      state: inout CinemaAWBState) -> (temperature: Double, tint: Double, applied: Bool)? {
         guard let cells = analyzeCells(grid: grid) else { return nil }
         let baseMired = 1_000_000.0 / min(9500, max(2200, currentTemp))
@@ -239,9 +252,8 @@ struct CinemaAWBEstimator: Sendable {
 
         let clampedMired = min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, baseMired + fusedDeltaMired))
         let estimatedRawCCT = 1_000_000.0 / clampedMired
-        let wWarmCCT = 1.0 - smoothstep(3100.0, 4400.0, estimatedRawCCT)
-        let tSunsetEV = sceneEV100.map { smoothstep(8.2, 10.2, $0) } ?? 0.0
-        let keepWarmRatio = wWarmCCT * (0.26 + (0.50 - 0.26) * tSunsetEV)
+        let keepWarmRatio = Self.keepWarmRatio(estimatedRawCCT: estimatedRawCCT, sceneEV100: sceneEV100 ?? 0,
+                                               profile: profile)
         let alphaCCT = 1.0 - keepWarmRatio
 
         let freshTargetMired = baseMired + fusedDeltaMired * alphaCCT
@@ -263,7 +275,8 @@ struct CinemaAWBEstimator: Sendable {
         return (nextTemp, nextTint, true)
     }
 
-    static func estimateResidual(grid: [SIMD4<Float>]) -> Residual? {
+    static func estimateResidual(grid: [SIMD4<Float>],
+                                 profile: CinemaAWBWarmProfile = .standard) -> Residual? {
         guard let cells = analyzeCells(grid: grid), cells.count >= 12 else { return nil }
         var grayMiredSum = 0.0, grayDuvSum = 0.0, grayWeightSum = 0.0
         var sumR = 0.0, sumG = 0.0, sumB = 0.0
@@ -287,17 +300,30 @@ struct CinemaAWBEstimator: Sendable {
         let estimatedRawCCT = 1_000_000.0 / (d65Mired + deltaMired)
         let wWarmCCT = 1.0 - smoothstep(3100.0, 4400.0, estimatedRawCCT)
         let confidence = min(1.0, Double(count) / 48.0)
+        let keepWarm: Double
+        switch profile {
+        case .cool: keepWarm = 0
+        case .warm: keepWarm = wWarmCCT * 0.50
+        case .standard: keepWarm = wWarmCCT * 0.26
+        }
         return Residual(r: normR, g: 1.0, b: normB, deltaMired: deltaMired, deltaDuv: deltaDuv,
                         confidence: confidence, grayCellCount: count,
-                        keepWarmRatio: wWarmCCT * 0.26)
+                        keepWarmRatio: keepWarm)
     }
 
     static func step(currentTemp: Double, currentTint: Double, residual: Residual,
-                     sceneEV100: Double?) -> (temperature: Double, tint: Double, applied: Bool) {
+                     sceneEV100: Double?, profile: CinemaAWBWarmProfile = .standard) -> (temperature: Double, tint: Double, applied: Bool) {
         let clampedTemp = min(9500, max(2200, currentTemp))
         let mCurr = 1_000_000.0 / clampedTemp
-        let tSunsetEV = sceneEV100.map { smoothstep(8.2, 10.2, $0) } ?? 0.0
-        let keepWarmRatio = residual.keepWarmRatio * (1.0 + tSunsetEV * (0.50 / 0.26 - 1.0))
+        let wWarmFromResidual = residual.keepWarmRatio / 0.26
+        let keepWarmRatio: Double
+        switch profile {
+        case .cool: keepWarmRatio = 0
+        case .warm: keepWarmRatio = wWarmFromResidual * 0.50
+        case .standard:
+            let tSunsetEV = sceneEV100.map { smoothstep(8.2, 10.2, $0) } ?? 0.0
+            keepWarmRatio = residual.keepWarmRatio * (1.0 + tSunsetEV * (0.50 / 0.26 - 1.0))
+        }
         let alphaCCT = 1.0 - keepWarmRatio
         let mTrue = min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, mCurr + residual.deltaMired * alphaCCT))
 

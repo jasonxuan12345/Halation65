@@ -79,7 +79,10 @@ final class CameraColorController: @unchecked Sendable {
         let revision: UInt64, serial: UInt64, mode: AEInputMode, controls: CameraColorControls, damp: Double, automatic: Bool
         var equivalentCCT: Double { IlluminanceCCTGate.equivalentCCT(for: damp) }
     }
-    private struct Admission { var revision: UInt64 = 0; var serial: UInt64 = 0; var recording = false; var suspended = false; var mode: AEInputMode? }
+    private struct Admission {
+        var revision: UInt64 = 0; var serial: UInt64 = 0; var recording = false; var suspended = false
+        var mode: AEInputMode?; var staticReadOnlyLut = false
+    }
     private let admission = OSAllocatedUnfairLock(initialState: Admission())
     private let queue: DispatchQueue
     private var gate = IlluminanceCCTGate()
@@ -107,6 +110,9 @@ final class CameraColorController: @unchecked Sendable {
     func setAutomaticSuspended(_ suspended: Bool) {
         admission.withLock { $0.revision &+= 1; $0.suspended = suspended }
     }
+    func setStaticReadOnlyLut(_ enabled: Bool) {
+        admission.withLock { $0.staticReadOnlyLut = enabled }
+    }
     func setControls(_ controls: CameraColorControls) {
         let revision = admission.withLock { $0.revision &+= 1; return $0.revision }
         queue.async {
@@ -120,7 +126,9 @@ final class CameraColorController: @unchecked Sendable {
     func observe(_ sample: CameraIlluminanceSample) {
         let revision = admission.withLock { $0.revision }
         queue.async {
-            guard self.admission.withLock({ $0.revision == revision && !$0.recording && !$0.suspended }),
+            guard self.admission.withLock({
+                    $0.revision == revision && !$0.recording && !$0.suspended && !$0.staticReadOnlyLut
+                }),
                   IlluminanceCCTGate.sceneEV100(sample, ndStops: self.controls.ndCompensationStops) != nil else { return }
             self.latest = sample
             self.request(manual: false, revision: revision)

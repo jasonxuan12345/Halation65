@@ -160,11 +160,17 @@ final class LiveCameraTransport: CameraUITransport {
         case .configure(let value):
             guard !recording, !starting else { return }
             var previous = preferences
+            if previous.awbWarmMode != value.awbWarmMode {
+                camera.setCinemaAWBWarmProfile(cinemaAWBProfile(from: value.awbWarmMode))
+            }
             preferences = value
             previous.livePhoto = false
             var incoming = value
             incoming.livePhoto = false
-            if previous != incoming {
+            var previousForSession = previous
+            var incomingForSession = incoming
+            previousForSession.awbWarmMode = incomingForSession.awbWarmMode
+            if previousForSession != incomingForSession {
                 if capability != nil { enqueueConfiguration() }
             } else {
                 syncLivePhotoState()
@@ -384,10 +390,19 @@ final class LiveCameraTransport: CameraUITransport {
         enqueueConfiguration()
     }
 
+    private func cinemaAWBProfile(from mode: AWBWarmMode) -> CinemaAWBWarmProfile {
+        switch mode {
+        case .standard: return .standard
+        case .warm: return .warm
+        case .cool: return .cool
+        }
+    }
+
     private func configure() async {
         guard let renderer, let worker, active else { return }
         let revision = configurationRevision
         do {
+            camera.setCinemaAWBWarmProfile(cinemaAWBProfile(from: preferences.awbWarmMode))
             camera.setCinemaAWBEnabled(preferences.cinemaAWB)
             camera.exposureAE.setFacePriorityEnabled(preferences.facePriorityAE)
             camera.exposureAE.setMainsFrequency(preferences.mainsFrequency == 50 ? .hz50 : .hz60)
@@ -545,12 +560,15 @@ final class LiveCameraTransport: CameraUITransport {
             }
             guard revision == gradeRevision, !Task.isCancelled else { return }
             let bypassLUT = sessionNegotiation?.bypassLUT == true
+            let s9LutActive = !comparing && !bypassLUT && (baseEnabled || lookEnabled)
             var controls = CameraColorControls()
             controls.baseOpacity = comparing || bypassLUT || !baseEnabled ? 0 : Float(wanted.baseStrength)
             controls.lookOpacity = comparing || bypassLUT || !lookEnabled ? 0 : Float(wanted.lookStrength)
             controls.neutralRec709 = comparing
             controls.naturalSDR = !comparing && (bypassLUT || controls.baseOpacity <= 0 && controls.lookOpacity <= 0)
             controls.freezeIlluminant = !wanted.autoWhiteBalance
+            if s9LutActive { controls.preserveAmbientWarmth = true }
+            camera.colorController.setStaticReadOnlyLut(s9LutActive)
             camera.colorController.setControls(controls)
             camera.exposureAE.setLutMounted(!comparing && !bypassLUT && (baseEnabled || lookEnabled))
             var optical = OpticalControlParams.defaults(for: captureMode == .photo ? .s : selection.tier)

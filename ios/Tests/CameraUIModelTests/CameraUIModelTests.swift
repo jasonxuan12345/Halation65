@@ -869,4 +869,13 @@ final class CameraUIModelTests: XCTestCase {
         let decoded = try JSONDecoder().decode(CameraPreferences.self, from: Data(json.utf8))
         XCTAssertTrue(decoded.cinemaAWB)
     }
+
+    @MainActor func testAWBWarmModePreferenceDefaultsAndLegacyDecode() throws {
+        XCTAssertEqual(CameraPreferences().awbWarmMode, .standard)
+        let json = """
+        {"resolution":"4K","frameRate":24,"codec":"HEVC · 10-bit","captureColor":"HLG","aspect":"完整画幅"}
+        """
+        let decoded = try JSONDecoder().decode(CameraPreferences.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.awbWarmMode, .standard)
+    }
 }

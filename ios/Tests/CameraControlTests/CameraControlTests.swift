@@ -164,6 +164,38 @@ final class CameraControlTests: XCTestCase {
         queue.sync {}
         XCTAssertEqual(requests.last?.damp, 0)
     }
+
+    func testStaticReadOnlyLutBypassesAutomaticBakeOnObserve() {
+        let queue = DispatchQueue(label: "test.static.lut")
+        let controller = CameraColorController(queue: queue)
+        var requests: [CameraColorController.Request] = []
+        controller.onBakeRequest = { requests.append($0) }
+        controller.configure(mode: .hlg)
+        queue.sync {}
+        controller.setStaticReadOnlyLut(true)
+        let before = requests.count
+        controller.observe(.init(aperture: 2, shutterSeconds: 1 / 50, iso: 800, cctKelvin: 2700))
+        queue.sync {}
+        XCTAssertEqual(requests.count, before)
+    }
+
+    func testCinemaAWBWarmProfilesKeepWarmRatio() {
+        let rawCCT = 2800.0
+        let ev = 9.0
+        let standard = CinemaAWBEstimator.keepWarmRatio(estimatedRawCCT: rawCCT, sceneEV100: ev, profile: .standard)
+        let warm = CinemaAWBEstimator.keepWarmRatio(estimatedRawCCT: rawCCT, sceneEV100: ev, profile: .warm)
+        let cool = CinemaAWBEstimator.keepWarmRatio(estimatedRawCCT: rawCCT, sceneEV100: ev, profile: .cool)
+        XCTAssertGreaterThan(standard, cool)
+        XCTAssertGreaterThanOrEqual(warm, standard - 1e-6)
+        XCTAssertEqual(cool, 0, accuracy: 1e-12)
+        var state = CinemaAWBEstimator.CinemaAWBState()
+        var grid = [SIMD4<Float>](repeating: SIMD4<Float>(0.36, 0.28, 0.22, 0.55),
+                                  count: CinemaAWBEstimator.gridWidth * CinemaAWBEstimator.gridHeight)
+        XCTAssertNotNil(CinemaAWBEstimator.fuse(grid: grid, faceSkin: FaceSkinTelemetry(),
+            smoothedFaceWeight: 0, currentTemp: 3500, currentTint: 0, sceneEV100: ev,
+            profile: .warm, state: &state))
+    }
+
     func testArbitrationAndWakeRamp() {
         let dark = PreviewPowerPolicyResolver.resolve(fps: 60, thermal: .serious, tripod: true)
         XCTAssertEqual(dark.divisor, 4); XCTAssertEqual(dark.dim, 0.3)
