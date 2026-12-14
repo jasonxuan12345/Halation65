@@ -8,9 +8,9 @@ using namespace metal;
 
 constant float3 kBt2020LumaMicro = float3(0.2627f, 0.6780f, 0.0593f);
 
-constexpr float kS9ChromaBilateralSigmaSpatial = 1.5f;
-constexpr float kS9ChromaBilateralSigmaLumaRel = 0.20f;
-constexpr float kS9ChromaBilateralSigmaChromaRel = 0.14f;
+constant float kS9ChromaBilateralSigmaSpatial = 1.5f;
+constant float kS9ChromaBilateralSigmaLumaRel = 0.20f;
+constant float kS9ChromaBilateralSigmaChromaRel = 0.14f;
 
 inline float3 rgb_to_ycocg(float3 rgb) {
     return float3(
