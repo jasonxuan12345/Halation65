@@ -899,7 +899,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let liveRecordingMeter = (currentRecording != nil || currentMedia != nil)
             && histogramConsumer && !diagnosticAuditsEnabled
         let enableHist = (workMode == .idle1080p || liveRecordingMeter) && (seq % histStride) == 0
-        let enableAwbGrid = workMode == .idle1080p && onAwbGridSample != nil && (seq % 4 == 0)
+        let enableAwbGrid = !recordingNow && workMode == .idle1080p && onAwbGridSample != nil && (seq % 4 == 0)
         let enableGrid = enableAwbGrid || (enableHist && aeContext != nil)
         let expectedHistPixels = UInt64(mapped.luma.width * mapped.luma.height)
         // The frame owns its histogram slot through GPU completion + CPU read.

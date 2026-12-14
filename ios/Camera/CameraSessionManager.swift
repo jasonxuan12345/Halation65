@@ -64,6 +64,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     let colorController: CameraColorController
     let photoController = PhotoCaptureOutputController()
     private(set) var captureModality: CaptureModality = .video
+    private(set) var useNativePhotoOutput = false
+    private var usesCustom3APipeline: Bool { captureModality == .video || !useNativePhotoOutput }
     let opticalSync = StabilizationOpticalSync()
     let m4Telemetry = M4TelemetryRecorder()
     private var telemetryLifecycle: M4TelemetryLifecycle?
@@ -102,7 +104,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 self.uiExposure?.bias = Double(value)
                 #endif
                 self.onExposureBiasChanged?(Double(value))
-                guard self.captureModality == .photo, let d = self.device else { return }
+                guard self.captureModality == .photo, self.useNativePhotoOutput, let d = self.device else { return }
                 do {
                     try d.lockForConfiguration()
                     defer { d.unlockForConfiguration() }
@@ -313,7 +315,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(250), leeway: .milliseconds(10))
         timer.setEventHandler { [weak self] in
-            guard let self, self.session.isRunning, self.savedControls == nil, self.captureModality == .video,
+            guard let self, self.session.isRunning, self.savedControls == nil, self.usesCustom3APipeline,
                   let d = self.device, let gains = self.whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { return }
             if d.focusMode == .continuousAutoFocus { self.exposureAE.setMeteringPoint(nil) }
             let wb = d.temperatureAndTintValues(for: gains)
@@ -550,7 +552,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
 
     private func configureExposureAE(takeOwnership: Bool = true) throws {
         dispatchPrecondition(condition: .onQueue(queue))
-        guard captureModality == .video, let d = device, let selection else { return }
+        guard usesCustom3APipeline, let d = device, let selection else { return }
         let nativeLimits = AEHardwareLimits(minISO: Double(d.activeFormat.minISO), maxISO: Double(d.activeFormat.maxISO),
             minSeconds: d.activeFormat.minExposureDuration.seconds,
             maxSeconds: min(d.activeFormat.maxExposureDuration.seconds, d.activeVideoMinFrameDuration.seconds))
@@ -597,7 +599,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private func applyExposure(_ target: AEExposure, context: ExposureAEController.Context,
                                completion: @escaping (Bool, CMTime) -> Void) {
         dispatchPrecondition(condition: .onQueue(queue))
-        guard captureModality == .video, exposureAE.accepts(context), session.isRunning, savedControls == nil,
+        guard usesCustom3APipeline, exposureAE.accepts(context), session.isRunning, savedControls == nil,
               let d = device, d.isExposureModeSupported(.custom),
               target.seconds.isFinite, target.iso.isFinite else { completion(false, .invalid); return }
         do {
@@ -843,7 +845,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         queue.async {
             self.cinemaAWBEnabled = enabled
             #if H65_LIVE_UI
-            guard self.captureModality == .video, self.uiAutoWhiteBalance, let d = self.device else { return }
+            guard self.usesCustom3APipeline, self.uiAutoWhiteBalance, let d = self.device else { return }
             do {
                 try d.lockForConfiguration()
                 defer { d.unlockForConfiguration() }
@@ -861,7 +863,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             #if H65_LIVE_UI
             guard self.uiAutoWhiteBalance else { return }
             #endif
-            guard self.captureModality == .video, self.session.isRunning, self.savedControls == nil, self.exposureAE.recordingToken == nil,
+            guard self.usesCustom3APipeline, self.session.isRunning, self.savedControls == nil, self.exposureAE.recordingToken == nil,
                   self.cinemaAWBEnabled, let d = self.device,
                   d.isLockingWhiteBalanceWithCustomDeviceGainsSupported, pts.isNumeric else { return }
             guard let gains = self.whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { return }
@@ -954,56 +956,108 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
     }
 
-    func switchCaptureModality(_ mode: CaptureModality) async throws {
+    func switchCaptureModality(_ mode: CaptureModality, useNativePhotoOutput: Bool = false) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             queue.async {
                 do {
-                    guard mode != self.captureModality else { c.resume(); return }
+                    let previousNativePhoto = self.captureModality == .photo && self.useNativePhotoOutput
+                    let photoNativeFlagChanged = mode == .photo && self.useNativePhotoOutput != useNativePhotoOutput
+                    guard mode != self.captureModality || photoNativeFlagChanged else { c.resume(); return }
                     self.onModalityTransitionMask?(true)
                     self.drainLookaheadQueueSynchronously()
                     if mode == .photo {
-                        self.exposureAE.setActive(false)
-                        guard let d = self.device else { throw SetupError.unavailableSelection }
-                        guard let photoFormat = PhotoCaptureOutputController.selectBestPhotoFormat(for: d) else {
-                            throw SetupError.unavailableSelection
+                        let nativePhoto = useNativePhotoOutput
+                        self.useNativePhotoOutput = nativePhoto
+                        if nativePhoto {
+                            self.exposureAE.setActive(false)
+                            guard let d = self.device else { throw SetupError.unavailableSelection }
+                            guard let photoFormat = PhotoCaptureOutputController.selectBestPhotoFormat(for: d) else {
+                                throw SetupError.unavailableSelection
+                            }
+                            let previewFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+                            do {
+                                self.session.beginConfiguration()
+                                defer { self.session.commitConfiguration() }
+                                try d.lockForConfiguration()
+                                defer { d.unlockForConfiguration() }
+                                let previousZoom = d.videoZoomFactor
+                                d.activeFormat = photoFormat
+                                d.videoZoomFactor = min(max(previousZoom, d.minAvailableVideoZoomFactor),
+                                                        d.maxAvailableVideoZoomFactor)
+                                d.automaticallyAdjustsVideoHDREnabled = true
+                                d.activeColorSpace = .P3_D65
+                                let previewFPS: Int32 = 30
+                                guard photoFormat.videoSupportedFrameRateRanges.contains(where: {
+                                    $0.minFrameRate <= Double(previewFPS) && $0.maxFrameRate >= Double(previewFPS)
+                                }) else { throw SetupError.unavailableSelection }
+                                d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: previewFPS)
+                                d.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: previewFPS)
+                                if d.isExposureModeSupported(.continuousAutoExposure) {
+                                    d.exposureMode = .continuousAutoExposure
+                                }
+                                let userBiasEV = CameraControlLimits.clamp(Float(self.userExposureBiasEV), lower: d.minExposureTargetBias, upper: d.maxExposureTargetBias)
+                                d.setExposureTargetBias(userBiasEV, completionHandler: nil)
+                                if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                                    d.whiteBalanceMode = .continuousAutoWhiteBalance
+                                }
+                                if #available(iOS 18.0, *), d.isSmoothAutoFocusSupported { d.isSmoothAutoFocusEnabled = false }
+                                guard self.output.availableVideoPixelFormatTypes.contains(previewFormat) else {
+                                    throw SetupError.pixelFormatRejected
+                                }
+                                self.output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: previewFormat,
+                                                            kCVPixelBufferMetalCompatibilityKey as String: true]
+                                self.photoController.configureInSession(self.session, activeFormat: photoFormat)
+                            }
+                            self.captureModality = .photo
+                            self.colorController.configure(mode: .appleLog)
+                        } else {
+                            if previousNativePhoto {
+                                guard let d = self.device, let selection = self.selection,
+                                      d.formats.indices.contains(selection.formatIndex) else {
+                                    throw SetupError.unavailableSelection
+                                }
+                                let format = d.formats[selection.formatIndex]
+                                let pixelFormat = selection.tier.pixelFormat
+                                do {
+                                    self.session.beginConfiguration()
+                                    defer { self.session.commitConfiguration() }
+                                    self.photoController.removeFromSession(self.session)
+                                    try d.lockForConfiguration()
+                                    defer { d.unlockForConfiguration() }
+                                    let previousZoom = d.videoZoomFactor
+                                    try Self.applyVideoHardwareConfiguration(
+                                        to: d,
+                                        format: format,
+                                        expectedColorSpace: selection.tier.colorSpace,
+                                        fps: selection.fps,
+                                        enableSystemVideoHDR: self.systemVideoHDREnabled)
+                                    d.videoZoomFactor = min(max(previousZoom, d.minAvailableVideoZoomFactor),
+                                                            d.maxAvailableVideoZoomFactor)
+                                    guard self.output.availableVideoPixelFormatTypes.contains(pixelFormat) else {
+                                        throw SetupError.pixelFormatRejected
+                                    }
+                                    self.output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: pixelFormat,
+                                                                kCVPixelBufferMetalCompatibilityKey as String: true]
+                                    if let connection = self.output.connection(with: .video),
+                                       connection.isCameraIntrinsicMatrixDeliverySupported {
+                                        connection.isCameraIntrinsicMatrixDeliveryEnabled = true
+                                    }
+                                }
+                                self.colorController.configure(mode: AEInputMode(rawValue: selection.tier.idtMode)!)
+                            }
+                            self.captureModality = .photo
+                            self.exposureAE.setActive(true)
+                            try self.configureExposureAE()
+                            #if H65_LIVE_UI
+                            if self.uiAutoWhiteBalance, self.cinemaAWBEnabled, let d = self.device {
+                                try d.lockForConfiguration()
+                                defer { d.unlockForConfiguration() }
+                                self.lockCinemaWhiteBalanceIfSupported(device: d)
+                            }
+                            #endif
                         }
-                        let previewFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-                        do {
-                            self.session.beginConfiguration()
-                            defer { self.session.commitConfiguration() }
-                            try d.lockForConfiguration()
-                            defer { d.unlockForConfiguration() }
-                            let previousZoom = d.videoZoomFactor
-                            d.activeFormat = photoFormat
-                            d.videoZoomFactor = min(max(previousZoom, d.minAvailableVideoZoomFactor),
-                                                    d.maxAvailableVideoZoomFactor)
-                            d.automaticallyAdjustsVideoHDREnabled = true
-                            d.activeColorSpace = .P3_D65
-                            let previewFPS: Int32 = 30
-                            guard photoFormat.videoSupportedFrameRateRanges.contains(where: {
-                                $0.minFrameRate <= Double(previewFPS) && $0.maxFrameRate >= Double(previewFPS)
-                            }) else { throw SetupError.unavailableSelection }
-                            d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: previewFPS)
-                            d.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: previewFPS)
-                            if d.isExposureModeSupported(.continuousAutoExposure) {
-                                d.exposureMode = .continuousAutoExposure
-                            }
-                            let userBiasEV = CameraControlLimits.clamp(Float(self.userExposureBiasEV), lower: d.minExposureTargetBias, upper: d.maxExposureTargetBias)
-                            d.setExposureTargetBias(userBiasEV, completionHandler: nil)
-                            if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
-                                d.whiteBalanceMode = .continuousAutoWhiteBalance
-                            }
-                            if #available(iOS 18.0, *), d.isSmoothAutoFocusSupported { d.isSmoothAutoFocusEnabled = false }
-                            guard self.output.availableVideoPixelFormatTypes.contains(previewFormat) else {
-                                throw SetupError.pixelFormatRejected
-                            }
-                            self.output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: previewFormat,
-                                                        kCVPixelBufferMetalCompatibilityKey as String: true]
-                            self.photoController.configureInSession(self.session, activeFormat: photoFormat)
-                        }
-                        self.captureModality = .photo
-                        self.colorController.configure(mode: .appleLog)
                     } else if mode == .video {
+                        self.useNativePhotoOutput = false
                         guard let d = self.device, let selection = self.selection,
                               d.formats.indices.contains(selection.formatIndex) else { throw SetupError.unavailableSelection }
                         let format = d.formats[selection.formatIndex]
@@ -1056,7 +1110,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                                  mirrored: Bool = false) async throws -> RawCapturedPhotoPayload {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<RawCapturedPhotoPayload, Error>) in
             queue.async {
-                guard self.captureModality == .photo else {
+                guard self.captureModality == .photo, self.useNativePhotoOutput else {
                     c.resume(throwing: SetupError.unavailableSelection)
                     return
                 }
@@ -1075,7 +1129,7 @@ extension CameraSessionManager {
                 let sanitized = value.sanitized
                 self.uiExposure = sanitized
                 self.userExposureBiasEV = sanitized.bias
-                if self.captureModality == .photo {
+                if self.captureModality == .photo, self.useNativePhotoOutput {
                     guard let d = self.device else { throw SetupError.unavailableSelection }
                     try d.lockForConfiguration()
                     defer { d.unlockForConfiguration() }
@@ -1110,7 +1164,7 @@ extension CameraSessionManager {
                 try d.lockForConfiguration(); defer { d.unlockForConfiguration() }
                 var applied = value
                 if value.autoWhiteBalance {
-                    if self.captureModality == .video, self.cinemaAWBEnabled {
+                    if self.usesCustom3APipeline, self.cinemaAWBEnabled {
                         self.lockCinemaWhiteBalanceIfSupported(device: d)
                     } else if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                         d.whiteBalanceMode = .continuousAutoWhiteBalance

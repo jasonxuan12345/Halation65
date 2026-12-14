@@ -414,10 +414,11 @@ final class LiveCameraTransport: CameraUITransport {
                 try await camera.configureAudioCapture(enabled:
                     preferences.microphone != "静音" && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
             }
+            let useNativePhoto = sessionNegotiation?.useNativePhotoOutput == true
             if captureMode == .photo {
                 if !changed { await renderer.setSleeping(true) }
-                try await camera.switchCaptureModality(.photo)
-                renderer.setPhotoPreviewP3(true)
+                try await camera.switchCaptureModality(.photo, useNativePhotoOutput: useNativePhoto)
+                renderer.setPhotoPreviewP3(useNativePhoto)
             } else if camera.captureModality != .video {
                 if !changed { await renderer.setSleeping(true) }
                 try await camera.switchCaptureModality(.video)
@@ -615,10 +616,12 @@ final class LiveCameraTransport: CameraUITransport {
             guard let self else { return }
             await self.configurationTask?.value
             let photo = self.captureMode == .photo
+            let useNativePhoto = self.sessionNegotiation?.useNativePhotoOutput == true
             await self.renderer?.setSleeping(true)
             do {
-                try await self.camera.switchCaptureModality(photo ? .photo : .video)
-                self.renderer?.setPhotoPreviewP3(photo)
+                try await self.camera.switchCaptureModality(photo ? .photo : .video,
+                                                            useNativePhotoOutput: photo && useNativePhoto)
+                self.renderer?.setPhotoPreviewP3(photo && useNativePhoto)
                 self.updateMonitor()
                 self.syncLivePhotoState()
                 self.enqueueGrade()
@@ -626,7 +629,7 @@ final class LiveCameraTransport: CameraUITransport {
                 let actualPhoto = self.camera.captureModality == .photo
                 self.captureMode = actualPhoto ? .photo : .video
                 self.isPhotoMode = actualPhoto
-                self.renderer?.setPhotoPreviewP3(actualPhoto)
+                self.renderer?.setPhotoPreviewP3(actualPhoto && self.sessionNegotiation?.useNativePhotoOutput == true)
                 self.syncLivePhotoState()
                 self.onEvent?(.failure(error.localizedDescription))
             }
@@ -645,7 +648,7 @@ final class LiveCameraTransport: CameraUITransport {
         let captureMirrored = isFront && preferences.frontCameraMirror
         let xpan = preferences.aspect == .xpan
         let live = preferences.livePhoto
-        if captureMode == .photo, let pipeline = stillPhotoPipeline {
+        if captureMode == .photo, sessionNegotiation?.useNativePhotoOutput == true, let pipeline = stillPhotoPipeline {
             let ring = renderer.ring
             let paired = livePhoto
             Task {
