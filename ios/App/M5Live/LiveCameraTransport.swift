@@ -169,7 +169,7 @@ final class LiveCameraTransport: CameraUITransport {
             var incoming = value
             incoming.livePhoto = false
             var previousForSession = previous
-            var incomingForSession = incoming
+            let incomingForSession = incoming
             previousForSession.awbWarmMode = incomingForSession.awbWarmMode
             if previousForSession != incomingForSession {
                 if capability != nil { enqueueConfiguration() }

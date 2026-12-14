@@ -76,12 +76,14 @@ enum S9CameraAspect: String, Codable, CaseIterable, Sendable {
     }
 
     func mapDstUVToCroppedSourceUV(_ dstUV: SIMD2<Float>) -> SIMD2<Float> {
-        cropRectUV.xy + dstUV * cropRectUV.zw
+        let origin = SIMD2<Float>(cropRectUV.x, cropRectUV.y)
+        let size = SIMD2<Float>(cropRectUV.z, cropRectUV.w)
+        return origin + dstUV * size
     }
 
     func cropGateBoundsUV() -> (min: SIMD2<Float>, max: SIMD2<Float>) {
-        let origin = cropRectUV.xy
-        let size = cropRectUV.zw
+        let origin = SIMD2<Float>(cropRectUV.x, cropRectUV.y)
+        let size = SIMD2<Float>(cropRectUV.z, cropRectUV.w)
         return (min: origin, max: origin + size)
     }
 }
@@ -109,6 +111,14 @@ struct S9StillBurstSnapshot: @unchecked Sendable {
     let outputHeight: Int
     let slots: [BurstTextureSlot]
     let homographiesToRef: [matrix_float3x3]
+}
+
+func h65SupportsNonUniformThreadgroups(_ device: any MTLDevice) -> Bool {
+    guard let object = device as? NSObject,
+          object.responds(to: NSSelectorFromString("supportsNonUniformThreadgroups")) else {
+        return false
+    }
+    return object.value(forKey: "supportsNonUniformThreadgroups") as? Bool ?? false
 }
 
 enum S9DualPathError: Error, Equatable {

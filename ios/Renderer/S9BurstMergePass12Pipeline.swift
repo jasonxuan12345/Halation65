@@ -77,7 +77,7 @@ final class S9BurstMergePass12Pipeline: @unchecked Sendable {
         let tgWidth = min(pipelineState.threadExecutionWidth, width)
         let tgHeight = max(1, pipelineState.maxTotalThreadsPerThreadgroup / tgWidth)
         let threadgroup = MTLSize(width: tgWidth, height: tgHeight, depth: 1)
-        if device.supportsNonUniformThreadgroups {
+        if h65SupportsNonUniformThreadgroups(device) {
             encoder.dispatchThreads(threads, threadsPerThreadgroup: threadgroup)
         } else {
             encoder.dispatchThreadgroups(

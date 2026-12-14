@@ -119,7 +119,9 @@ final class S9StillBurstPipelineEntry: @unchecked Sendable {
         encode: (S9FrozenBurstFrameSet, MTLCommandBuffer) throws -> Void
     ) throws -> (snapshot: S9FrozenBurstFrameSet, commandBuffer: MTLCommandBuffer) {
         let snapshot = try freezeAndComputeHomographies(from: ringBuffer, aspect: aspect)
-        let commandBuffer = try stillCommandQueue.makeCommandBuffer()
+        guard let commandBuffer = stillCommandQueue.makeCommandBuffer() else {
+            throw S9DualPathError.textureAllocationFailed
+        }
         try encode(snapshot, commandBuffer)
         commandBuffer.commit()
         return (snapshot, commandBuffer)

@@ -1244,34 +1244,37 @@ extension CameraSessionManager {
     }
 
     func endBurstCaptureLock() async {
-        await withCheckedContinuation { c in queue.async {
-            defer { c.resume() }
-            guard let saved = self.burstSavedControls, let d = self.device else {
-                self.exposureAE.setBurstLocked(false)
-                self.isBurstLockActive = false
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            queue.async {
+                guard let saved = self.burstSavedControls, let d = self.device else {
+                    self.exposureAE.setBurstLocked(false)
+                    self.isBurstLockActive = false
+                    self.burstSavedControls = nil
+                    c.resume()
+                    return
+                }
+                do {
+                    try d.lockForConfiguration()
+                    defer { d.unlockForConfiguration() }
+                    if saved.exposureMode == .custom {
+                        d.setExposureModeCustom(duration: saved.duration, iso: saved.iso, completionHandler: nil)
+                    } else if d.isExposureModeSupported(saved.exposureMode) {
+                        d.exposureMode = saved.exposureMode
+                    }
+                    if saved.whiteBalanceMode == .locked {
+                        d.setWhiteBalanceModeLocked(with: saved.gains, completionHandler: nil)
+                    } else if d.isWhiteBalanceModeSupported(saved.whiteBalanceMode) {
+                        d.whiteBalanceMode = saved.whiteBalanceMode
+                    }
+                    if d.isFocusModeSupported(saved.focusMode) { d.focusMode = saved.focusMode }
+                    if d.focusMode == .continuousAutoFocus { self.exposureAE.setMeteringPoint(nil) }
+                } catch { NSLog("Burst controls restore failed: %@", String(describing: error)) }
                 self.burstSavedControls = nil
-                return
+                self.isBurstLockActive = false
+                self.exposureAE.setBurstLocked(false)
+                c.resume()
             }
-            do {
-                try d.lockForConfiguration()
-                defer { d.unlockForConfiguration() }
-                if saved.exposureMode == .custom {
-                    d.setExposureModeCustom(duration: saved.duration, iso: saved.iso, completionHandler: nil)
-                } else if d.isExposureModeSupported(saved.exposureMode) {
-                    d.exposureMode = saved.exposureMode
-                }
-                if saved.whiteBalanceMode == .locked {
-                    d.setWhiteBalanceModeLocked(with: saved.gains, completionHandler: nil)
-                } else if d.isWhiteBalanceModeSupported(saved.whiteBalanceMode) {
-                    d.whiteBalanceMode = saved.whiteBalanceMode
-                }
-                if d.isFocusModeSupported(saved.focusMode) { d.focusMode = saved.focusMode }
-                if d.focusMode == .continuousAutoFocus { self.exposureAE.setMeteringPoint(nil) }
-            } catch { NSLog("Burst controls restore failed: %@", String(describing: error)) }
-            self.burstSavedControls = nil
-            self.isBurstLockActive = false
-            self.exposureAE.setBurstLocked(false)
-        } }
+        }
     }
 
     func focusUI(_ point: FocusPoint) async throws {

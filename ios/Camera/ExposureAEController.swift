@@ -784,7 +784,6 @@ final class ExposureAEController: @unchecked Sendable {
         let commandedProduct = smoothProduct
         let remEV = targetLog2 - smoothExposureLog2
         let rampStep = remEV
-        let currentProduct = current.seconds * current.iso
         let sceneEV100 = lastHwEV100 + log2(max(lastSceneLP50, 1e-4) / 0.18)
         let target: AEExposure
         if photoMode {
@@ -924,8 +923,7 @@ final class ExposureAEController: @unchecked Sendable {
                 let clampedTargetLog2 = min(log2(maxProduct), max(log2(minProduct), targetLog2))
                 self.targetExposureLog2 = clampedTargetLog2
                 let fullDesiredProduct = exp2(clampedTargetLog2)
-                let currentProduct = self.current.seconds * self.current.iso
-                let remEV = clampedTargetLog2 - smoothExposureLog2
+                let remEV = clampedTargetLog2 - self.smoothExposureLog2
                 if self.hysteresis.shouldAdjust(errorEV: remEV, now: now, recording: context.recording) {
                     self.desiredProduct = fullDesiredProduct
                 } else {
