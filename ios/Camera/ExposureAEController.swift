@@ -635,7 +635,8 @@ final class ExposureAEController: @unchecked Sendable {
         let sceneEV100Median = Float(hwEV100 + log2(max(l.p50, 1e-4) / 0.18))
         let rawKey = matrixKeyErrorEV(l: l, spotMean: spotMean, matrixLogY: matrixLogY,
                                       faceLogY: faceLogY, faceWeight: faceWeight)
-        if sceneEV100Median < 5.5, l.p50 < 0.04, l.p95 <= meter.mode.ceilP95 * 2 {
+        if sceneEV100Median < 5.5, l.p50 < 0.04, l.p95 <= meter.mode.ceilP95 * 2,
+           Float(deltaEVP99) >= 0 {
             sceneEffective = max(sceneEffective, Float(rawKey) - 1.2)
         }
         let tDark = 1 - Self.fSmoothstep(2.0, 4.5, sceneEV100Median)
@@ -754,9 +755,9 @@ final class ExposureAEController: @unchecked Sendable {
         }
         if let lastRampTime {
             let elapsed = now - lastRampTime
-            guard elapsed >= 0.014 else { return }
-            let dt = min(0.05, max(1.0 / 120.0, elapsed))
             self.lastRampTime = now
+            let frameDt = 1.0 / Double(max(1, fps))
+            let dt = min(0.05, max(1.0 / 120.0, elapsed < 0.014 ? frameDt : elapsed))
             applyRampStep(targetLog2: targetLog2, rampDt: dt, context: context, limits: limits, now: now)
         } else {
             lastRampTime = now
