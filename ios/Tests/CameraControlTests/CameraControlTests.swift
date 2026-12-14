@@ -90,8 +90,7 @@ final class CameraControlTests: XCTestCase {
     }
 
     func testS9ScaleCovarianceAndHighlightProtection() {
-        XCTAssertEqual(AEInputMode.hlg.linearize(0.75), 1, accuracy: 1e-7)
-        XCTAssertEqual(AEInputMode.hlg.linearize(0.378), 0.18, accuracy: 0.0003)
+        XCTAssertEqual(AEInputMode.hlg.linearize(0.5), 0.18, accuracy: 1e-4)
         XCTAssertEqual(AEInputMode.bt1886.linearize(0.5), pow(0.5, 2.2) * 1.283, accuracy: 1e-9)
         for mode in AEInputMode.allCases {
             let scene = AELinearPercentiles(p25: 0.08, p50: 0.18, p75: 0.23, p95: 0.5, p98: 0.7, p99: 1)

@@ -76,6 +76,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var rotationQuadrants: UInt32 = 1
     private var cropMin = SIMD2<Float>(0, 0)
     private var cropMax = SIMD2<Float>(1, 1)
+    private var pass0CropRectUV = SIMD4<Float>(0, 0, 1, 1)
     private var lastPresentedTime: Double?
     private var lastCapturePTS: Double?
     private var tier: CaptureTier = .b
@@ -417,6 +418,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 c.resume()
             }
         }
+    }
+
+    func setPass0CropRectUV(_ rect: SIMD4<Float>) {
+        queue.async { self.pass0CropRectUV = rect }
     }
 
     // Monitor-only controls; never enter Pass 0/1 or encoded master buffers.
@@ -901,7 +906,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let enableHist = (workMode == .idle1080p || liveRecordingMeter) && (seq % histStride) == 0
         let enableAwbGrid = !recordingNow && workMode == .idle1080p && onAwbGridSample != nil && (seq % 4 == 0)
         let enableGrid = enableAwbGrid || (enableHist && aeContext != nil)
-        let expectedHistPixels = UInt64(mapped.luma.width * mapped.luma.height)
+        let pass0Crop = pass0CropRectUV
+        let expectedHistPixels = UInt64(Double(mapped.luma.width * mapped.luma.height)
+            * Double(pass0Crop.z * pass0Crop.w))
         // The frame owns its histogram slot through GPU completion + CPU read.
         let histSlot = bufferIndex
 
@@ -973,7 +980,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             try pass0.encode(command: command, luma: mapped.luma, uniforms: &uniforms,
                 mode: photo420v ? 1 : tier.idtMode, histogram: enableHist, slot: histSlot,
                 meteringPoint: aeContext?.meteringPoint,
-                chroma: mapped.chroma, awbGrid: enableGrid,
+                chroma: mapped.chroma, awbGrid: enableGrid, cropRectUV: pass0CropRectUV,
                 counters: counterBuffer, counterBase: counterBase)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,

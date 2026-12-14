@@ -1,5 +1,6 @@
 #include "CommonUniforms.h"
 #include "M0QuadReduction.h"
+#include "S9SignalFrontend.h"
 
 constant uint kBaseplateMode   [[function_constant(kFC_BaseplateMode)]];
 constant bool kEnableHistogram [[function_constant(kFC_EnableHistogram)]];
@@ -270,11 +271,18 @@ static inline void accumulateSlotUniform(
 // 16x16 线程组协作覆盖 96x96 = 48x48 个 2x2 Quad（每线程 3x3 = 9 次 gather）。
 // 前置条件：源图宽高为偶数（3840x2160 / 1920x1080 与 48 行尾组均满足，Host 侧断言）。
 // bankOffset 必须在同一 SIMD-group 内一致：1-bank 传 0u，4-bank 传 (simdGroupId & 3u) * 256u。
+static inline bool pass0UvInCrop(float2 uv, float4 cropRectUV) {
+    const float2 mn = cropRectUV.xy;
+    const float2 mx = cropRectUV.xy + cropRectUV.zw;
+    return all(uv >= mn) && all(uv <= mx);
+}
+
 static inline void reduceTileCoopGather(
     texture2d<float, access::sample> texCamY,
     threadgroup atomic_uint* bankHist,
     uint2 tid,
-    uint2 groupID)
+    uint2 groupID,
+    float4 cropRectUV)
 {
     // coord::pixel 要求 clamp_to_edge/clamp_to_zero；gather 固定取双线性四邻域原始纹素。
     // 坐标 (px + 1.0, py + 1.0) 精确落在四纹素中心交点：
@@ -311,6 +319,13 @@ static inline void reduceTileCoopGather(
                     w0 += w2;
                     w2 = 0u;
                 }
+
+                const float invW = 1.0f / float(camW);
+                const float invH = 1.0f / float(camH);
+                if (!pass0UvInCrop(float2((float(px) + 0.5f) * invW, (float(py) + 0.5f) * invH), cropRectUV)) w0 = 0u;
+                if (!pass0UvInCrop(float2((float(px) + 0.5f) * invW, (float(py + 1u) + 0.5f) * invH), cropRectUV)) w1 = 0u;
+                if (!pass0UvInCrop(float2((float(px + 1u) + 0.5f) * invW, (float(py) + 0.5f) * invH), cropRectUV)) w2 = 0u;
+                if (!pass0UvInCrop(float2((float(px + 1u) + 0.5f) * invW, (float(py + 1u) + 0.5f) * invH), cropRectUV)) w3 = 0u;
             }
 
             // 全部 256 线程一致执行（含尾组越界的空权 lane），0 发散且保屏障
@@ -328,6 +343,7 @@ kernel void pass0APyramidAndHistCoopGather1Bank(
     texture2d<half, access::write>   texPyr0A [[texture(1)]],
     constant FrameUniforms&          uniforms [[buffer(0)]],
     device atomic_uint*              globalHist [[buffer(1)]],
+    constant float4&                 cropRectUV [[buffer(2)]],
     uint2 gid      [[thread_position_in_grid]],
     uint2 tid      [[thread_position_in_threadgroup]],
     uint  localIdx [[thread_index_in_threadgroup]],
@@ -341,7 +357,7 @@ kernel void pass0APyramidAndHistCoopGather1Bank(
     if (gid.x < 640u && gid.y < 360u) {
         texPyr0A.write(half4(pyramidStatistics(texCamY, uniforms, gid), 0.0h), gid);
     }
-    reduceTileCoopGather(texCamY, localHist, tid, groupID);
+    reduceTileCoopGather(texCamY, localHist, tid, groupID, cropRectUV);
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
     uint count = atomic_load_explicit(&localHist[localIdx], memory_order_relaxed);
@@ -358,9 +374,7 @@ static inline float3 approxSignalToLinear3Awb(float3 code) {
         return clamp(select(hi, lo, c < 0.2085553f), 0.0f, 64.0f);
     }
     if (kBaseplateMode == 0u) {
-        float3 lo = (c * c) * (3.7741f / 3.0f);
-        float3 hi = (fast::exp((c - 0.55991073f) * (1.0f / 0.17883277f)) + 0.28466892f) * (3.7741f / 12.0f);
-        return clamp(select(hi, lo, c <= 0.5f), 0.0f, 64.0f);
+        return decode_tier_a_hlg_to_aligned_linear_bt2020(c);
     }
     return clamp(fast::powr(max(c, 1e-6f), 2.2f) * 1.283f, 0.0f, 16.0f);
 }
@@ -369,6 +383,7 @@ kernel void pass0AwbGrid(
     texture2d<float, access::sample> texCamY [[texture(0)]],
     texture2d<float, access::sample> texCamUV [[texture(1)]],
     device float4* outGrid [[buffer(0)]],
+    constant float4& cropRectUV [[buffer(1)]],
     uint2 gid [[thread_position_in_grid]])
 {
     if (gid.x >= 32u || gid.y >= 18u) return;
@@ -379,8 +394,10 @@ kernel void pass0AwbGrid(
                              float2(-0.25f, 0.25f), float2(0.25f, 0.25f) };
     float3 avg709 = float3(0.0f);
     float maxSignal = 0.0f;
+    float validCount = 0.0f;
     for (uint t = 0u; t < 4u; ++t) {
         float2 uv = center + taps[t] * cellSize;
+        if (!pass0UvInCrop(uv, cropRectUV)) continue;
         float yRaw = texCamY.sample(linearClamp, uv).r;
         float yFull = float(decodeLumaFull(yRaw));
         float2 cRaw = texCamUV.sample(linearClamp, uv).rg;
@@ -412,8 +429,14 @@ kernel void pass0AwbGrid(
                 -0.1245505f * linCam.x + 1.1328999f * linCam.y - 0.0083494f * linCam.z,
                 -0.0181508f * linCam.x - 0.1005789f * linCam.y + 1.1187297f * linCam.z);
         }
-        avg709 += max(lin709, 0.0f);
+        lin709 = max(lin709, float3(0.0f));
+        avg709 += lin709;
+        validCount += 1.0f;
     }
-    avg709 *= 0.25f;
+    if (validCount <= 0.0f) {
+        outGrid[gid.y * 32u + gid.x] = float4(0.0f);
+        return;
+    }
+    avg709 /= validCount;
     outGrid[gid.y * 32u + gid.x] = float4(avg709, maxSignal);
 }

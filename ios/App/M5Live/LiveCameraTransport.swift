@@ -592,6 +592,10 @@ final class LiveCameraTransport: CameraUITransport {
     private func updateMonitor() {
         let isFront = cameraPosition == .front
         let locked = starting || recording ? recordingOrientation : orientation
+        let pass0Crop: SIMD4<Float> = preferences.aspect == .xpan
+            ? S9CameraAspect.xpan65x24.cropRectUV
+            : SIMD4<Float>(0, 0, 1, 1)
+        renderer?.setPass0CropRectUV(pass0Crop)
         renderer?.setMonitorControls(
             cinema: false,
             rotation: LiveCapturePolicy.orientationRotation(locked, isFront: isFront, mirrored: isFront),

@@ -13,9 +13,16 @@ enum AEInputMode: Int, Sendable, CaseIterable {
             if p < pt { return r0 + sqrt(p / c) }
             return exp2((p - 0.69336945) / 0.08550479) - 0.00964052
         case .hlg:
+            if p <= 0 { return 0 }
             let a = 0.17883277, b = 0.28466892, c = 0.55991073
-            let scene = p <= 0.5 ? p * p / 3 : (exp((p - c) / a) + b) / 12
-            return scene * 3.7741181 // BT.2408 kappa, shared scene-linear scale.
+            let e = p <= 0.5 ? p * p / 3 : (exp((p - c) / a) + b) / 12
+            let invOOTF = pow(max(e, 1e-6), -0.1666667)
+            var yLin = e * invOOTF * 1.427546
+            if yLin > 1.20 {
+                let excess = yLin - 1.20
+                yLin = 1.20 + excess * (1.0 + 0.35 * excess)
+            }
+            return yLin
         // Exact Pass0 approximate Rec.709 curve, including its input floor.
         case .bt1886: return min(16, pow(max(1e-6, min(1, p)), 2.2) * 1.283)
         }

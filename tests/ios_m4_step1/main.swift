@@ -13,10 +13,8 @@ check(near(AEInputMode.appleLog.linearize(0), -0.05641088), "Apple Log negative 
 let toe = 47.28711236 * pow(0.01 + 0.05641088, 2)
 check(near(AEInputMode.appleLog.linearize(toe - 1e-9), 0.01, 1e-7), "toe lower branch")
 check(near(AEInputMode.appleLog.linearize(toe + 1e-9), 0.01, 1e-7), "toe upper branch")
-check(near(AEInputMode.hlg.linearize(0.5), 3.7741181 / 12), "HLG split with BT.2408 kappa")
-check(near(AEInputMode.hlg.linearize(1), 3.7741181, 1e-7), "HLG peak with BT.2408 kappa")
-check(near(AEInputMode.hlg.linearize(0.75), 1, 1e-7), "HLG diffuse white")
-check(near(AEInputMode.hlg.linearize(0.378), 0.18, 0.0003), "HLG middle gray")
+check(near(AEInputMode.hlg.linearize(0.5), 0.18, 1e-4), "HLG V2.1 mid-grey anchor at 0.5")
+check(near(AEInputMode.hlg.linearize(1), 1.427546, 1e-7), "HLG V2.1 nominal peak scale")
 check(near(AEInputMode.bt1886.linearize(0.5), pow(0.5, 2.2) * 1.283), "8-bit shared scene-linear scale")
 for mode in AEInputMode.allCases {
     let meter = AEMeter(mode: mode)

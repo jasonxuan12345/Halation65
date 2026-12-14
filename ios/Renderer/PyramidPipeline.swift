@@ -58,6 +58,7 @@ final class PyramidPipeline {
                 mode: Int, histogram: Bool, slot: Int,
                 meteringPoint: AEMeteringPoint? = nil,
                 chroma: MTLTexture? = nil, awbGrid encodeAwbGrid: Bool = false,
+                cropRectUV: SIMD4<Float> = SIMD4<Float>(0, 0, 1, 1),
                 counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0,
                 diagnosticCounters: MTLCounterSampleBuffer? = nil) throws {
         precondition((0..<3).contains(mode) && (0..<3).contains(slot))
@@ -98,7 +99,11 @@ final class PyramidPipeline {
             encoder.setTexture([resources.texPyr0A, resources.texPyr0B, resources.texPyr0C][stage], index: 1)
             if stage == 0 {
                 encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
-                if histogram { encoder.setBuffer(resources.histRingBuffers[slot], offset: 0, index: 1) }
+                if histogram {
+                    encoder.setBuffer(resources.histRingBuffers[slot], offset: 0, index: 1)
+                    var crop = cropRectUV
+                    encoder.setBytes(&crop, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+                }
             }
             let groupWidth = stage == 0 ? max(40, (luma.width + 95) / 96) : [40, 20, 10][stage]
             let groupHeight = stage == 0 ? max(23, (luma.height + 95) / 96) : [23, 12, 6][stage]
@@ -126,6 +131,8 @@ final class PyramidPipeline {
             encoder.setTexture(luma, index: 0)
             encoder.setTexture(chroma, index: 1)
             encoder.setBuffer(resources.awbGridRingBuffers[slot], offset: 0, index: 0)
+            var crop = cropRectUV
+            encoder.setBytes(&crop, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
             encoder.dispatchThreadgroups(MTLSize(width: 2, height: 2, depth: 1),
                 threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
             encoder.endEncoding()
