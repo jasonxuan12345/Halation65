@@ -12,11 +12,19 @@ struct LiveMetalPreview: View {
         return transport.previewIsLandscape ? (16.0 / 9.0) : (9.0 / 16.0)
     }
 
+    /// Largest cover aspect for photo + video so CAMetalLayer drawableSize does not jump on modality switch.
+    private var stableMetalCoverAspect: CGFloat {
+        if transport.previewIsLandscape {
+            return max(4.0 / 3.0, 16.0 / 9.0)
+        }
+        return max(3.0 / 4.0, 9.0 / 16.0)
+    }
+
     var body: some View {
         Group {
             if let renderer = transport.renderer {
                 GeometryReader { geometry in
-                    let aspect = naturalAspect
+                    let aspect = stableMetalCoverAspect
                     let surfaceWidth = max(geometry.size.width, geometry.size.height * aspect)
                     LiveMetalSurface(renderer: renderer, hardware: transport.hardware,
                                      orientationChanged: transport.orientationChanged)
@@ -25,6 +33,7 @@ struct LiveMetalPreview: View {
                         // offset; wider crops (XPAN) still use the sensor's center.
                         .frame(width: geometry.size.width, height: geometry.size.height)
                 }.clipped()
+                    .overlay { modalityTransitionOverlay }
                     .overlay { launchPlaceholderOverlay }
                     .onChange(of: transport.hasRenderedFirstFrame) { _, rendered in
                         guard rendered, transport.launchPlaceholderImage != nil else { return }
@@ -51,6 +60,19 @@ struct LiveMetalPreview: View {
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).background(CameraUITheme.surface)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var modalityTransitionOverlay: some View {
+        if let image = transport.modalityTransitionSnapshot {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .blur(radius: 10)
+                .opacity(transport.isTransitioningModality ? 1 : 0)
+                .animation(.easeOut(duration: 0.18), value: transport.isTransitioningModality)
+                .allowsHitTesting(false)
         }
     }
 

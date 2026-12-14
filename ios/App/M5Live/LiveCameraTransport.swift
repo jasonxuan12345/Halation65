@@ -14,6 +14,8 @@ final class LiveCameraTransport: CameraUITransport {
     var permissionDenied = false
     var launchPlaceholderImage: UIImage?
     var hasRenderedFirstFrame = false
+    var modalityTransitionSnapshot: UIImage?
+    var isTransitioningModality = false
     @ObservationIgnored var onEvent: ((CameraUIEvent) -> Void)?
     @ObservationIgnored var requestShutter: (() -> Void)?
     @ObservationIgnored var lutResolver: (() -> (entries: [LUTEntry], directory: URL))?
@@ -679,6 +681,8 @@ final class LiveCameraTransport: CameraUITransport {
             await self.configurationTask?.value
             let photo = self.captureMode == .photo
             let useNativePhoto = self.sessionNegotiation?.useNativePhotoOutput == true
+            self.modalityTransitionSnapshot = self.renderer?.captureLightweightSnapshot()
+            self.isTransitioningModality = true
             await self.renderer?.setSleeping(true)
             do {
                 try await self.camera.switchCaptureModality(photo ? .photo : .video,
@@ -697,6 +701,10 @@ final class LiveCameraTransport: CameraUITransport {
                 self.onEvent?(.failure(error.localizedDescription))
             }
             await self.renderer?.setSleeping(false)
+            try? await Task.sleep(for: .milliseconds(120))
+            self.isTransitioningModality = false
+            try? await Task.sleep(for: .milliseconds(180))
+            self.modalityTransitionSnapshot = nil
         }
         await modalityTask?.value
     }

@@ -11,6 +11,11 @@ struct CameraViewfinder: View {
     @GestureState private var compareHeld = false
     @State private var shutterFlash = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var viewfinderAnimationKey: String {
+        "\(model.captureMode.rawValue)-\(model.preferences.aspect.rawValue)-\(landscape)"
+    }
 
     private var viewfinderAspect: CGFloat {
         if model.preferences.aspect == .xpan {
@@ -118,6 +123,9 @@ struct CameraViewfinder: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("camera.viewfinder")
                 .position(x: geometry.size.width / 2, y: centerY)
+                .animation(
+                    reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86),
+                    value: viewfinderAnimationKey)
             }.frame(width: geometry.size.width, height: geometry.size.height)
                 .overlay {
                     if lensesExpanded {
