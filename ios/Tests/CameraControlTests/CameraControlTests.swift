@@ -189,7 +189,7 @@ final class CameraControlTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(warm, standard - 1e-6)
         XCTAssertEqual(cool, 0, accuracy: 1e-12)
         var state = CinemaAWBEstimator.CinemaAWBState()
-        var grid = [SIMD4<Float>](repeating: SIMD4<Float>(0.36, 0.28, 0.22, 0.55),
+        let grid = [SIMD4<Float>](repeating: SIMD4<Float>(0.36, 0.28, 0.22, 0.55),
                                   count: CinemaAWBEstimator.gridWidth * CinemaAWBEstimator.gridHeight)
         XCTAssertNotNil(CinemaAWBEstimator.fuse(grid: grid, faceSkin: FaceSkinTelemetry(),
             smoothedFaceWeight: 0, currentTemp: 3500, currentTint: 0, sceneEV100: ev,
