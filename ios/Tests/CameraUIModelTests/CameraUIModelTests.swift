@@ -75,13 +75,14 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(restored.selectedRecipeID, model.selectedRecipeID)
     }
 
-    func testStandardIsFirstAndVintageWarmSunKeepsItsFullRecipe() throws {
+    func testStandardIsFirstAndBuiltInRecipesMatchCatalog() throws {
         let standard = try XCTUnwrap(CameraRecipe.builtIns.first)
         XCTAssertEqual(standard.id, UUID(uuidString: "65000000-0000-0000-0000-000000000000"))
         XCTAssertEqual(standard.name, "标准原色")
         XCTAssertEqual(standard.grade, GradeSettings())
         XCTAssertTrue(standard.isBuiltIn)
-        XCTAssertEqual(CameraRecipe.builtIns.map(\.name), ["标准原色", "松下色彩", "复古暖阳", "电影日常", "日常负片", "日系青绿", "霓虹夜景", "人文黑白"])
+        XCTAssertEqual(CameraRecipe.builtIns.map(\.name),
+                       ["标准原色", "松下色彩", "富士负片", "阿莱影调", "哈苏色彩", "徕卡标准"])
         let lumix = CameraRecipe.builtIns[1]
         XCTAssertEqual(lumix.id, UUID(uuidString: "65000000-0000-0000-0000-000000000007"))
         XCTAssertEqual(lumix.name, "松下色彩")
@@ -95,12 +96,13 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(lumix.grade.halation, 0)
         XCTAssertEqual(lumix.grade.grain, 0)
         XCTAssertTrue(lumix.isBuiltIn)
-        let warm = CameraRecipe.builtIns[2]
-        XCTAssertEqual(warm.id, UUID(uuidString: "65000000-0000-0000-0000-000000000001"))
-        XCTAssertTrue(warm.isBuiltIn)
-        XCTAssertEqual(warm.grade, GradeSettings(baseID: "soft-neutral", lookID: "amber-fade",
-                       baseStrength: 1, lookStrength: 0.72, deSharpen: 0.42, microContrast: 0.15,
-                       vignette: 0.30, halation: 0.48, grain: 0.32))
+        let fuji = CameraRecipe.builtIns[2]
+        XCTAssertEqual(fuji.id, UUID(uuidString: "65000000-0000-0000-0000-000000000001"))
+        XCTAssertTrue(fuji.isBuiltIn)
+        XCTAssertEqual(fuji.grade.baseID, "fuji-classic-neg")
+        XCTAssertEqual(fuji.grade.lookID, LUTEntry.noneID)
+        XCTAssertEqual(fuji.grade.baseStrength, 1)
+        XCTAssertEqual(fuji.grade.lookStrength, 0)
     }
 
     @MainActor func testLensSelectionRejectsUnknownOrTamperedOptionsAndRecordingChanges() throws {

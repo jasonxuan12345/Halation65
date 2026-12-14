@@ -263,16 +263,10 @@ struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
 
     static let builtIns: [Self] = [
         .init(id: "lumix-standard", name: "Lumix Standard", slot: .base),
-        .init(id: "soft-neutral", name: "Soft Neutral", slot: .base),
-        .init(id: "kodak-2383", name: "Cinema Base", slot: .base),
-        .init(id: "classic-neg", name: "Negative Base", slot: .base),
-        .init(id: "mono-base", name: "Mono Base", slot: .base),
-        .init(id: "amber-fade", name: "Amber Fade", slot: .look),
-        .init(id: "clean-crisp", name: "Clean Crisp", slot: .look),
-        .init(id: "cool-sage", name: "Cool Sage", slot: .look),
-        .init(id: "neon-800t", name: "Neon 800T", slot: .look),
-        .init(id: "warm-chrome", name: "Sun Chrome", slot: .look),
-        .init(id: "fine-grain", name: "Soft Silver", slot: .look)
+        .init(id: "fuji-classic-neg", name: "Fuji Classic Neg", slot: .base),
+        .init(id: "arri-classic-709", name: "ARRI Classic 709", slot: .base),
+        .init(id: "hasselblad-standard", name: "Hasselblad Standard", slot: .base),
+        .init(id: "leica-classic", name: "Leica Classic", slot: .base)
     ]
 }
 
@@ -287,39 +281,21 @@ struct CameraRecipe: Codable, Equatable, Identifiable, Sendable {
                                   baseStrength: 1.0, lookStrength: 0.0,
                                   deSharpen: 0.18, microContrast: 0.10,
                                   vignette: 0.0, halation: 0.0, grain: 0.0)
-        let warm = GradeSettings(baseID: "soft-neutral", lookID: "amber-fade",
-                                 baseStrength: 1.0, lookStrength: 0.72,
-                                 deSharpen: 0.42, microContrast: 0.15,
-                                 vignette: 0.30, halation: 0.48, grain: 0.32)
-        var daylight = GradeSettings()
-        daylight.baseID = "kodak-2383"; daylight.lookID = "clean-crisp"
-        daylight.baseStrength = 1.0; daylight.lookStrength = 0.55
-        daylight.deSharpen = 0.28; daylight.microContrast = 0.30
-        daylight.vignette = 0.18; daylight.halation = 0.22; daylight.grain = 0.14
+        var fuji = GradeSettings()
+        fuji.baseID = "fuji-classic-neg"; fuji.lookID = LUTEntry.noneID
+        fuji.baseStrength = 1.0; fuji.lookStrength = 0.0
 
-        var classicNeg = GradeSettings()
-        classicNeg.baseID = "classic-neg"; classicNeg.lookID = "clean-crisp"
-        classicNeg.baseStrength = 1.0; classicNeg.lookStrength = 0.35
-        classicNeg.deSharpen = 0.32; classicNeg.microContrast = 0.24
-        classicNeg.vignette = 0.22; classicNeg.halation = 0.26; classicNeg.grain = 0.24
+        var arri = GradeSettings()
+        arri.baseID = "arri-classic-709"; arri.lookID = LUTEntry.noneID
+        arri.baseStrength = 1.0; arri.lookStrength = 0.0
 
-        var pine = GradeSettings()
-        pine.baseID = "soft-neutral"; pine.lookID = "cool-sage"
-        pine.baseStrength = 0.90; pine.lookStrength = 0.78
-        pine.deSharpen = 0.50; pine.microContrast = 0.10
-        pine.vignette = 0.16; pine.halation = 0.28; pine.grain = 0.18
+        var hasselblad = GradeSettings()
+        hasselblad.baseID = "hasselblad-standard"; hasselblad.lookID = LUTEntry.noneID
+        hasselblad.baseStrength = 1.0; hasselblad.lookStrength = 0.0
 
-        var neon = GradeSettings()
-        neon.baseID = "kodak-2383"; neon.lookID = "neon-800t"
-        neon.baseStrength = 0.95; neon.lookStrength = 0.85
-        neon.deSharpen = 0.36; neon.microContrast = 0.22
-        neon.vignette = 0.34; neon.halation = 0.78; neon.grain = 0.42
-
-        var silver = GradeSettings()
-        silver.baseID = "mono-base"; silver.lookID = "fine-grain"
-        silver.baseStrength = 1.0; silver.lookStrength = 0.80
-        silver.deSharpen = 0.22; silver.microContrast = 0.48
-        silver.vignette = 0.38; silver.halation = 0.30; silver.grain = 0.58
+        var leica = GradeSettings()
+        leica.baseID = "leica-classic"; leica.lookID = LUTEntry.noneID
+        leica.baseStrength = 1.0; leica.lookStrength = 0.0
 
         return [
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000000")!,
@@ -327,17 +303,13 @@ struct CameraRecipe: Codable, Equatable, Identifiable, Sendable {
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000007")!,
                   name: "松下色彩", grade: lumix, isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000001")!,
-                  name: "复古暖阳", grade: warm, isBuiltIn: true),
+                  name: "富士负片", grade: fuji, isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000002")!,
-                  name: "电影日常", grade: daylight, isBuiltIn: true),
-            .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000005")!,
-                  name: "日常负片", grade: classicNeg, isBuiltIn: true),
+                  name: "阿莱影调", grade: arri, isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000003")!,
-                  name: "日系青绿", grade: pine, isBuiltIn: true),
-            .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000006")!,
-                  name: "霓虹夜景", grade: neon, isBuiltIn: true),
+                  name: "哈苏色彩", grade: hasselblad, isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000004")!,
-                  name: "人文黑白", grade: silver, isBuiltIn: true)
+                  name: "徕卡标准", grade: leica, isBuiltIn: true)
         ]
     }
 }

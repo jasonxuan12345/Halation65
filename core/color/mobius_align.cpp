@@ -85,6 +85,13 @@ bool HasPanasonicVlogContext(const std::string& text) noexcept {
 }
 
 const KnownLogPivotEntry* MatchBestKnownLogEntry(const std::string& text) noexcept {
+    if (text.find("#lumixphotostyle vlog") != std::string::npos) {
+        for (const KnownLogPivotEntry& entry : kKnownLogPivotTable) {
+            if (entry.curve_id == KnownLogCurveId::kPanasonicVLog && !entry.ambiguous_vlog_token) {
+                return &entry;
+            }
+        }
+    }
     const KnownLogPivotEntry* best = nullptr;
     size_t best_pos = std::string::npos;
     size_t best_len = 0u;

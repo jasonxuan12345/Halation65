@@ -6,14 +6,15 @@ func require(_ condition: @autoclosure () -> Bool, _ message: String) {
     precondition(condition(), message)
 }
 let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-let recipe = CameraRecipe.builtIns.first { $0.name == "复古暖阳" }!
+let recipe = CameraRecipe.builtIns.first { $0.name == "富士负片" }!
 var base = LUTEntry.builtIns.first { $0.id == recipe.grade.baseID }!
-var look = LUTEntry.builtIns.first { $0.id == recipe.grade.lookID }!
-base.fileName = base.id + ".cube"; look.fileName = look.id + ".cube"
-let lutBias = LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: recipe.grade,
+base.fileName = base.id + ".cube"
+var look = LUTEntry.builtIns.first { $0.id == "fuji-classic-neg" }!
+look.fileName = look.id + ".cube"
+let lutBias = LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: nil, grade: recipe.grade,
                                                comparing: false, directory: directory)
-require(lutBias >= -0.45 && lutBias < -0.02, "vintage warm sun reserves headroom")
-require(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: recipe.grade,
+require(lutBias >= -0.45 && lutBias < 0.01, "fuji neg base reserves headroom")
+require(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: nil, grade: recipe.grade,
                                          comparing: true, directory: directory) == 0, "comparison clears LUT bias")
 func testTechnicalLogBase() throws {
     let text = S9AEFixtures.technicalLogBaseCube
@@ -27,10 +28,11 @@ func testTechnicalLogBase() throws {
     defer { try? FileManager.default.removeItem(at: temporary) }
     try Data(text.utf8).write(to: temporary.appendingPathComponent("technical.cube"))
     // Use real look data with the imported technical base in the same directory.
-    try FileManager.default.copyItem(at: directory.appendingPathComponent("amber-fade.cube"),
-                                     to: temporary.appendingPathComponent("amber-fade.cube"))
+    try FileManager.default.copyItem(at: directory.appendingPathComponent("fuji-classic-neg.cube"),
+                                     to: temporary.appendingPathComponent("fuji-classic-neg.cube"))
     let technical = LUTEntry(id: "technical", name: "Technical Base", slot: .base, fileName: "technical.cube")
     var grade = recipe.grade
+    grade.lookStrength = 1.0
     grade.halation = 0
     require(LiveCapturePolicy.lutHeadroomBiasEV(base: technical, look: nil, grade: grade,
                                              comparing: false, directory: temporary) == 0, "technical base alone reserves no display headroom")

@@ -586,10 +586,10 @@ final class LiveCameraTransport: CameraUITransport {
             let lookEnabled = wanted.lookID != LUTEntry.noneID
             guard let base = baseEnabled
                     ? library.entries.first(where: { $0.id == wanted.baseID })
-                    : LUTEntry.builtIns.first(where: { $0.id == "soft-neutral" }),
+                    : LUTEntry.builtIns.first(where: { $0.id == "lumix-standard" }),
                   let look = lookEnabled
                     ? library.entries.first(where: { $0.id == wanted.lookID })
-                    : LUTEntry.builtIns.first(where: { $0.id == "amber-fade" }) else {
+                    : LUTEntry.builtIns.first(where: { $0.id == "lumix-standard" }) else {
                 throw UIDataError.invalid("找不到配方使用的 LUT，请重新选择。")
             }
             let pair = base.id + "/" + look.id

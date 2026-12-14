@@ -58,12 +58,11 @@ struct CameraViewfinder: View {
                 CameraUITheme.surface
                 ZStack {
                     preview
-                        .saturation(!model.isDemo || model.isComparing || (model.grade.baseStrength <= 0 && model.grade.lookStrength <= 0) ? 1 : (model.grade.baseID == "mono-base" ? 0 : 0.85 + model.grade.lookStrength * 0.15))
+                        .saturation(!model.isDemo || model.isComparing || (model.grade.baseStrength <= 0 && model.grade.lookStrength <= 0) ? 1 : 0.85 + model.grade.lookStrength * 0.15)
                         .contrast(!model.isDemo || model.isComparing ? 1 : 1 + model.grade.baseStrength * 0.06 + model.grade.microContrast * 0.1)
                         .overlay {
                             if !model.isComparing && model.isDemo {
-                                let warm = !["cool-sage", "neon-800t"].contains(model.grade.lookID)
-                                (warm ? Color.orange : Color.cyan).opacity(model.grade.lookStrength * 0.07).allowsHitTesting(false)
+                                Color.orange.opacity(model.grade.lookStrength * 0.07).allowsHitTesting(false)
                             }
                         }
                         .scaleEffect(model.isDemo ? min(2.5, max(0.75, CGFloat(model.lens.focalLengthMM) / 24.0)) : 1)

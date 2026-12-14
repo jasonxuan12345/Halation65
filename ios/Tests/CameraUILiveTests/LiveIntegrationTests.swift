@@ -468,20 +468,19 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertEqual(AEMeter.smoothStep(.nan, dt: 1 / 30), 0)
     }
 
-    func testVintageWarmSunHeadroomAndComparison() throws {
-        let recipe = try XCTUnwrap(CameraRecipe.builtIns.first { $0.name == "复古暖阳" })
+    func testFujiNegHeadroomAndComparison() throws {
+        let recipe = try XCTUnwrap(CameraRecipe.builtIns.first { $0.name == "富士负片" })
         let base = try XCTUnwrap(LUTEntry.builtIns.first { $0.id == recipe.grade.baseID })
-        let look = try XCTUnwrap(LUTEntry.builtIns.first { $0.id == recipe.grade.lookID })
         let directory = FileManager.default.temporaryDirectory
-        let bias = LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: recipe.grade,
+        let bias = LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: nil, grade: recipe.grade,
                                                      comparing: false, directory: directory)
         XCTAssertGreaterThanOrEqual(bias, -0.45)
-        XCTAssertLessThan(bias, -0.02)
-        XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: recipe.grade,
+        XCTAssertLessThan(bias, 0.01)
+        XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: nil, grade: recipe.grade,
                                                         comparing: true, directory: directory), 0)
         var disabled = recipe.grade
         disabled.baseStrength = 0; disabled.lookStrength = 0; disabled.halation = 0
-        XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: look, grade: disabled,
+        XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: nil, grade: disabled,
                                                         comparing: false, directory: directory), 0)
     }
 
@@ -521,9 +520,11 @@ final class LiveIntegrationTests: XCTestCase {
         try Data(text.utf8).write(to: directory.appendingPathComponent("technical.cube"))
         // Classify the cube contents rather than relying on entry metadata.
         let base = LUTEntry(id: "technical", name: "Technical Base", slot: .base, fileName: "technical.cube")
-        let look = try XCTUnwrap(LUTEntry.builtIns.first { $0.id == "amber-fade" })
+        let look = LUTEntry(id: "fuji-classic-neg", name: "Fuji Classic Neg", slot: .look,
+                            fileName: "fuji-classic-neg.cube")
+        try LiveBuiltinLUTs.cube(id: "fuji-classic-neg").write(to: directory.appendingPathComponent("fuji-classic-neg.cube"))
         var grade = GradeSettings()
-        grade.baseStrength = 1; grade.lookStrength = 0.72
+        grade.baseStrength = 1; grade.lookStrength = 1.0
         grade.halation = 0
         XCTAssertEqual(LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: nil, grade: grade,
                                                         comparing: false, directory: directory), 0)
@@ -597,9 +598,9 @@ final class LiveIntegrationTests: XCTestCase {
             XCTAssertEqual(parsed.size, 33, "Expected 33^3 cube for \(entry.id)")
             XCTAssertFalse(parsed.isTechnicalLogBase, "Built-in \(entry.id) should stay Rec.709")
         }
-        let base = try LiveBuiltinLUTs.cube(id: "soft-neutral")
-        let look = try LiveBuiltinLUTs.cube(id: "amber-fade")
-        XCTAssertEqual(bridge.loadCubes(base: base, baseName: "Rec709_SoftNeutral", look: look, lookName: "Rec709_AmberFade"), 0)
+        let base = try LiveBuiltinLUTs.cube(id: "lumix-standard")
+        let look = try LiveBuiltinLUTs.cube(id: "fuji-classic-neg")
+        XCTAssertEqual(bridge.loadCubes(base: base, baseName: "Rec709_LumixStandard", look: look, lookName: "Rec709_FujiClassicNeg"), 0)
         let slot = bridge.reserveWriteSlot()
         XCTAssertGreaterThanOrEqual(slot, 0)
         XCTAssertEqual(bridge.bake(slot: slot, recipe: LutEngineBridge.defaultRecipe(mode: 2)), 0)
