@@ -568,6 +568,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         #else
         let limits = nativeLimits, initial = nativeInitial
         #endif
+        exposureAE.setPhotoMode(captureModality == .photo && !useNativePhotoOutput)
         // Take ownership even if the first histogram is already in the deadband;
         // system continuous AE must not keep competing with our custom loop.
         if takeOwnership {
@@ -1046,6 +1047,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                                 self.colorController.configure(mode: AEInputMode(rawValue: selection.tier.idtMode)!)
                             }
                             self.captureModality = .photo
+                            self.exposureAE.setPhotoMode(true)
                             self.exposureAE.setActive(true)
                             try self.configureExposureAE()
                             #if H65_LIVE_UI
@@ -1088,6 +1090,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                             }
                         }
                         self.captureModality = .video
+                        self.exposureAE.setPhotoMode(false)
                         self.colorController.configure(mode: AEInputMode(rawValue: selection.tier.idtMode)!)
                         self.exposureAE.setActive(true)
                         try self.configureExposureAE()

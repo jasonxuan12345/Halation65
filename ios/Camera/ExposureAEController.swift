@@ -170,19 +170,65 @@ enum AEShutterPolicy {
         return fps >= 60 ? 1 / 120 : 1 / 60
     }
     static func flickerLimit(_ mains: AEMainsFrequency) -> Double { mains == .hz50 ? 1 / 100 : 1 / 120 }
-    static func safeRungs(mains: AEMainsFrequency, limits: AEHardwareLimits, fps: Int) -> [Double] {
+    static func safeRungs(mains: AEMainsFrequency, limits: AEHardwareLimits, fps: Int, photoMode: Bool = false) -> [Double] {
         let cap = min(limits.maxSeconds, 1.0 / Double(max(1, fps)))
-        let denominators: [Double] = mains == .hz50
-            ? [50, 100, 200, 300, 400, 500, 600, 800, 1000, 1200, 1600, 2000]
-            : [60, 120, 240, 360, 480, 720, 960, 1440, 1920]
-        var seconds = denominators.map { 1 / $0 }
-        // Continue integer mains multiples for devices that support shorter exposures.
-        let base = mains == .hz50 ? 50.0 : 60.0
-        var denominator = denominators.last! + base
-        while 1 / denominator >= limits.minSeconds {
-            seconds.append(1 / denominator); denominator += base
+        var seconds: [Double]
+        if photoMode {
+            seconds = mains == .hz50
+                ? [4.0 / 100.0, 3.0 / 100.0, 2.0 / 100.0, 1.0 / 100.0]
+                : [4.0 / 120.0, 3.0 / 120.0, 2.0 / 120.0, 1.0 / 120.0]
+            let base = mains == .hz50 ? 50.0 : 60.0
+            var denominator = mains == .hz50 ? 200.0 : 240.0
+            while 1 / denominator >= limits.minSeconds {
+                seconds.append(1 / denominator); denominator += base
+            }
+        } else {
+            let denominators: [Double] = mains == .hz50
+                ? [50, 100, 200, 300, 400, 500, 600, 800, 1000, 1200, 1600, 2000]
+                : [60, 120, 240, 360, 480, 720, 960, 1440, 1920]
+            seconds = denominators.map { 1 / $0 }
+            // Continue integer mains multiples for devices that support shorter exposures.
+            let base = mains == .hz50 ? 50.0 : 60.0
+            var denominator = denominators.last! + base
+            while 1 / denominator >= limits.minSeconds {
+                seconds.append(1 / denominator); denominator += base
+            }
         }
         return seconds.filter { $0 >= limits.minSeconds && $0 <= cap + 1e-12 }
+    }
+    static func photoTarget(product: Double, current: AEExposure, limits: AEHardwareLimits,
+                            mains: AEMainsFrequency, fps: Int, harmonicK: inout Int,
+                            ultraDark: Bool = false) -> AEExposure {
+        let baseT = mains == .hz50 ? 1.0 / 100.0 : 1.0 / 120.0
+        let frameCap = min(limits.maxSeconds, 1.0 / Double(max(1, fps)))
+        if !(1...4).contains(harmonicK) { harmonicK = 1 }
+        if product < baseT * limits.minISO {
+            harmonicK = 1
+            let rungs = safeRungs(mains: mains, limits: limits, fps: fps, photoMode: true)
+            let seconds = rungs.first(where: { $0 <= frameCap + 1e-12 && $0 * limits.minISO <= product + 1e-12 })
+                ?? min(frameCap, max(limits.minSeconds, product / limits.minISO))
+            let iso = min(limits.maxISO, max(limits.minISO, product / seconds))
+            return AEExposure(seconds: seconds, iso: iso)
+        }
+        let curShutter = baseT * Double(harmonicK)
+        let curReqISO = product / curShutter
+        let curCeiling = min(limits.maxISO, 450.0 * Double(harmonicK))
+        if curReqISO > curCeiling * 1.27 && harmonicK < 4 {
+            harmonicK += 1
+        } else if harmonicK > 1 {
+            let fasterShutter = baseT * Double(harmonicK - 1)
+            let fasterCeiling = min(limits.maxISO, 450.0 * Double(harmonicK - 1))
+            if product / fasterShutter < fasterCeiling * 0.78 {
+                harmonicK -= 1
+            }
+        }
+        var seconds = baseT * Double(harmonicK)
+        if ultraDark {
+            seconds = min(frameCap, max(seconds, product / limits.maxISO))
+        }
+        seconds = min(frameCap, max(limits.minSeconds, seconds))
+        let iso = min(limits.maxISO, max(limits.minISO, product / seconds))
+        return AEExposure(seconds: seconds, iso: iso)
     }
     static func target(current: AEExposure, step: Double, limits: AEHardwareLimits,
                        preferredSeconds: Double, mains: AEMainsFrequency, fps: Int = 30,
@@ -339,6 +385,9 @@ final class ExposureAEController: @unchecked Sendable {
     private var lutMeta = AELutExposureMeta()
     private var mains: AEMainsFrequency = .hz50
     private var professional50Hz = false
+    private var photoMode = false
+    private var photoHarmonicK = 1
+    private var photoOutdoorUnlocked = false
     var smoothMode = false
     private var hysteresis = AEHysteresisGate()
     private var faceTracker = AEFaceTracker()
@@ -479,9 +528,16 @@ final class ExposureAEController: @unchecked Sendable {
     func setMainsFrequency(_ frequency: AEMainsFrequency, professional50Hz: Bool = false) {
         controlQueue.async { self.mains = frequency; self.professional50Hz = professional50Hz }
     }
+    func setPhotoMode(_ enabled: Bool) {
+        controlQueue.async {
+            self.photoMode = enabled
+            if !enabled { self.photoHarmonicK = 1; self.photoOutdoorUnlocked = false }
+        }
+    }
     private func resetFeedback() {
         gate = AESyncGate(); lastPTS = -.infinity; lastMeterTime = nil; ndGate = AENDRecommendationGate()
         initialSerial = nil; desiredProduct = nil; desiredKeyProduct = nil; exposureHistory = []; lastRampTime = nil
+        photoHarmonicK = 1; photoOutdoorUnlocked = false
         hysteresis.reset(); faceTracker.reset()
         if ndRecommended { ndRecommended = false; onNDRecommendation?(false) }
     }
@@ -576,6 +632,22 @@ final class ExposureAEController: @unchecked Sendable {
     }
 
     func exposureForProduct(_ product: Double, limits: AEHardwareLimits, lP50: Double, hwEV100: Double) -> AEExposure {
+        if photoMode {
+            let baseT = mains == .hz50 ? 1.0 / 100.0 : 1.0 / 120.0
+            let frameCap = min(limits.maxSeconds, 1.0 / Double(max(1, fps)))
+            let unlockThreshold = photoOutdoorUnlocked
+                ? baseT * limits.minISO * 1.27
+                : baseT * limits.minISO * 0.78
+            if product < unlockThreshold {
+                photoOutdoorUnlocked = true
+                let seconds = min(frameCap, max(limits.minSeconds, max(product / limits.minISO, 1.0 / 10000.0)))
+                return AEExposure(seconds: seconds, iso: limits.minISO)
+            }
+            photoOutdoorUnlocked = false
+            let ultraDark = ultraDarkGate.active
+            return AEShutterPolicy.photoTarget(product: product, current: current, limits: limits,
+                mains: mains, fps: fps, harmonicK: &photoHarmonicK, ultraDark: ultraDark)
+        }
         let sceneEV100Median = hwEV100 + log2(max(lP50, 1e-4) / 0.18)
         if mains == .hz50, sceneEV100Median < 10.8 {
             if fps >= 50 {
@@ -660,7 +732,14 @@ final class ExposureAEController: @unchecked Sendable {
         let commandedProduct = min(maxP, max(minP, currentProduct * exp2(rampStep)))
         let sceneEV100 = lastHwEV100 + log2(max(lastSceneLP50, 1e-4) / 0.18)
         let target: AEExposure
-        if mains == .hz50, sceneEV100 < 10.8 {
+        if photoMode {
+            let preferred = AEShutterPolicy.defaultSeconds(fps: fps, mains: mains, professional50Hz: professional50Hz)
+            let safeDefault = AEShutterPolicy.safeRungs(mains: mains, limits: limits, fps: fps)
+                .first(where: { $0 <= preferred + 1e-12 }) ?? min(preferred, limits.maxSeconds, 1.0 / Double(fps))
+            _ = ultraDarkGate.update(current: current, error: remEV, defaultSeconds: safeDefault, maxISO: limits.maxISO)
+            target = exposureForProduct(commandedProduct, limits: limits,
+                lP50: lastSceneLP50, hwEV100: lastHwEV100)
+        } else if mains == .hz50, sceneEV100 < 10.8 {
             target = exposureForProduct(commandedProduct, limits: limits,
                 lP50: lastSceneLP50, hwEV100: lastHwEV100)
         } else {
@@ -756,6 +835,13 @@ final class ExposureAEController: @unchecked Sendable {
             let minProduct = limits.minSeconds * limits.minISO
             let maxProduct = limits.maxSeconds * limits.maxISO
             let commandedProduct = min(maxProduct, max(minProduct, frameProduct * exp2(Double(pro.step))))
+            if self.photoMode {
+                let preferred = AEShutterPolicy.defaultSeconds(fps: self.fps, mains: self.mains, professional50Hz: self.professional50Hz)
+                let safeDefault = AEShutterPolicy.safeRungs(mains: self.mains, limits: limits, fps: self.fps)
+                    .first(where: { $0 <= preferred + 1e-12 }) ?? min(preferred, limits.maxSeconds, 1.0 / Double(self.fps))
+                let remEV = log2(commandedProduct / max(self.current.seconds * self.current.iso, 1e-12))
+                _ = self.ultraDarkGate.update(current: self.current, error: remEV, defaultSeconds: safeDefault, maxISO: limits.maxISO)
+            }
             let target = self.exposureForProduct(commandedProduct, limits: limits, lP50: l.p50, hwEV100: hwEV100)
             self.lastMeterTime = now
             let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
