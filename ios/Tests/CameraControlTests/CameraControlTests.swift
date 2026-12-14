@@ -1,6 +1,7 @@
 import XCTest
 import CoreVideo
 import AVFoundation
+import simd
 #if H65_LIVE_UI
 @testable import Halation65UI
 #else
@@ -527,5 +528,22 @@ final class CameraControlTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testDecodeCameraIntrinsicMatrixRoundTripsKnownKAndRejectsShortData() {
+        let fx: Float = 1482.5
+        let fy: Float = 1481.25
+        let cx: Float = 2016
+        let cy: Float = 1512
+        let matrix = matrix_float3x3(columns: (
+            SIMD3<Float>(fx, 0, 0),
+            SIMD3<Float>(0, fy, 0),
+            SIMD3<Float>(cx, cy, 1)))
+        let data = withUnsafeBytes(of: matrix) { Data($0) }
+        let decoded = CameraSessionManager.decodeCameraIntrinsicMatrix(from: data)
+        XCTAssertEqual(decoded?.columns.0, matrix.columns.0)
+        XCTAssertEqual(decoded?.columns.1, matrix.columns.1)
+        XCTAssertEqual(decoded?.columns.2, matrix.columns.2)
+        XCTAssertNil(CameraSessionManager.decodeCameraIntrinsicMatrix(from: Data(count: MemoryLayout<matrix_float3x3>.size - 1)))
     }
 }

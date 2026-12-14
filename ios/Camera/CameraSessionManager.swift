@@ -166,6 +166,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var agileFocus = AgileFocusTracker()
     // Assigned once before capture; delegate ownership stays in the harness.
     var onFrame: ((CMSampleBuffer) -> Void)?
+    var onCameraIntrinsicMatrix: ((matrix_float3x3, CMTime) -> Void)?
+    private(set) var latestCameraIntrinsicMatrix: matrix_float3x3?
     var onDrop: ((CMSampleBuffer) -> Void)?
     var onAudio: ((CMSampleBuffer) -> Void)?
     var onModalityTransitionMask: ((Bool) -> Void)?
@@ -741,7 +743,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             guard connection.isVideoStabilizationSupported else { throw SetupError.connectionRejected }
             connection.preferredVideoStabilizationMode = .standard
         }
-        // Intrinsic-matrix delivery can conflict with EIS; M4 uses lensPosition.
+        if connection.isCameraIntrinsicMatrixDeliverySupported {
+            connection.isCameraIntrinsicMatrixDeliveryEnabled = true
+        }
         if self.device?.uniqueID != device.uniqueID {
             whiteBalanceSanitizer = CameraWhiteBalanceSanitizer()
             cinemaAWBState = CinemaAWBEstimator.CinemaAWBState()
@@ -765,6 +769,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 "isVirtualDevice": String(device.isVirtualDevice), "forceTierBMock": String(selection.forceTierBMock),
                 "activeColorSpace": String(describing: device.activeColorSpace),
                 "audioEnabled": String(audioEnabled),
+                "cameraIntrinsicMatrixDeliveryEnabled": String(connection.isCameraIntrinsicMatrixDeliveryEnabled),
                 "clock": "audio/video from same AVCaptureSession; original capture PTS"]
         return configuration
     }
@@ -784,12 +789,27 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         configuredAudio = true
     }
 
+    static func decodeCameraIntrinsicMatrix(from data: Data) -> matrix_float3x3? {
+        guard data.count >= MemoryLayout<matrix_float3x3>.size else { return nil }
+        return data.withUnsafeBytes { $0.loadUnaligned(as: matrix_float3x3.self) }
+    }
+
+    static func extractCameraIntrinsicMatrix(from sampleBuffer: CMSampleBuffer) -> matrix_float3x3? {
+        guard let data = CMGetAttachment(sampleBuffer, key: kCMSampleBufferAttachmentKey_CameraIntrinsicMatrix, attachmentModeOut: nil) as? Data else { return nil }
+        return decodeCameraIntrinsicMatrix(from: data)
+    }
+
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
         if output === audioOutput { onAudio?(sampleBuffer) }
         else if admission.admit() {
             if let frameDevice { opticalSync.sample(position: frameDevice.lensPosition, uptime: ProcessInfo.processInfo.systemUptime) }
-            lastVideoPTS = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            lastVideoPTS = CMTimeGetSeconds(pts)
+            if let matrix = Self.extractCameraIntrinsicMatrix(from: sampleBuffer) {
+                latestCameraIntrinsicMatrix = matrix
+                onCameraIntrinsicMatrix?(matrix, pts)
+            }
             onFrame?(sampleBuffer)
             if modalityMaskFramesRemaining > 0 {
                 modalityMaskFramesRemaining -= 1
@@ -1008,6 +1028,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                             }
                             self.output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: pixelFormat,
                                                         kCVPixelBufferMetalCompatibilityKey as String: true]
+                            if let connection = self.output.connection(with: .video),
+                               connection.isCameraIntrinsicMatrixDeliverySupported {
+                                connection.isCameraIntrinsicMatrixDeliveryEnabled = true
+                            }
                         }
                         self.captureModality = .video
                         self.colorController.configure(mode: AEInputMode(rawValue: selection.tier.idtMode)!)
