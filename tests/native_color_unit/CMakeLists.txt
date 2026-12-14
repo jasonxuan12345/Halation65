@@ -121,6 +121,10 @@ add_executable(test_s9_micro_contrast test_s9_micro_contrast.cpp)
 target_link_libraries(test_s9_micro_contrast PRIVATE lut_color_engine)
 add_test(NAME s9_micro_contrast COMMAND test_s9_micro_contrast)
 
+add_executable(test_s9_merged_pass3_e2e test_s9_merged_pass3_e2e.cpp)
+target_link_libraries(test_s9_merged_pass3_e2e PRIVATE lut_color_engine)
+add_test(NAME s9_merged_pass3_e2e COMMAND test_s9_merged_pass3_e2e)
+
 if(MSVC)
     target_compile_options(test_cube_5anchor_sniffer PRIVATE
         /W4 /permissive- /EHsc /utf-8 /wd4324
@@ -146,6 +150,9 @@ if(MSVC)
     target_compile_options(test_s9_micro_contrast PRIVATE
         /W4 /permissive- /EHsc /utf-8 /wd4324
     )
+    target_compile_options(test_s9_merged_pass3_e2e PRIVATE
+        /W4 /permissive- /EHsc /utf-8 /wd4324
+    )
 else()
     target_compile_options(test_cube_5anchor_sniffer PRIVATE
         -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
@@ -169,6 +176,9 @@ else()
         -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
     )
     target_compile_options(test_s9_micro_contrast PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+    )
+    target_compile_options(test_s9_merged_pass3_e2e PRIVATE
         -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
     )
 endif()

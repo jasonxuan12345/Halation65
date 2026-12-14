@@ -1,0 +1,104 @@
+import Foundation
+import Metal
+
+private struct S9MergedPass3Params {
+    var microContrastAmount: Float
+    var halationStrength: Float
+    var halationDampRate: Float
+    var _pad0: Float
+}
+
+final class S9BurstMergePass3Pipeline: @unchecked Sendable {
+    static let defaultMicroContrastAmount: Float = 0.22
+    static let defaultHalationDampRate: Float = 6.0
+
+    private let device: MTLDevice
+    private let pipelineState: MTLComputePipelineState
+    private let lock = NSLock()
+    private var gradedCroppedTexture: MTLTexture?
+    private var cachedWidth: Int = 0
+    private var cachedHeight: Int = 0
+
+    init(device: MTLDevice, library: MTLLibrary) throws {
+        self.device = device
+        guard let function = library.makeFunction(name: "s9MergedPass3ColorFinish") else {
+            throw S9DualPathError.textureAllocationFailed
+        }
+        pipelineState = try device.makeComputePipelineState(function: function)
+    }
+
+    func acquireGradedCroppedTexture(width: Int, height: Int) throws -> MTLTexture {
+        lock.lock()
+        defer { lock.unlock() }
+        if let texture = gradedCroppedTexture, cachedWidth == width, cachedHeight == height {
+            return texture
+        }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba16Float,
+            width: width,
+            height: height,
+            mipmapped: false)
+        descriptor.storageMode = .private
+        descriptor.usage = [.shaderRead, .shaderWrite]
+        guard let texture = device.makeTexture(descriptor: descriptor) else {
+            throw S9DualPathError.textureAllocationFailed
+        }
+        gradedCroppedTexture = texture
+        cachedWidth = width
+        cachedHeight = height
+        return texture
+    }
+
+    @discardableResult
+    func encode(
+        croppedLinearTex: MTLTexture,
+        pyramidOutputs: S9Pass25PyramidOutputs,
+        nativeLumixCubeLUT: MTLTexture,
+        microContrastAmount: Float = S9BurstMergePass3Pipeline.defaultMicroContrastAmount,
+        halationStrength: Float = 0.0,
+        halationDampRate: Float = S9BurstMergePass3Pipeline.defaultHalationDampRate,
+        commandBuffer: MTLCommandBuffer
+    ) throws -> MTLTexture {
+        let dstTex = try acquireGradedCroppedTexture(
+            width: croppedLinearTex.width,
+            height: croppedLinearTex.height)
+
+        guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
+            throw S9DualPathError.textureAllocationFailed
+        }
+        encoder.label = "halation65.s9MergedPass3ColorFinish"
+        encoder.setComputePipelineState(pipelineState)
+        encoder.setTexture(croppedLinearTex, index: 0)
+        encoder.setTexture(pyramidOutputs.fineLumaTex, index: 1)
+        encoder.setTexture(pyramidOutputs.mediumAndHalationTex, index: 2)
+        encoder.setTexture(pyramidOutputs.halationWideTex, index: 3)
+        encoder.setTexture(nativeLumixCubeLUT, index: 4)
+        encoder.setTexture(dstTex, index: 5)
+
+        var params = S9MergedPass3Params(
+            microContrastAmount: microContrastAmount,
+            halationStrength: halationStrength,
+            halationDampRate: halationDampRate,
+            _pad0: 0)
+        encoder.setBytes(&params, length: MemoryLayout<S9MergedPass3Params>.stride, index: 0)
+
+        let width = dstTex.width
+        let height = dstTex.height
+        let threads = MTLSize(width: width, height: height, depth: 1)
+        let tgWidth = min(pipelineState.threadExecutionWidth, width)
+        let tgHeight = max(1, pipelineState.maxTotalThreadsPerThreadgroup / tgWidth)
+        let threadgroup = MTLSize(width: tgWidth, height: tgHeight, depth: 1)
+        if device.supportsNonUniformThreadgroups {
+            encoder.dispatchThreads(threads, threadsPerThreadgroup: threadgroup)
+        } else {
+            encoder.dispatchThreadgroups(
+                MTLSize(
+                    width: (width + tgWidth - 1) / tgWidth,
+                    height: (height + tgHeight - 1) / tgHeight,
+                    depth: 1),
+                threadsPerThreadgroup: threadgroup)
+        }
+        encoder.endEncoding()
+        return dstTex
+    }
+}
