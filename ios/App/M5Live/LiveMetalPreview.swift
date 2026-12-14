@@ -105,13 +105,18 @@ private struct LiveMetalSurface: UIViewRepresentable {
     final class Surface: UIView {
         override class var layerClass: AnyClass { CAMetalLayer.self }
         var orientationChanged: ((UIInterfaceOrientation) -> Void)?
+        private var lastReportedOrientation: UIInterfaceOrientation?
         override func layoutSubviews() {
             super.layoutSubviews()
             guard let layer = layer as? CAMetalLayer, bounds.width > 0, bounds.height > 0 else { return }
             // Shape follows the actual viewport; video buffers retain native sensor geometry.
             let scale = window?.screen.scale ?? 2
             layer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-            if let orientation = window?.windowScene?.interfaceOrientation { orientationChanged?(orientation) }
+            guard let orientation = window?.windowScene?.interfaceOrientation else { return }
+            guard orientation != lastReportedOrientation else { return }
+            lastReportedOrientation = orientation
+            let callback = orientationChanged
+            DispatchQueue.main.async { callback?(orientation) }
         }
     }
 }

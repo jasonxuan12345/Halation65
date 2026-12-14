@@ -54,7 +54,6 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
         INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone: true
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-          UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_NSCameraUsageDescription: 用于实时取景、调色和拍摄视频。
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 用于录制视频的原声；拒绝后仍可静音录制。
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 将完成的录像和照片保存到相册；拒绝后文件仍保存在本机并可导出。

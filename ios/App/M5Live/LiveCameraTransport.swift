@@ -45,7 +45,6 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var pendingReconfigure = false
     @ObservationIgnored private var previewOrientation = RecordingOrientation.portrait
     @ObservationIgnored private var captureOrientation = RecordingOrientation.portrait
-    @ObservationIgnored private var recordingOrientation = RecordingOrientation.portrait
     @ObservationIgnored private var active = true
     @ObservationIgnored private var viewing = true
     @ObservationIgnored private var ready = false
@@ -665,14 +664,13 @@ final class LiveCameraTransport: CameraUITransport {
 
     private func updateMonitor() {
         let isFront = cameraPosition == .front
-        let locked = starting || recording ? recordingOrientation : previewOrientation
         let pass0Crop: SIMD4<Float> = preferences.aspect == .xpan
             ? S9CameraAspect.xpan65x24.cropRectUV
             : SIMD4<Float>(0, 0, 1, 1)
         renderer?.setPass0CropRectUV(pass0Crop)
         renderer?.setMonitorControls(
             cinema: false,
-            rotation: LiveCapturePolicy.orientationRotation(locked, isFront: isFront, mirrored: isFront),
+            rotation: LiveCapturePolicy.orientationRotation(previewOrientation, isFront: isFront, mirrored: isFront),
             aspect: nil)
     }
 
@@ -985,7 +983,6 @@ final class LiveCameraTransport: CameraUITransport {
         }
         starting = true; stopRequested = false; dimSuppressed = false
         let heavyBootstrap = Task { [weak self] in await self?.awaitHeavySubsystemsIfNeeded() }
-        recordingOrientation = captureOrientation
         let isFront = cameraPosition == .front
         let effective = LiveCapturePolicy.effectiveOrientation(captureOrientation, isFront: isFront)
         let captureMirrored = isFront && preferences.frontCameraMirror
