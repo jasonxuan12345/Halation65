@@ -1,0 +1,121 @@
+/**
+ * @file test_s9_panasonic_backend.cpp
+ * @brief V2.1 松下 S9 后端：曝光/Halation、ACES RGC、V-Log 与 33^3 三线性 LUT 单测
+ */
+#include "s9_panasonic_backend.h"
+
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+namespace {
+
+using lut_engine::color::ApplyLightweightAcesRgc;
+using lut_engine::color::ApplyLinearExposureAndHalation;
+using lut_engine::color::EncodeLinearVGamutToVLog;
+using lut_engine::color::LinearBt2020ToPanasonicVGamut;
+using lut_engine::color::RenderS9RealtimeLutPipeline;
+using lut_engine::color::S9CaptureTier;
+using lut_engine::color::S9LinearToPanasonicVLog1D;
+using lut_engine::color::SampleCubeLut3DTrilinear;
+using lut_engine::color::Vec3f;
+
+int g_failed_checks = 0;
+
+void Check(bool passed, const char* label) {
+    std::printf("  [%s] %s\n", passed ? "PASS" : "FAIL", label);
+    if (!passed) {
+        g_failed_checks++;
+    }
+}
+
+bool Near(float a, float b, float eps) noexcept {
+    return std::fabs(a - b) <= eps;
+}
+
+std::vector<Vec3f> MakeIdentityLut33() {
+    constexpr int k_dim = 33;
+    std::vector<Vec3f> grid(static_cast<size_t>(k_dim) * k_dim * k_dim);
+    const float max_idx = static_cast<float>(k_dim - 1);
+    for (int ib = 0; ib < k_dim; ++ib) {
+        for (int ig = 0; ig < k_dim; ++ig) {
+            for (int ir = 0; ir < k_dim; ++ir) {
+                const size_t idx = static_cast<size_t>((ib * k_dim + ig) * k_dim + ir);
+                grid[idx] = Vec3f{
+                    static_cast<float>(ir) / max_idx,
+                    static_cast<float>(ig) / max_idx,
+                    static_cast<float>(ib) / max_idx};
+            }
+        }
+    }
+    return grid;
+}
+
+bool AllNonNegativeFinite(const Vec3f& v) noexcept {
+    return std::isfinite(v.r) && std::isfinite(v.g) && std::isfinite(v.b) && v.r >= 0.0f && v.g >= 0.0f
+        && v.b >= 0.0f;
+}
+
+} // namespace
+
+int main() {
+    std::printf("[S9 Panasonic Backend V2.1]\n");
+
+    const Vec3f scene{0.2f, 0.18f, 0.16f};
+    const Vec3f scatter{0.05f, 0.02f, 0.01f};
+    const Vec3f exposed = ApplyLinearExposureAndHalation(scene, 1.2f, scatter, 0.5f);
+    Check(Near(exposed.r, scene.r * 1.2f + scatter.r * 0.5f, 1e-6f), "Exposure + halation gain/scatter");
+    Check(Near(exposed.g, scene.g * 1.2f + scatter.g * 0.5f, 1e-6f), "Exposure + halation G");
+    Check(Near(exposed.b, scene.b * 1.2f + scatter.b * 0.5f, 1e-6f), "Exposure + halation B");
+
+    const Vec3f in_gamut{0.50f, 0.35f, 0.28f};
+    const Vec3f rgc_in = ApplyLightweightAcesRgc(in_gamut);
+    Check(Near(rgc_in.r, in_gamut.r, 1e-6f) && Near(rgc_in.g, in_gamut.g, 1e-6f)
+              && Near(rgc_in.b, in_gamut.b, 1e-6f),
+          "ACES RGC in-gamut (d<=0.85) identity");
+
+    const Vec3f neon2020{0.0f, 0.0f, 1.5f};
+    const Vec3f vgamut_raw{
+        0.905658f * neon2020.r + 0.068077f * neon2020.g + 0.026265f * neon2020.b,
+        -0.018093f * neon2020.r + 1.041955f * neon2020.g - 0.023862f * neon2020.b,
+        -0.005012f * neon2020.r - 0.051962f * neon2020.g + 1.056974f * neon2020.b};
+    const Vec3f vgamut = LinearBt2020ToPanasonicVGamut(neon2020);
+    Check(AllNonNegativeFinite(vgamut), "ACES RGC removes negative channels (no NaN)");
+    Check(vgamut_raw.g < 0.0f || vgamut_raw.b < 0.0f, "Fixture has pre-RGC negative channel");
+    Check(vgamut.r >= 0.0f && vgamut.g >= 0.0f && vgamut.b >= 0.0f, "Post-RGC non-negative");
+
+    const float vlog_black = S9LinearToPanasonicVLog1D(0.0f);
+    Check(Near(vlog_black, 0.1250f, 1e-4f), "V-Log linear 0 -> 0.1250");
+
+    const float vlog_mid = S9LinearToPanasonicVLog1D(0.18f);
+    Check(Near(vlog_mid, 0.4233f, 2e-3f), "V-Log linear 0.18 -> 0.4233");
+
+    const std::vector<Vec3f> identity = MakeIdentityLut33();
+    const Vec3f vlog_probe{0.42f, 0.38f, 0.35f};
+    const Vec3f lut_direct = SampleCubeLut3DTrilinear(vlog_probe, identity.data(), 33);
+    Check(Near(lut_direct.r, vlog_probe.r, 2e-4f) && Near(lut_direct.g, vlog_probe.g, 2e-4f)
+              && Near(lut_direct.b, vlog_probe.b, 2e-4f),
+          "Identity 33^3 trilinear LUT alignment");
+
+    constexpr float k_apple_log_scene_mid_code = 0.488f;
+    const Vec3f tier_s_input{
+        k_apple_log_scene_mid_code, k_apple_log_scene_mid_code, k_apple_log_scene_mid_code};
+    const Vec3f tier_s_out = RenderS9RealtimeLutPipeline(
+        tier_s_input, S9CaptureTier::kTierS_AppleLog, 1.0f, identity.data(), 33);
+    const Vec3f tier_s_vlog = EncodeLinearVGamutToVLog(LinearBt2020ToPanasonicVGamut(Vec3f{0.18f, 0.18f, 0.18f}));
+    Check(Near(tier_s_out.r, tier_s_vlog.r, 2e-3f) && Near(tier_s_out.g, tier_s_vlog.g, 2e-3f)
+              && Near(tier_s_out.b, tier_s_vlog.b, 2e-3f),
+          "Tier-S E2E identity LUT vs V-Log anchor");
+
+    const Vec3f tier_a_input{0.5f, 0.5f, 0.5f};
+    const Vec3f tier_a_out = RenderS9RealtimeLutPipeline(
+        tier_a_input, S9CaptureTier::kTierA_Hlg, 1.0f, identity.data(), 33);
+    const Vec3f tier_a_scene = lut_engine::color::DecodeTierAHlgToAlignedLinearBt2020(tier_a_input);
+    const Vec3f tier_a_vlog = EncodeLinearVGamutToVLog(LinearBt2020ToPanasonicVGamut(tier_a_scene));
+    Check(Near(tier_a_out.r, tier_a_vlog.r, 2e-3f) && Near(tier_a_out.g, tier_a_vlog.g, 2e-3f)
+              && Near(tier_a_out.b, tier_a_vlog.b, 2e-3f),
+          "Tier-A E2E identity LUT vs decoded V-Log");
+
+    std::printf("Failed checks: %d\n", g_failed_checks);
+    return g_failed_checks == 0 ? 0 : 1;
+}

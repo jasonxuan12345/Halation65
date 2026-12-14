@@ -17,6 +17,7 @@ add_library(lut_color_engine STATIC
     cube_parser.cpp
     cst_transform.cpp
     s9_signal_align.cpp
+    s9_panasonic_backend.cpp
     color_science.cpp
     lut_baker.cpp
 )
