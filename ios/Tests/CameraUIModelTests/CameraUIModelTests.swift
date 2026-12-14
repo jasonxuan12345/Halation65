@@ -82,7 +82,7 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(standard.grade, GradeSettings())
         XCTAssertTrue(standard.isBuiltIn)
         XCTAssertEqual(CameraRecipe.builtIns.map(\.name),
-                       ["标准原色", "松下色彩", "富士负片", "阿莱影调", "哈苏色彩", "徕卡标准"])
+                       ["标准原色", "松下色彩", "富士负片", "阿莱影调", "哈苏色彩", "徕卡标准", "奥林巴斯"])
         let lumix = CameraRecipe.builtIns[1]
         XCTAssertEqual(lumix.id, UUID(uuidString: "65000000-0000-0000-0000-000000000007"))
         XCTAssertEqual(lumix.name, "松下色彩")

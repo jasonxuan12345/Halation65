@@ -266,7 +266,8 @@ struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
         .init(id: "fuji-classic-neg", name: "Fuji Classic Neg", slot: .base),
         .init(id: "arri-classic-709", name: "ARRI Classic 709", slot: .base),
         .init(id: "hasselblad-standard", name: "Hasselblad Standard", slot: .base),
-        .init(id: "leica-classic", name: "Leica Classic", slot: .base)
+        .init(id: "leica-classic", name: "Leica Classic", slot: .base),
+        .init(id: "olympus-om", name: "Olympus OM", slot: .base)
     ]
 }
 
@@ -297,6 +298,10 @@ struct CameraRecipe: Codable, Equatable, Identifiable, Sendable {
         leica.baseID = "leica-classic"; leica.lookID = LUTEntry.noneID
         leica.baseStrength = 1.0; leica.lookStrength = 0.0
 
+        var olympus = GradeSettings()
+        olympus.baseID = "olympus-om"; olympus.lookID = LUTEntry.noneID
+        olympus.baseStrength = 1.0; olympus.lookStrength = 0.0
+
         return [
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000000")!,
                   name: "标准原色", grade: .init(), isBuiltIn: true),
@@ -309,7 +314,9 @@ struct CameraRecipe: Codable, Equatable, Identifiable, Sendable {
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000003")!,
                   name: "哈苏色彩", grade: hasselblad, isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000004")!,
-                  name: "徕卡标准", grade: leica, isBuiltIn: true)
+                  name: "徕卡标准", grade: leica, isBuiltIn: true),
+            .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000008")!,
+                  name: "奥林巴斯", grade: olympus, isBuiltIn: true)
         ]
     }
 }
