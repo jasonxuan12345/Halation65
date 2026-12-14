@@ -14,7 +14,7 @@ let toe = 47.28711236 * pow(0.01 + 0.05641088, 2)
 check(near(AEInputMode.appleLog.linearize(toe - 1e-9), 0.01, 1e-7), "toe lower branch")
 check(near(AEInputMode.appleLog.linearize(toe + 1e-9), 0.01, 1e-7), "toe upper branch")
 check(near(AEInputMode.hlg.linearize(0.5), 0.18, 1e-4), "HLG V2.1 mid-grey anchor at 0.5")
-check(near(AEInputMode.hlg.linearize(1), 1.427546, 1e-7), "HLG V2.1 nominal peak scale")
+check(near(AEInputMode.hlg.linearize(1), 1.44566804734476, 1e-7), "HLG V2.1 knee-expanded peak at encoded 1.0")
 check(near(AEInputMode.bt1886.linearize(0.5), pow(0.5, 2.2) * 1.283), "8-bit shared scene-linear scale")
 for mode in AEInputMode.allCases {
     let meter = AEMeter(mode: mode)
