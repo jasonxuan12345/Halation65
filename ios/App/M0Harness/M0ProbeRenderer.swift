@@ -1657,7 +1657,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                          from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
         let data = Data(bytes) as CFData
         guard let provider = CGDataProvider(data: data),
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let space = CGColorSpace(name: CGColorSpace.itur_709),
               let image = CGImage(
                   width: texture.width,
                   height: texture.height,

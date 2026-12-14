@@ -103,6 +103,10 @@ struct RecordTrigger: View {
                 .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.70), value: model.isCapturingPhoto)
         }
         .disabled(model.isCapturingPhoto || model.phase == .stopping || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
+        .onLongPressGesture(minimumDuration: 0.22, pressing: { pressing in
+            guard photo else { return }
+            if pressing { model.beginBurstCapture() } else { model.endBurstCapture() }
+        }, perform: {})
         .accessibilityLabel(model.captureMode == .photo ? "拍照" : (model.phase == .starting ? "取消开始录制" : (model.isRecording ? "停止录制" : "开始录制")))
         .accessibilityHint(model.isDemo ? "演示模式，不会生成视频文件" : "")
         .accessibilityIdentifier("camera.record")

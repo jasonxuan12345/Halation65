@@ -74,6 +74,7 @@ final class S9StillBurstPipelineEntry: @unchecked Sendable {
         aspect: S9CameraAspect
     ) throws -> S9FrozenBurstFrameSet {
         let snapshot = ringBuffer.snapshotSlots()
+        ringBuffer.freezeSlots(for: 0.035)
         guard let refSlot = snapshot.first else {
             throw S9DualPathError.noBurstFramesAvailable
         }

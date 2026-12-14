@@ -258,8 +258,25 @@ final class CameraUIModel {
         #endif
     }
 
+    private(set) var burstHoldDefersPhoto = false
+
     func triggerShutter() {
-        if captureMode == .photo { capturePhoto() } else { toggleRecording() }
+        if captureMode == .photo {
+            guard !burstHoldDefersPhoto else { return }
+            capturePhoto()
+        } else { toggleRecording() }
+    }
+
+    func beginBurstCapture() {
+        guard captureMode == .photo, !burstHoldDefersPhoto else { return }
+        burstHoldDefersPhoto = true
+        transport.submit(.beginBurstCapture)
+    }
+
+    func endBurstCapture() {
+        guard burstHoldDefersPhoto else { return }
+        burstHoldDefersPhoto = false
+        transport.submit(.endBurstCapture)
     }
 
     func capturePhoto() {

@@ -59,7 +59,10 @@ struct S9StillCaptureMetadata: Equatable, Sendable {
 }
 
 enum S9StillPhotoExporter {
-    private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    private static let ciContext = CIContext(options: [
+        .useSoftwareRenderer: false,
+        .workingColorSpace: CGColorSpace(name: CGColorSpace.itur_709)!,
+    ])
 
     static func buildImageProperties(
         metadata: S9StillCaptureMetadata,

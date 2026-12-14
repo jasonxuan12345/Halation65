@@ -333,14 +333,14 @@ struct AELutExposureMeta: Sendable, Equatable {
 struct AEControlAdmission {
     var epoch: UInt64 = 0
     var mode: AEInputMode = .bt1886
-    var active = false, recording = false, waking = false
+    var active = false, recording = false, waking = false, burstLocked = false
     var recordingLocksExposure = true
     var meteringPoint: AEMeteringPoint?
     var settled = false
     var recordingToken: UInt64?
     var committedExposure: AEExposure?
     var context: AEControlContext? {
-        active && !(recording && recordingLocksExposure) && !waking
+        active && !(recording && recordingLocksExposure) && !waking && !burstLocked
             ? AEControlContext(epoch: epoch, mode: mode, recording: recording, meteringPoint: meteringPoint) : nil
     }
     mutating func transition(recording: Bool) -> (Bool, UInt64) {
@@ -414,6 +414,12 @@ final class ExposureAEController: @unchecked Sendable {
         controlEpoch.withLock {
             guard $0.recordingLocksExposure != locked else { return }
             $0.recordingLocksExposure = locked; $0.epoch &+= 1; $0.settled = false
+        }
+    }
+    func setBurstLocked(_ locked: Bool) {
+        controlEpoch.withLock {
+            guard $0.burstLocked != locked else { return }
+            $0.burstLocked = locked; $0.epoch &+= 1; $0.settled = false
         }
     }
     func setMeteringPoint(_ point: AEMeteringPoint?) {

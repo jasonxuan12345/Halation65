@@ -423,6 +423,8 @@ enum CameraUICommand {
     case wake
     case suppressDimming
     case capturePhoto
+    case beginBurstCapture
+    case endBurstCapture
     case setCaptureMode(CaptureMode)
 }
 

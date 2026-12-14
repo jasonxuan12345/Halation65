@@ -235,6 +235,10 @@ final class LiveCameraTransport: CameraUITransport {
             onEvent?(.dimmed(false))
         case .capturePhoto:
             captureStill()
+        case .beginBurstCapture:
+            Task { do { try await camera.beginBurstCaptureLock() } catch { onEvent?(.failure(error.localizedDescription)) } }
+        case .endBurstCapture:
+            Task { await camera.endBurstCaptureLock() }
         case .setCaptureMode(let mode):
             guard !recording, !starting else { return }
             captureMode = mode

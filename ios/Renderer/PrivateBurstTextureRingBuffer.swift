@@ -24,7 +24,32 @@ final class PrivateBurstTextureRingBuffer: @unchecked Sendable {
     private var writeIndex: Int = 0
     private var validCount: Int = 0
     private var frameCounter: UInt64 = 0
+    private var freezeUntil: TimeInterval = 0
     private let lock = NSLock()
+
+    var isFrozen: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard freezeUntil > 0 else { return false }
+        let now = ProcessInfo.processInfo.systemUptime
+        if now >= freezeUntil {
+            freezeUntil = 0
+            return false
+        }
+        return true
+    }
+
+    func freezeSlots(for duration: TimeInterval = 0.035) {
+        lock.lock()
+        freezeUntil = ProcessInfo.processInfo.systemUptime + duration
+        lock.unlock()
+    }
+
+    func unfreezeSlots() {
+        lock.lock()
+        freezeUntil = 0
+        lock.unlock()
+    }
     private let lumaWidth: Int
     private let lumaHeight: Int
 
@@ -65,6 +90,17 @@ final class PrivateBurstTextureRingBuffer: @unchecked Sendable {
         attitudeQuat: simd_quatf,
         intrinsics: matrix_float3x3
     ) -> Bool {
+        lock.lock()
+        if freezeUntil > 0 {
+            let now = ProcessInfo.processInfo.systemUptime
+            if now < freezeUntil {
+                lock.unlock()
+                return false
+            }
+            freezeUntil = 0
+        }
+        lock.unlock()
+
         var cvLuma: CVMetalTexture?
         var cvChroma: CVMetalTexture?
         let planeW = CVPixelBufferGetWidthOfPlane(pixelBuffer, 0)

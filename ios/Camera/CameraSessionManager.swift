@@ -119,7 +119,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         } else { m4Telemetry.update(["cameraControlSupported": "false"]) }
     }
     private var recordingSavedControls: SavedControls?
+    private var burstSavedControls: SavedControls?
     private var lockedRecordingToken: UInt64?
+    private(set) var isBurstLockActive = false
     private let audioCaptureQueue = DispatchQueue(label: "com.halation65.camera.audio", qos: .userInteractive)
     private var forceVideoOnly = false
     private var audioSetupError = "none"
@@ -264,11 +266,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         if LiveCapturePolicy.shouldLockExposureDuringRecording(settings) {
             d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
         }
-        if !uiAutoWhiteBalance {
-            d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
-        } else if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
-            d.whiteBalanceMode = .continuousAutoWhiteBalance
-        }
+        d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
         if d.focusMode == .locked {
             if d.isFocusModeSupported(.locked) {
                 if d.isLockingFocusWithCustomLensPositionSupported {
@@ -281,7 +279,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
         applySmoothAutoFocusPolicy(device: d, recording: true)
         #else
-        d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
+        if exposureAE.recordingLocksExposure {
+            d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
+        }
         d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
         if d.isFocusModeSupported(.locked) {
             if d.isLockingFocusWithCustomLensPositionSupported {
@@ -297,7 +297,11 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         do {
             try d.lockForConfiguration()
             defer { d.unlockForConfiguration() }
-            if d.isWhiteBalanceModeSupported(saved.whiteBalanceMode) { d.whiteBalanceMode = saved.whiteBalanceMode }
+            if saved.whiteBalanceMode == .locked {
+                d.setWhiteBalanceModeLocked(with: saved.gains, completionHandler: nil)
+            } else if d.isWhiteBalanceModeSupported(saved.whiteBalanceMode) {
+                d.whiteBalanceMode = saved.whiteBalanceMode
+            }
             if d.isFocusModeSupported(saved.focusMode) { d.focusMode = saved.focusMode }
             if d.focusMode == .continuousAutoFocus { exposureAE.setMeteringPoint(nil) }
             applySmoothAutoFocusPolicy(device: d, recording: false)
@@ -870,7 +874,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             guard self.uiAutoWhiteBalance else { return }
             #endif
             guard self.usesCustom3APipeline, self.session.isRunning, self.savedControls == nil, self.exposureAE.recordingToken == nil,
-                  self.cinemaAWBEnabled, let d = self.device,
+                  !self.isBurstLockActive, self.cinemaAWBEnabled, let d = self.device,
                   d.isLockingWhiteBalanceWithCustomDeviceGainsSupported, pts.isNumeric else { return }
             guard let gains = self.whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { return }
             let wb = d.temperatureAndTintValues(for: gains)
@@ -1205,6 +1209,71 @@ extension CameraSessionManager {
             } catch { c.resume(throwing: error) }
         } }
     }
+    func beginBurstCaptureLock() async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in queue.async {
+            do {
+                guard !self.isBurstLockActive, self.exposureAE.recordingToken == nil, self.burstSavedControls == nil,
+                      let d = self.device else { throw SetupError.staleRecordingControls }
+                guard d.isExposureModeSupported(.custom), d.isWhiteBalanceModeSupported(.locked),
+                      d.isLockingWhiteBalanceWithCustomDeviceGainsSupported,
+                      let gains = self.whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d)
+                else { throw SetupError.invalidWhiteBalance }
+                let previous = SavedControls(iso: d.iso, duration: d.exposureDuration, lensPosition: d.lensPosition,
+                    gains: gains, exposureMode: d.exposureMode, whiteBalanceMode: d.whiteBalanceMode, focusMode: d.focusMode)
+                let committed = self.exposureAE.lastCommittedExposure
+                let iso = CameraControlLimits.clamp(Float(committed?.iso ?? Double(d.iso)), lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)
+                var duration = committed.map { CMTime(seconds: $0.seconds, preferredTimescale: 1_000_000_000) } ?? d.exposureDuration
+                if !duration.isNumeric || CMTimeCompare(duration, d.activeFormat.minExposureDuration) < 0 { duration = d.activeFormat.minExposureDuration }
+                let maximum = CMTimeMinimum(d.activeFormat.maxExposureDuration, d.activeVideoMinFrameDuration)
+                if CMTimeCompare(duration, maximum) > 0 { duration = maximum }
+                try d.lockForConfiguration()
+                defer { d.unlockForConfiguration() }
+                self.exposureAE.setBurstLocked(true)
+                d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
+                d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+                if d.isFocusModeSupported(.locked) {
+                    if d.isLockingFocusWithCustomLensPositionSupported {
+                        d.setFocusModeLocked(lensPosition: CameraControlLimits.clamp(d.lensPosition, lower: 0, upper: 1), completionHandler: nil)
+                    } else { d.focusMode = .locked }
+                }
+                self.burstSavedControls = previous
+                self.isBurstLockActive = true
+                c.resume()
+            } catch { c.resume(throwing: error) }
+        } }
+    }
+
+    func endBurstCaptureLock() async {
+        await withCheckedContinuation { c in queue.async {
+            defer { c.resume() }
+            guard let saved = self.burstSavedControls, let d = self.device else {
+                self.exposureAE.setBurstLocked(false)
+                self.isBurstLockActive = false
+                self.burstSavedControls = nil
+                return
+            }
+            do {
+                try d.lockForConfiguration()
+                defer { d.unlockForConfiguration() }
+                if saved.exposureMode == .custom {
+                    d.setExposureModeCustom(duration: saved.duration, iso: saved.iso, completionHandler: nil)
+                } else if d.isExposureModeSupported(saved.exposureMode) {
+                    d.exposureMode = saved.exposureMode
+                }
+                if saved.whiteBalanceMode == .locked {
+                    d.setWhiteBalanceModeLocked(with: saved.gains, completionHandler: nil)
+                } else if d.isWhiteBalanceModeSupported(saved.whiteBalanceMode) {
+                    d.whiteBalanceMode = saved.whiteBalanceMode
+                }
+                if d.isFocusModeSupported(saved.focusMode) { d.focusMode = saved.focusMode }
+                if d.focusMode == .continuousAutoFocus { self.exposureAE.setMeteringPoint(nil) }
+            } catch { NSLog("Burst controls restore failed: %@", String(describing: error)) }
+            self.burstSavedControls = nil
+            self.isBurstLockActive = false
+            self.exposureAE.setBurstLocked(false)
+        } }
+    }
+
     func focusUI(_ point: FocusPoint) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in queue.async {
             do {

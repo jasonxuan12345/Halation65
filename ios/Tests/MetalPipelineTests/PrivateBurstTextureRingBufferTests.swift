@@ -109,6 +109,37 @@ final class PrivateBurstTextureRingBufferTests: XCTestCase {
         XCTAssertEqual(snapshot.map(\.timestamp), [34, 33, 32, 31].map(TimeInterval.init))
     }
 
+    func testFreezeSlotsBlocksIngestUntilWindowExpires() throws {
+        let gpu = try device()
+        let ring = PrivateBurstTextureRingBuffer(device: gpu)
+        let cache = try makeTextureCache(device: gpu)
+        let queue = try XCTUnwrap(gpu.makeCommandQueue())
+        let pool = try XCTUnwrap(MockEncodeBufferPool(
+            width: 3840, height: 2160, pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange))
+        let bridge = try XCTUnwrap(MetalPipelineBridge(device: gpu))
+        let mapped = try XCTUnwrap(pool.acquireFrame(bridge))
+        let ingest: (Int) -> Bool = { frame in
+            let commandBuffer = queue.makeCommandBuffer()!
+            let accepted = ring.ingestFrame(
+                pixelBuffer: mapped.pixelBuffer,
+                textureCache: cache,
+                commandBuffer: commandBuffer,
+                timestamp: TimeInterval(frame),
+                attitudeQuat: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1),
+                intrinsics: matrix_identity_float3x3)
+            commandBuffer.commit()
+            commandBuffer.waitUntilCompleted()
+            return accepted
+        }
+        XCTAssertTrue(ingest(0))
+        ring.freezeSlots(for: 0.035)
+        XCTAssertTrue(ring.isFrozen)
+        XCTAssertFalse(ingest(1))
+        usleep(40_000)
+        XCTAssertFalse(ring.isFrozen)
+        XCTAssertTrue(ingest(2))
+    }
+
     func testComputeHomographyIdentityAndKnownRotation() throws {
         let gpu = try device()
         let ring = PrivateBurstTextureRingBuffer(device: gpu, width: 4, height: 4)

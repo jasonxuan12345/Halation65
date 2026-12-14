@@ -711,6 +711,32 @@ final class CameraControlTests: XCTestCase {
         XCTAssertEqual(relocked.seconds, 1.0 / 100.0, accuracy: 1e-6)
     }
 
+    func testBurstLockPausesAEAdmissionAndRestoresContext() {
+        let ae = ExposureAEController()
+        ae.setActive(true)
+        let preview = ae.frameContext!
+        ae.setBurstLocked(true)
+        XCTAssertNil(ae.frameContext)
+        XCTAssertFalse(ae.accepts(preview))
+        ae.setBurstLocked(false)
+        let restored = ae.frameContext!
+        XCTAssertFalse(ae.accepts(preview))
+        XCTAssertTrue(ae.accepts(restored))
+    }
+
+    func testExportPipelineUsesRec709ColorTags() throws {
+        let iosRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let s9 = try String(contentsOf: iosRoot.appendingPathComponent("Media/S9StillPhotoExporter.swift"), encoding: .utf8)
+        let vt = try String(contentsOf: iosRoot.appendingPathComponent("Media/VTPrewarmEncoderSink.swift"), encoding: .utf8)
+        let probe = try String(contentsOf: iosRoot.appendingPathComponent("App/M0Harness/M0ProbeRenderer.swift"), encoding: .utf8)
+        XCTAssertTrue(s9.contains("workingColorSpace") && s9.contains("itur_709"))
+        XCTAssertTrue(vt.contains("kCVImageBufferColorPrimaries_ITU_R_709_2"))
+        XCTAssertTrue(probe.contains("CGColorSpace.itur_709"))
+    }
+
     func testSpringAENonBlockingTrimEVAndExposureGuards() {
         let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1e-5, maxSeconds: 1)
         let ae = ExposureAEController()
