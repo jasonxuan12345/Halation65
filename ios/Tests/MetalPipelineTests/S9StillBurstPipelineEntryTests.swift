@@ -17,6 +17,28 @@ final class S9StillBurstPipelineEntryTests: XCTestCase {
         XCTAssertEqual(MemoryLayout<S9BurstPass12Uniforms>.alignment, 16)
     }
 
+    func testMakePass12UniformsLocksLinearExposureMakeUpGainToOne() throws {
+        let gpu = try device()
+        let lumaDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r16Unorm, width: 8, height: 8, mipmapped: false)
+        let chromaDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rg16Unorm, width: 4, height: 4, mipmapped: false)
+        let luma = try XCTUnwrap(gpu.makeTexture(descriptor: lumaDesc))
+        let chroma = try XCTUnwrap(gpu.makeTexture(descriptor: chromaDesc))
+        var ref = BurstTextureSlot(lumaTex: luma, chromaTex: chroma)
+        ref.timestamp = 3
+        let frozen = S9FrozenBurstFrameSet(
+            refSlot: ref,
+            historySlots: [],
+            allSlots: [ref, ref, ref, ref],
+            validFrameCount: 1,
+            homographiesToRef: Array(repeating: matrix_identity_float3x3, count: 4),
+            aspect: .sixteenNine,
+            cropRectUV: S9CameraAspect.sixteenNine.cropRectUV)
+        let uniforms = frozen.makePass12Uniforms(activeTier: 1, currentISO: 1600)
+        XCTAssertEqual(uniforms.linearExposureMakeUpGain, 1.0, accuracy: 1e-6)
+    }
+
     func testFreezeTwoFramesPadsToFourAndF0IsLatest() throws {
         let gpu = try device()
         let ring = PrivateBurstTextureRingBuffer(device: gpu)

@@ -5,7 +5,7 @@ private struct S9MergedPass3Params {
     var microContrastAmount: Float
     var halationStrength: Float
     var halationDampRate: Float
-    var _pad0: Float
+    var shadowLiftParam: Float
 }
 
 final class S9BurstMergePass3Pipeline: @unchecked Sendable {
@@ -57,6 +57,7 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
         microContrastAmount: Float = S9BurstMergePass3Pipeline.defaultMicroContrastAmount,
         halationStrength: Float = 0.0,
         halationDampRate: Float = S9BurstMergePass3Pipeline.defaultHalationDampRate,
+        shadowLiftParam: Float = 0.0,
         commandBuffer: MTLCommandBuffer
     ) throws -> MTLTexture {
         let dstTex = try acquireGradedCroppedTexture(
@@ -79,7 +80,7 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
             microContrastAmount: microContrastAmount,
             halationStrength: halationStrength,
             halationDampRate: halationDampRate,
-            _pad0: 0)
+            shadowLiftParam: shadowLiftParam)
         encoder.setBytes(&params, length: MemoryLayout<S9MergedPass3Params>.stride, index: 0)
 
         let width = dstTex.width

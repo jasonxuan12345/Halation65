@@ -14,7 +14,6 @@ struct S9FrozenBurstFrameSet: @unchecked Sendable {
     func makePass12Uniforms(
         activeTier: UInt32,
         currentISO: Float,
-        linearExposureMakeUpGain: Float = 1.0,
         desharpStrength: Float = 0.25
     ) -> S9BurstPass12Uniforms {
         let hs = homographiesToRef
@@ -28,10 +27,14 @@ struct S9FrozenBurstFrameSet: @unchecked Sendable {
             validFrameCount: UInt32(validFrameCount),
             activeTier: activeTier,
             currentISO: currentISO,
-            linearExposureMakeUpGain: linearExposureMakeUpGain,
+            linearExposureMakeUpGain: 1.0,
             desharpStrength: desharpStrength,
             _pad0: 0
         )
+    }
+
+    func shadowLiftParam(from exposureAE: ExposureAEController?) -> Float {
+        exposureAE?.shadowLiftSample(at: refSlot.timestamp, idtMode: 3) ?? 0
     }
 }
 

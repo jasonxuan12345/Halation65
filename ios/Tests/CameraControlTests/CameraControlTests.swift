@@ -1,6 +1,7 @@
 import XCTest
 import CoreVideo
 import AVFoundation
+import Metal
 import simd
 #if H65_LIVE_UI
 @testable import Halation65UI
@@ -188,6 +189,57 @@ final class CameraControlTests: XCTestCase {
             let lut = AEMeter(mode: mode).binToLinearLUT
             XCTAssertTrue(zip(lut, lut.dropFirst()).allSatisfy { $0.0 < $0.1 })
         }
+    }
+
+    func testComputeShadowLiftUniformHighISOPullDownCap() {
+        let om = OpticalModulator()
+        func targetLiftEV(pullDown: Float) -> Float {
+            om.computeShadowLiftUniform(activePullDownEV: pullDown, currentISO: 1600, idtMode: 3) / 0.072702
+        }
+        let high = targetLiftEV(pullDown: 0.9)
+        XCTAssertGreaterThanOrEqual(high, 0.5)
+        XCTAssertLessThanOrEqual(high, 0.65)
+        XCTAssertLessThanOrEqual(targetLiftEV(pullDown: 0.3), 0.25 + 1e-4)
+    }
+
+    func testFrozenBurstShadowLiftParamSamplesF0Timestamp() throws {
+        guard let gpu = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("Metal device required")
+        }
+        let lumaDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r16Unorm, width: 4, height: 4, mipmapped: false)
+        let chromaDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rg16Unorm, width: 2, height: 2, mipmapped: false)
+        let luma = try XCTUnwrap(gpu.makeTexture(descriptor: lumaDesc))
+        let chroma = try XCTUnwrap(gpu.makeTexture(descriptor: chromaDesc))
+
+        let f0Pts = 42.5
+        var ref = BurstTextureSlot(lumaTex: luma, chromaTex: chroma)
+        ref.timestamp = f0Pts
+        let frozen = S9FrozenBurstFrameSet(
+            refSlot: ref,
+            historySlots: [],
+            allSlots: [ref, ref, ref, ref],
+            validFrameCount: 1,
+            homographiesToRef: Array(repeating: matrix_identity_float3x3, count: 4),
+            aspect: .sixteenNine,
+            cropRectUV: S9CameraAspect.sixteenNine.cropRectUV)
+
+        let ae = ExposureAEController()
+        let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1 / 10000, maxSeconds: 1)
+        _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 1600))
+        ae.controlQueue.sync {}
+        let bright = AELinearPercentiles(p25: 0.01, p50: 0.04, p75: 0.08, p95: 2.0, p98: 2.5, p99: 3.0)
+        ae.controlQueue.sync {
+            for i in 0..<48 {
+                let pts = f0Pts - 2.0 + Double(i) * (4.0 / 47.0)
+                _ = ae.proStepEV(l: bright, pts: pts, recording: false, dt: 1 / 30,
+                                 faceSkin: FaceSkinTelemetry(), hwEV100: 12.0)
+            }
+        }
+        let expected = ae.shadowLiftSample(at: f0Pts, idtMode: 3)
+        XCTAssertEqual(frozen.shadowLiftParam(from: ae), expected, accuracy: 1e-6)
+        XCTAssertNotEqual(frozen.shadowLiftParam(from: ae), ae.shadowLiftSample(at: f0Pts + 5.0, idtMode: 3))
     }
 
     // MARK: - v3.1 Pro Gate (手册 4.1 · 7/7)

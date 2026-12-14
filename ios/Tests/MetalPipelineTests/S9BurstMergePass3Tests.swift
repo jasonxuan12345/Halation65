@@ -15,6 +15,48 @@ final class S9BurstMergePass3Tests: XCTestCase {
         XCTAssertTrue(m.contains("s9MergedPass3ColorFinish"))
         XCTAssertTrue(m.contains("apply_camera_optics_micro_contrast_and_chroma_clean"))
         XCTAssertTrue(m.contains("nativeLumixCubeLUT.sample"))
+        XCTAssertTrue(m.contains("shadowLiftParam"))
+        XCTAssertTrue(m.contains("0.125f"))
+    }
+
+    func testVLogBlackAnchorUnmovedWithShadowLift() throws {
+        let gpu = try device()
+        guard let library = gpu.makeDefaultLibrary() else {
+            throw XCTSkip("default metallib unavailable")
+        }
+        let pyramid = try S9PyramidBlurPass25Pipeline(device: gpu, library: library)
+        let pass3 = try S9BurstMergePass3Pipeline(device: gpu, library: library)
+        let lut = try makeIdentityLutTexture(gpu, dim: 33)
+        let queue = try XCTUnwrap(gpu.makeCommandQueue())
+
+        let width = 8
+        let height = 8
+        let lift: Float = 0.04
+        let blackLinear = try makeLinearTexture(gpu, width: width, height: height, fill: SIMD3(repeating: 0))
+        let darkLinear = try makeLinearTexture(gpu, width: width, height: height, fill: SIMD3(repeating: 0.02))
+
+        func grade(_ linear: MTLTexture) throws -> Float {
+            let commandBuffer = try XCTUnwrap(queue.makeCommandBuffer())
+            let pyramidOut = try pyramid.encode(
+                croppedLinearTex: linear,
+                halationThreshold: 0.85,
+                commandBuffer: commandBuffer)
+            let graded = try pass3.encode(
+                croppedLinearTex: linear,
+                pyramidOutputs: pyramidOut,
+                nativeLumixCubeLUT: lut,
+                microContrastAmount: 0,
+                halationStrength: 0,
+                shadowLiftParam: lift,
+                commandBuffer: commandBuffer)
+            commandBuffer.commit()
+            commandBuffer.waitUntilCompleted()
+            return try readRGB16(gpu, queue: queue, texture: graded)[0]
+        }
+
+        XCTAssertEqual(try grade(blackLinear), 0.125, accuracy: 0.001)
+        let liftedDark = try grade(darkLinear)
+        XCTAssertGreaterThan(liftedDark, 0.125 + 0.002)
     }
 
     func testGrayBlockVLogAnchorAndColorParity() throws {

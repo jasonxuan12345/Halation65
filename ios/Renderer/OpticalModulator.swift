@@ -72,13 +72,16 @@ final class OpticalModulator {
     ) -> Float {
         guard activePullDownEV > 0.04 else { return 0 }
         let isoT = Self.smoothstep(edge0: 160, edge1: 800, x: currentISO)
-        let maxAllowedLiftEV = isoT * 0.25 + (1 - isoT) * 1.15
+        let highIsoCap = 0.25 + 0.33 * Self.smoothstep(edge0: 0.50, edge1: 0.65, x: activePullDownEV)
+        let maxAllowedLiftEV = isoT * highIsoCap + (1 - isoT) * 1.15
         let targetLiftEV = min(activePullDownEV * 0.75, maxAllowedLiftEV)
         switch idtMode {
         case 2:
             return 0.08550479 * targetLiftEV
         case 0:
             return powf(2, targetLiftEV / 2) - 1
+        case 3:
+            return 0.072702 * targetLiftEV
         default:
             return powf(2, targetLiftEV / 2.4) - 1
         }

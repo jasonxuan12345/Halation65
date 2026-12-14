@@ -329,11 +329,13 @@ kernel void pass1MainOptical(
         half liftParam  = half(uniforms.shadowLiftParam);
 
         if (kBaseplateMode == 2u) {
-            half wToe        = smoothstep(0.15h, 0.34h, yEnc);
-            half deltaP      = liftParam * shadowMask * wToe;
-            half3 chromaDiff = rgbEncoded - half3(yEnc);
-            half chromaComp  = 1.0h + deltaP * (1.6h * (1.0h - wToe));
-            rgbEncoded = clamp(half3(yEnc + deltaP) + chromaDiff * chromaComp, half3(0.0h), half3(1.0h));
+            if (yPerc > 1e-4h) {
+                half wToe        = smoothstep(0.151h, 0.34h, yEnc);
+                half deltaP      = liftParam * shadowMask * wToe;
+                half3 chromaDiff = rgbEncoded - half3(yEnc);
+                half chromaComp  = 1.0h + deltaP * (1.6h * (1.0h - wToe));
+                rgbEncoded = clamp(half3(yEnc + deltaP) + chromaDiff * chromaComp, half3(0.0h), half3(1.0h));
+            }
         } else {
             rgbEncoded = min(rgbEncoded + rgbEncoded * (liftParam * shadowMask), half3(1.0h));
         }

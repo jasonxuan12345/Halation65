@@ -7,7 +7,7 @@ struct S9MergedPass3Params {
     float microContrastAmount;
     float halationStrength;
     float halationDampRate;
-    float _pad0;
+    float shadowLiftParam;
 };
 
 kernel void s9MergedPass3ColorFinish(
@@ -61,7 +61,16 @@ kernel void s9MergedPass3ColorFinish(
         cleanRGB, 1.0f, halationScatter, params.halationStrength);
 
     const float3 linearVGamut = linear_bt2020_to_panasonic_vgamut(cleanRGB);
-    const float3 vlogRGB = encode_linear_vgamut_to_vlog(linearVGamut);
+    float3 vlogRGB = encode_linear_vgamut_to_vlog(linearVGamut);
+    const float yVlog = max(vlogRGB.r, max(vlogRGB.g, vlogRGB.b));
+    if (params.shadowLiftParam > 1e-6f && yVlog > 0.125f) {
+        const float wToe = smoothstep(0.125f, 0.200f, yVlog)
+            * (1.0f - smoothstep(0.32f, 0.48f, yVlog));
+        const float deltaP = params.shadowLiftParam * wToe;
+        const float3 chromaDiff = vlogRGB - float3(yVlog);
+        const float chromaComp = 1.0f + deltaP * (1.6f * (1.0f - wToe));
+        vlogRGB = clamp(float3(yVlog + deltaP) + chromaDiff * chromaComp, float3(0.125f), float3(1.0f));
+    }
     const float3 graded = clamp(float3(nativeLumixCubeLUT.sample(lutSampler, vlogRGB).rgb), 0.0f, 1.0f);
     gradedCroppedTex.write(half4(half3(graded), 1.0h), gid);
 }

@@ -59,6 +59,6 @@ kernel void s9MergedPass12BurstFusion(
             uniforms.validFrameCount);
     }
 
-    merged *= uniforms.linearExposureMakeUpGain;
+    merged *= 1.0f;
     dstLinearCroppedTex.write(float4(merged, 1.0f), gid);
 }

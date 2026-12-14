@@ -10,7 +10,7 @@ using namespace metal;
 
 inline float3 apply_linear_exposure_and_halation(float3 sceneLinear2020, float linearExposureMakeUpGain,
                                                  float3 halationScatter, float halationStrength) {
-    const float gain = max(linearExposureMakeUpGain, 0.0f);
+    const float gain = 1.0f;
     const float3 scatter = max(halationScatter, 0.0f);
     const float halo = max(halationStrength, 0.0f);
     return sceneLinear2020 * gain + scatter * halo;
