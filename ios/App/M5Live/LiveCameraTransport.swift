@@ -12,6 +12,8 @@ final class LiveCameraTransport: CameraUITransport {
     var isPhotoMode = false
     var preparing = true
     var permissionDenied = false
+    var launchPlaceholderImage: UIImage?
+    var hasRenderedFirstFrame = false
     @ObservationIgnored var onEvent: ((CameraUIEvent) -> Void)?
     @ObservationIgnored var requestShutter: (() -> Void)?
     @ObservationIgnored var lutResolver: (() -> (entries: [LUTEntry], directory: URL))?
@@ -70,6 +72,22 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var captureCurrentWhiteBalance = false
     @ObservationIgnored private var captureMode = CaptureMode.video
     @ObservationIgnored private var burstCaptureTask: Task<Void, Never>?
+    @ObservationIgnored private var heavySubsystemsTask: Task<Void, Never>?
+
+    private static var launchPlaceholderURL: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("live_launch_placeholder.jpg")
+    }
+
+    private static func loadLaunchPlaceholder() -> UIImage? {
+        guard let data = try? Data(contentsOf: launchPlaceholderURL) else { return nil }
+        return UIImage(data: data)
+    }
+
+    private static func saveLaunchPlaceholder(_ image: UIImage) {
+        guard let data = image.jpegData(compressionQuality: 0.7) else { return }
+        try? data.write(to: launchPlaceholderURL, options: .atomic)
+    }
 
     private var movies: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -86,13 +104,23 @@ final class LiveCameraTransport: CameraUITransport {
             status = "请允许相机访问后，返回应用重试。"
             onEvent?(.availability(false, status)); return
         }
+        launchPlaceholderImage = Self.loadLaunchPlaceholder()
+        hasRenderedFirstFrame = false
         do {
             status = "正在探测镜头和拍摄格式…"
-            let render = try M0ProbeRenderer()
-            stillPhotoPipeline = try StillPhotoMetalPipeline(device: render.device)
+            async let capabilityTask = camera.probe(useCache: true)
+            let render = try M0ProbeRenderer(enableValidationHarness: false)
             render.exposureAE = camera.exposureAE
             render.opticalSync = camera.opticalSync
             render.m4Telemetry = camera.m4Telemetry
+            render.onFirstFrameRendered = { [weak self] in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.hasRenderedFirstFrame = true
+                    render.warmUpS9BurstPipelinesIfNeeded()
+                    self.bootstrapHeavySubsystems(renderer: render)
+                }
+            }
             worker = M0LutStressRunner(ring: render.ring)
             worker?.onBakedExposureMeta = { [exposureAE = camera.exposureAE] meta in
                 exposureAE.setLutMeta(meta)
@@ -134,14 +162,9 @@ final class LiveCameraTransport: CameraUITransport {
             }
             render.livePhotoSink = livePhoto
             renderer = render
-            try FileManager.default.createDirectory(at: movies, withIntermediateDirectories: true)
-            let recovery = try PendingRecordingRecovery(exportDirectory: movies)
-            self.recovery = recovery
-            recorder = VideoRecorderCoordinator(camera: camera, renderer: render, recovery: recovery)
-            Task { _ = await recovery.scan() }
             hardware.onShutter = { [weak self] _ in self?.requestShutter?() }
             hardware.onWake = { [weak self] in self?.submit(.wake) }
-            capability = await camera.probe()
+            capability = await capabilityTask
             preparing = false
             enqueueConfiguration()
             telemetryTask = Task { [weak self] in
@@ -678,6 +701,35 @@ final class LiveCameraTransport: CameraUITransport {
         await modalityTask?.value
     }
 
+    private func bootstrapHeavySubsystems(renderer: M0ProbeRenderer) {
+        guard heavySubsystemsTask == nil else { return }
+        heavySubsystemsTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try FileManager.default.createDirectory(at: self.movies, withIntermediateDirectories: true)
+                let pipeline = try StillPhotoMetalPipeline(device: renderer.device)
+                let recovery = try PendingRecordingRecovery(exportDirectory: self.movies)
+                let recorder = VideoRecorderCoordinator(camera: self.camera, renderer: renderer, recovery: recovery)
+                await MainActor.run {
+                    self.stillPhotoPipeline = pipeline
+                    self.recovery = recovery
+                    self.recorder = recorder
+                }
+                _ = await recovery.scan()
+            } catch {
+                await MainActor.run { self.onEvent?(.failure(error.localizedDescription)) }
+            }
+        }
+    }
+
+    private func awaitHeavySubsystemsIfNeeded() async {
+        if recorder != nil { return }
+        if let renderer {
+            await MainActor.run { bootstrapHeavySubsystems(renderer: renderer) }
+        }
+        await heavySubsystemsTask?.value
+    }
+
     private func captureStill() {
         guard ready, active, viewing, !recording, !starting, let renderer else {
             onEvent?(.failure("相机仍在准备，请稍后重试。")); return
@@ -688,11 +740,15 @@ final class LiveCameraTransport: CameraUITransport {
         let captureMirrored = isFront && preferences.frontCameraMirror
         let xpan = preferences.aspect == .xpan
         let live = preferences.livePhoto
-        if captureMode == .photo, sessionNegotiation?.useNativePhotoOutput == true, let pipeline = stillPhotoPipeline {
+        if captureMode == .photo, sessionNegotiation?.useNativePhotoOutput == true {
             let ring = renderer.ring
             let paired = livePhoto
             Task {
                 await pendingModality?.value
+                await self.awaitHeavySubsystemsIfNeeded()
+                guard let pipeline = self.stillPhotoPipeline else {
+                    self.onEvent?(.failure("相机仍在准备，请稍后重试。")); return
+                }
                 do {
                     let rawPayload = try await camera.captureHighQualityPhoto(mirrored: captureMirrored)
                     let opticalSnapshot = currentOptical
@@ -753,6 +809,7 @@ final class LiveCameraTransport: CameraUITransport {
         }
         Task {
             await pendingModality?.value
+            await self.awaitHeavySubsystemsIfNeeded()
             do {
                 let photos = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                     .appendingPathComponent("Photos", isDirectory: true)
@@ -905,6 +962,7 @@ final class LiveCameraTransport: CameraUITransport {
             onEvent?(.failure("相机仍在准备，请稍后重试。")); return
         }
         starting = true; stopRequested = false; dimSuppressed = false
+        let heavyBootstrap = Task { [weak self] in await self?.awaitHeavySubsystemsIfNeeded() }
         recordingOrientation = orientation
         let isFront = cameraPosition == .front
         let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
@@ -912,8 +970,10 @@ final class LiveCameraTransport: CameraUITransport {
         syncLivePhotoState()
         let pendingGrade = gradeTask, pendingExposure = exposureTask
         startTask = Task { [weak self] in
-            guard let self, let recorder = self.recorder, let renderer = self.renderer, let selection = self.selection else { return }
+            guard let self, let renderer = self.renderer, let selection = self.selection else { return }
             do {
+                await heavyBootstrap.value
+                guard let recorder = self.recorder else { return }
                 await pendingGrade?.value; await pendingExposure?.value
                 await self.modalityTask?.value
                 try Task.checkCancellation()
@@ -1049,6 +1109,11 @@ final class LiveCameraTransport: CameraUITransport {
             stop(reason: "background")
             ready = false; onEvent?(.availability(false, "已暂停相机"))
             syncLivePhotoState()
+            let snapshotRenderer = renderer
+            Task.detached(priority: .utility) {
+                guard let image = snapshotRenderer?.captureLightweightSnapshot() else { return }
+                LiveCameraTransport.saveLaunchPlaceholder(image)
+            }
             let previous = configurationTask
             configurationTask = Task { [weak self] in
                 await previous?.value

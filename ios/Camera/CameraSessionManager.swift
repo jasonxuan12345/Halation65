@@ -374,9 +374,17 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
     }
 
-    func probe() async -> CapabilityReport {
+    func probe(useCache: Bool = false) async -> CapabilityReport {
         await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: CapabilityProbe.run()) }
+            queue.async {
+                if useCache, let cached = CapabilityProbe.loadCachedReport() {
+                    continuation.resume(returning: cached)
+                    return
+                }
+                let report = CapabilityProbe.run()
+                CapabilityProbe.saveCachedReport(report)
+                continuation.resume(returning: report)
+            }
         }
     }
 

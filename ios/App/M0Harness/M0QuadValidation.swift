@@ -221,4 +221,9 @@ struct M0QuadValidation: Encodable {
         NSError(domain: "Halation65.M0QuadValidation", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: message])
     }
+
+    static let skipped = M0QuadValidation(
+        original: QuadShuffleSelfTestResult(passed: true, quadsChecked: 0, maxError: 0),
+        corrected: QuadShuffleSelfTestResult(passed: true, quadsChecked: 0, maxError: 0),
+        blocks: [], outputs: [], passed: true)
 }

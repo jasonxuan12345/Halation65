@@ -3,6 +3,7 @@ import QuartzCore
 
 struct LiveMetalPreview: View {
     var transport: LiveCameraTransport
+    @State private var placeholderOpacity: CGFloat = 1
 
     private var naturalAspect: CGFloat {
         if transport.isPhotoMode {
@@ -24,6 +25,11 @@ struct LiveMetalPreview: View {
                         // offset; wider crops (XPAN) still use the sensor's center.
                         .frame(width: geometry.size.width, height: geometry.size.height)
                 }.clipped()
+                    .overlay { launchPlaceholderOverlay }
+                    .onChange(of: transport.hasRenderedFirstFrame) { _, rendered in
+                        guard rendered, transport.launchPlaceholderImage != nil else { return }
+                        withAnimation(.linear(duration: 0.15)) { placeholderOpacity = 0 }
+                    }
                     .overlay {
                         if transport.status != "相机已就绪" {
                             VStack(spacing: 12) {
@@ -45,6 +51,18 @@ struct LiveMetalPreview: View {
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).background(CameraUITheme.surface)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var launchPlaceholderOverlay: some View {
+        if let image = transport.launchPlaceholderImage, placeholderOpacity > 0.01 {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .blur(radius: transport.hasRenderedFirstFrame ? 0 : 18)
+                .opacity(placeholderOpacity)
+                .allowsHitTesting(false)
         }
     }
 }

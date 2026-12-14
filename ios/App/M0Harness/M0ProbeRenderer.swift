@@ -24,14 +24,17 @@ final class M0ProbeRenderer: @unchecked Sendable {
     var onAwbGridSample: (([SIMD4<Float>], CMTime) -> Void)?
     var opticalSync: StabilizationOpticalSync?
     weak var m4Telemetry: M4TelemetryRecorder?
+    var onFirstFrameRendered: (() -> Void)?
     private var lastTelemetryDivisor = 0
 
     private let commandQueue: MTLCommandQueue
     private let mapper: MetalPipelineBridge
     private let pyramid: MicroPyramidResources
     private let modulator = OpticalModulator()
-    private let mockPool10Bit: MockEncodeBufferPool
-    private let mockPool8Bit: MockEncodeBufferPool
+    private var mockPool10Bit: MockEncodeBufferPool?
+    private var mockPool8Bit: MockEncodeBufferPool?
+    private let metalLibrary: MTLLibrary
+    private let validationHarnessEnabled: Bool
 
     private let checksumPipeline: MTLComputePipelineState
     private let auditPyramidPipeline: MTLComputePipelineState
@@ -80,6 +83,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var cropMax = SIMD2<Float>(1, 1)
     private var pass0CropRectUV = SIMD4<Float>(0, 0, 1, 1)
     private var lastPresentedTime: Double?
+    private var didNotifyFirstFrame = false
+    private var lastSnapshotPreviewTexture: MTLTexture?
     private var lastCapturePTS: Double?
     private var tier: CaptureTier = .b
     private var workMode: PipelineWorkMode = .idle1080p
@@ -165,31 +170,36 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
     }
 
-    init() throws {
+    init(enableValidationHarness: Bool = true) throws {
         guard let device = MTLCreateSystemDefaultDevice(),
               let commands = device.makeCommandQueue(),
               let mapper = MetalPipelineBridge(device: device),
               let library = device.makeDefaultLibrary(),
               let checksumFn = library.makeFunction(name: "m0LutChecksum"),
-              let auditPyrFn = library.makeFunction(name: "m0AuditPyramid"),
-              let quadTestFn = library.makeFunction(name: "m0QuadShuffleSelfTest") else {
+              let auditPyrFn = library.makeFunction(name: "m0AuditPyramid") else {
+            throw NSError(domain: "Halation65.Metal", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Metal 初始化失败"])
+        }
+        if enableValidationHarness, library.makeFunction(name: "m0QuadShuffleSelfTest") == nil {
             throw NSError(domain: "Halation65.Metal", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Metal 初始化失败"])
         }
         self.device = device
         self.commandQueue = commands
         self.mapper = mapper
+        self.metalLibrary = library
+        self.validationHarnessEnabled = enableValidationHarness
         self.ring = try LutTextureRing(device: device)
         let pyramid = try MicroPyramidResources(device: device)
-        let mockPool10Bit = try MockEncodeBufferPool(
-            width: 3840, height: 2160,
-            pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
-        let mockPool8Bit = try MockEncodeBufferPool(
-            width: 3840, height: 2160,
-            pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
         self.pyramid = pyramid
-        self.mockPool10Bit = mockPool10Bit
-        self.mockPool8Bit = mockPool8Bit
+        if enableValidationHarness {
+            self.mockPool10Bit = try MockEncodeBufferPool(
+                width: 3840, height: 2160,
+                pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+            self.mockPool8Bit = try MockEncodeBufferPool(
+                width: 3840, height: 2160,
+                pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+        }
 
         self.checksumPipeline = try device.makeComputePipelineState(function: checksumFn)
         self.pass0 = try PyramidPipeline(device: device, library: library, resources: pyramid)
@@ -214,14 +224,14 @@ final class M0ProbeRenderer: @unchecked Sendable {
             return buf
         }
 
-        // Build static Pass 1 PSOs + Mock Encode Verification PSOs
-        for tier in CaptureTier.allCases {
-            let vValues = MTLFunctionConstantValues()
-            var vMode = UInt32(tier.idtMode)
-            vValues.setConstantValue(&vMode, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
-            let vFn = try library.makeFunction(name: "m0VerifyMockEncode", constantValues: vValues)
-            verifyMockEncodePipelines[tier.idtMode] = try device.makeComputePipelineState(function: vFn)
-
+        if enableValidationHarness {
+            for tier in CaptureTier.allCases {
+                let vValues = MTLFunctionConstantValues()
+                var vMode = UInt32(tier.idtMode)
+                vValues.setConstantValue(&vMode, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
+                let vFn = try library.makeFunction(name: "m0VerifyMockEncode", constantValues: vValues)
+                verifyMockEncodePipelines[tier.idtMode] = try device.makeComputePipelineState(function: vFn)
+            }
         }
         self.pass1 = try OpticalPipeline(device: device, library: library)
 
@@ -245,15 +255,99 @@ final class M0ProbeRenderer: @unchecked Sendable {
         self.calibrationStartCpu = clock.cpu
         self.calibrationStartGpu = clock.gpu
 
-        self.quadValidation = try M0QuadValidation.run(
-            device: device, queue: commands, library: library, shuffleFunction: quadTestFn,
-            mapper: mapper, preview: pyramid.texPreview1080p,
-            pool10Bit: mockPool10Bit, pool8Bit: mockPool8Bit)
-        self.s9BurstEntry = S9StillBurstPipelineEntry(device: device)
-        self.s9Pass12 = try S9BurstMergePass12Pipeline(device: device, library: library)
-        self.s9Pass25 = try S9PyramidBlurPass25Pipeline(device: device, library: library)
-        self.s9Pass3 = try S9BurstMergePass3Pipeline(device: device, library: library)
-        self.s9Pass4 = try S9UpscaleAndGrainPass4Pipeline(device: device, library: library)
+        if enableValidationHarness, let mockPool10Bit, let mockPool8Bit,
+           let quadTestFn = library.makeFunction(name: "m0QuadShuffleSelfTest") {
+            self.quadValidation = try M0QuadValidation.run(
+                device: device, queue: commands, library: library, shuffleFunction: quadTestFn,
+                mapper: mapper, preview: pyramid.texPreview1080p,
+                pool10Bit: mockPool10Bit, pool8Bit: mockPool8Bit)
+        } else {
+            self.quadValidation = .skipped
+        }
+    }
+
+    func warmUpS9BurstPipelinesIfNeeded() {
+        queue.async { try? self.ensureS9BurstPipelines() }
+    }
+
+    private func ensureS9BurstPipelines() throws {
+        guard s9BurstEntry == nil else { return }
+        let library = metalLibrary
+        s9BurstEntry = S9StillBurstPipelineEntry(device: device)
+        s9Pass12 = try S9BurstMergePass12Pipeline(device: device, library: library)
+        s9Pass25 = try S9PyramidBlurPass25Pipeline(device: device, library: library)
+        s9Pass3 = try S9BurstMergePass3Pipeline(device: device, library: library)
+        s9Pass4 = try S9UpscaleAndGrainPass4Pipeline(device: device, library: library)
+    }
+
+    private func mockEncodePool(for tier: CaptureTier) throws -> MockEncodeBufferPool {
+        if tier == .b {
+            if let mockPool8Bit { return mockPool8Bit }
+            let pool = try MockEncodeBufferPool(
+                width: 3840, height: 2160,
+                pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+            mockPool8Bit = pool
+            return pool
+        }
+        if let mockPool10Bit { return mockPool10Bit }
+        let pool = try MockEncodeBufferPool(
+            width: 3840, height: 2160,
+            pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+        mockPool10Bit = pool
+        return pool
+    }
+
+    func captureLightweightSnapshot() -> UIImage? {
+        queue.sync {
+            guard let texture = lastSnapshotPreviewTexture else { return nil }
+            let maxWidth = 360
+            let scale = min(1, Double(maxWidth) / Double(texture.width))
+            let width = max(1, Int(Double(texture.width) * scale))
+            let height = max(1, Int(Double(texture.height) * scale))
+            let row = width * 4
+            var bytes = [UInt8](repeating: 0, count: row * height)
+            let srcRow = texture.width * 4
+            var fullBytes = [UInt8](repeating: 0, count: srcRow * texture.height)
+            texture.getBytes(&fullBytes, bytesPerRow: srcRow,
+                             from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
+            if width == texture.width, height == texture.height {
+                bytes = fullBytes
+            } else {
+                for y in 0..<height {
+                    let srcY = min(texture.height - 1, y * texture.height / height)
+                    let srcStart = srcY * srcRow
+                    let dstStart = y * row
+                    for x in 0..<width {
+                        let srcX = min(texture.width - 1, x * texture.width / width)
+                        let si = srcStart + srcX * 4
+                        let di = dstStart + x * 4
+                        bytes[di] = fullBytes[si]
+                        bytes[di + 1] = fullBytes[si + 1]
+                        bytes[di + 2] = fullBytes[si + 2]
+                        bytes[di + 3] = fullBytes[si + 3]
+                    }
+                }
+            }
+            let data = Data(bytes) as CFData
+            guard let provider = CGDataProvider(data: data),
+                  let space = CGColorSpace(name: CGColorSpace.itur_709),
+                  let cgImage = CGImage(
+                      width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                      bytesPerRow: row, space: space,
+                      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
+                          .union(.byteOrder32Little),
+                      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+            else { return nil }
+            return UIImage(cgImage: cgImage)
+        }
+    }
+
+    private func notifyFirstFrameRenderedIfNeeded(presented: Bool) {
+        guard presented, !didNotifyFirstFrame else { return }
+        didNotifyFirstFrame = true
+        if let handler = onFirstFrameRendered {
+            DispatchQueue.main.async(execute: handler)
+        }
     }
 
     func attach(_ layer: CAMetalLayer) {
@@ -722,6 +816,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     func setS9BurstCaptureEnabled(_ enabled: Bool) {
+        if enabled { warmUpS9BurstPipelinesIfNeeded() }
         queue.async { self.s9BurstEnabled = enabled }
     }
 
@@ -737,6 +832,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     ) async throws -> (url: URL, pts: CMTime) {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
+                do { try self.ensureS9BurstPipelines() }
+                catch { continuation.resume(throwing: error); return }
                 guard let entry = self.s9BurstEntry,
                       let pass12 = self.s9Pass12,
                       let pass25 = self.s9Pass25,
@@ -907,6 +1004,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let photo420v = photoPreviewP3
         let previewTex = mapped.luma.width * 3 == mapped.luma.height * 4
             ? pyramid.texPreviewPhoto4x3 : pyramid.texPreview1080p
+        lastSnapshotPreviewTexture = previewTex
 
         let currentRecording = recording
         let currentMedia = mediaRecording
@@ -929,7 +1027,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     // camera sample still runs the normal preview-only path.
                     if mockOut == nil { currentWorkMode = .idle1080p }
                 } else if let currentRecording { mockOut = try currentRecording.acquireFrame(mapper) }
-                else { mockOut = try (tier == .b ? mockPool8Bit : mockPool10Bit).acquireFrame(mapper) }
+                else { mockOut = try mockEncodePool(for: tier).acquireFrame(mapper) }
             } catch {
                 telemetry.mappingErrors += 1; windowRef?.mappingErrors += 1
                 if telemetry.errors.count < 20 { telemetry.errors.append(error.localizedDescription) }
@@ -1207,6 +1305,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             frameFlow.wakeGate.presented(wakeToken, visible: true)
             displayAudit.pendingPresentations -= 1
             displayAudit.presentedFrames += 1
+            notifyFirstFrameRenderedIfNeeded(presented: true)
 #else
             drawable.addPresentedHandler { presented in
                 // Snapshot in the callback, before hopping to the render queue.
@@ -1232,6 +1331,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         }
                         self.lastPresentedTime = time
                         self.displayAudit.presentedFrames += 1
+                        self.notifyFirstFrameRenderedIfNeeded(presented: true)
                     }
                 }
             }
@@ -1590,7 +1690,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
               let lease = ring.acquire() else { throw failure("4K 输入或 LUT 尚未就绪") }
         defer { ring.release(lease) }
         guard lease.tier == tier else { throw failure("LUT 与输入档位不一致") }
-        let output = try (tier == .b ? mockPool8Bit : mockPool10Bit).acquireFrame(mapper)
+        let output = try mockEncodePool(for: tier).acquireFrame(mapper)
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgr10a2Unorm,
             width: 1080, height: 1920, mipmapped: false)
         desc.storageMode = .private

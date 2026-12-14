@@ -1,4 +1,6 @@
 import AVFoundation
+import Darwin
+import Foundation
 import VideoToolbox
 
 struct FormatCapability: Codable {
@@ -60,6 +62,50 @@ struct CapabilityReport: Codable {
 }
 
 enum CapabilityProbe {
+    private struct CacheEnvelope: Codable {
+        let schema: Int
+        let machine: String
+        let osVersion: String
+        let report: CapabilityReport
+    }
+
+    private static let cacheSchema = 1
+    private static let cacheFileName = "capability_probe_cache.json"
+
+    private static func cacheIdentity() -> (machine: String, osVersion: String) {
+        var info = utsname()
+        uname(&info)
+        let machine = withUnsafePointer(to: &info.machine) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 1) {
+                String(validatingUTF8: $0) ?? "unknown"
+            }
+        }
+        return (machine, ProcessInfo.processInfo.operatingSystemVersionString)
+    }
+
+    private static func cacheURL() -> URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(cacheFileName)
+    }
+
+    static func loadCachedReport() -> CapabilityReport? {
+        let identity = cacheIdentity()
+        guard let data = try? Data(contentsOf: cacheURL()),
+              let envelope = try? JSONDecoder().decode(CacheEnvelope.self, from: data),
+              envelope.schema == cacheSchema,
+              envelope.machine == identity.machine,
+              envelope.osVersion == identity.osVersion else { return nil }
+        return envelope.report
+    }
+
+    static func saveCachedReport(_ report: CapabilityReport) {
+        let identity = cacheIdentity()
+        let envelope = CacheEnvelope(schema: cacheSchema, machine: identity.machine,
+            osVersion: identity.osVersion, report: report)
+        guard let data = try? JSONEncoder().encode(envelope) else { return }
+        try? data.write(to: cacheURL(), options: .atomic)
+    }
+
     static var physicalDevices: [AVCaptureDevice] {
         AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera,
             .builtInUltraWideCamera, .builtInTelephotoCamera], mediaType: .video,
