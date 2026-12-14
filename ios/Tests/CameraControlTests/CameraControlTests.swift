@@ -546,4 +546,168 @@ final class CameraControlTests: XCTestCase {
         XCTAssertEqual(decoded?.columns.2, matrix.columns.2)
         XCTAssertNil(CameraSessionManager.decodeCameraIntrinsicMatrix(from: Data(count: MemoryLayout<matrix_float3x3>.size - 1)))
     }
+
+    func testS9AntiFlickerDefaultMainsFrequencyByRegion() {
+        for region in ["US", "CA", "MX", "KR", "TW", "PH", "BR"] {
+            XCTAssertEqual(S9AntiFlickerExposureController.defaultMainsFrequency(forRegionIdentifier: region), 60.0, region)
+        }
+        for region in ["CN", "JP", "GB", "DE"] {
+            XCTAssertEqual(S9AntiFlickerExposureController.defaultMainsFrequency(forRegionIdentifier: region), 50.0, region)
+        }
+        XCTAssertEqual(S9AntiFlickerExposureController.defaultMainsFrequency(forRegionIdentifier: nil), 50.0)
+    }
+
+    func testS9AntiFlickerHarmonicRungsAndHysteresis() {
+        let controller = S9AntiFlickerExposureController(mainsFrequencyHz: 50.0)
+        func step(_ raw: Double) -> S9AntiFlickerExposureSolution? {
+            var last: S9AntiFlickerExposureSolution?
+            for _ in 0..<2 {
+                if let s = controller.updateExposureIfNeeded(
+                    rawTargetExposureSecondsTimesISO: raw,
+                    minISO: 50,
+                    maxISO: 3200,
+                    isPhotoTab: true
+                ) { solution, done in
+                    last = solution
+                    done()
+                } {
+                    last = s
+                }
+            }
+            return last
+        }
+
+        // First active exposure at 5.0 -> curReqISO = 500 <= 450 * 1.27 (571.5), stays at k=1 (1/100s)
+        let initial = step(5.0)
+        XCTAssertEqual(initial?.harmonicK, 1)
+        XCTAssertEqual(initial?.shutterSeconds ?? 0, 1.0 / 100.0, accuracy: 1e-6)
+        XCTAssertEqual(initial?.iso ?? 0, 500.0, accuracy: 1e-3)
+        XCTAssertFalse(initial?.isOutdoorUnlocked ?? true)
+
+        // Brighten slightly past ceiling (5.2 -> 520 > 450) but inside +0.35 EV deadband -> must stay k=1
+        var stayedK1: S9AntiFlickerExposureSolution?
+        for _ in 0..<20 { stayedK1 = step(5.2) }
+        XCTAssertEqual(stayedK1?.harmonicK, 1)
+
+        // Push clearly past 5.715 -> shifts up to k=2 (1/50s)
+        var shiftedK2: S9AntiFlickerExposureSolution?
+        for _ in 0..<30 { shiftedK2 = step(6.5) }
+        XCTAssertEqual(shiftedK2?.harmonicK, 2)
+        XCTAssertEqual(shiftedK2?.shutterSeconds ?? 0, 2.0 / 100.0, accuracy: 1e-6)
+
+        // Drop to 4.0 (400 ISO @ 1/100s, inside [351, 571.5] deadband) -> must hold k=2 without hunting
+        var heldK2: S9AntiFlickerExposureSolution?
+        for _ in 0..<30 { heldK2 = step(4.0) }
+        XCTAssertEqual(heldK2?.harmonicK, 2)
+
+        // Drop below 3.51 -> shifts back down to k=1 (1/100s)
+        var droppedK1: S9AntiFlickerExposureSolution?
+        for _ in 0..<30 { droppedK1 = step(3.0) }
+        XCTAssertEqual(droppedK1?.harmonicK, 1)
+        XCTAssertEqual(droppedK1?.shutterSeconds ?? 0, 1.0 / 100.0, accuracy: 1e-6)
+
+        // 60Hz region aligns to multiples of 1/120s
+        let controller60 = S9AntiFlickerExposureController(mainsFrequencyHz: 60.0)
+        _ = controller60.updateExposureIfNeeded(rawTargetExposureSecondsTimesISO: 2.0, minISO: 50, maxISO: 3200, isPhotoTab: true) { _, d in d() }
+        let s60 = controller60.updateExposureIfNeeded(rawTargetExposureSecondsTimesISO: 2.0, minISO: 50, maxISO: 3200, isPhotoTab: true) { _, d in d() }
+        XCTAssertEqual(s60?.shutterSeconds ?? 0, 1.0 / 120.0, accuracy: 1e-6)
+    }
+
+    func testS9AntiFlickerOutdoorUnlockAndHysteresis() {
+        let controller = S9AntiFlickerExposureController(mainsFrequencyHz: 50.0)
+        func step(_ raw: Double) -> S9AntiFlickerExposureSolution? {
+            var last: S9AntiFlickerExposureSolution?
+            for _ in 0..<2 {
+                if let s = controller.updateExposureIfNeeded(
+                    rawTargetExposureSecondsTimesISO: raw,
+                    minISO: 50,
+                    maxISO: 3200,
+                    isPhotoTab: true
+                ) { solution, done in
+                    last = solution
+                    done()
+                } {
+                    last = s
+                }
+            }
+            return last
+        }
+
+        // 0.45 is between 0.39 (0.5 * 0.78) and 0.5 -> stays indoor locked
+        let indoor = step(0.45)
+        XCTAssertFalse(indoor?.isOutdoorUnlocked ?? true)
+        XCTAssertEqual(indoor?.shutterSeconds ?? 0, 1.0 / 100.0, accuracy: 1e-6)
+
+        // Extreme sun -> unlocks and allows shutter down to 1/10000s at minISO
+        var outdoor: S9AntiFlickerExposureSolution?
+        for _ in 0..<60 { outdoor = step(0.001) }
+        XCTAssertTrue(outdoor?.isOutdoorUnlocked ?? false)
+        XCTAssertEqual(outdoor?.shutterSeconds ?? 0, 1.0 / 10000.0, accuracy: 1e-6)
+        XCTAssertEqual(outdoor?.iso ?? 0, 50.0, accuracy: 1e-6)
+
+        // 0.55 is below 0.5 * 1.27 (0.635) -> stays unlocked via hysteresis
+        var heldOutdoor: S9AntiFlickerExposureSolution?
+        for _ in 0..<40 { heldOutdoor = step(0.55) }
+        XCTAssertTrue(heldOutdoor?.isOutdoorUnlocked ?? false)
+
+        // 0.75 exceeds 0.635 -> re-locks indoor anti-flicker mode
+        var relocked: S9AntiFlickerExposureSolution?
+        for _ in 0..<40 { relocked = step(0.75) }
+        XCTAssertFalse(relocked?.isOutdoorUnlocked ?? true)
+        XCTAssertEqual(relocked?.shutterSeconds ?? 0, 1.0 / 100.0, accuracy: 1e-6)
+    }
+
+    func testS9AntiFlickerEVLowPassAndAtomicThrottle() {
+        let controller = S9AntiFlickerExposureController(mainsFrequencyHz: 50.0)
+        var applyCount = 0
+        var pendingCompletion: (() -> Void)?
+
+        // Frame 1: framesSinceLastApply == 1 < 2 -> throttled
+        XCTAssertNil(controller.updateExposureIfNeeded(rawTargetExposureSecondsTimesISO: 1.0, minISO: 50, maxISO: 3200, isPhotoTab: true) { _, done in
+            applyCount += 1; done()
+        })
+        XCTAssertEqual(applyCount, 0)
+
+        // Frame 2: framesSinceLastApply == 2 -> applies and holds isApplyingExposure = true until completion
+        let first = controller.updateExposureIfNeeded(rawTargetExposureSecondsTimesISO: 1.0, minISO: 50, maxISO: 3200, isPhotoTab: true) { _, done in
+            applyCount += 1
+            pendingCompletion = done
+        }
+        XCTAssertNotNil(first)
+        XCTAssertEqual(applyCount, 1)
+        XCTAssertTrue(controller.isApplyingExposure)
+        XCTAssertEqual(controller.smoothedLog2Exposure ?? .nan, 0.0, accuracy: 1e-6)
+
+        // Frames 3 & 4 while hardware callback is still pending -> blocked
+        XCTAssertNil(controller.updateExposureIfNeeded(rawTargetExposureSecondsTimesISO: 4.0, minISO: 50, maxISO: 3200, isPhotoTab: true) { _, done in
+            applyCount += 1; done()
+        })
+        XCTAssertNil(controller.updateExposureIfNeeded(rawTargetExposureSecondsTimesISO: 4.0, minISO: 50, maxISO: 3200, isPhotoTab: true) { _, done in
+            applyCount += 1; done()
+        })
+        XCTAssertEqual(applyCount, 1)
+
+        // Hardware callback completes; framesSinceLastApply is already >= 2 so Frame 5 applies immediately with 0.15 EV LPF step
+        pendingCompletion?()
+        XCTAssertFalse(controller.isApplyingExposure)
+        let second = controller.updateExposureIfNeeded(rawTargetExposureSecondsTimesISO: 4.0, minISO: 50, maxISO: 3200, isPhotoTab: true) { _, done in
+            applyCount += 1
+            done()
+        }
+        XCTAssertNotNil(second)
+        XCTAssertEqual(applyCount, 2)
+        XCTAssertEqual(controller.smoothedLog2Exposure ?? .nan, 0.30, accuracy: 1e-6)
+
+        // Frame 6 right after immediate completion -> blocked by 2-frame minimum spacing
+        XCTAssertNil(controller.updateExposureIfNeeded(rawTargetExposureSecondsTimesISO: 4.0, minISO: 50, maxISO: 3200, isPhotoTab: true) { _, done in
+            applyCount += 1; done()
+        })
+        XCTAssertEqual(applyCount, 2)
+
+        // Frame 7 -> allowed
+        XCTAssertNotNil(controller.updateExposureIfNeeded(rawTargetExposureSecondsTimesISO: 4.0, minISO: 50, maxISO: 3200, isPhotoTab: true) { _, done in
+            applyCount += 1; done()
+        })
+        XCTAssertEqual(applyCount, 3)
+    }
 }
