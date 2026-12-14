@@ -16,6 +16,7 @@ add_library(lut_color_engine STATIC
     mobius_align.cpp
     cube_parser.cpp
     cst_transform.cpp
+    s9_signal_align.cpp
     color_science.cpp
     lut_baker.cpp
 )
