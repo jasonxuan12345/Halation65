@@ -3,6 +3,7 @@ import ImageIO
 import Metal
 import QuartzCore
 import UIKit
+import simd
 
 // Mutable rendering state is queue-confined. attach configures UIKit's layer on
 // main before publishing it to queue. LUT ownership crosses queues via atomic leases.
@@ -107,6 +108,14 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let reply: CheckedContinuation<(url: URL, pts: CMTime), Error>
     }
     private var stillPhotoRequest: StillPhotoRequest?
+    private var s9BurstEnabled = false
+    private var s9BurstEntry: S9StillBurstPipelineEntry?
+    private var s9Pass12: S9BurstMergePass12Pipeline?
+    private var s9Pass25: S9PyramidBlurPass25Pipeline?
+    private var s9Pass3: S9BurstMergePass3Pipeline?
+    private var s9Pass4: S9UpscaleAndGrainPass4Pipeline?
+    private var burstRingBuffer: PrivateBurstTextureRingBuffer?
+    private var burstRingKey: (width: Int, height: Int)?
     private var livePhotoEnabled = false
     private var photoPreviewP3 = false
     private var profileFrameRequest: (id: UUID, reply: CheckedContinuation<Bool, Never>)?
@@ -240,6 +249,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
             device: device, queue: commands, library: library, shuffleFunction: quadTestFn,
             mapper: mapper, preview: pyramid.texPreview1080p,
             pool10Bit: mockPool10Bit, pool8Bit: mockPool8Bit)
+        self.s9BurstEntry = S9StillBurstPipelineEntry(device: device)
+        self.s9Pass12 = try S9BurstMergePass12Pipeline(device: device, library: library)
+        self.s9Pass25 = try S9PyramidBlurPass25Pipeline(device: device, library: library)
+        self.s9Pass3 = try S9BurstMergePass3Pipeline(device: device, library: library)
+        self.s9Pass4 = try S9UpscaleAndGrainPass4Pipeline(device: device, library: library)
     }
 
     func attach(_ layer: CAMetalLayer) {
@@ -707,6 +721,79 @@ final class M0ProbeRenderer: @unchecked Sendable {
         queue.async { self.photoPreviewP3 = enabled }
     }
 
+    func setS9BurstCaptureEnabled(_ enabled: Bool) {
+        queue.async { self.s9BurstEnabled = enabled }
+    }
+
+    func captureS9StillBurst(
+        aspect: S9CameraAspect,
+        metadata: S9StillCaptureMetadata,
+        format: S9StillExportFormat = .heic,
+        directory: URL,
+        grainStrength: Float,
+        halationStrength: Float,
+        microContrastAmount: Float,
+        assetIdentifier: String? = nil
+    ) async throws -> (url: URL, pts: CMTime) {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                guard let entry = self.s9BurstEntry,
+                      let pass12 = self.s9Pass12,
+                      let pass25 = self.s9Pass25,
+                      let pass3 = self.s9Pass3,
+                      let pass4 = self.s9Pass4,
+                      let ring = self.burstRingBuffer,
+                      !ring.snapshotSlots().isEmpty else {
+                    continuation.resume(throwing: S9DualPathError.noBurstFramesAvailable)
+                    return
+                }
+                guard let lease = self.ring.acquire() else {
+                    continuation.resume(throwing: NSError(
+                        domain: "Halation65.S9Burst", code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: "LUT 租约不可用"]))
+                    return
+                }
+                let refPTS = ring.snapshotSlots().first?.timestamp ?? 0
+                let pts = CMTime(seconds: refPTS, preferredTimescale: 600)
+                do {
+                    var finalTexture: MTLTexture?
+                    let (_, commandBuffer) = try entry.enqueueStillBurstCapture(from: ring, aspect: aspect) { frozen, cmd in
+                        let exposure = self.exposureAE?.currentExposureSnapshot() ?? AEExposure(seconds: 1 / 60, iso: 100)
+                        let uniforms = frozen.makePass12Uniforms(
+                            activeTier: UInt32(lease.tier.idtMode), currentISO: Float(exposure.iso))
+                        let linear = try pass12.encode(snapshot: frozen, uniforms: uniforms, commandBuffer: cmd)
+                        let pyramidOut = try pass25.encode(
+                            croppedLinearTex: linear, halationThreshold: 0.85, commandBuffer: cmd)
+                        let graded = try pass3.encode(
+                            croppedLinearTex: linear,
+                            pyramidOutputs: pyramidOut,
+                            nativeLumixCubeLUT: lease.vlogTexture,
+                            microContrastAmount: microContrastAmount,
+                            halationStrength: halationStrength,
+                            shadowLiftParam: frozen.shadowLiftParam(from: self.exposureAE),
+                            commandBuffer: cmd)
+                        finalTexture = try pass4.encode(
+                            gradedCroppedTex: graded, aspect: aspect, grainStrength: grainStrength,
+                            commandBuffer: cmd)
+                    }
+                    commandBuffer.waitUntilCompleted()
+                    self.ring.release(lease)
+                    guard commandBuffer.status == .completed, let finalTexture else {
+                        throw NSError(domain: "Halation65.S9Burst", code: 2,
+                                      userInfo: [NSLocalizedDescriptionKey: "连拍静态渲染失败"])
+                    }
+                    let url = try S9StillPhotoExporter.exportToFile(
+                        from: finalTexture, directory: directory, format: format, metadata: metadata,
+                        assetIdentifier: assetIdentifier)
+                    continuation.resume(returning: (url, pts))
+                } catch {
+                    self.ring.release(lease)
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     func captureStillPhoto(orientation: RecordingOrientation, xpan: Bool, directory: URL,
                            assetIdentifier: String? = nil, mirrored: Bool = false) async throws -> (url: URL, pts: CMTime) {
         try await withCheckedThrowingContinuation { continuation in
@@ -929,6 +1016,24 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let topLeft = mapped.chromaTopLeft
         let samplePTS = CMSampleBufferGetPresentationTimeStamp(sample)
         let ptsSec = samplePTS.isNumeric ? samplePTS.seconds : 0
+        let recordingNowForBurst = currentRecording != nil || currentMedia != nil
+        if s9BurstEnabled && !photo420v && !recordingNowForBurst && workMode == .idle1080p
+            && mapped.luma.pixelFormat == .r16Unorm {
+            if burstRingKey?.0 != mapped.luma.width || burstRingKey?.1 != mapped.luma.height {
+                burstRingBuffer = PrivateBurstTextureRingBuffer(
+                    device: device, width: mapped.luma.width, height: mapped.luma.height)
+                burstRingKey = (mapped.luma.width, mapped.luma.height)
+            }
+            if let burstRingBuffer {
+                let motion = MotionTelemetryService.shared.snapshot(at: ptsSec)
+                let attitude = motion?.attitudeQuat ?? simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+                let intrinsics = CameraSessionManager.extractCameraIntrinsicMatrix(from: sample)
+                    ?? matrix_identity_float3x3
+                _ = burstRingBuffer.ingestMappedFrame(
+                    luma: mapped.luma, chroma: mapped.chroma, commandBuffer: command,
+                    timestamp: ptsSec, attitudeQuat: attitude, intrinsics: intrinsics)
+            }
+        }
         let actualExposureProduct = Self.exposureProductFromSample(sample)
         let shadowLift: Float = (!currentDiagnostics && exposureAE != nil)
             ? (exposureAE?.shadowLiftSample(at: ptsSec, idtMode: tier.idtMode) ?? 0) : 0

@@ -49,6 +49,7 @@ final class CameraUIModel {
     private(set) var isSystemOverlayActive = false
     private(set) var captureMode = CaptureMode.video
     private(set) var isCapturingPhoto = false
+    private(set) var isBurstCapturing = false
     private(set) var photoFlashCount = 0
     private(set) var lastPhotoURL: URL?
     private(set) var isImporting = false
@@ -270,12 +271,14 @@ final class CameraUIModel {
     func beginBurstCapture() {
         guard captureMode == .photo, !burstHoldDefersPhoto else { return }
         burstHoldDefersPhoto = true
+        isBurstCapturing = true
         transport.submit(.beginBurstCapture)
     }
 
     func endBurstCapture() {
         guard burstHoldDefersPhoto else { return }
         burstHoldDefersPhoto = false
+        isBurstCapturing = false
         transport.submit(.endBurstCapture)
     }
 

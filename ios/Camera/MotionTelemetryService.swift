@@ -3,11 +3,13 @@ import Foundation
 enum MotionTelemetryRate: Double { case stopped = 0, recording = 4, preview = 25 }
 struct MotionTelemetrySample: Sendable {
     let uptime: Double, rotationMagnitude: Double, gravityZ: Double
+    let attitudeQuat: simd_quatf
 }
 
 #if os(iOS)
 import CoreMotion
 import os
+import simd
 
 // The sole CMMotionManager owner. Consumers read a small fused-value snapshot;
 // neither AE nor sleep monitoring starts a second sensor stream.
@@ -50,7 +52,11 @@ final class MotionTelemetryService: @unchecked Sendable {
             let r = motion.rotationRate
             let speed = sqrt(r.x * r.x + r.y * r.y + r.z * r.z)
             guard speed.isFinite, motion.gravity.z.isFinite else { return }
-            let value = MotionTelemetrySample(uptime: motion.timestamp, rotationMagnitude: speed, gravityZ: motion.gravity.z)
+            let q = motion.attitude.quaternion
+            let attitudeQuat = simd_quatf(ix: Float(q.x), iy: Float(q.y), iz: Float(q.z), r: Float(q.w))
+            let value = MotionTelemetrySample(
+                uptime: motion.timestamp, rotationMagnitude: speed, gravityZ: motion.gravity.z,
+                attitudeQuat: attitudeQuat)
             self.latest.withLock { if $0.epoch == epoch { $0.sample = value } }
         }
     }

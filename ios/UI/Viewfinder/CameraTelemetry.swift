@@ -102,7 +102,7 @@ struct RecordTrigger: View {
                 .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.70), value: model.phase)
                 .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.70), value: model.isCapturingPhoto)
         }
-        .disabled(model.isCapturingPhoto || model.phase == .stopping || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
+        .disabled((model.isCapturingPhoto && !model.isBurstCapturing) || model.phase == .stopping || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
         .onLongPressGesture(minimumDuration: 0.22, pressing: { pressing in
             guard photo else { return }
             if pressing { model.beginBurstCapture() } else { model.endBurstCapture() }

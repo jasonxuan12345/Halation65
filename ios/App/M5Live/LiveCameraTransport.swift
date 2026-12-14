@@ -69,6 +69,7 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var stillPhotoPipeline: StillPhotoMetalPipeline?
     @ObservationIgnored private var captureCurrentWhiteBalance = false
     @ObservationIgnored private var captureMode = CaptureMode.video
+    @ObservationIgnored private var burstCaptureTask: Task<Void, Never>?
 
     private var movies: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -236,8 +237,17 @@ final class LiveCameraTransport: CameraUITransport {
         case .capturePhoto:
             captureStill()
         case .beginBurstCapture:
-            Task { do { try await camera.beginBurstCaptureLock() } catch { onEvent?(.failure(error.localizedDescription)) } }
+            Task {
+                do {
+                    try await camera.beginBurstCaptureLock()
+                    startBurstCaptureLoop()
+                } catch {
+                    onEvent?(.failure(error.localizedDescription))
+                }
+            }
         case .endBurstCapture:
+            burstCaptureTask?.cancel()
+            burstCaptureTask = nil
             Task { await camera.endBurstCaptureLock() }
         case .setCaptureMode(let mode):
             guard !recording, !starting else { return }
@@ -434,6 +444,8 @@ final class LiveCameraTransport: CameraUITransport {
                     preferences.microphone != "静音" && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
             }
             let useNativePhoto = sessionNegotiation?.useNativePhotoOutput == true
+            let photoModality = captureMode == .photo
+            renderer.setS9BurstCaptureEnabled(photoModality && !useNativePhoto)
             if captureMode == .photo {
                 if !changed { await renderer.setSleeping(true) }
                 try await camera.switchCaptureModality(.photo, useNativePhotoOutput: useNativePhoto)
@@ -649,6 +661,7 @@ final class LiveCameraTransport: CameraUITransport {
                 try await self.camera.switchCaptureModality(photo ? .photo : .video,
                                                             useNativePhotoOutput: photo && useNativePhoto)
                 self.renderer?.setPhotoPreviewP3(photo && useNativePhoto)
+                self.renderer?.setS9BurstCaptureEnabled(photo && !useNativePhoto)
                 self.updateMonitor()
                 self.syncLivePhotoState()
                 self.enqueueGrade()
@@ -745,9 +758,9 @@ final class LiveCameraTransport: CameraUITransport {
                     .appendingPathComponent("Photos", isDirectory: true)
                 try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
                 let assetID = live ? UUID().uuidString : nil
-                let captured = try await renderer.captureStillPhoto(
-                    orientation: effective, xpan: xpan, directory: photos, assetIdentifier: assetID,
-                    mirrored: captureMirrored)
+                let captured = try await self.captureLutStillOrBurst(
+                    renderer: renderer, photos: photos, effective: effective, xpan: xpan,
+                    mirrored: captureMirrored, assetID: assetID)
                 var movieURL: URL?
                 if live, let assetID {
                     movieURL = try await self.livePhoto.capturePairedMovie(
@@ -774,6 +787,116 @@ final class LiveCameraTransport: CameraUITransport {
             } catch {
                 self.onEvent?(.failure(error.localizedDescription))
             }
+        }
+    }
+
+    private func s9Aspect() -> S9CameraAspect {
+        preferences.aspect == .xpan ? .xpan65x24 : .threeTwo
+    }
+
+    private func s9StillMetadata(
+        orientation: RecordingOrientation, xpan: Bool, mirrored: Bool
+    ) -> S9StillCaptureMetadata {
+        let exposureSnap = camera.exposureAE.currentExposureSnapshot()
+        let aspectLabel = xpan ? "65:24" : "3:2"
+        let lutLabel: String? = grade.baseID == LUTEntry.noneID && grade.lookID == LUTEntry.noneID
+            ? nil : "\(grade.baseID)+\(grade.lookID)"
+        return S9StillCaptureMetadata(
+            iso: exposureSnap.iso,
+            exposureTimeSeconds: exposureSnap.seconds,
+            fNumber: 1.8,
+            focalLengthMm: Double(acceptedLens.focalLengthMM),
+            equivalent35mmFocalLength: acceptedLens.focalLengthMM,
+            aspectRatioLabel: aspectLabel,
+            lutName: lutLabel,
+            orientation: orientation,
+            mirrored: mirrored)
+    }
+
+    private func captureLutStillOrBurst(
+        renderer: M0ProbeRenderer,
+        photos: URL,
+        effective: RecordingOrientation,
+        xpan: Bool,
+        mirrored: Bool,
+        assetID: String?
+    ) async throws -> (url: URL, pts: CMTime) {
+        let aspect = s9Aspect()
+        let meta = s9StillMetadata(orientation: effective, xpan: xpan, mirrored: mirrored)
+        let optical = currentOptical
+        do {
+            return try await renderer.captureS9StillBurst(
+                aspect: aspect,
+                metadata: meta,
+                directory: photos,
+                grainStrength: optical.grainSigma,
+                halationStrength: optical.halationStrength,
+                microContrastAmount: S9BurstMergePass3Pipeline.defaultMicroContrastAmount,
+                assetIdentifier: assetID)
+        } catch S9DualPathError.noBurstFramesAvailable {
+            return try await renderer.captureStillPhoto(
+                orientation: effective, xpan: xpan, directory: photos, assetIdentifier: assetID,
+                mirrored: mirrored)
+        }
+    }
+
+    private func importStillToPhotos(
+        url: URL, movieURL: URL?, savedLive: Bool
+    ) async -> (imported: Bool, message: String) {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        var imported = false
+        if status == .authorized || status == .limited {
+            imported = await withCheckedContinuation { continuation in
+                PHPhotoLibrary.shared().performChanges({
+                    let request = PHAssetCreationRequest.forAsset()
+                    request.addResource(with: .photo, fileURL: url, options: nil)
+                    if let movieURL {
+                        request.addResource(with: .pairedVideo, fileURL: movieURL, options: nil)
+                    }
+                }, completionHandler: { ok, _ in continuation.resume(returning: ok) })
+            }
+        }
+        let message = imported
+            ? (savedLive ? "实况照片已保存到相册" : "照片已保存到相册")
+            : (savedLive ? "实况照片已保存到本机" : "照片已保存到本机")
+        return (imported, message)
+    }
+
+    private func startBurstCaptureLoop() {
+        burstCaptureTask?.cancel()
+        burstCaptureTask = Task { [weak self] in
+            guard let self else { return }
+            var lastStart = ContinuousClock.Instant.now - .milliseconds(200)
+            while !Task.isCancelled {
+                let elapsed = ContinuousClock.Instant.now - lastStart
+                if elapsed < .milliseconds(160) {
+                    try? await Task.sleep(for: .milliseconds(160) - elapsed)
+                }
+                guard !Task.isCancelled else { break }
+                await self.captureBurstStillFrame()
+                lastStart = ContinuousClock.Instant.now
+            }
+        }
+    }
+
+    private func captureBurstStillFrame() async {
+        guard ready, active, viewing, !recording, !starting, let renderer else { return }
+        await modalityTask?.value
+        let isFront = cameraPosition == .front
+        let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
+        let captureMirrored = isFront && preferences.frontCameraMirror
+        let xpan = preferences.aspect == .xpan
+        do {
+            let photos = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Photos", isDirectory: true)
+            try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
+            let captured = try await captureLutStillOrBurst(
+                renderer: renderer, photos: photos, effective: effective, xpan: xpan,
+                mirrored: captureMirrored, assetID: nil)
+            let saved = await importStillToPhotos(url: captured.url, movieURL: nil, savedLive: false)
+            onEvent?(.photoCaptured(captured.url, message: saved.message))
+        } catch {
+            onEvent?(.failure(error.localizedDescription))
         }
     }
 

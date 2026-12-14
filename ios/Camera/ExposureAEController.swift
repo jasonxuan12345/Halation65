@@ -532,6 +532,9 @@ final class ExposureAEController: @unchecked Sendable {
                 idtMode: idtMode)
         }
     }
+    func currentExposureSnapshot() -> AEExposure {
+        controlQueue.sync { current }
+    }
     func trimEVSample(at pts: Double, actualExposureProduct: Double? = nil) -> Float {
         controlQueue.sync {
             let actualProd = actualExposureProduct ?? self.exposureProduct(at: pts)

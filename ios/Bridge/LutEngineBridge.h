@@ -46,5 +46,7 @@ typedef struct {
 - (void)releaseReadSlot:(NSInteger)slot;
 - (H65BakedLutExposureMeta)exposureMetaForSlot:(NSInteger)slot recipe:(H65ColorRecipe)recipe
     NS_SWIFT_NAME(exposureMeta(slot:recipe:));
+- (NSInteger)bakeVLogSlot:(NSInteger)slot recipe:(H65ColorRecipe)recipe NS_SWIFT_NAME(bakeVLog(slot:recipe:));
+- (const void *)vlogBytesForSlot:(NSInteger)slot;
 @end
 NS_ASSUME_NONNULL_END

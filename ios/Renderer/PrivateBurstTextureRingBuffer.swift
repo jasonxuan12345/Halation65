@@ -159,6 +159,57 @@ final class PrivateBurstTextureRingBuffer: @unchecked Sendable {
         return true
     }
 
+    @discardableResult
+    func ingestMappedFrame(
+        luma: MTLTexture,
+        chroma: MTLTexture,
+        commandBuffer: MTLCommandBuffer,
+        timestamp: TimeInterval,
+        attitudeQuat: simd_quatf,
+        intrinsics: matrix_float3x3
+    ) -> Bool {
+        lock.lock()
+        if freezeUntil > 0 {
+            let now = ProcessInfo.processInfo.systemUptime
+            if now < freezeUntil {
+                lock.unlock()
+                return false
+            }
+            freezeUntil = 0
+        }
+        lock.unlock()
+
+        guard let blit = commandBuffer.makeBlitCommandEncoder() else { return false }
+
+        lock.lock()
+        let slotIndex = writeIndex
+        lock.unlock()
+
+        let dstLuma = slots[slotIndex].lumaTex
+        let dstChroma = slots[slotIndex].chromaTex
+        guard luma.width == dstLuma.width, luma.height == dstLuma.height,
+              chroma.width == dstChroma.width, chroma.height == dstChroma.height,
+              luma.width == lumaWidth, luma.height == lumaHeight else {
+            blit.endEncoding()
+            return false
+        }
+
+        blit.copy(from: luma, to: dstLuma)
+        blit.copy(from: chroma, to: dstChroma)
+        blit.endEncoding()
+
+        lock.lock()
+        slots[slotIndex].timestamp = timestamp
+        slots[slotIndex].attitudeQuat = attitudeQuat
+        slots[slotIndex].intrinsics = intrinsics
+        writeIndex = (writeIndex + 1) % Self.defaultCapacity
+        validCount = min(Self.defaultCapacity, validCount + 1)
+        frameCounter += 1
+        totalIngestedFrames += 1
+        lock.unlock()
+        return true
+    }
+
     func snapshotSlots() -> [BurstTextureSlot] {
         lock.lock()
         defer { lock.unlock() }

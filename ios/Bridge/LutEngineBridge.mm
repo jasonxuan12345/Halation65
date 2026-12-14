@@ -3,6 +3,7 @@
 #include "lut_baker.h"
 #include "cube_parser.h"
 #include "cst_transform.h"
+#include "color_science.h"
 #include "tetrahedral_ref.h"
 #include <algorithm>
 #include <cmath>
@@ -121,15 +122,30 @@ static_assert(sizeof(BakedLut33::rgba16f) == 287496);
 static_assert(alignof(BakedLut33) == 64);
 static_assert(offsetof(BakedLut33, rgba16f) == 0);
 
+namespace {
+constexpr uint32_t kVLogBakeDim = 33u;
+
+void StoreVLogBakeNode(uint16_t* out, const Vec3f& value) noexcept {
+    out[0] = Float32ToFloat16(value.r);
+    out[1] = Float32ToFloat16(value.g);
+    out[2] = Float32ToFloat16(value.b);
+    out[3] = 0x3c00u;
+}
+} // namespace
+
 @implementation LutEngineBridge {
     std::unique_ptr<BakedLut33[]> _slots;
+    std::unique_ptr<BakedLut33[]> _vlogSlots;
     LutSlotState _state;
     ParsedCubeLut _baseLut, _lookLut;
     bool _hasLuts;
 }
 - (instancetype)init {
     self = [super init];
-    if (self) _slots = std::make_unique<BakedLut33[]>(3);
+    if (self) {
+        _slots = std::make_unique<BakedLut33[]>(3);
+        _vlogSlots = std::make_unique<BakedLut33[]>(3);
+    }
     return self;
 }
 - (NSInteger)reserveWriteSlot { return _state.reserveWrite(); }
@@ -185,6 +201,40 @@ static_assert(offsetof(BakedLut33, rgba16f) == 0);
     const DualLutRecipeParams recipe = RecipeFromH65ColorRecipe(
         c, _hasLuts ? &_baseLut : nullptr, _hasLuts ? &_lookLut : nullptr);
     return static_cast<NSInteger>(LutBaker33::Bake(recipe, _slots[slot]));
+}
+- (NSInteger)bakeVLogSlot:(NSInteger)slot recipe:(H65ColorRecipe)c {
+    if (slot < 0 || slot >= 3 || c.idtMode > 2 || c.odtMode > 3 || c.gamutOverride > 9) return -1;
+    const float values[] = {c.baseOpacity, c.lookOpacity, c.whiteBalanceAB, c.whiteBalanceGM,
+        c.ambientCctKelvin, c.skinProtect, c.density, c.highlightKnee, c.highlightDesaturation,
+        c.gammaCalibration, c.hlgDiffuseWhite, c.kappaOverride, c.inverseSContrast,
+        c.pathBMidGray, c.softKneeStart, c.softKneeMaxLinear, c.sdrReferenceExposureGain};
+    for (float value : values) if (!std::isfinite(value)) return -1;
+    const DualLutRecipeParams recipe = RecipeFromH65ColorRecipe(
+        c, _hasLuts ? &_baseLut : nullptr, _hasLuts ? &_lookLut : nullptr);
+    const Mat3f wb = PrecomputeCat16WbMatrix(
+        recipe.wb_ab_offset, recipe.wb_gm_offset, ColorSpaceId::kLinearVGamut);
+    uint16_t* out = _vlogSlots[static_cast<size_t>(slot)].rgba16f;
+  const float denom = static_cast<float>(kVLogBakeDim - 1u);
+    for (uint32_t ib = 0u; ib < kVLogBakeDim; ++ib) {
+        const float vb = static_cast<float>(ib) / denom;
+        for (uint32_t ig = 0u; ig < kVLogBakeDim; ++ig) {
+            const float vg = static_cast<float>(ig) / denom;
+            for (uint32_t ir = 0u; ir < kVLogBakeDim; ++ir) {
+                const float vr = static_cast<float>(ir) / denom;
+                const Vec3f linear_vg(VLogToLinear(vr), VLogToLinear(vg), VLogToLinear(vb));
+                const Vec3f c_wb = wb.Apply(linear_vg);
+                const Vec3f graded = EvaluateLmtAndOdtFromSceneLinear(
+                    c_wb, IdtTargetGamut::kLinearVGamut, recipe);
+                StoreVLogBakeNode(out, graded);
+                out += 4u;
+            }
+        }
+    }
+    return 0;
+}
+- (const void *)vlogBytesForSlot:(NSInteger)slot {
+    NSParameterAssert(slot >= 0 && slot < 3);
+    return _vlogSlots[slot].rgba16f;
 }
 - (H65BakedLutExposureMeta)exposureMetaForSlot:(NSInteger)slot recipe:(H65ColorRecipe)c {
     NSParameterAssert(slot >= 0 && slot < 3);

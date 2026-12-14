@@ -5,6 +5,7 @@ final class LutTextureRing {
     struct Lease {
         let slot: Int
         let texture: MTLTexture
+        let vlogTexture: MTLTexture
         let generation: UInt32
         let tier: CaptureTier
         let checksum: UInt32
@@ -19,10 +20,14 @@ final class LutTextureRing {
     private let bridge = LutEngineBridge()
     private final class Slot {
         let texture: MTLTexture
+        let vlogTexture: MTLTexture
         var generation: UInt32 = 0
         var tier: CaptureTier = .b
         var checksum: UInt32 = 0
-        init(texture: MTLTexture) { self.texture = texture }
+        init(texture: MTLTexture, vlogTexture: MTLTexture) {
+            self.texture = texture
+            self.vlogTexture = vlogTexture
+        }
     }
     // Immutable array of separate objects avoids concurrent mutation of Swift Array
     // storage/exclusivity. Metadata is accessed only while its slot is owned.
@@ -39,12 +44,14 @@ final class LutTextureRing {
         descriptor.storageMode = .shared
         descriptor.usage = .shaderRead
         slots = try (0..<3).map { slot in
-            guard let texture = device.makeTexture(descriptor: descriptor) else {
+            guard let texture = device.makeTexture(descriptor: descriptor),
+                  let vlogTexture = device.makeTexture(descriptor: descriptor) else {
                 throw NSError(domain: "Halation65.LUT", code: 1,
                               userInfo: [NSLocalizedDescriptionKey: "无法分配 LUT 纹理槽"])
             }
             texture.label = "LUT slot \(slot)"
-            return Slot(texture: texture)
+            vlogTexture.label = "V-Log LUT slot \(slot)"
+            return Slot(texture: texture, vlogTexture: vlogTexture)
         }
     }
 
@@ -78,12 +85,21 @@ final class LutTextureRing {
             bridge.cancelWrite()
             return BakeResult(milliseconds: milliseconds, published: false, contended: false, status: status, exposureMeta: nil)
         }
+        let vlogStatus = bridge.bakeVLog(slot: slot, recipe: controls)
+        guard vlogStatus == 0 else {
+            bridge.cancelWrite()
+            return BakeResult(milliseconds: milliseconds, published: false, contended: false, status: vlogStatus, exposureMeta: nil)
+        }
         let bakedMeta = bridge.exposureMeta(slot: slot, recipe: controls)
         let exposureMeta = AELutExposureMeta(midtoneBiasEV: bakedMeta.midtoneBiasEV,
                                              headroomBiasEV: bakedMeta.headroomBiasEV)
         slots[slot].texture.replace(region: MTLRegionMake3D(0, 0, 0, 33, 33, 33),
                                mipmapLevel: 0, slice: 0, withBytes: bridge.bytes(forSlot: slot),
                                bytesPerRow: 264, bytesPerImage: 8712)
+        slots[slot].vlogTexture.replace(region: MTLRegionMake3D(0, 0, 0, 33, 33, 33),
+                                        mipmapLevel: 0, slice: 0,
+                                        withBytes: bridge.vlogBytes(forSlot: slot),
+                                        bytesPerRow: 264, bytesPerImage: 8712)
         sequence &+= 1
         slots[slot].generation = sequence
         slots[slot].tier = tier
@@ -100,7 +116,8 @@ final class LutTextureRing {
     func acquire() -> Lease? {
         let slot = bridge.acquireReadSlot()
         guard slot >= 0 else { return nil }
-        return Lease(slot: slot, texture: slots[slot].texture, generation: slots[slot].generation,
+        return Lease(slot: slot, texture: slots[slot].texture, vlogTexture: slots[slot].vlogTexture,
+                     generation: slots[slot].generation,
                      tier: slots[slot].tier, checksum: slots[slot].checksum)
     }
     func release(_ lease: Lease) { bridge.releaseReadSlot(lease.slot) }
