@@ -586,7 +586,7 @@ final class ExposureAEController: @unchecked Sendable {
         func logL(_ value: Double) -> Double { log2(max(value, 1e-12)) }
         let rawGlobalLog = 0.65 * logL(l.p50) + 0.35 * logL(l.p75)
         let globalKeyLog = matrixLogY.map { 0.75 * $0 + 0.25 * rawGlobalLog } ?? rawGlobalLog
-        let keyLog: Double
+        var keyLog: Double
         if let spotKey = spotMean.flatMap({ $0.isFinite && $0 >= 0 ? 0.6 * logL($0) + 0.4 * globalKeyLog : nil }) {
             keyLog = spotKey
         } else if let fLog = faceLogY, fLog.isFinite, faceWeight > 0 {
