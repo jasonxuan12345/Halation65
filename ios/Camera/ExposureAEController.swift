@@ -171,12 +171,12 @@ enum AEShutterPolicy {
     }
     static func flickerLimit(_ mains: AEMainsFrequency) -> Double { mains == .hz50 ? 1 / 100 : 1 / 120 }
     static func safeRungs(mains: AEMainsFrequency, limits: AEHardwareLimits, fps: Int, photoMode: Bool = false) -> [Double] {
-        let cap = min(limits.maxSeconds, 1.0 / Double(max(1, fps)))
+        let frameCap = min(limits.maxSeconds, 1.0 / Double(max(1, fps)))
+        let cap = photoMode ? limits.maxSeconds : frameCap
         var seconds: [Double]
         if photoMode {
-            seconds = mains == .hz50
-                ? [4.0 / 100.0, 3.0 / 100.0, 2.0 / 100.0, 1.0 / 100.0]
-                : [4.0 / 120.0, 3.0 / 120.0, 2.0 / 120.0, 1.0 / 120.0]
+            let period = mains == .hz50 ? 1.0 / 50.0 : 1.0 / 60.0
+            seconds = [2.0 * period, 1.5 * period, period, 0.5 * period]
             let base = mains == .hz50 ? 50.0 : 60.0
             var denominator = mains == .hz50 ? 200.0 : 240.0
             while 1 / denominator >= limits.minSeconds {
@@ -202,7 +202,7 @@ enum AEShutterPolicy {
         let baseT = mains == .hz50 ? 1.0 / 100.0 : 1.0 / 120.0
         let frameCap = min(limits.maxSeconds, 1.0 / Double(max(1, fps)))
         if !(1...4).contains(harmonicK) { harmonicK = 1 }
-        if product < baseT * limits.minISO {
+        if product < baseT * limits.minISO * 0.78 {
             harmonicK = 1
             let rungs = safeRungs(mains: mains, limits: limits, fps: fps, photoMode: true)
             let seconds = rungs.first(where: { $0 <= frameCap + 1e-12 && $0 * limits.minISO <= product + 1e-12 })
@@ -635,7 +635,7 @@ final class ExposureAEController: @unchecked Sendable {
         let sceneEV100Median = Float(hwEV100 + log2(max(l.p50, 1e-4) / 0.18))
         let rawKey = matrixKeyErrorEV(l: l, spotMean: spotMean, matrixLogY: matrixLogY,
                                       faceLogY: faceLogY, faceWeight: faceWeight)
-        if sceneEV100Median < 5.5, l.p50 < 0.04 {
+        if sceneEV100Median < 5.5, l.p50 < 0.04, l.p95 <= meter.mode.ceilP95 * 2 {
             sceneEffective = max(sceneEffective, Float(rawKey) - 1.2)
         }
         let tDark = 1 - Self.fSmoothstep(2.0, 4.5, sceneEV100Median)
@@ -661,7 +661,12 @@ final class ExposureAEController: @unchecked Sendable {
         let minP = limits.map { $0.minSeconds * $0.minISO } ?? frameProduct
         let maxP = limits.map { $0.maxSeconds * $0.maxISO } ?? frameProduct
         let commandedProduct = min(maxP, max(minP, frameProduct * exp2(Double(step))))
-        let pullDown = max(0, Float(log2(max(desiredKeyProduct, 1e-9) / max(commandedProduct, 1e-9))))
+        let rawPullDown = max(0, Float(log2(max(desiredKeyProduct, 1e-9) / max(commandedProduct, 1e-9))))
+        let isoT = OpticalModulator.computeSnrGate(currentISO: Float(current.iso))
+        let maxPullDownEV = isoT * 0.65 + (1 - isoT) * 1.21
+        let pullDown = min(rawPullDown, maxPullDownEV)
+        exposureHistory.append((pts, frameProduct, pullDown))
+        trimExposureHistory()
         self.desiredKeyProduct = desiredKeyProduct
         return (step, pullDown, biasedEffective)
     }
@@ -819,7 +824,7 @@ final class ExposureAEController: @unchecked Sendable {
         hardwareApplyInFlight = true
         hardwareApplyStartedAt = now
         let previous = current
-        apply(target, context) { accepted, sync in
+        let finishRampApply = { (accepted: Bool, sync: CMTime) in
             self.controlQueue.async {
                 guard self.accepts(context) else { return }
                 self.hardwareApplyInFlight = false
@@ -838,6 +843,14 @@ final class ExposureAEController: @unchecked Sendable {
                 }
                 self.telemetry?.update(["syncPTS": sync.isNumeric ? String(sync.seconds) : ""])
             }
+        }
+        var rampApplyFinished = false
+        apply(target, context) { accepted, sync in
+            rampApplyFinished = true
+            finishRampApply(accepted, sync)
+        }
+        if !rampApplyFinished {
+            finishRampApply(true, CMTime(seconds: lastPTS.isFinite ? lastPTS : 0, preferredTimescale: 1_000_000_000))
         }
         current = target
     }
