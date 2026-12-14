@@ -1,4 +1,5 @@
 import AVFoundation
+import ImageIO
 import Metal
 import QuartzCore
 import UIKit
@@ -550,6 +551,17 @@ final class M0ProbeRenderer: @unchecked Sendable {
         queue.async { self.render(sample, holdingPermit: admitted) }
     }
 
+    private static func exposureProductFromSample(_ sample: CMSampleBuffer) -> Double? {
+        guard let attachments = CMCopyDictionaryOfAttachments(
+            allocator: kCFAllocatorDefault, target: sample, attachmentMode: kCMAttachmentMode_ShouldPropagate) as? [String: Any],
+              let exif = attachments["{Exif}"] as? [String: Any] else { return nil }
+        let exposureKey = kCGImagePropertyExifExposureTime as String
+        let isoKey = kCGImagePropertyExifISOSpeedRatings as String
+        guard let exposureTime = (exif[exposureKey] as? NSNumber)?.doubleValue ?? exif[exposureKey] as? Double,
+              let isoList = exif[isoKey] as? [NSNumber], let iso = isoList.first?.doubleValue else { return nil }
+        return exposureTime * iso
+    }
+
     func dropped(_ sample: CMSampleBuffer) {
         let attachments = CMCopyDictionaryOfAttachments(
             allocator: kCFAllocatorDefault,
@@ -917,8 +929,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let topLeft = mapped.chromaTopLeft
         let samplePTS = CMSampleBufferGetPresentationTimeStamp(sample)
         let ptsSec = samplePTS.isNumeric ? samplePTS.seconds : 0
+        let actualExposureProduct = Self.exposureProductFromSample(sample)
         let shadowLift: Float = (!currentDiagnostics && exposureAE != nil)
             ? (exposureAE?.shadowLiftSample(at: ptsSec, idtMode: tier.idtMode) ?? 0) : 0
+        let trimEV: Float = (!currentDiagnostics && !photoPreviewP3 && exposureAE != nil)
+            ? (exposureAE?.trimEVSample(at: ptsSec, actualExposureProduct: actualExposureProduct) ?? 0) : 0
         var uniforms = modulator.makeUniforms(
             tier: tier,
             topLeftChroma: topLeft,
@@ -999,7 +1014,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, previewTex,
                     mockOut?.luma, mockOut?.chroma], counters: counterBuffer, counterBase: counterBase + 2,
                 outputChromaLeft: currentWorkMode != .idle1080p && currentMedia?.outputChromaLeft == true,
-                isPhotoPreviewP3: photoPreviewP3)
+                isPhotoPreviewP3: photoPreviewP3, trimEV: trimEV)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
                        pendingStill: stillTexture == nil ? nil : captureRequest)
@@ -1207,7 +1222,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 ? self.frameFlow.copyHistogram(self.pyramid.histRingBuffers[histSlot], pts: capturePTS,
                     context: aeContext, controller: self.exposureAE,
                     spotBuffer: aeContext?.meteringPoint == nil ? nil : self.pyramid.spotHistRingBuffers[histSlot],
-                    gridBuffer: gridEnabled ? self.pyramid.awbGridRingBuffers[histSlot] : nil) : nil
+                    gridBuffer: gridEnabled ? self.pyramid.awbGridRingBuffers[histSlot] : nil,
+                    actualExposureProduct: actualExposureProduct) : nil
             let histogramReadUS = (CACurrentMediaTime() - histogramReadStart) * 1_000_000
             if awbGridEnabled, completed.status == .completed, let awbCallback {
                 let ptr = self.pyramid.awbGridRingBuffers[histSlot].contents()

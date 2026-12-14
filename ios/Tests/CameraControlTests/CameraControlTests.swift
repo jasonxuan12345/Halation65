@@ -626,4 +626,69 @@ final class CameraControlTests: XCTestCase {
         for _ in 0..<40 { relocked = step(0.75) }
         XCTAssertEqual(relocked.seconds, 1.0 / 100.0, accuracy: 1e-6)
     }
+
+    func testSpringAENonBlockingTrimEVAndExposureGuards() {
+        let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1e-5, maxSeconds: 1)
+        let ae = ExposureAEController()
+        ae.smoothMode = true
+        ae.setActive(true)
+        let context = ae.configure(mode: .hlg, fps: 30, limits: limits,
+                                   initial: AEExposure(seconds: 1 / 50, iso: 100))
+        ae.apply = { _, _, _ in }
+        ae.controlQueue.sync {}
+        var counts = [UInt32](repeating: 0, count: 256)
+        counts[128] = 720
+        counts[196] = 120
+        counts[220] = 40
+        let heldProduct = 100.0 * (1.0 / 50.0)
+        var trims: [Float] = []
+        for index in 1...24 {
+            let pts = CMTime(seconds: Double(index) / 30.0, preferredTimescale: 600)
+            ae.submit(counts: counts, pts: pts, context: context, actualExposureProduct: heldProduct)
+            ae.controlQueue.sync {}
+            trims.append(ae.trimEVSample(at: pts.seconds, actualExposureProduct: heldProduct))
+        }
+        XCTAssertGreaterThan(abs(trims.last! - trims.first!), 0.002)
+        let earlyRamp = (trims[7] - trims[0]) / 0.25
+        XCTAssertLessThanOrEqual(abs(earlyRamp), 1.25)
+        for pair in zip(trims, trims.dropFirst()) {
+            let perFrame = abs(pair.1 - pair.0) * 30
+            XCTAssertLessThanOrEqual(perFrame, 1.25)
+            XCTAssertGreaterThanOrEqual(perFrame, -1.55)
+        }
+        XCTAssertLessThanOrEqual(ae.trimEVSample(at: 2, actualExposureProduct: 1e-9), 0.35)
+        XCTAssertGreaterThanOrEqual(ae.trimEVSample(at: 2, actualExposureProduct: 1e12), -0.35)
+
+        let dark = AELinearPercentiles(p25: 0.001, p50: 0.02, p75: 0.03, p95: 0.18, p98: 0.22, p99: 0.25)
+        let darkRoom: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
+            ae.proStepEV(l: dark, pts: 1, recording: false, dt: 1 / 30, faceSkin: FaceSkinTelemetry(), hwEV100: 4.5)
+        }
+        XCTAssertLessThanOrEqual(darkRoom.pullDown, 1.21)
+
+        var skin = FaceSkinTelemetry()
+        skin.isValid = true
+        skin.areaRatio = 0.14
+        skin.confidence = 1.0
+        skin.skinP75LinY = 0.03
+        skin.skinP95LinY = 0.10
+        let backlit = AELinearPercentiles(p25: 0.01, p50: 0.03, p75: 0.08, p95: 0.55, p98: 0.62, p99: 0.68)
+        ae.setLutMounted(false)
+        ae.controlQueue.sync {}
+        for _ in 0..<8 { ae.controlQueue.sync {
+            _ = ae.proStepEV(l: backlit, pts: 1, recording: false, dt: 1 / 30, faceSkin: skin, hwEV100: 11)
+        } }
+        let unmounted: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
+            ae.proStepEV(l: backlit, pts: 2, recording: false, dt: 1 / 30, faceSkin: skin, hwEV100: 11)
+        }
+        ae.setLutMounted(true)
+        _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: AEExposure(seconds: 1 / 50, iso: 100))
+        ae.controlQueue.sync {}
+        for _ in 0..<8 { ae.controlQueue.sync {
+            _ = ae.proStepEV(l: backlit, pts: 1, recording: false, dt: 1 / 30, faceSkin: skin, hwEV100: 11)
+        } }
+        let mounted: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
+            ae.proStepEV(l: backlit, pts: 2, recording: false, dt: 1 / 30, faceSkin: skin, hwEV100: 11)
+        }
+        XCTAssertLessThanOrEqual(mounted.effective, unmounted.effective + 0.46)
+    }
 }

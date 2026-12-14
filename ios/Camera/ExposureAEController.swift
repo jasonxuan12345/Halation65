@@ -398,6 +398,12 @@ final class ExposureAEController: @unchecked Sendable {
     private var pendingPullDownEV: Float = 0
     private var lastSceneLP50: Double = 0.18
     private var lastHwEV100: Double = 10
+    private var smoothExposureLog2: Double = 0
+    private var velocityEV: Double = 0
+    private var targetExposureLog2: Double?
+    private var lutMounted = false
+    private var hardwareApplyInFlight = false
+    private var hardwareApplyStartedAt: Double?
 
     var frameContext: Context? { controlEpoch.withLock { $0.context } }
     var recordingToken: UInt64? { controlEpoch.withLock { $0.recordingToken } }
@@ -503,6 +509,9 @@ final class ExposureAEController: @unchecked Sendable {
     func setLutMeta(_ meta: AELutExposureMeta) {
         controlQueue.async { self.lutMeta = meta }
     }
+    func setLutMounted(_ mounted: Bool) {
+        controlQueue.async { self.lutMounted = mounted }
+    }
     func setLutHeadroomBiasEV(_ value: Double) {
         controlQueue.async { self.lutMeta.headroomBiasEV = value.isFinite ? Float(min(1.0, max(-0.8, value))) : 0 }
     }
@@ -515,6 +524,13 @@ final class ExposureAEController: @unchecked Sendable {
                 activePullDownEV: self.pullDownEV(at: pts),
                 currentISO: Float(self.current.iso),
                 idtMode: idtMode)
+        }
+    }
+    func trimEVSample(at pts: Double, actualExposureProduct: Double? = nil) -> Float {
+        controlQueue.sync {
+            let actualProd = actualExposureProduct ?? self.exposureProduct(at: pts)
+            let trim = self.smoothExposureLog2 - log2(max(actualProd, 1e-12))
+            return Float(min(0.35, max(-0.35, trim)))
         }
     }
     func awbFaceContext(grid: [SIMD4<Float>]) -> (FaceSkinTelemetry, Float) {
@@ -538,6 +554,9 @@ final class ExposureAEController: @unchecked Sendable {
         gate = AESyncGate(); lastPTS = -.infinity; lastMeterTime = nil; ndGate = AENDRecommendationGate()
         initialSerial = nil; desiredProduct = nil; desiredKeyProduct = nil; exposureHistory = []; lastRampTime = nil
         photoHarmonicK = 1; photoOutdoorUnlocked = false
+        velocityEV = 0; targetExposureLog2 = nil
+        hardwareApplyInFlight = false; hardwareApplyStartedAt = nil
+        smoothExposureLog2 = log2(max(current.seconds * current.iso, 1e-12))
         hysteresis.reset(); faceTracker.reset()
         if ndRecommended { ndRecommended = false; onNDRecommendation?(false) }
     }
@@ -567,13 +586,15 @@ final class ExposureAEController: @unchecked Sendable {
         } else {
             keyLog = globalKeyLog
         }
+        if lutMounted { keyLog = min(keyLog, globalKeyLog + 0.45) }
         return log2(meter.mode.keyTarget) - keyLog
     }
 
     func proStepEV(l: AELinearPercentiles, pts: Double, recording: Bool, dt: Float,
                    faceSkin: FaceSkinTelemetry, hwEV100: Double,
                    spotMean: Double? = nil, matrixLogY: Double? = nil,
-                   faceLogY: Double? = nil, faceWeight: Double = 0) -> (step: Float, pullDown: Float, effective: Float) {
+                   faceLogY: Double? = nil, faceWeight: Double = 0,
+                   meteringFrameProduct: Double? = nil) -> (step: Float, pullDown: Float, effective: Float) {
         func logL(_ value: Double) -> Double { log2(max(value, 1e-12)) }
         let deltaEVP99 = log2(meter.mode.ceilP98) - logL(l.p99)
         let deltaEVP95 = log2(meter.mode.ceilP95) - logL(l.p95)
@@ -588,6 +609,7 @@ final class ExposureAEController: @unchecked Sendable {
         smoothedFaceWeight += faceAlpha * (rawFaceConf - smoothedFaceWeight)
 
         if smoothedFaceWeight > 0.01, faceSkin.isValid, faceSkin.skinP75LinY > 1e-4 {
+            let preFaceEffective = sceneEffective
             let backlightContrastEV = log2(max(Float(l.p95), 1e-4) / max(faceSkin.skinP75LinY, 1e-4))
             let wBacklit = Self.fSmoothstep(1.8, 3.2, backlightContrastEV)
             let snrGate = OpticalModulator.computeSnrGate(currentISO: Float(current.iso))
@@ -598,9 +620,15 @@ final class ExposureAEController: @unchecked Sendable {
             let safeFaceTarget = min(deltaEVFaceFloor, min(deltaEVFaceAntiShineCeil, Float(deltaEVP99) + 1.35))
             let activeFaceBlend = smoothedFaceWeight * wBacklit
             sceneEffective = sceneEffective * (1 - activeFaceBlend) + safeFaceTarget * activeFaceBlend
+            if lutMounted { sceneEffective = min(sceneEffective, preFaceEffective + 0.45) }
         }
 
         let sceneEV100Median = Float(hwEV100 + log2(max(l.p50, 1e-4) / 0.18))
+        let rawKey = matrixKeyErrorEV(l: l, spotMean: spotMean, matrixLogY: matrixLogY,
+                                      faceLogY: faceLogY, faceWeight: faceWeight)
+        if sceneEV100Median < 5.5, l.p50 < 0.04 {
+            sceneEffective = max(sceneEffective, Float(rawKey) - 1.2)
+        }
         let tDark = 1 - Self.fSmoothstep(2.0, 4.5, sceneEV100Median)
         let evAdaptiveBias = -0.15 * tDark
         let totalBias = Float(bias) - lutMeta.headroomBiasEV + evAdaptiveBias
@@ -618,9 +646,7 @@ final class ExposureAEController: @unchecked Sendable {
             step = min(0.35, max(-0.35, biasedEffective * 0.50))
         }
 
-        let frameProduct = exposureProduct(at: pts)
-        let rawKey = matrixKeyErrorEV(l: l, spotMean: spotMean, matrixLogY: matrixLogY,
-                                      faceLogY: faceLogY, faceWeight: faceWeight)
+        let frameProduct = meteringFrameProduct ?? exposureProduct(at: pts)
         let biasedKey = Float(rawKey) + totalBias
         let desiredKeyProduct = frameProduct * exp2(Double(biasedKey))
         let minP = limits.map { $0.minSeconds * $0.minISO } ?? frameProduct
@@ -699,9 +725,10 @@ final class ExposureAEController: @unchecked Sendable {
     }
 
     private func stepRamp(now: Double, context: Context, limits: AEHardwareLimits, latestError: Double?) {
-        guard let targetProduct = desiredProduct else { return }
+        guard targetExposureLog2 != nil || desiredProduct != nil else { return }
         let currentProduct = current.seconds * current.iso
-        let remEV = log2(targetProduct / max(currentProduct, 1e-12))
+        let targetLog2 = targetExposureLog2 ?? log2(max(desiredProduct ?? currentProduct, 1e-12))
+        let remEV = targetLog2 - smoothExposureLog2
         controlEpoch.withLock {
             if $0.epoch == context.epoch { $0.settled = abs(remEV) < 0.035 }
         }
@@ -716,20 +743,39 @@ final class ExposureAEController: @unchecked Sendable {
             guard elapsed >= 0.014 else { return }
             let dt = min(0.05, max(1.0 / 120.0, elapsed))
             self.lastRampTime = now
-            applyRampStep(remEV: remEV, rampDt: dt, context: context, limits: limits, now: now)
+            applyRampStep(targetLog2: targetLog2, rampDt: dt, context: context, limits: limits, now: now)
         } else {
             lastRampTime = now
-            applyRampStep(remEV: remEV, rampDt: 1.0 / Double(max(1, fps)), context: context, limits: limits, now: now)
+            applyRampStep(targetLog2: targetLog2, rampDt: 1.0 / Double(max(1, fps)), context: context, limits: limits, now: now)
         }
         _ = latestError
     }
 
-    private func applyRampStep(remEV: Double, rampDt: Double, context: Context, limits: AEHardwareLimits, now: Double) {
-        let rampStep = AEMeter.smoothStep(remEV, dt: rampDt, recording: context.recording)
-        let currentProduct = current.seconds * current.iso
+    private func advanceSpring(targetLog2: Double, rampDt: Double) {
+        let omega = 3.5
+        let accel = omega * omega * (targetLog2 - smoothExposureLog2) - 2.0 * omega * velocityEV
+        velocityEV += accel * rampDt
+        velocityEV = min(1.2, max(-1.5, velocityEV))
+        smoothExposureLog2 += velocityEV * rampDt
+    }
+
+    private func clearHardwareApplyIfTimedOut(now: Double) {
+        guard hardwareApplyInFlight, let started = hardwareApplyStartedAt else { return }
+        if now - started >= 0.300 {
+            hardwareApplyInFlight = false
+            hardwareApplyStartedAt = nil
+        }
+    }
+
+    private func applyRampStep(targetLog2: Double, rampDt: Double, context: Context, limits: AEHardwareLimits, now: Double) {
+        advanceSpring(targetLog2: targetLog2, rampDt: rampDt)
         let minP = limits.minSeconds * limits.minISO
         let maxP = limits.maxSeconds * limits.maxISO
-        let commandedProduct = min(maxP, max(minP, currentProduct * exp2(rampStep)))
+        let smoothProduct = min(maxP, max(minP, exp2(smoothExposureLog2)))
+        let commandedProduct = smoothProduct
+        let remEV = targetLog2 - smoothExposureLog2
+        let rampStep = remEV
+        let currentProduct = current.seconds * current.iso
         let sceneEV100 = lastHwEV100 + log2(max(lastSceneLP50, 1e-4) / 0.18)
         let target: AEExposure
         if photoMode {
@@ -756,14 +802,20 @@ final class ExposureAEController: @unchecked Sendable {
         let isoUnchanged = abs(log2(target.iso / current.iso)) <= evThreshold
         guard !shutterUnchanged || !isoUnchanged else { return }
         guard let apply else { return }
+        clearHardwareApplyIfTimedOut(now: now)
+        guard !hardwareApplyInFlight else { return }
         let rampPullDown = desiredKeyProduct.map {
             max(0, Float(log2(max($0, 1e-9) / max(commandedProduct, 1e-9))))
         } ?? pendingPullDownEV
         let serial = gate.begin(at: now)
+        hardwareApplyInFlight = true
+        hardwareApplyStartedAt = now
         let previous = current
         apply(target, context) { accepted, sync in
             self.controlQueue.async {
                 guard self.accepts(context) else { return }
+                self.hardwareApplyInFlight = false
+                self.hardwareApplyStartedAt = nil
                 if self.gate.serial == serial {
                     if !accepted { self.current = previous }
                     self.gate.complete(serial: serial, syncPTS: sync.isNumeric ? sync.seconds : nil)
@@ -782,7 +834,7 @@ final class ExposureAEController: @unchecked Sendable {
         current = target
     }
     func submit(counts: [UInt32], pts: CMTime, context: Context, spotCounts: [UInt32]? = nil,
-                grid: [SIMD4<Float>]? = nil) {
+                grid: [SIMD4<Float>]? = nil, actualExposureProduct: Double? = nil) {
         controlQueue.async {
             guard self.accepts(context), let limits = self.limits, pts.isNumeric,
                   pts.seconds > self.lastPTS else { return }
@@ -795,14 +847,18 @@ final class ExposureAEController: @unchecked Sendable {
                 self.desiredKeyProduct = nil
                 self.exposureHistory = [(-Double.infinity, self.current.seconds * self.current.iso, 0)]
                 self.lastRampTime = nil
+                self.velocityEV = 0
+                self.targetExposureLog2 = nil
+                self.smoothExposureLog2 = log2(max(self.current.seconds * self.current.iso, 1e-12))
+                self.hardwareApplyInFlight = false
+                self.hardwareApplyStartedAt = nil
                 self.hysteresis.reset(); self.faceTracker.reset()
             }
             let now = ProcessInfo.processInfo.systemUptime
-            var admitted = self.gate.admits(pts: pts.seconds, now: now)
-            if admitted, self.initialSerial != nil { self.initialSerial = nil }
-            if (self.smoothMode || context.recording), self.initialSerial == nil { admitted = true }
+            let admittedForSync = self.gate.admits(pts: pts.seconds, now: now)
+            if admittedForSync, self.initialSerial != nil { self.initialSerial = nil }
             self.telemetry?.update(["aeSyncTimeouts": String(self.gate.timeoutCount), "aePreSyncDrops": String(self.gate.preSyncDrops)])
-            guard admitted, let l = self.meter.percentiles(counts) else { return }
+            guard let l = self.meter.percentiles(counts) else { return }
             self.lastPTS = pts.seconds
             let spotMean = context.meteringPoint == nil ? nil : spotCounts.flatMap { self.meter.mean($0) }
             var mat: AEMatrixMeter.Result?
@@ -815,7 +871,7 @@ final class ExposureAEController: @unchecked Sendable {
                     faceID: mat?.trackedFaceID, now: now)
                 if tracked.justAcquired { self.hysteresis.forceEngage() }
             }
-            let frameProduct = self.exposureProduct(at: pts.seconds)
+            let frameProduct = actualExposureProduct ?? self.exposureProduct(at: pts.seconds)
             let hwEV100 = self.latestAperture.map {
                 2.0 * log2($0) - log2(max(frameProduct / 100.0, 1e-12))
             } ?? self.lastHwEV100
@@ -830,7 +886,8 @@ final class ExposureAEController: @unchecked Sendable {
             let faceSkin = mat?.faceSkin ?? FaceSkinTelemetry()
             let pro = self.proStepEV(l: l, pts: pts.seconds, recording: context.recording, dt: meterDt,
                 faceSkin: faceSkin, hwEV100: hwEV100, spotMean: spotMean,
-                matrixLogY: mat?.matrixLogY, faceLogY: tracked.faceLogY, faceWeight: tracked.weight)
+                matrixLogY: mat?.matrixLogY, faceLogY: tracked.faceLogY, faceWeight: tracked.weight,
+                meteringFrameProduct: frameProduct)
             self.pendingPullDownEV = pro.pullDown
             let minProduct = limits.minSeconds * limits.minISO
             let maxProduct = limits.maxSeconds * limits.maxISO
@@ -854,25 +911,22 @@ final class ExposureAEController: @unchecked Sendable {
                 "L_p75": String(l.p75), "L_p98": String(l.p98)])
 
             if self.smoothMode || context.recording {
-                if !context.recording && abs(pro.effective) > 1.20 {
-                    self.desiredProduct = nil
-                    self.desiredKeyProduct = nil
-                    self.lastRampTime = nil
+                let targetLog2 = log2(max(frameProduct, 1e-12)) + Double(pro.effective)
+                let clampedTargetLog2 = min(log2(maxProduct), max(log2(minProduct), targetLog2))
+                self.targetExposureLog2 = clampedTargetLog2
+                let fullDesiredProduct = exp2(clampedTargetLog2)
+                let currentProduct = self.current.seconds * self.current.iso
+                let remEV = clampedTargetLog2 - smoothExposureLog2
+                if self.hysteresis.shouldAdjust(errorEV: remEV, now: now, recording: context.recording) {
+                    self.desiredProduct = fullDesiredProduct
                 } else {
-                    let fullDesiredProduct = min(maxProduct, max(minProduct, frameProduct * exp2(Double(pro.effective))))
-                    let currentProduct = self.current.seconds * self.current.iso
-                    let remEV = log2(fullDesiredProduct / max(currentProduct, 1e-12))
-                    if self.hysteresis.shouldAdjust(errorEV: remEV, now: now, recording: context.recording) {
-                        self.desiredProduct = fullDesiredProduct
-                    } else {
-                        self.desiredProduct = nil
-                        self.controlEpoch.withLock {
-                            if $0.epoch == context.epoch { $0.settled = true }
-                        }
+                    self.desiredProduct = nil
+                    self.controlEpoch.withLock {
+                        if $0.epoch == context.epoch { $0.settled = true }
                     }
-                    self.stepRamp(now: now, context: context, limits: limits, latestError: Double(pro.effective))
-                    return
                 }
+                self.stepRamp(now: now, context: context, limits: limits, latestError: Double(pro.effective))
+                return
             }
 
             let shutterUnchanged = abs(log2(target.seconds / self.current.seconds)) <= 0.01

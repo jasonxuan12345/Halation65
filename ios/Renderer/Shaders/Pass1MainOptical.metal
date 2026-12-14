@@ -218,6 +218,7 @@ kernel void pass1MainOptical(
     texture2d<float, access::write>  texOutY        [[texture(7)]],
     texture2d<float, access::write>  texOutUV       [[texture(8)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]],
+    constant float&                  trimGain       [[buffer(1)]],
     uint2                            grid           [[thread_position_in_grid]],
     uint2                            group          [[threadgroup_position_in_grid]],
     uint                             quad           [[quadgroup_index_in_threadgroup]],
@@ -381,8 +382,11 @@ kernel void pass1MainOptical(
         float3 outEnc = select(logVal, toeVal, r < Rt);
         outEnc = select(outEnc, float3(0.0f), r <= R0);
         rgbCam = half3(clamp(outEnc, 0.0f, 1.0f));
-    } else if (uniforms.vignetteStrength > 0.0f || uniforms.halationStrength > 0.0f) {
+    } else if (!isPhotoPreviewP3() && (abs(trimGain - 1.0f) > 1e-4f || uniforms.vignetteStrength > 0.0f || uniforms.halationStrength > 0.0f)) {
         half3 linCam = approxSignalToLinear3(rgbCam);
+        if (abs(trimGain - 1.0f) > 1e-4f) {
+            linCam *= half(clamp(trimGain, 0.78f, 1.28f));
+        }
         if (uniforms.vignetteStrength > 0.0f) {
             float2 d = (uvNorm - 0.5f) * float2(uniforms.vignetteAspect, 1.0f) * 0.55f;
             float cos2 = 1.0f / (1.0f + dot(d, d));

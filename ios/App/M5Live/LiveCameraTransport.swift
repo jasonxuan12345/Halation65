@@ -552,6 +552,7 @@ final class LiveCameraTransport: CameraUITransport {
             controls.naturalSDR = !comparing && (bypassLUT || controls.baseOpacity <= 0 && controls.lookOpacity <= 0)
             controls.freezeIlluminant = !wanted.autoWhiteBalance
             camera.colorController.setControls(controls)
+            camera.exposureAE.setLutMounted(!comparing && !bypassLUT && (baseEnabled || lookEnabled))
             var optical = OpticalControlParams.defaults(for: captureMode == .photo ? .s : selection.tier)
             optical.desharpStrength = comparing ? 0 : Float(wanted.deSharpen)
             optical.invLtmStrength = comparing ? 0 : Float(wanted.microContrast)
