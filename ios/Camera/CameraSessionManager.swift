@@ -96,6 +96,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     #endif
     private var device: AVCaptureDevice?
     private var selection: CaptureSelection?
+    private(set) var systemVideoHDREnabled = false
     private var userExposureBiasEV = 0.0
     private var microphoneInput: AVCaptureDeviceInput?
     private var configuredAudio = false
@@ -332,12 +333,12 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
     }
 
-    func start(selection: CaptureSelection, audioEnabled: Bool = false) async throws -> [String: String] {
+    func start(selection: CaptureSelection, audioEnabled: Bool = false, enableSystemVideoHDR: Bool = false) async throws -> [String: String] {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
                     self.exposureAE.setActive(false)
-                    let result = try self.configure(selection, audioEnabled: audioEnabled)
+                    let result = try self.configure(selection, audioEnabled: audioEnabled, enableSystemVideoHDR: enableSystemVideoHDR)
                     self.installCameraControls()
                     if self.exposureAE.recordingToken == nil { self.restoreRecordingControls() }
                     if !self.session.isRunning { self.session.startRunning() }
@@ -585,13 +586,24 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in queue.async {
             do {
                 guard let selection = self.selection else { throw SetupError.unavailableSelection }
-                _ = try self.configure(selection, audioEnabled: enabled)
+                _ = try self.configure(selection, audioEnabled: enabled, enableSystemVideoHDR: self.systemVideoHDREnabled)
                 c.resume()
             } catch { c.resume(throwing: error) }
         } }
     }
 
-    private func configure(_ selection: CaptureSelection, audioEnabled requestedAudio: Bool) throws -> [String: String] {
+    func setSystemVideoHDREnabled(_ enabled: Bool) async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in queue.async {
+            do {
+                guard let selection = self.selection else { throw SetupError.unavailableSelection }
+                _ = try self.configure(selection, audioEnabled: self.configuredAudio, enableSystemVideoHDR: enabled)
+                c.resume()
+            } catch { c.resume(throwing: error) }
+        } }
+    }
+
+    private func configure(_ selection: CaptureSelection, audioEnabled requestedAudio: Bool, enableSystemVideoHDR: Bool) throws -> [String: String] {
+        self.systemVideoHDREnabled = enableSystemVideoHDR
         // Respect mute as well as permission; denied audio never blocks video.
         var audioEnabled = requestedAudio && !forceVideoOnly && audioPipeline != nil &&
             AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -600,7 +612,18 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             do { try pipeline.prepareSession(front: front); audioSetupError = "none" }
             catch { audioSetupError = String(describing: error); audioEnabled = false }
         }
-        if self.selection == selection, self.device != nil {
+        if self.selection == selection, let device = self.device {
+            if device.automaticallyAdjustsVideoHDREnabled != enableSystemVideoHDR {
+                try device.lockForConfiguration()
+                if enableSystemVideoHDR {
+                    device.automaticallyAdjustsVideoHDREnabled = true
+                } else {
+                    device.automaticallyAdjustsVideoHDREnabled = false
+                    device.activeColorSpace = selection.tier.colorSpace
+                }
+                device.unlockForConfiguration()
+                configuration["activeColorSpace"] = String(describing: device.activeColorSpace)
+            }
             if configuredAudio != audioEnabled {
                 session.beginConfiguration()
                 defer { session.commitConfiguration() }
@@ -646,7 +669,11 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         try configureAudio(enabled: audioEnabled)
         try device.lockForConfiguration()
         device.activeFormat = format
-        device.automaticallyAdjustsVideoHDREnabled = false
+        if enableSystemVideoHDR {
+            device.automaticallyAdjustsVideoHDREnabled = true
+        } else {
+            device.automaticallyAdjustsVideoHDREnabled = false
+        }
         device.activeColorSpace = selection.tier.colorSpace
         device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
         device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
@@ -932,7 +959,11 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                             d.activeFormat = format
                             d.videoZoomFactor = min(max(previousZoom, d.minAvailableVideoZoomFactor),
                                                     d.maxAvailableVideoZoomFactor)
-                            d.automaticallyAdjustsVideoHDREnabled = false
+                            if self.systemVideoHDREnabled {
+                                d.automaticallyAdjustsVideoHDREnabled = true
+                            } else {
+                                d.automaticallyAdjustsVideoHDREnabled = false
+                            }
                             d.activeColorSpace = selection.tier.colorSpace
                             d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))
                             d.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: Int32(selection.fps))

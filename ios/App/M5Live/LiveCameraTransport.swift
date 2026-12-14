@@ -24,6 +24,7 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var recovery: PendingRecordingRecovery?
     @ObservationIgnored private var capability: CapabilityReport?
     @ObservationIgnored private var selection: CaptureSelection?
+    @ObservationIgnored private var sessionNegotiation: CameraTierNegotiation?
     @ObservationIgnored private var preferences = CameraPreferences()
     @ObservationIgnored private var grade = GradeSettings()
     @ObservationIgnored private var exposure = ExposureSettings()
@@ -257,6 +258,35 @@ final class LiveCameraTransport: CameraUITransport {
         if !recording && !starting { updateMonitor(); syncLivePhotoState() }
     }
 
+    private func tierRequest(resolution: CaptureResolution, fps: Int) -> CameraTierRequest {
+        CameraTierRequest(
+            isStandardNaturalColor: grade.baseID == LUTEntry.noneID && grade.lookID == LUTEntry.noneID,
+            proAppleLogEnabled: preferences.captureColor == .appleLog,
+            resolution: resolution, fps: fps, forceTierBMock: false)
+    }
+
+    private func resolveNegotiatedRoute(_ route: CaptureSelection, fps: Int, resolution: CaptureResolution) -> (route: CaptureSelection, negotiation: CameraTierNegotiation?) {
+        guard let lens = capability?.lenses.first(where: { $0.id == route.deviceID }) else { return (route, nil) }
+        let request = tierRequest(resolution: resolution, fps: fps)
+        let negotiation = CameraTierNegotiator.negotiate(lens: lens, request: request)
+        let adopts = request.isStandardNaturalColor || request.proAppleLogEnabled || preferences.captureColor != .standard
+        if adopts, let negotiation { return (negotiation.selection, negotiation) }
+        return (route, nil)
+    }
+
+    private func captureTierNeedsSessionUpdate() -> Bool {
+        guard let selection, let lens = capability?.lenses.first(where: { $0.id == selection.deviceID }) else { return false }
+        let request = tierRequest(resolution: selection.resolution, fps: selection.fps)
+        let next = CameraTierNegotiator.negotiate(lens: lens, request: request)
+        let adopts = request.isStandardNaturalColor || request.proAppleLogEnabled || preferences.captureColor != .standard
+        let nextHDR = adopts && next?.enableSystemVideoHDR == true
+        let nextBypass = adopts && next?.bypassLUT == true
+        if nextHDR != camera.systemVideoHDREnabled { return true }
+        if nextBypass != (sessionNegotiation?.bypassLUT == true) { return true }
+        if adopts, let picked = next?.selection, picked != selection { return true }
+        return false
+    }
+
     private func selectedRoute() throws -> (route: CaptureSelection, lens: FocalLengthOption) {
         guard let capability else { throw UIDataError.invalid("相机尚未准备完成。") }
         let tier: CaptureTier = preferences.captureColor == .appleLog ? .s : preferences.captureColor == .hlg ? .a : .b
@@ -284,9 +314,14 @@ final class LiveCameraTransport: CameraUITransport {
                 guard seen.insert(key).inserted else { continue }
                 guard let route = LiveFocalLengthPolicy.route(kind: .front, lenses: capability.lenses,
                     fps: fps, tier: requested, resolution: res) else { continue }
-                let options = LiveFocalLengthPolicy.options(lenses: capability.lenses, fps: route.fps,
-                    tier: route.tier, resolution: route.resolution, position: "front")
-                if let selected = options.first { return (route, selected) }
+                let resolved = resolveNegotiatedRoute(route, fps: fps, resolution: res)
+                let effective = resolved.route
+                let options = LiveFocalLengthPolicy.options(lenses: capability.lenses, fps: effective.fps,
+                    tier: effective.tier, resolution: effective.resolution, position: "front")
+                if let selected = options.first {
+                    sessionNegotiation = resolved.negotiation
+                    return (effective, selected)
+                }
             }
             throw UIDataError.invalid("前置摄像头没有可用的拍摄档位。")
         }
@@ -311,11 +346,16 @@ final class LiveCameraTransport: CameraUITransport {
             for kind in kinds {
                 guard let route = LiveFocalLengthPolicy.route(kind: kind, lenses: capability.lenses,
                     fps: fps, tier: requested, resolution: res) else { continue }
-                let options = LiveFocalLengthPolicy.options(lenses: capability.lenses, fps: route.fps,
-                                                            tier: route.tier, resolution: route.resolution)
+                let resolved = resolveNegotiatedRoute(route, fps: fps, resolution: res)
+                let effective = resolved.route
+                let options = LiveFocalLengthPolicy.options(lenses: capability.lenses, fps: effective.fps,
+                                                            tier: effective.tier, resolution: effective.resolution)
                 let selected = options.first { $0.id == desiredLens.id && $0.kind == kind }
                     ?? options.first { $0.kind == kind && $0.zoomFactor == 1 }
-                if let selected { return (route, selected) }
+                if let selected {
+                    sessionNegotiation = resolved.negotiation
+                    return (effective, selected)
+                }
             }
         }
         throw UIDataError.invalid("该镜头没有可用的拍摄档位。")
@@ -352,6 +392,7 @@ final class LiveCameraTransport: CameraUITransport {
             camera.exposureAE.setFacePriorityEnabled(preferences.facePriorityAE)
             camera.exposureAE.setMainsFrequency(preferences.mainsFrequency == 50 ? .hz50 : .hz60)
             let (route, selectedLens) = try selectedRoute()
+            let enableSystemVideoHDR = sessionNegotiation?.enableSystemVideoHDR == true
             let changed = route != selection
             if changed {
                 await renderer.setSleeping(true)
@@ -365,7 +406,10 @@ final class LiveCameraTransport: CameraUITransport {
             guard active else { return }
             if changed || !camera.session.isRunning {
                 _ = try await camera.start(selection: route,
-                    audioEnabled: preferences.microphone != "静音" && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
+                    audioEnabled: preferences.microphone != "静音" && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+                    enableSystemVideoHDR: enableSystemVideoHDR)
+            } else if enableSystemVideoHDR != camera.systemVideoHDREnabled {
+                try await camera.setSystemVideoHDREnabled(enableSystemVideoHDR)
             } else {
                 try await camera.configureAudioCapture(enabled:
                     preferences.microphone != "静音" && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
@@ -461,6 +505,10 @@ final class LiveCameraTransport: CameraUITransport {
 
     private func applyGrade(revision: Int) async {
         guard let worker, let selection, let library = lutResolver?() else { return }
+        if captureTierNeedsSessionUpdate() {
+            enqueueConfiguration()
+            return
+        }
         let wanted = grade
         do {
             let baseEnabled = wanted.baseID != LUTEntry.noneID
@@ -495,11 +543,12 @@ final class LiveCameraTransport: CameraUITransport {
                 onEvent?(.whiteBalanceLocked(temperature: grade.temperature, tint: grade.tint))
             }
             guard revision == gradeRevision, !Task.isCancelled else { return }
+            let bypassLUT = sessionNegotiation?.bypassLUT == true
             var controls = CameraColorControls()
-            controls.baseOpacity = comparing || !baseEnabled ? 0 : Float(wanted.baseStrength)
-            controls.lookOpacity = comparing || !lookEnabled ? 0 : Float(wanted.lookStrength)
+            controls.baseOpacity = comparing || bypassLUT || !baseEnabled ? 0 : Float(wanted.baseStrength)
+            controls.lookOpacity = comparing || bypassLUT || !lookEnabled ? 0 : Float(wanted.lookStrength)
             controls.neutralRec709 = comparing
-            controls.naturalSDR = !comparing && controls.baseOpacity <= 0 && controls.lookOpacity <= 0
+            controls.naturalSDR = !comparing && (bypassLUT || controls.baseOpacity <= 0 && controls.lookOpacity <= 0)
             controls.freezeIlluminant = !wanted.autoWhiteBalance
             camera.colorController.setControls(controls)
             var optical = OpticalControlParams.defaults(for: captureMode == .photo ? .s : selection.tier)
@@ -726,7 +775,8 @@ final class LiveCameraTransport: CameraUITransport {
                 if initial.running {
                     try await self.camera.configureAudioCapture(enabled: audioGranted)
                 } else {
-                    _ = try await self.camera.start(selection: selection, audioEnabled: audioGranted)
+                    _ = try await self.camera.start(selection: selection, audioEnabled: audioGranted,
+                        enableSystemVideoHDR: self.sessionNegotiation?.enableSystemVideoHDR == true)
                     try await self.camera.configureUIExposure(self.exposure)
                     try await self.camera.configureUIWhiteBalance(self.grade)
                 }

@@ -1,4 +1,5 @@
 import XCTest
+import CoreVideo
 #if H65_LIVE_UI
 @testable import Halation65UI
 #else
@@ -423,5 +424,95 @@ final class CameraControlTests: XCTestCase {
         XCTAssertEqual(bridge.bake(slot: 1, recipe: boosted), 0)
         let pushed = bridge.exposureMeta(slot: 1, recipe: boosted)
         XCTAssertGreaterThan(pushed.headroomBiasEV, 0)
+    }
+
+    func testCameraTierStandardNaturalColorPassthrough() {
+        let lens = makeTierLens(tiers: [.s, .a, .b])
+        let result = CameraTierNegotiator.negotiate(lens: lens, request: CameraTierRequest(
+            isStandardNaturalColor: true, proAppleLogEnabled: false,
+            resolution: .uhd4k, fps: 24, forceTierBMock: false))
+        XCTAssertEqual(result?.effectiveTier, .standard)
+        XCTAssertEqual(result?.selection.tier, .a)
+        XCTAssertEqual(result?.selection.resolution, .uhd4k)
+        XCTAssertTrue(result?.enableSystemVideoHDR == true)
+        XCTAssertTrue(result?.useNativePhotoOutput == true)
+        XCTAssertTrue(result?.bypassLUT == true)
+        XCTAssertFalse(result?.downgradedFromTierS == true)
+        let sdrOnly = makeTierLens(tiers: [.b], resolutions: [.fhd1080p], rates: [30])
+        let fallback = CameraTierNegotiator.negotiate(lens: sdrOnly, request: CameraTierRequest(
+            isStandardNaturalColor: true, proAppleLogEnabled: true,
+            resolution: .fhd1080p, fps: 30, forceTierBMock: false))
+        XCTAssertEqual(fallback?.effectiveTier, .standard)
+        XCTAssertEqual(fallback?.selection.tier, .b)
+        XCTAssertTrue(fallback?.bypassLUT == true)
+    }
+
+    func testCameraTierANegotiatesHLGAcrossRates() {
+        let lens = makeTierLens(tiers: [.s, .a, .b])
+        for fps in [24, 30, 60] {
+            for resolution in [CaptureResolution.uhd4k, .fhd1080p] {
+                let result = CameraTierNegotiator.negotiate(lens: lens, request: CameraTierRequest(
+                    isStandardNaturalColor: false, proAppleLogEnabled: false,
+                    resolution: resolution, fps: fps, forceTierBMock: false))
+                XCTAssertEqual(result?.effectiveTier, .tierA)
+                XCTAssertEqual(result?.selection.tier, .a)
+                XCTAssertEqual(result?.selection.fps, fps)
+                XCTAssertEqual(result?.selection.resolution, resolution)
+                XCTAssertFalse(result?.enableSystemVideoHDR == true)
+                XCTAssertFalse(result?.useNativePhotoOutput == true)
+                XCTAssertFalse(result?.bypassLUT == true)
+                XCTAssertFalse(result?.downgradedFromTierS == true)
+            }
+        }
+    }
+
+    func testCameraTierSHitsAppleLog() {
+        let lens = makeTierLens(tiers: [.s, .a], resolutions: [.uhd4k], rates: [24])
+        XCTAssertTrue(CameraTierNegotiator.supportsAppleLog(lens: lens, resolution: .uhd4k, fps: 24))
+        let result = CameraTierNegotiator.negotiate(lens: lens, request: CameraTierRequest(
+            isStandardNaturalColor: false, proAppleLogEnabled: true,
+            resolution: .uhd4k, fps: 24, forceTierBMock: false))
+        XCTAssertEqual(result?.effectiveTier, .tierS)
+        XCTAssertEqual(result?.selection.tier, .s)
+        XCTAssertFalse(result?.downgradedFromTierS == true)
+        XCTAssertFalse(result?.enableSystemVideoHDR == true)
+        XCTAssertFalse(result?.bypassLUT == true)
+    }
+
+    func testCameraTierSDowngradesToTierAWhenAppleLogMissing() {
+        let lens = makeTierLens(tiers: [.a], resolutions: [.uhd4k, .fhd1080p], rates: [24, 60])
+        XCTAssertFalse(CameraTierNegotiator.supportsAppleLog(lens: lens, resolution: .uhd4k, fps: 24))
+        XCTAssertFalse(CameraTierNegotiator.supportsAppleLog(lens: lens, resolution: .fhd1080p, fps: 60))
+        let result = CameraTierNegotiator.negotiate(lens: lens, request: CameraTierRequest(
+            isStandardNaturalColor: false, proAppleLogEnabled: true,
+            resolution: .fhd1080p, fps: 60, forceTierBMock: false))
+        XCTAssertEqual(result?.effectiveTier, .tierA)
+        XCTAssertEqual(result?.selection.tier, .a)
+        XCTAssertEqual(result?.selection.resolution, .fhd1080p)
+        XCTAssertEqual(result?.selection.fps, 60)
+        XCTAssertTrue(result?.downgradedFromTierS == true)
+        XCTAssertFalse(result?.enableSystemVideoHDR == true)
+        XCTAssertFalse(result?.useNativePhotoOutput == true)
+        XCTAssertFalse(result?.bypassLUT == true)
+    }
+
+    private func makeTierLens(tiers: [CaptureTier],
+                              resolutions: [CaptureResolution] = CaptureResolution.allCases,
+                              rates: [Int] = [24, 30, 60]) -> LensCapability {
+        var formats: [FormatCapability] = []
+        var index = 0
+        for resolution in resolutions {
+            for fps in rates {
+                for tier in tiers {
+                    formats.append(FormatCapability(formatIndex: index, nativeSubtype: "x420",
+                        width: resolution.width, height: resolution.height, fps: fps,
+                        colorSpace: tier.rawValue, outputPixelFormats: [tier.pixelFormat],
+                        outputPixelFormatNames: [], standardStabilization: true, error: nil))
+                    index += 1
+                }
+            }
+        }
+        return LensCapability(id: "wide", name: "Wide", type: "wide", position: "back",
+            isVirtual: false, formats: formats, supportsCameraControl: false, error: nil)
     }
 }
