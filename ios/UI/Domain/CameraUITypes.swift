@@ -376,6 +376,28 @@ struct FocusPoint: Equatable, Sendable {
     var y: Double
 }
 
+enum DevicePhysicalOrientation: String, Equatable, Sendable {
+    case portrait, landscapeLeft, landscapeRight, portraitUpsideDown
+
+    var rotationDegrees: Double {
+        switch self {
+        case .portrait: 0
+        case .landscapeLeft: 90
+        case .landscapeRight: -90
+        case .portraitUpsideDown: 180
+        }
+    }
+
+    init(recording: RecordingOrientation) {
+        switch recording {
+        case .portrait: self = .portrait
+        case .landscapeLeft: self = .landscapeLeft
+        case .landscapeRight: self = .landscapeRight
+        case .portraitUpsideDown: self = .portraitUpsideDown
+        }
+    }
+}
+
 enum CameraPosition: String, Codable, Sendable {
     case back, front
 }
@@ -447,6 +469,7 @@ enum CameraUIEvent {
     case movieAvailable(URL)
     case message(String)
     case photoCaptured(URL?, message: String)
+    case deviceOrientation(DevicePhysicalOrientation)
 }
 
 /// M4 adapters must deliver events on the main actor. A completed stop is emitted

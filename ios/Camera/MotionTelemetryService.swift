@@ -27,6 +27,9 @@ final class MotionTelemetryService: @unchecked Sendable {
     private let latest = OSAllocatedUnfairLock(initialState: SampleState())
     private var active = false, recording = false
     private var rate: MotionTelemetryRate = .stopped
+    private var physicalOrientation = RecordingOrientation.portrait
+    var onPhysicalOrientationChanged: ((RecordingOrientation) -> Void)?
+    private(set) var currentPhysicalOrientation: RecordingOrientation = .portrait
     let available: Bool
     private init() {
         available = manager.isDeviceMotionAvailable && CMMotionManager.availableAttitudeReferenceFrames().contains(.xArbitraryZVertical)
@@ -51,14 +54,34 @@ final class MotionTelemetryService: @unchecked Sendable {
             guard let self, let motion else { return }
             let r = motion.rotationRate
             let speed = sqrt(r.x * r.x + r.y * r.y + r.z * r.z)
-            guard speed.isFinite, motion.gravity.z.isFinite else { return }
+            let gravity = motion.gravity
+            guard speed.isFinite, gravity.z.isFinite else { return }
+            let resolved = Self.resolvePhysicalOrientation(gravity: gravity, last: self.physicalOrientation)
+            if resolved != self.physicalOrientation {
+                self.physicalOrientation = resolved
+                self.currentPhysicalOrientation = resolved
+                DispatchQueue.main.async { self.onPhysicalOrientationChanged?(resolved) }
+            }
             let q = motion.attitude.quaternion
             let attitudeQuat = simd_quatf(ix: Float(q.x), iy: Float(q.y), iz: Float(q.z), r: Float(q.w))
             let value = MotionTelemetrySample(
-                uptime: motion.timestamp, rotationMagnitude: speed, gravityZ: motion.gravity.z,
+                uptime: motion.timestamp, rotationMagnitude: speed, gravityZ: gravity.z,
                 attitudeQuat: attitudeQuat)
             self.latest.withLock { if $0.epoch == epoch { $0.sample = value } }
         }
+    }
+
+    private static func resolvePhysicalOrientation(gravity: CMAcceleration, last: RecordingOrientation) -> RecordingOrientation {
+        let x = gravity.x, y = gravity.y, z = gravity.z
+        if abs(z) >= 0.78 { return last }
+        let ax = abs(x), ay = abs(y)
+        if ax > ay * 0.58 && ax > ay {
+            return x < 0 ? .landscapeLeft : .landscapeRight
+        }
+        if ay > ax * 0.58 && ay > ax {
+            return y < 0 ? .portrait : .portraitUpsideDown
+        }
+        return last
     }
 }
 #endif

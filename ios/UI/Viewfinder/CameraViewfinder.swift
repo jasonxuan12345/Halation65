@@ -98,7 +98,10 @@ struct CameraViewfinder: View {
                                     }
                             }
                             Spacer()
-                            if model.preferences.histogram && (model.isDemo || model.phase == .idle) { histogram }
+                            if model.preferences.histogram && (model.isDemo || model.phase == .idle) {
+                                histogram
+                                    .cameraControlRotation(model: model, reduceMotion: reduceMotion)
+                            }
                         }.padding(.top, model.preferences.aspect == .xpan ? 0 : topOverlayInset)
                         Spacer()
                         if model.panel == .adjustments {
@@ -220,5 +223,12 @@ struct CameraViewfinder: View {
             }
         }.frame(width: 76, height: 32).padding(6).background(CameraUITheme.surface.opacity(0.8))
             .accessibilityLabel(model.isDemo ? "演示亮度直方图" : "亮度直方图")
+    }
+}
+
+private extension View {
+    func cameraControlRotation(model: CameraUIModel, reduceMotion: Bool) -> some View {
+        rotationEffect(.degrees(model.controlRotationDegrees))
+            .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.82), value: model.deviceOrientation)
     }
 }

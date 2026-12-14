@@ -169,6 +169,7 @@ private struct PortraitOverlayHeights: PreferenceKey {
 private struct CameraTopBar: View {
     var model: CameraUIModel
     var showsSettings = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         HStack(spacing: 10) {
             if model.isSystemOverlayActive {
@@ -195,14 +196,17 @@ private struct CameraTopBar: View {
                     .disabled(!model.canAdjust)
                     .accessibilityLabel("实况照片")
                     .accessibilityAddTraits(model.preferences.livePhoto ? [.isSelected] : [])
+                    .cameraControlRotation(model: model, reduceMotion: reduceMotion)
                 }
                 AudioLevelMeter(frequency: model.thermal.meterFrequency, active: model.phase != .stopping,
                                 demo: model.isDemo, telemetry: model.telemetry)
                 if model.phase == .idle, model.lastMovieURL != nil {
                     CameraIconButton(symbol: "play.rectangle", label: "最近录像") { model.showingRecentMovie = true }
+                        .cameraControlRotation(model: model, reduceMotion: reduceMotion)
                 }
                 if model.phase == .idle && showsSettings {
                     CameraIconButton(symbol: "gearshape", label: "设置") { model.show(.settings) }
+                        .cameraControlRotation(model: model, reduceMotion: reduceMotion)
                 }
             }
         }.frame(height: 44)
@@ -252,6 +256,7 @@ private struct ViewfinderQuickControls: View {
     var body: some View {
         HStack(spacing: 8) {
             lensControl
+                .cameraControlRotation(model: model, reduceMotion: reduceMotion)
             Spacer(minLength: 8).frame(height: 44)
                 .overlay {
                     if lensesExpanded {
@@ -273,6 +278,7 @@ private struct ViewfinderQuickControls: View {
                     .overlay { Circle().stroke(CameraUITheme.outline.opacity(0.6), lineWidth: 1) }
             }.disabled(!model.canAdjust).accessibilityLabel("监看辅助")
                 .accessibilityIdentifier("camera.monitoring").fixedSize()
+                .cameraControlRotation(model: model, reduceMotion: reduceMotion)
             if model.capabilities.supportsFrontCamera {
                 Button { model.toggleCameraPosition() } label: {
                     Image(systemName: "arrow.triangle.2.circlepath.camera").font(.system(size: 17))
@@ -283,6 +289,7 @@ private struct ViewfinderQuickControls: View {
                     .accessibilityIdentifier("camera.switchCamera")
                     .accessibilityLabel(model.cameraPosition == .front ? "切换至后置摄像头" : "切换至前置摄像头")
                     .fixedSize()
+                    .cameraControlRotation(model: model, reduceMotion: reduceMotion)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
             .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: lensesExpanded)
@@ -350,21 +357,22 @@ private struct ViewfinderQuickControls: View {
 
 private struct PortraitControlDeck: View {
     var model: CameraUIModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(spacing: 8) {
             RecipeQuickSwitch(model: model)
             if model.phase == .idle { CaptureModeSwitch(model: model) }
             HStack {
                 if model.phase == .idle {
-                    deckButton("配方库", symbol: "square.on.square") { model.show(.recipes) }
+                    deckButton(model: model, reduceMotion: reduceMotion, "配方库", symbol: "square.on.square") { model.show(.recipes) }
                 } else { Color.clear.frame(width: 64, height: 44) }
                 Spacer()
                 RecordTrigger(model: model)
                 Spacer()
                 if model.phase == .idle {
-                    deckButton("调节", symbol: "slider.horizontal.3") { model.show(.adjustments) }
+                    deckButton(model: model, reduceMotion: reduceMotion, "调节", symbol: "slider.horizontal.3") { model.show(.adjustments) }
                 } else if model.isDemo && model.preferences.tripodDimming {
-                    deckButton("节能", symbol: "moon") { model.receive(.dimmed(true)) }
+                    deckButton(model: model, reduceMotion: reduceMotion, "节能", symbol: "moon") { model.receive(.dimmed(true)) }
                 } else { Color.clear.frame(width: 64, height: 44) }
             }.padding(.horizontal, 24)
             ExposureReadout(model: model)
@@ -374,21 +382,23 @@ private struct PortraitControlDeck: View {
 
 private struct LandscapeControlDeck: View {
     var model: CameraUIModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(spacing: 8) {
             if model.phase == .idle {
                 CameraIconButton(symbol: "gearshape", label: "设置") { model.show(.settings) }
+                    .cameraControlRotation(model: model, reduceMotion: reduceMotion)
             } else { Color.clear.frame(height: 44) }
             Spacer(minLength: 0)
             if model.phase == .idle {
-                deckButton("配方库", symbol: "square.on.square") { model.show(.recipes) }
+                deckButton(model: model, reduceMotion: reduceMotion, "配方库", symbol: "square.on.square") { model.show(.recipes) }
                 CaptureModeSwitch(model: model)
             }
             RecordTrigger(model: model).padding(.vertical, 4)
             if model.phase == .idle {
-                deckButton("调节", symbol: "slider.horizontal.3") { model.show(.adjustments) }
+                deckButton(model: model, reduceMotion: reduceMotion, "调节", symbol: "slider.horizontal.3") { model.show(.adjustments) }
             } else if model.isDemo && model.preferences.tripodDimming {
-                deckButton("节能", symbol: "moon") { model.receive(.dimmed(true)) }
+                deckButton(model: model, reduceMotion: reduceMotion, "节能", symbol: "moon") { model.receive(.dimmed(true)) }
             }
             Spacer(minLength: 0)
         }.padding(.vertical, 4).background(CameraUITheme.surface)
@@ -423,13 +433,22 @@ private struct CaptureModeSwitch: View {
     }
 }
 
-private func deckButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+private func deckButton(model: CameraUIModel, reduceMotion: Bool, _ title: String, symbol: String,
+                        action: @escaping () -> Void) -> some View {
     Button(action: action) {
         VStack(spacing: 5) {
             Image(systemName: symbol).font(.system(size: 18))
             Text(title).font(.system(size: 11))
         }.foregroundStyle(CameraUITheme.muted).frame(width: 64, height: 48).contentShape(Rectangle())
     }.accessibilityLabel(title).accessibilityIdentifier("camera.deck.\(title)")
+        .cameraControlRotation(model: model, reduceMotion: reduceMotion)
+}
+
+private extension View {
+    func cameraControlRotation(model: CameraUIModel, reduceMotion: Bool) -> some View {
+        rotationEffect(.degrees(model.controlRotationDegrees))
+            .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.82), value: model.deviceOrientation)
+    }
 }
 
 private struct CinemaDimOverlay: View {

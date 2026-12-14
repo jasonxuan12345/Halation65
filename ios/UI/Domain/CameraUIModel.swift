@@ -55,6 +55,7 @@ final class CameraUIModel {
     private(set) var isImporting = false
     private(set) var isComparing = false
     private(set) var isDimmingSuppressed = false
+    private(set) var deviceOrientation: DevicePhysicalOrientation = .portrait
     private(set) var focusPoint: FocusPoint?
     var panel: CameraPanel?
     var adjustmentTab = AdjustmentTab.color
@@ -111,6 +112,7 @@ final class CameraUIModel {
         .from(captureColor: preferences.captureColor, codec: preferences.codec)
     }
     var audioRecordingEnabled: Bool { preferences.microphone != "静音" }
+    var controlRotationDegrees: Double { deviceOrientation.rotationDegrees }
 
     func lutName(_ id: String) -> String {
         if id == LUTEntry.noneID { return "无" }
@@ -400,6 +402,8 @@ final class CameraUIModel {
             notice = message
         case .histogram(let bins):
             telemetry.histogram = bins.prefix(256).map { GradeSettings.clamp($0, to: 0...1, fallback: 0) }
+        case .deviceOrientation(let value):
+            deviceOrientation = value
         }
     }
 

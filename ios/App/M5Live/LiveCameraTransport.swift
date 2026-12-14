@@ -43,7 +43,8 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var cameraPosition = CameraPosition.back
     @ObservationIgnored private var configurationRevision = 0
     @ObservationIgnored private var pendingReconfigure = false
-    @ObservationIgnored private var orientation = RecordingOrientation.portrait
+    @ObservationIgnored private var previewOrientation = RecordingOrientation.portrait
+    @ObservationIgnored private var captureOrientation = RecordingOrientation.portrait
     @ObservationIgnored private var recordingOrientation = RecordingOrientation.portrait
     @ObservationIgnored private var active = true
     @ObservationIgnored private var viewing = true
@@ -168,6 +169,12 @@ final class LiveCameraTransport: CameraUITransport {
             hardware.onWake = { [weak self] in self?.submit(.wake) }
             capability = await capabilityTask
             preparing = false
+            let motion = MotionTelemetryService.shared
+            captureOrientation = motion.currentPhysicalOrientation
+            onEvent?(.deviceOrientation(DevicePhysicalOrientation(recording: captureOrientation)))
+            motion.onPhysicalOrientationChanged = { [weak self] value in
+                Task { @MainActor in self?.physicalCaptureOrientationChanged(value) }
+            }
             enqueueConfiguration()
             telemetryTask = Task { [weak self] in
                 while !Task.isCancelled {
@@ -235,7 +242,7 @@ final class LiveCameraTransport: CameraUITransport {
             guard ready, viewing, !recording, !starting else { return }
             power.touch()
             let isFront = cameraPosition == .front
-            let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
+            let effective = LiveCapturePolicy.effectiveOrientation(previewOrientation, isFront: isFront)
             let naturalAspect: Double? = captureMode == .photo
                 ? (previewIsLandscape ? 4.0 / 3 : 3.0 / 4) : nil
             let mapped = LiveCapturePolicy.focusPoint(point, orientation: effective, xpan: preferences.aspect == .xpan,
@@ -298,9 +305,16 @@ final class LiveCameraTransport: CameraUITransport {
         default: next = .portrait
         }
         previewIsLandscape = value.isLandscape
-        guard next != orientation else { return }
-        orientation = next
+        guard next != previewOrientation else { return }
+        previewOrientation = next
         if !recording && !starting { updateMonitor(); syncLivePhotoState() }
+    }
+
+    private func physicalCaptureOrientationChanged(_ value: RecordingOrientation) {
+        onEvent?(.deviceOrientation(DevicePhysicalOrientation(recording: value)))
+        guard value != captureOrientation else { return }
+        captureOrientation = value
+        if !recording && !starting { syncLivePhotoState() }
     }
 
     private func tierRequest(resolution: CaptureResolution, fps: Int) -> CameraTierRequest {
@@ -651,7 +665,7 @@ final class LiveCameraTransport: CameraUITransport {
 
     private func updateMonitor() {
         let isFront = cameraPosition == .front
-        let locked = starting || recording ? recordingOrientation : orientation
+        let locked = starting || recording ? recordingOrientation : previewOrientation
         let pass0Crop: SIMD4<Float> = preferences.aspect == .xpan
             ? S9CameraAspect.xpan65x24.cropRectUV
             : SIMD4<Float>(0, 0, 1, 1)
@@ -664,7 +678,7 @@ final class LiveCameraTransport: CameraUITransport {
 
     private func syncLivePhotoState() {
         let isFront = cameraPosition == .front
-        let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
+        let effective = LiveCapturePolicy.effectiveOrientation(captureOrientation, isFront: isFront)
         let captureMirrored = isFront && preferences.frontCameraMirror
         let on = captureMode == .photo && preferences.livePhoto && ready && active && viewing && !recording && !starting
         livePhoto.setActive(on, fps: selection?.fps ?? 24, audioEnabled: preferences.microphone != "静音",
@@ -744,7 +758,7 @@ final class LiveCameraTransport: CameraUITransport {
         }
         let pendingModality = modalityTask
         let isFront = cameraPosition == .front
-        let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
+        let effective = LiveCapturePolicy.effectiveOrientation(captureOrientation, isFront: isFront)
         let captureMirrored = isFront && preferences.frontCameraMirror
         let xpan = preferences.aspect == .xpan
         let live = preferences.livePhoto
@@ -948,7 +962,7 @@ final class LiveCameraTransport: CameraUITransport {
         guard ready, active, viewing, !recording, !starting, let renderer else { return }
         await modalityTask?.value
         let isFront = cameraPosition == .front
-        let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
+        let effective = LiveCapturePolicy.effectiveOrientation(captureOrientation, isFront: isFront)
         let captureMirrored = isFront && preferences.frontCameraMirror
         let xpan = preferences.aspect == .xpan
         do {
@@ -971,9 +985,9 @@ final class LiveCameraTransport: CameraUITransport {
         }
         starting = true; stopRequested = false; dimSuppressed = false
         let heavyBootstrap = Task { [weak self] in await self?.awaitHeavySubsystemsIfNeeded() }
-        recordingOrientation = orientation
+        recordingOrientation = captureOrientation
         let isFront = cameraPosition == .front
-        let effective = LiveCapturePolicy.effectiveOrientation(orientation, isFront: isFront)
+        let effective = LiveCapturePolicy.effectiveOrientation(captureOrientation, isFront: isFront)
         let captureMirrored = isFront && preferences.frontCameraMirror
         syncLivePhotoState()
         let pendingGrade = gradeTask, pendingExposure = exposureTask
