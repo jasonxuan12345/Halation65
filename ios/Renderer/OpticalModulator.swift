@@ -91,6 +91,12 @@ final class OpticalModulator {
         captureFPS >= 50 ? baseSigma * 0.65 : baseSigma
     }
 
+    static func computeChromaTnrStrength(currentISO: Float) -> Float {
+        if currentISO < 400 { return 0 }
+        if currentISO > 1600 { return 0.75 }
+        return 0.65 * (currentISO - 400) / (1600 - 400)
+    }
+
     func makeUniforms(
         tier: CaptureTier,
         topLeftChroma: Bool,
@@ -103,7 +109,10 @@ final class OpticalModulator {
         focalLengthNormScale: Float = 1,
         sourceWidth: Int = 3840,
         sourceHeight: Int = 2160,
-        captureFPS: Int = 30
+        captureFPS: Int = 30,
+        chromaTnrStrength: Float = 0,
+        chromaTnrMotionThresh: Float = 0.035,
+        chromaTnrReset: UInt32 = 0
     ) -> FrameUniforms {
         let chromaW = Float(sourceWidth) / 2.0
         let chromaH = Float(sourceHeight) / 2.0
@@ -133,6 +142,10 @@ final class OpticalModulator {
             rotationQuadrants: rotationQuadrants,
             histRingSlotIndex: histSlot,
             frameSequenceId: frameSeq,
-            shadowLiftParam: debugViewMode != 0 ? Float(bitPattern: debugViewMode) : shadowLiftParam)
+            shadowLiftParam: debugViewMode != 0 ? Float(bitPattern: debugViewMode) : shadowLiftParam,
+            chromaTnrStrength: chromaTnrStrength,
+            chromaTnrMotionThresh: chromaTnrMotionThresh,
+            chromaTnrReset: chromaTnrReset,
+            m6Reserved0: 0)
     }
 }

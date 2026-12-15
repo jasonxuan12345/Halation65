@@ -222,6 +222,7 @@ kernel void pass1MainOptical(
     texture2d<half, access::sample>  texFilmGrain   [[texture(10)]],
     texture2d<float, access::write>  texOutY        [[texture(7)]],
     texture2d<float, access::write>  texOutUV       [[texture(8)]],
+    texture2d<half, access::sample>  texChromaHistCurr [[texture(11)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]],
     constant float&                  trimGain       [[buffer(1)]],
     uint2                            grid           [[thread_position_in_grid]],
@@ -293,6 +294,22 @@ kernel void pass1MainOptical(
     half halC  = texPyr0C.sample(linearClamp, uvNorm).r;
 
     half2 chroma = decodeChromaCentered(texCamUV.sample(linearClamp, uvC).rg);
+    if (uniforms.chromaTnrStrength > 0.0f) {
+        half4 tnr = texChromaHistCurr.sample(linearClamp, uvC);
+        const float darkLo = (kBaseplateMode == 2u) ? 0.14f : 0.12f;
+        const float darkHi = (kBaseplateMode == 2u) ? 0.30f : 0.28f;
+        float darkMask = 1.0f - smoothstep(darkLo, darkHi, float(yFull));
+        float edgeMask = 1.0f - smoothstep(0.025f, 0.075f, float(tnr.a));
+
+        half2 chromaTnr = decodeChromaCentered(float2(tnr.gb));
+        float lumaDiff   = abs(float(yFull) - float(tnr.r));
+        float chromaDiff = length(float2(chroma - chromaTnr));
+        float bilateral  = (1.0f - smoothstep(0.02f, 0.06f, lumaDiff))
+                         * (1.0f - smoothstep(0.03f, 0.08f, chromaDiff));
+
+        chroma = mix(chroma, chromaTnr,
+                     half(darkMask * edgeMask * bilateral * uniforms.chromaTnrStrength * 0.85f));
+    }
     half3 rgbCam;
     if (uniforms.shadowLiftParam <= 1e-6f) {
         if (uniforms.invLtmStrength > 0.0f) yFull = applyInverseLTM(yFull, pyrB, uniforms);

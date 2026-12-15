@@ -31,6 +31,8 @@ final class MicroPyramidResources {
     static let awbGridWidth = 32
     static let awbGridHeight = 18
     static let awbGridCount = 576
+    static let chromaHistWidth = 480
+    static let chromaHistHeight = 270
 
     let texPyr0A: MTLTexture
     let texPyr0B: MTLTexture
@@ -42,6 +44,8 @@ final class MicroPyramidResources {
     let histRingBuffers: [MTLBuffer]
     let spotHistRingBuffers: [MTLBuffer]
     let awbGridRingBuffers: [MTLBuffer]
+    var texChromaHistPrev: MTLTexture
+    var texChromaHistCurr: MTLTexture
 
     init(device: MTLDevice) throws {
         func makePrivateTexture(format: MTLPixelFormat, width: Int, height: Int, label: String) throws -> MTLTexture {
@@ -136,6 +140,17 @@ final class MicroPyramidResources {
                 bytesPerRow: 256)
         }
         texFilmGrain = grainTex
+
+        texChromaHistPrev = try makePrivateTexture(
+            format: .rgba16Float, width: Self.chromaHistWidth, height: Self.chromaHistHeight,
+            label: "ChromaHist Prev")
+        texChromaHistCurr = try makePrivateTexture(
+            format: .rgba16Float, width: Self.chromaHistWidth, height: Self.chromaHistHeight,
+            label: "ChromaHist Curr")
+    }
+
+    func swapChromaHist() {
+        swap(&texChromaHistPrev, &texChromaHistCurr)
     }
 
     // Caller owns this frame slot until the corresponding GPU command completes

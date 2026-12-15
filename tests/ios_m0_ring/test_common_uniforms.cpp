@@ -9,7 +9,7 @@
 #include <iostream>
 
 int main() {
-    static_assert(sizeof(FrameUniforms) == 112, "FrameUniforms must be 112 bytes");
+    static_assert(sizeof(FrameUniforms) == 128, "FrameUniforms must be 128 bytes");
     static_assert(alignof(FrameUniforms) == 16, "FrameUniforms must be 16-byte aligned");
     static_assert(offsetof(FrameUniforms, invSource4KSize) == 0);
     static_assert(offsetof(FrameUniforms, invChromaSize) == 8);
@@ -33,6 +33,10 @@ int main() {
     static_assert(offsetof(FrameUniforms, histRingSlotIndex) == 100);
     static_assert(offsetof(FrameUniforms, frameSequenceId) == 104);
     static_assert(offsetof(FrameUniforms, shadowLiftParam) == 108);
+    static_assert(offsetof(FrameUniforms, chromaTnrStrength) == 112);
+    static_assert(offsetof(FrameUniforms, chromaTnrMotionThresh) == 116);
+    static_assert(offsetof(FrameUniforms, chromaTnrReset) == 120);
+    static_assert(offsetof(FrameUniforms, m6Reserved0) == 124);
 
     static_assert(sizeof(StillPhotoUniforms) == 96, "StillPhotoUniforms must be 96 bytes");
     static_assert(alignof(StillPhotoUniforms) == 16, "StillPhotoUniforms must be 16-byte aligned");
@@ -86,6 +90,6 @@ int main() {
         assert(raw8 == code8);
     }
 
-    std::cout << "CommonUniforms ABI (112B) + StillPhotoUniforms (96B) + x420/420v UNorm round-trip: PASS\n";
+    std::cout << "CommonUniforms ABI (128B) + StillPhotoUniforms (96B) + x420/420v UNorm round-trip: PASS\n";
     return 0;
 }

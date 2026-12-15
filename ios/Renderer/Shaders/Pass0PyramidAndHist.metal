@@ -440,3 +440,48 @@ kernel void pass0AwbGrid(
     avg709 /= validCount;
     outGrid[gid.y * 32u + gid.x] = float4(avg709, maxSignal);
 }
+
+kernel void pass0DChromaTNR(
+    texture2d<float, access::sample> texCamY     [[texture(0)]],
+    texture2d<float, access::sample> texCamUV    [[texture(1)]],
+    texture2d<half,  access::read>   texHistPrev [[texture(2)]],
+    texture2d<half,  access::write>  texHistCurr [[texture(3)]],
+    constant FrameUniforms&          uniforms    [[buffer(0)]],
+    uint2                            gid         [[thread_position_in_grid]])
+{
+    const uint2 histSize = uint2(texHistCurr.get_width(), texHistCurr.get_height());
+    if (gid.x >= histSize.x || gid.y >= histSize.y) return;
+
+    constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
+    const float2 uv = (float2(gid) + 0.5f) / float2(histSize);
+    const float2 d  = 0.25f / float2(histSize);
+
+    float y0 = decodeLumaFull(texCamY.sample(linearClamp, uv + float2(-d.x, -d.y)).r);
+    float y1 = decodeLumaFull(texCamY.sample(linearClamp, uv + float2( d.x, -d.y)).r);
+    float y2 = decodeLumaFull(texCamY.sample(linearClamp, uv + float2(-d.x,  d.y)).r);
+    float y3 = decodeLumaFull(texCamY.sample(linearClamp, uv + float2( d.x,  d.y)).r);
+    float meanY = (y0 + y1 + y2 + y3) * 0.25f;
+    float madY  = (abs(y0 - meanY) + abs(y1 - meanY) + abs(y2 - meanY) + abs(y3 - meanY)) * 0.25f;
+
+    float2 uvC = texCamUV.sample(linearClamp, uv).rg;
+    half4 prev = texHistPrev.read(gid);
+
+    const float darkLo = (kBaseplateMode == 2u) ? 0.14f : 0.12f;
+    const float darkHi = (kBaseplateMode == 2u) ? 0.30f : 0.28f;
+    float darkGate = 1.0f - smoothstep(darkLo, darkHi, meanY);
+
+    float diffY  = abs(meanY - float(prev.r));
+    float diffUV = length(uvC - float2(prev.gb));
+    float mTh = max(uniforms.chromaTnrMotionThresh, 0.01f);
+    float edgeGate   = 1.0f - smoothstep(0.025f, 0.075f, madY);
+    float motionGate = (1.0f - smoothstep(mTh * 0.35f, mTh, diffY))
+                     * (1.0f - smoothstep(mTh * 0.60f, mTh * 1.50f, diffUV));
+
+    float alpha = (uniforms.chromaTnrReset != 0u)
+        ? 0.0f
+        : (clamp(uniforms.chromaTnrStrength, 0.0f, 0.78f) * darkGate * edgeGate * motionGate);
+    float2 outUV = mix(uvC, float2(prev.gb), alpha);
+
+    outUV = select(uvC, outUV, isfinite(outUV));
+    texHistCurr.write(half4(half(meanY), half(outUV.x), half(outUV.y), half(madY)), gid);
+}

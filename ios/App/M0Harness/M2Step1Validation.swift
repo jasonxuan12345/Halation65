@@ -202,9 +202,9 @@ final class M2Step1Validation: @unchecked Sendable {
     // measured producer/reader path. They are never used by LutTextureRing.
     private static func checkUniforms(_ device: MTLDevice, _ commands: MTLCommandQueue,
                                       _ pipeline: MTLComputePipelineState) throws {
-        guard MemoryLayout<FrameUniforms>.size == 112, MemoryLayout<FrameUniforms>.stride == 112,
+        guard MemoryLayout<FrameUniforms>.size == 128, MemoryLayout<FrameUniforms>.stride == 128,
               MemoryLayout<FrameUniforms>.alignment == 16,
-              let input = device.makeBuffer(length: 112, options: .storageModeShared),
+              let input = device.makeBuffer(length: 128, options: .storageModeShared),
               let output = device.makeBuffer(length: 38 * 4, options: .storageModeShared),
               let command = commands.makeCommandBuffer(), let encoder = command.makeComputeCommandEncoder() else {
             throw failure("Swift Uniform ABI / 缓冲分配失败")
@@ -227,7 +227,7 @@ final class M2Step1Validation: @unchecked Sendable {
         let indices = [kFC_BaseplateMode, kFC_PipelineWorkMode, kFC_EnableHistogram,
             kFC_ChromaSampleTopLeft, kFC_EnableAssistLut, kFC_SeriousThermal1Tap,
             kFC_EnableDebugView, kFC_RecordingBT1886].map { $0.rawValue }
-        let expected: [UInt32] = (1...24).map { Float($0).bitPattern } + [25, 26, 27, 28, 112, 16] + indices
+        let expected: [UInt32] = (1...24).map { Float($0).bitPattern } + [25, 26, 27, 28, 128, 16] + indices
         let actual = Array(UnsafeBufferPointer(start: output.contents().bindMemory(to: UInt32.self, capacity: 38), count: 38))
         guard command.status == .completed, actual == expected else { throw failure("Swift/ObjC++/Metal Uniform 契约不一致") }
     }

@@ -46,7 +46,7 @@ enum H65DebugViewMode : uint32_t {
     kDebugView_MockEncodeReadback = 5
 };
 
-// 16-byte aligned, exact 112-byte uniform contract shared across Metal, ObjC++, and Swift.
+// 16-byte aligned, exact 128-byte uniform contract shared across Metal, ObjC++, and Swift.
 typedef struct H65_ALIGN16 FrameUniforms {
     h65_float2 invSource4KSize;      // offset 0
     h65_float2 invChromaSize;        // offset 8
@@ -70,6 +70,10 @@ typedef struct H65_ALIGN16 FrameUniforms {
     uint32_t histRingSlotIndex;      // offset 100
     uint32_t frameSequenceId;        // offset 104
     float    shadowLiftParam;        // offset 108; [v3.1 Pro] 编码域暗部托底系数 (平光 0.0f)
+    float    chromaTnrStrength;      // offset 112; [M6] ISO < 400 时 Host 置 0 旁路
+    float    chromaTnrMotionThresh;  // offset 116
+    uint32_t chromaTnrReset;         // offset 120
+    float    m6Reserved0;            // offset 124
 } FrameUniforms;
 
 // 96-byte still-photo contract. v1.1 patch 6: no invLtmStrength, explicit _pad0.
@@ -100,7 +104,7 @@ typedef struct H65_ALIGN16 StillPhotoUniforms {
 // Compile this contract wherever the host header is included, not only in tests.
 #if defined(__cplusplus) && !defined(__METAL_VERSION__)
 #include <stddef.h>
-static_assert(sizeof(FrameUniforms) == 112, "FrameUniforms size changed");
+static_assert(sizeof(FrameUniforms) == 128, "FrameUniforms size changed");
 static_assert(alignof(FrameUniforms) == 16, "FrameUniforms alignment changed");
 #define H65_CHECK_OFFSET(field, offset) \
     static_assert(offsetof(FrameUniforms, field) == offset, "FrameUniforms offset: " #field)
@@ -126,6 +130,10 @@ H65_CHECK_OFFSET(rotationQuadrants, 96);
 H65_CHECK_OFFSET(histRingSlotIndex, 100);
 H65_CHECK_OFFSET(frameSequenceId, 104);
 H65_CHECK_OFFSET(shadowLiftParam, 108);
+H65_CHECK_OFFSET(chromaTnrStrength, 112);
+H65_CHECK_OFFSET(chromaTnrMotionThresh, 116);
+H65_CHECK_OFFSET(chromaTnrReset, 120);
+H65_CHECK_OFFSET(m6Reserved0, 124);
 #undef H65_CHECK_OFFSET
 static_assert(sizeof(StillPhotoUniforms) == 96, "StillPhotoUniforms size changed");
 static_assert(alignof(StillPhotoUniforms) == 16, "StillPhotoUniforms alignment changed");

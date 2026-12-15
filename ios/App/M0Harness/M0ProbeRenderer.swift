@@ -95,6 +95,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var debugViewMode: DebugViewMode = .normal
     private var diagnosticAuditsEnabled = true
     private var opticalParams = OpticalControlParams.defaults(for: .b)
+    private var chromaTnrPendingReset = true
+    private var chromaTnrWasBypassed = true
+    private var chromaTnrLastISO: Float?
+    private var chromaTnrLastSourceSize: (Int, Int)?
+    private var chromaTnrLastTier: CaptureTier?
 
     private var telemetry = RenderTelemetry()
     private let checksums: [MTLBuffer]
@@ -390,6 +395,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 self.diagnosticAuditsEnabled = diagnosticAuditsEnabled
                 self.opticalParams = opticalParams
                 self.routeAuditCaptured = false
+                self.chromaTnrPendingReset = true
                 continuation.resume()
             }
         }
@@ -1171,6 +1177,28 @@ final class M0ProbeRenderer: @unchecked Sendable {
             ? (exposureAE?.shadowLiftSample(at: ptsSec, idtMode: tier.idtMode) ?? 0) : 0
         let trimEV: Float = (!currentDiagnostics && !photoPreviewP3 && exposureAE != nil)
             ? (exposureAE?.trimEVSample(at: ptsSec, actualExposureProduct: actualExposureProduct) ?? 0) : 0
+        let exposure = exposureAE?.currentExposureSnapshot() ?? AEExposure(seconds: 1 / 60, iso: 100)
+        let currentISO = Float(exposure.iso)
+        let chromaTnrStrength = OpticalModulator.computeChromaTnrStrength(currentISO: currentISO)
+        var chromaTnrReset: UInt32 = 0
+        if chromaTnrPendingReset {
+            chromaTnrReset = 1
+            chromaTnrPendingReset = false
+        } else if chromaTnrStrength > 0 {
+            if chromaTnrWasBypassed { chromaTnrReset = 1 }
+            let sourceSize = (mapped.luma.width, mapped.luma.height)
+            if chromaTnrLastSourceSize.map({ $0 != sourceSize }) == true || chromaTnrLastTier != tier {
+                chromaTnrReset = 1
+            }
+            if let lastISO = chromaTnrLastISO, lastISO > 0 {
+                let ratio = currentISO / lastISO
+                if ratio > 2 || ratio < 0.5 { chromaTnrReset = 1 }
+            }
+        }
+        chromaTnrWasBypassed = chromaTnrStrength <= 0
+        chromaTnrLastISO = currentISO
+        chromaTnrLastSourceSize = (mapped.luma.width, mapped.luma.height)
+        chromaTnrLastTier = tier
         var uniforms = modulator.makeUniforms(
             tier: tier,
             topLeftChroma: topLeft,
@@ -1183,7 +1211,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
             focalLengthNormScale: opticalSync?.snapshot.focalScale ?? 1,
             sourceWidth: mapped.luma.width,
             sourceHeight: mapped.luma.height,
-            captureFPS: captureFPS)
+            captureFPS: captureFPS,
+            chromaTnrStrength: chromaTnrStrength,
+            chromaTnrMotionThresh: 0.035,
+            chromaTnrReset: chromaTnrReset)
 
         let displayValues = displayPower.values(at: now)
         let resolvedValues = powerRamp.values(at: now)
@@ -1241,6 +1272,19 @@ final class M0ProbeRenderer: @unchecked Sendable {
             return
         }
 
+        if chromaTnrStrength > 0 {
+            pyramid.swapChromaHist()
+            do {
+                try pass0.encodeChromaTNR(
+                    command: command, luma: mapped.luma, chroma: mapped.chroma,
+                    uniforms: &uniforms, mode: photo420v ? 1 : tier.idtMode)
+            } catch {
+                abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
+                           pendingStill: stillTexture == nil ? nil : captureRequest)
+                return
+            }
+        }
+
         // --- Pass 1: Spatial 3-band optical pipeline + LUT + IDLE / REC DualOut / NoPreviewWrite ---
         do {
             try pass1.encode(command: command, tier: photoPreviewP3 ? .b : tier, mode: currentWorkMode, topLeft: topLeft,
@@ -1255,7 +1299,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 isPhotoPreviewP3: photoPreviewP3, trimEV: trimEV,
                 useS9VLogLut: s9RealtimeVLogLutEnabled && !currentDiagnostics,
                 vLogLut: lease.vlogTexture,
-                filmGrainTexture: pyramid.texFilmGrain)
+                filmGrainTexture: pyramid.texFilmGrain,
+                chromaTnrTexture: chromaTnrStrength > 0 ? pyramid.texChromaHistCurr : nil)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
                        pendingStill: stillTexture == nil ? nil : captureRequest)

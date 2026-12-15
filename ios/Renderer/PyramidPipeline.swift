@@ -7,6 +7,7 @@ final class PyramidPipeline {
     private let c: MTLComputePipelineState
     private let spot: [MTLComputePipelineState]
     private let awbGrid: [MTLComputePipelineState]
+    private let chromaTnr: [MTLComputePipelineState]
     let resources: MicroPyramidResources
     let strategy: PyramidHistogramStrategy
     var plainThreadgroupBytes: [Int] { stride(from: 0, to: 6, by: 2).map { a[$0].staticThreadgroupMemoryLength } }
@@ -52,6 +53,32 @@ final class PyramidPipeline {
               let cf = library.makeFunction(name: "pass0CHalationBlur") else { throw Self.failure("缺少 Pass0B/C") }
         b = try device.makeComputePipelineState(function: bf)
         c = try device.makeComputePipelineState(function: cf)
+        chromaTnr = try (UInt32(0)...2).map { mode in
+            let values = MTLFunctionConstantValues()
+            var modeValue = mode
+            values.setConstantValue(&modeValue, type: .uint, index: Int(kFC_BaseplateMode.rawValue))
+            return try device.makeComputePipelineState(
+                function: library.makeFunction(name: "pass0DChromaTNR", constantValues: values))
+        }
+    }
+
+    func encodeChromaTNR(command: MTLCommandBuffer, luma: MTLTexture, chroma: MTLTexture,
+                         uniforms: inout FrameUniforms, mode: Int) throws {
+        precondition((0..<3).contains(mode))
+        guard let encoder = command.makeComputeCommandEncoder() else { throw Self.failure("ChromaTNR 编码失败") }
+        encoder.label = "Pass0D.ChromaTNR"
+        encoder.setComputePipelineState(chromaTnr[mode])
+        encoder.setTexture(luma, index: 0)
+        encoder.setTexture(chroma, index: 1)
+        encoder.setTexture(resources.texChromaHistPrev, index: 2)
+        encoder.setTexture(resources.texChromaHistCurr, index: 3)
+        encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
+        let w = MicroPyramidResources.chromaHistWidth
+        let h = MicroPyramidResources.chromaHistHeight
+        encoder.dispatchThreadgroups(
+            MTLSize(width: (w + 15) / 16, height: (h + 15) / 16, depth: 1),
+            threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        encoder.endEncoding()
     }
 
     func encode(command: MTLCommandBuffer, luma: MTLTexture, uniforms: inout FrameUniforms,

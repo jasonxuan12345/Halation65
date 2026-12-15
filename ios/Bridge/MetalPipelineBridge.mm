@@ -5,7 +5,7 @@
 #include <atomic>
 static std::atomic<uint64_t> h65LiveMappedFrames{0};
 
-static_assert(sizeof(FrameUniforms) == 112, "FrameUniforms size must remain 112 bytes");
+static_assert(sizeof(FrameUniforms) == 128, "FrameUniforms size must remain 128 bytes");
 static_assert(alignof(FrameUniforms) == 16, "FrameUniforms must be 16-byte aligned");
 static_assert(offsetof(FrameUniforms, shadowLiftParam) == 108, "Unexpected FrameUniforms layout");
 static_assert(sizeof(PyramidAuditResult) == 16, "PyramidAuditResult size must be 16 bytes");
