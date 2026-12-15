@@ -320,7 +320,7 @@ final class CameraUIModel {
             if next.autoShutter {
                 let raw = telemetry.actualShutter
                 if raw.isFinite, raw >= 1 {
-                    let valid = ExposureSettings.shutters.filter { Double($0) >= preferences.frameRate }
+                    let valid = ExposureSettings.shutters.filter { $0 >= preferences.frameRate }
                     if let snapped = valid.min(by: { abs(Double($0) - raw) < abs(Double($1) - raw) }) {
                         next.shutter = snapped
                     }

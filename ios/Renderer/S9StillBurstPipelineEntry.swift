@@ -158,11 +158,11 @@ final class S9StillBurstPipelineEntry: @unchecked Sendable {
         let validFrameCount = snapshot.count
 
         if let pass12Pipeline, validFrameCount > 1,
-           let batch = pass12Pipeline.enqueueLumaSharpnessProbeBatch(
+           pass12Pipeline.enqueueLumaSharpnessProbeBatch(
                slots: snapshot,
                validCount: validFrameCount,
                commandQueue: stillCommandQueue,
-               onCompleted: { [weak self] _ in
+               onCompleted: { [weak self] batch in
                    workQueue.async {
                        guard let self else {
                            ringBuffer.releaseProbeRetention()

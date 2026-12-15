@@ -53,7 +53,7 @@ final class S9BurstMergePass12Pipeline: @unchecked Sendable {
         slots: [BurstTextureSlot],
         validCount: Int,
         commandQueue: MTLCommandQueue,
-        onCompleted: ((MTLCommandBuffer) -> Void)? = nil
+        onCompleted: ((S9BurstLumaSharpnessProbeBatch) -> Void)? = nil
     ) -> S9BurstLumaSharpnessProbeBatch? {
         guard let sharpnessPipelineState, validCount > 0,
               let scoreBuffer = device.makeBuffer(
@@ -77,14 +77,15 @@ final class S9BurstMergePass12Pipeline: @unchecked Sendable {
                 threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
         }
         encoder.endEncoding()
-        if let onCompleted {
-            commandBuffer.addCompletedHandler(onCompleted)
-        }
-        commandBuffer.commit()
-        return S9BurstLumaSharpnessProbeBatch(
+        let batch = S9BurstLumaSharpnessProbeBatch(
             commandBuffer: commandBuffer,
             scoreBuffer: scoreBuffer,
             validCount: validCount)
+        if let onCompleted {
+            commandBuffer.addCompletedHandler { _ in onCompleted(batch) }
+        }
+        commandBuffer.commit()
+        return batch
     }
 
     func acquireCroppedLinearTexture(for aspect: S9CameraAspect) throws -> MTLTexture {

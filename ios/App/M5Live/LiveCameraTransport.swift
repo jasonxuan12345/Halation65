@@ -92,7 +92,7 @@ final class LiveCameraTransport: CameraUITransport {
         try? data.write(to: launchPlaceholderURL, options: .atomic)
     }
 
-    private static func photoLibraryCanImport() -> Bool {
+    nonisolated private static func photoLibraryCanImport() -> Bool {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         return status == .authorized || status == .limited
     }

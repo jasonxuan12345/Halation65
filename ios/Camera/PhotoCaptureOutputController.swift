@@ -123,8 +123,11 @@ final class PhotoCaptureOutputController: NSObject {
                 conn.automaticallyAdjustsVideoMirroring = false
                 conn.isVideoMirrored = mirrored
             }
-            if let orientation, conn.isVideoRotationAngleSupported {
-                conn.videoRotationAngle = Self.videoRotationAngle(for: orientation)
+            if let orientation {
+                let angle = Self.videoRotationAngle(for: orientation)
+                if conn.isVideoRotationAngleSupported(angle) {
+                    conn.videoRotationAngle = angle
+                }
             }
         }
         photoOutput.capturePhoto(with: settings, delegate: proxy)
