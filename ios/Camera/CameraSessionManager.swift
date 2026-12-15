@@ -169,6 +169,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var cinemaAWBEnabled = true
     private var cinemaAWBWarmProfile = CinemaAWBWarmProfile.standard
     private var cinemaAWBState = CinemaAWBEstimator.CinemaAWBState()
+    private var dampedAWB = DampedAWBController()
+    private var dampedAWBSynced = false
+    private var lastAwbGridPTS: Double?
     private struct AgileFocusTracker {
         var accumGyroAngleDeg = 0.0
         var lastMotionUptime: Double?
@@ -799,6 +802,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         if self.device?.uniqueID != device.uniqueID {
             whiteBalanceSanitizer = CameraWhiteBalanceSanitizer()
             cinemaAWBState = CinemaAWBEstimator.CinemaAWBState()
+            dampedAWBSynced = false
+            lastAwbGridPTS = nil
             exposureAE.updateDetectedFaces([])
         }
         exposureAE.clearCommittedExposure()
@@ -950,6 +955,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     func setCinemaAWBEnabled(_ enabled: Bool) {
         queue.async {
             self.cinemaAWBEnabled = enabled
+            if enabled {
+                self.dampedAWBSynced = false
+                self.lastAwbGridPTS = nil
+            }
             #if H65_LIVE_UI
             guard self.usesCustom3APipeline, self.uiAutoWhiteBalance, let d = self.device else { return }
             do {
@@ -972,6 +981,13 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             guard self.usesCustom3APipeline, self.session.isRunning, self.savedControls == nil, self.exposureAE.recordingToken == nil,
                   !self.isBurstLockActive, self.cinemaAWBEnabled, let d = self.device,
                   d.isLockingWhiteBalanceWithCustomDeviceGainsSupported, pts.isNumeric else { return }
+            let ptsSec = pts.seconds
+            let dt: Float = if let last = self.lastAwbGridPTS { Float(max(ptsSec - last, 0)) } else { 1.0 / 30.0 }
+            self.lastAwbGridPTS = ptsSec
+            if !self.dampedAWBSynced {
+                self.dampedAWB.syncFromHardware(gains: d.deviceWhiteBalanceGains, device: d)
+                self.dampedAWBSynced = true
+            }
             guard let gains = self.whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { return }
             let wb = d.temperatureAndTintValues(for: gains)
             guard wb.temperature.isFinite, wb.tint.isFinite else { return }
@@ -982,12 +998,13 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             var state = self.cinemaAWBState
             guard let stepped = CinemaAWBEstimator.fuse(grid: grid, faceSkin: faceSkin,
                 smoothedFaceWeight: faceWeight, currentTemp: Double(wb.temperature),
-                currentTint: Double(wb.tint), sceneEV100: sceneEV, profile: self.cinemaAWBWarmProfile,
-                state: &state) else { return }
+                currentTint: Double(wb.tint), sceneEV100: sceneEV, awbTemporalAlpha: 0.15,
+                profile: self.cinemaAWBWarmProfile, state: &state) else { return }
             self.cinemaAWBState = state
             guard stepped.applied else { return }
-            let requested = d.deviceWhiteBalanceGains(for: .init(temperature: Float(stepped.temperature), tint: Float(stepped.tint)))
-            guard let sanitized = self.whiteBalanceSanitizer.sanitize(requested, device: d) else { return }
+            let targetGains = d.deviceWhiteBalanceGains(for: .init(temperature: Float(stepped.temperature), tint: Float(stepped.tint)))
+            guard let damped = self.dampedAWB.step(targetGains: targetGains, device: d, dt: dt) else { return }
+            guard let sanitized = self.whiteBalanceSanitizer.sanitize(damped, device: d) else { return }
             do {
                 try d.lockForConfiguration()
                 defer { d.unlockForConfiguration() }
@@ -1285,6 +1302,8 @@ extension CameraSessionManager {
                     return
                 }
                 try d.lockForConfiguration(); defer { d.unlockForConfiguration() }
+                self.dampedAWBSynced = false
+                self.lastAwbGridPTS = nil
                 var applied = value
                 if value.autoWhiteBalance {
                     if self.usesCustom3APipeline, self.cinemaAWBEnabled {

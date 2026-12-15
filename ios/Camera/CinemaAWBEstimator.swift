@@ -340,3 +340,64 @@ struct CinemaAWBEstimator: Sendable {
         return (nextTemp, nextTint, true)
     }
 }
+
+#if os(iOS)
+import AVFoundation
+
+struct DampedAWBController {
+    var tauCCT: Float = 0.60
+    var tauTint: Float = 2.00
+    var deadbandMired: Float = 4.0
+    var deadbandTint: Float = 2.5
+    var gainEpsilon: Float = 0.002
+
+    private var currentMired: Float = Float(CinemaAWBEstimator.d65Mired)
+    private var currentTint: Float = 0
+    private var lastWrittenGains: AVCaptureDevice.WhiteBalanceGains?
+
+    mutating func syncFromHardware(gains: AVCaptureDevice.WhiteBalanceGains, device: AVCaptureDevice) {
+        let wb = device.temperatureAndTintValues(for: gains)
+        let temp = min(12000, max(2000, wb.temperature))
+        currentMired = 1_000_000 / temp
+        currentTint = min(150, max(-150, wb.tint))
+        lastWrittenGains = gains
+    }
+
+    mutating func step(targetGains: AVCaptureDevice.WhiteBalanceGains, device: AVCaptureDevice, dt: Float) -> AVCaptureDevice.WhiteBalanceGains? {
+        let safeDt = max(min(dt, 0.1), 1.0 / 120.0)
+        let wb = device.temperatureAndTintValues(for: targetGains)
+        let temp = min(12000, max(2000, wb.temperature))
+        let targetMired = 1_000_000 / temp
+        let targetTint = min(150, max(-150, wb.tint))
+
+        currentMired = dampedScalar(current: currentMired, target: targetMired,
+                                    deadband: deadbandMired, tau: tauCCT, dt: safeDt)
+        currentTint = dampedScalar(current: currentTint, target: targetTint,
+                                   deadband: deadbandTint, tau: tauTint, dt: safeDt)
+
+        let outTemp = 1_000_000 / currentMired
+        var outGains = device.deviceWhiteBalanceGains(for: .init(temperature: outTemp, tint: currentTint))
+        let maxG = device.maxWhiteBalanceGain
+        outGains.redGain = min(maxG, max(1.0, outGains.redGain))
+        outGains.greenGain = min(maxG, max(1.0, outGains.greenGain))
+        outGains.blueGain = min(maxG, max(1.0, outGains.blueGain))
+
+        if let last = lastWrittenGains {
+            let dMax = max(abs(outGains.redGain - last.redGain),
+                           abs(outGains.greenGain - last.greenGain),
+                           abs(outGains.blueGain - last.blueGain))
+            if dMax < gainEpsilon { return nil }
+        }
+        lastWrittenGains = outGains
+        return outGains
+    }
+
+    private func dampedScalar(current: Float, target: Float, deadband: Float, tau: Float, dt: Float) -> Float {
+        var err = target - current
+        if abs(err) <= deadband { return current }
+        err = err > 0 ? err - deadband : err + deadband
+        let alpha = 1 - exp(-dt / tau)
+        return current + err * alpha
+    }
+}
+#endif
