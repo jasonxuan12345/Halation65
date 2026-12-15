@@ -181,7 +181,7 @@ final class CameraUIFlowTests: XCTestCase {
         title.tap()
         XCTAssertTrue(app.staticTexts["我的预设"].waitForExistence(timeout: 3))
         let arri = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "阿莱影调")).firstMatch
-        let recipeList = app.tables.firstMatch
+        let recipeList = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
         for _ in 0..<8 where !arri.isHittable {
             XCTAssertTrue(recipeList.exists)
             recipeList.swipeUp()
@@ -194,7 +194,8 @@ final class CameraUIFlowTests: XCTestCase {
         title.tap()
         XCTAssertTrue(app.staticTexts["我的预设"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["管理 LUT"].exists)
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.recipes").exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.recipes").firstMatch
+            .waitForExistence(timeout: 3))
     }
 
     func testTextureScrollFromDialRevealsHalationAndGrainInBothOrientations() {
