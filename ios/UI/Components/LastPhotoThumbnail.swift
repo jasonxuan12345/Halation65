@@ -1,4 +1,6 @@
 import SwiftUI
+import Photos
+import AVKit
 #if canImport(UIKit)
 import UIKit
 import ImageIO
@@ -7,38 +9,117 @@ import ImageIO
 struct LastPhotoThumbnail: View {
     @Bindable var model: CameraUIModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if canImport(UIKit)
+    @State private var libraryAsset: PHAsset?
+    @State private var libraryThumbnail: UIImage?
+    #endif
+
+    private var canOpenPreview: Bool {
+        #if canImport(UIKit)
+        libraryAsset != nil || model.lastPhotoURL != nil
+        #else
+        model.lastPhotoURL != nil
+        #endif
+    }
 
     var body: some View {
         Button {
-            if model.lastPhotoURL != nil { model.showingLastPhotoPreview = true }
+            if canOpenPreview { model.showingLastPhotoPreview = true }
         } label: {
             ZStack {
                 RoundedRectangle(cornerRadius: 6).fill(CameraUITheme.panel)
                 RoundedRectangle(cornerRadius: 6).stroke(CameraUITheme.outline, lineWidth: 1)
+                #if canImport(UIKit)
+                if let libraryThumbnail {
+                    Image(uiImage: libraryThumbnail)
+                        .resizable().scaledToFill()
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                } else if let url = model.lastPhotoURL {
+                    LastPhotoImage(url: url)
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                } else {
+                    placeholderIcon
+                }
+                #else
                 if let url = model.lastPhotoURL {
                     LastPhotoImage(url: url)
                         .clipShape(RoundedRectangle(cornerRadius: 5))
                 } else {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.system(size: 18))
-                        .foregroundStyle(CameraUITheme.muted)
+                    placeholderIcon
                 }
+                #endif
             }
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel(model.lastPhotoURL == nil ? "尚无照片" : "最近照片，轻触预览")
+        .accessibilityLabel(canOpenPreview ? "最近照片，轻触预览" : "尚无照片")
         .accessibilityIdentifier("camera.lastPhoto")
         .fullScreenCover(isPresented: $model.showingLastPhotoPreview) {
+            #if canImport(UIKit)
+            if let asset = libraryAsset {
+                LibraryAssetPreview(asset: asset) { model.showingLastPhotoPreview = false }
+            } else if let url = model.lastPhotoURL {
+                LastPhotoPreview(url: url) { model.showingLastPhotoPreview = false }
+            }
+            #else
             if let url = model.lastPhotoURL {
                 LastPhotoPreview(url: url) { model.showingLastPhotoPreview = false }
             }
+            #endif
         }
         .onChange(of: model.showingLastPhotoPreview) { _, showing in
             model.transport.submit(.setViewfinderActive(!showing && model.panel != .settings, pauseCaptureStream: true))
         }
+        #if canImport(UIKit)
+        .onAppear { refreshLibraryThumbnail() }
+        .onChange(of: model.lastPhotoURL) { _, _ in refreshLibraryThumbnail() }
+        .onChange(of: model.lastMovieURL) { _, _ in refreshLibraryThumbnail() }
+        .onChange(of: model.phase) { _, _ in refreshLibraryThumbnail() }
+        #endif
         .cameraControlRotation(model: model, reduceMotion: reduceMotion)
     }
+
+    private var placeholderIcon: some View {
+        Image(systemName: "photo.on.rectangle.angled")
+            .font(.system(size: 18))
+            .foregroundStyle(CameraUITheme.muted)
+    }
+
+    #if canImport(UIKit)
+    private func refreshLibraryThumbnail() {
+        guard !model.isDemo else { return }
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited else { return }
+        Task { await loadLatestLibraryAsset() }
+    }
+
+    @MainActor
+    private func loadLatestLibraryAsset() async {
+        let fetched = await Task.detached(priority: .utility) { () -> (PHAsset?, UIImage?) in
+            let options = PHFetchOptions()
+            options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+            options.fetchLimit = 1
+            let collection = PHAsset.fetchAssets(with: options)
+            guard let asset = collection.firstObject else { return (nil, nil) }
+            let manager = PHImageManager.default()
+            let thumb = await withCheckedContinuation { (continuation: CheckedContinuation<UIImage?, Never>) in
+                let imageOptions = PHImageRequestOptions()
+                imageOptions.deliveryMode = .opportunistic
+                imageOptions.resizeMode = .fast
+                imageOptions.isNetworkAccessAllowed = true
+                manager.requestImage(
+                    for: asset,
+                    targetSize: CGSize(width: 120, height: 120),
+                    contentMode: .aspectFill,
+                    options: imageOptions
+                ) { image, _ in continuation.resume(returning: image) }
+            }
+            return (asset, thumb)
+        }.value
+        libraryAsset = fetched.0
+        libraryThumbnail = fetched.1
+    }
+    #endif
 }
 
 private struct LastPhotoImage: View {
@@ -68,6 +149,92 @@ private struct LastPhotoImage: View {
         #endif
     }
 }
+
+#if canImport(UIKit)
+private struct LibraryAssetPreview: View {
+    var asset: PHAsset
+    var dismiss: () -> Void
+    @Environment(\.openURL) private var openURL
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        ZStack {
+            CameraUITheme.surface.ignoresSafeArea()
+            if asset.mediaType == .video {
+                if let player {
+                    VideoPlayer(player: player).ignoresSafeArea()
+                } else {
+                    ProgressView()
+                }
+            } else if let ui = libraryFullImage {
+                Image(uiImage: ui).resizable().scaledToFit().padding()
+            } else {
+                ProgressView()
+            }
+            VStack {
+                HStack {
+                    Button {
+                        openURL(URL(string: "photos-redirect://")!)
+                    } label: {
+                        Text("在照片中打开")
+                            .font(.system(size: 15, weight: .medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                    }
+                    .accessibilityLabel("在照片中打开")
+                    Spacer()
+                    Button(action: dismiss) {
+                        Image(systemName: "xmark").font(.system(size: 16, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("关闭预览")
+                }
+                .padding()
+                Spacer()
+            }
+        }
+        .onTapGesture(perform: dismiss)
+        .task(id: asset.localIdentifier) {
+            player?.pause()
+            player = nil
+            libraryFullImage = nil
+            if asset.mediaType == .video {
+                let av = await Self.loadVideoAsset(asset)
+                if let av { player = AVPlayer(playerItem: AVPlayerItem(asset: av)) }
+            } else {
+                libraryFullImage = await Self.loadFullImage(asset)
+            }
+        }
+        .onDisappear { player?.pause() }
+    }
+
+    @State private var libraryFullImage: UIImage?
+
+    private static func loadFullImage(_ asset: PHAsset) async -> UIImage? {
+        await withCheckedContinuation { continuation in
+            let options = PHImageRequestOptions()
+            options.deliveryMode = .highQualityFormat
+            options.isNetworkAccessAllowed = true
+            PHImageManager.default().requestImage(
+                for: asset,
+                targetSize: PHImageManagerMaximumSize,
+                contentMode: .aspectFit,
+                options: options
+            ) { image, _ in continuation.resume(returning: image) }
+        }
+    }
+
+    private static func loadVideoAsset(_ asset: PHAsset) async -> AVAsset? {
+        await withCheckedContinuation { continuation in
+            let options = PHVideoRequestOptions()
+            options.isNetworkAccessAllowed = true
+            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { av, _, _ in
+                continuation.resume(returning: av)
+            }
+        }
+    }
+}
+#endif
 
 private struct LastPhotoPreview: View {
     var url: URL

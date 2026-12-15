@@ -92,6 +92,11 @@ final class LiveCameraTransport: CameraUITransport {
         try? data.write(to: launchPlaceholderURL, options: .atomic)
     }
 
+    private static func photoLibraryCanImport() -> Bool {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        return status == .authorized || status == .limited
+    }
+
     private var movies: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Movies", isDirectory: true)
@@ -106,6 +111,12 @@ final class LiveCameraTransport: CameraUITransport {
             preparing = false; permissionDenied = true
             status = "请允许相机访问后，返回应用重试。"
             onEvent?(.availability(false, status)); return
+        }
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .audio)
+        }
+        if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
+            _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         }
         launchPlaceholderImage = Self.loadLaunchPlaceholder()
         hasRenderedFirstFrame = false
@@ -869,9 +880,8 @@ final class LiveCameraTransport: CameraUITransport {
                                 assetIdentifier: assetID, shutterPTS: rawPayload.captureTimestamp,
                                 orientation: effective, directory: photos, mirrored: captureMirrored)
                         }
-                        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                         var imported = false
-                        if status == .authorized || status == .limited {
+                        if Self.photoLibraryCanImport() {
                             imported = await withCheckedContinuation { continuation in
                                 PHPhotoLibrary.shared().performChanges({
                                     let request = PHAssetCreationRequest.forAsset()
@@ -912,9 +922,8 @@ final class LiveCameraTransport: CameraUITransport {
                         assetIdentifier: assetID, shutterPTS: captured.pts,
                         orientation: effective, directory: photos, mirrored: captureMirrored)
                 }
-                let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                 var imported = false
-                if status == .authorized || status == .limited {
+                if Self.photoLibraryCanImport() {
                     imported = await withCheckedContinuation { continuation in
                         PHPhotoLibrary.shared().performChanges({
                             let request = PHAssetCreationRequest.forAsset()
@@ -988,9 +997,8 @@ final class LiveCameraTransport: CameraUITransport {
     private func importStillToPhotos(
         url: URL, movieURL: URL?, savedLive: Bool
     ) async -> (imported: Bool, message: String) {
-        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         var imported = false
-        if status == .authorized || status == .limited {
+        if Self.photoLibraryCanImport() {
             imported = await withCheckedContinuation { continuation in
                 PHPhotoLibrary.shared().performChanges({
                     let request = PHAssetCreationRequest.forAsset()
@@ -1068,7 +1076,6 @@ final class LiveCameraTransport: CameraUITransport {
                 let audioGranted: Bool
                 if self.preferences.microphone == "静音" { audioGranted = false }
                 else { audioGranted = await AVCaptureDevice.requestAccess(for: .audio) }
-                _ = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                 try Task.checkCancellation()
                 guard self.active, !self.stopRequested else { throw CancellationError() }
                 let initial = await self.camera.warmupObservation(previewFrames: await renderer.completedPreviewFrames())
