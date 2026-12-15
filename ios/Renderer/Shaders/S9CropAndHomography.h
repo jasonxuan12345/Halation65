@@ -15,9 +15,17 @@ inline float2 warp_uv_with_homography(float2 srcUV, float3x3 H_i_to_0, float2 te
     return (projected.xy / projected.z) / texSize;
 }
 
+inline float3x3 invert_float3x3(float3x3 m) {
+    float3 a = m[0];
+    float3 b = m[1];
+    float3 c = m[2];
+    float det = dot(a, cross(b, c));
+    return float3x3(cross(b, c), cross(c, a), cross(a, b)) / det;
+}
+
 // Reference (F0) UV -> history Fi sample UV; H_i_to_0 maps Fi -> F0.
 inline float2 warp_ref_uv_to_history_uv(float2 refUV, float3x3 H_i_to_0, float2 texSize) {
-    const float3x3 H_0_to_i = H_i_to_0.inverse();
+    const float3x3 H_0_to_i = invert_float3x3(H_i_to_0);
     return warp_uv_with_homography(refUV, H_0_to_i, texSize);
 }
 
