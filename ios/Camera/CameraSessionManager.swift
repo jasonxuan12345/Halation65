@@ -1,6 +1,12 @@
 import AVFoundation
 import simd
 
+enum S9StabilizationTier: Int, Codable, CaseIterable, Sendable {
+    case off = 0
+    case standard = 1
+    case active = 2
+}
+
 // Session mutations are confined to queue; frame callbacks run only on frames.
 // Callback closures are installed once before the first session start.
 final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, AVCaptureMetadataOutputObjectsDelegate, @unchecked Sendable {
@@ -176,6 +182,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     var onDrop: ((CMSampleBuffer) -> Void)?
     var onAudio: ((CMSampleBuffer) -> Void)?
     var onModalityTransitionMask: ((Bool) -> Void)?
+    var onChromaTnrResetRequested: ((String) -> Void)?
+    var onActiveStabilizationModeChanged: ((AVCaptureVideoStabilizationMode) -> Void)?
+    private var stabilizationTier: S9StabilizationTier = .standard
 
     override init() {
         let ae = ExposureAEController()
@@ -402,8 +411,13 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                     if let token = self.exposureAE.recordingToken { try self.lockRecordingControlsNow(token: token) }
                     self.startColorObservations()
                     MotionTelemetryService.shared.setActive(true)
-                    let stabilization = self.output.connection(with: .video)?.activeVideoStabilizationMode.rawValue
-                    self.opticalSync.readBackStabilization(stabilization ?? -1)
+                    let stabilization: Int? = {
+                        guard let device = self.device,
+                              let connection = self.output.connection(with: .video) else { return nil }
+                        return Int(self.applyVideoStabilization(
+                            tier: self.stabilizationTier, device: device, videoOutputConnection: connection).rawValue)
+                    }()
+                    if stabilization == nil { self.opticalSync.readBackStabilization(-1) }
                     self.m4Telemetry.event("captureStart")
                     continuation.resume(returning: result.merging([
                         "activeStabilizationMode": stabilization.map(String.init) ?? "unavailable"
@@ -712,6 +726,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 configurationCount += 1
             }
             configuration["audioEnabled"] = String(audioEnabled)
+            if let connection = output.connection(with: .video) {
+                let active = applyVideoStabilization(tier: stabilizationTier, device: device, videoOutputConnection: connection)
+                configuration["activeStabilizationMode"] = String(active.rawValue)
+            }
             frames.sync { admission.state = .activeIdle }
             return configuration
         }
@@ -770,16 +788,11 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             connection.automaticallyAdjustsVideoMirroring = false
             connection.isVideoMirrored = false
         }
-        if front {
-            if connection.isVideoStabilizationSupported && format.isVideoStabilizationModeSupported(.standard) {
-                connection.preferredVideoStabilizationMode = .standard
-            } else {
-                connection.preferredVideoStabilizationMode = .off
-            }
-        } else {
+        if !front {
             guard connection.isVideoStabilizationSupported else { throw SetupError.connectionRejected }
-            connection.preferredVideoStabilizationMode = .standard
         }
+        let activeStabilization = applyVideoStabilization(
+            tier: stabilizationTier, device: device, videoOutputConnection: connection)
         if connection.isCameraIntrinsicMatrixDeliverySupported {
             connection.isCameraIntrinsicMatrixDeliveryEnabled = true
         }
@@ -807,7 +820,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 "activeColorSpace": String(describing: device.activeColorSpace),
                 "audioEnabled": String(audioEnabled),
                 "cameraIntrinsicMatrixDeliveryEnabled": String(connection.isCameraIntrinsicMatrixDeliveryEnabled),
-                "clock": "audio/video from same AVCaptureSession; original capture PTS"]
+                "clock": "audio/video from same AVCaptureSession; original capture PTS",
+                "activeStabilizationMode": String(activeStabilization.rawValue)]
         return configuration
     }
 
@@ -874,6 +888,59 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 width: Double(face.bounds.size.width), height: Double(face.bounds.size.height))
         }
         exposureAE.updateDetectedFaces(boxes)
+    }
+
+    func setStabilizationTier(_ tier: S9StabilizationTier) {
+        queue.async {
+            self.stabilizationTier = tier
+            guard let device = self.device,
+                  let connection = self.output.connection(with: .video) else { return }
+            _ = self.applyVideoStabilization(tier: tier, device: device, videoOutputConnection: connection)
+            self.requestChromaTnrReset(reason: "stabilization_tier_changed")
+        }
+    }
+
+    func requestChromaTnrReset(reason: String) {
+        onChromaTnrResetRequested?(reason)
+    }
+
+    private func reapplyVideoStabilizationIfPossible() {
+        guard let device = device,
+              let connection = output.connection(with: .video) else { return }
+        _ = applyVideoStabilization(tier: stabilizationTier, device: device, videoOutputConnection: connection)
+    }
+
+    @discardableResult
+    func applyVideoStabilization(
+        tier: S9StabilizationTier,
+        device: AVCaptureDevice,
+        videoOutputConnection: AVCaptureConnection
+    ) -> AVCaptureVideoStabilizationMode {
+        let candidates: [AVCaptureVideoStabilizationMode]
+        switch tier {
+        case .off:
+            candidates = [.off]
+        case .standard:
+            candidates = [.standard, .off]
+        case .active:
+            if #available(iOS 18.0, *) {
+                candidates = [.cinematicExtendedEnhanced, .cinematicExtended, .cinematic, .standard, .off]
+            } else {
+                candidates = [.cinematicExtended, .cinematic, .standard, .off]
+            }
+        }
+        let format = device.activeFormat
+        let resolved = candidates.first { mode in
+            videoOutputConnection.isVideoStabilizationSupported && format.isVideoStabilizationModeSupported(mode)
+        } ?? .off
+        if videoOutputConnection.preferredVideoStabilizationMode != resolved {
+            videoOutputConnection.preferredVideoStabilizationMode = resolved
+            requestChromaTnrReset(reason: "stabilization_mode_changed")
+        }
+        let active = videoOutputConnection.activeVideoStabilizationMode
+        opticalSync.readBackStabilization(active.rawValue)
+        onActiveStabilizationModeChanged?(active)
+        return active
     }
 
     func setCinemaAWBWarmProfile(_ profile: CinemaAWBWarmProfile) {
@@ -1058,6 +1125,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                                 self.output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: previewFormat,
                                                             kCVPixelBufferMetalCompatibilityKey as String: true]
                                 self.photoController.configureInSession(self.session, activeFormat: photoFormat)
+                                self.reapplyVideoStabilizationIfPossible()
                             }
                             self.captureModality = .photo
                             self.colorController.configure(mode: .appleLog)
@@ -1093,6 +1161,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                                        connection.isCameraIntrinsicMatrixDeliverySupported {
                                         connection.isCameraIntrinsicMatrixDeliveryEnabled = true
                                     }
+                                    self.reapplyVideoStabilizationIfPossible()
                                 }
                                 self.colorController.configure(mode: AEInputMode(rawValue: selection.tier.idtMode)!)
                             }
@@ -1138,6 +1207,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                                connection.isCameraIntrinsicMatrixDeliverySupported {
                                 connection.isCameraIntrinsicMatrixDeliveryEnabled = true
                             }
+                            self.reapplyVideoStabilizationIfPossible()
                         }
                         self.captureModality = .video
                         self.exposureAE.setPhotoMode(false)

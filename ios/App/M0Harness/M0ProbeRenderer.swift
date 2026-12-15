@@ -96,6 +96,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var diagnosticAuditsEnabled = true
     private var opticalParams = OpticalControlParams.defaults(for: .b)
     private var chromaTnrPendingReset = true
+    private let chromaTnrExternalLock = NSLock()
+    private var pendingExternalChromaTnrReset = false
     private var chromaTnrWasBypassed = true
     private var chromaTnrLastISO: Float?
     private var chromaTnrLastSourceSize: (Int, Int)?
@@ -399,6 +401,12 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 continuation.resume()
             }
         }
+    }
+
+    func requestChromaTnrReset(reason: String) {
+        chromaTnrExternalLock.lock()
+        pendingExternalChromaTnrReset = true
+        chromaTnrExternalLock.unlock()
     }
 
     func updateControlState(
@@ -1181,6 +1189,12 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let currentISO = Float(exposure.iso)
         let chromaTnrStrength = OpticalModulator.computeChromaTnrStrength(currentISO: currentISO)
         var chromaTnrReset: UInt32 = 0
+        chromaTnrExternalLock.lock()
+        if pendingExternalChromaTnrReset {
+            chromaTnrReset = 1
+            pendingExternalChromaTnrReset = false
+        }
+        chromaTnrExternalLock.unlock()
         if chromaTnrPendingReset {
             chromaTnrReset = 1
             chromaTnrPendingReset = false

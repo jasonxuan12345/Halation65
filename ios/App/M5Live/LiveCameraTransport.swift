@@ -152,6 +152,14 @@ final class LiveCameraTransport: CameraUITransport {
                     self.onEvent?(.exposureBiasChanged(self.exposure.bias))
                 }
             }
+            camera.onChromaTnrResetRequested = { [weak render] reason in
+                render?.requestChromaTnrReset(reason: reason)
+            }
+            camera.onActiveStabilizationModeChanged = { [weak self] mode in
+                Task { @MainActor in
+                    self?.onEvent?(.activeStabilizationChanged(Self.stabilizationOption(from: mode)))
+                }
+            }
             camera.exposureAE.onNDRecommendation = { [weak self] needed in
                 if needed { Task { @MainActor in self?.onEvent?(.message("高光较亮，建议使用外置 ND")) } }
             }
@@ -204,6 +212,9 @@ final class LiveCameraTransport: CameraUITransport {
             if previous.awbWarmMode != value.awbWarmMode {
                 camera.setCinemaAWBWarmProfile(cinemaAWBProfile(from: value.awbWarmMode))
             }
+            if previous.stabilizationMode != value.stabilizationMode {
+                camera.setStabilizationTier(Self.s9Tier(from: value.stabilizationMode))
+            }
             preferences = value
             previous.livePhoto = false
             var incoming = value
@@ -211,6 +222,7 @@ final class LiveCameraTransport: CameraUITransport {
             var previousForSession = previous
             let incomingForSession = incoming
             previousForSession.awbWarmMode = incomingForSession.awbWarmMode
+            previousForSession.stabilizationMode = incomingForSession.stabilizationMode
             if previousForSession != incomingForSession {
                 if capability != nil { enqueueConfiguration() }
             } else {
@@ -455,12 +467,29 @@ final class LiveCameraTransport: CameraUITransport {
         }
     }
 
+    private static func s9Tier(from option: VideoStabilizationModeOption) -> S9StabilizationTier {
+        switch option {
+        case .off: return .off
+        case .standard: return .standard
+        case .active: return .active
+        }
+    }
+
+    private static func stabilizationOption(from mode: AVCaptureVideoStabilizationMode) -> VideoStabilizationModeOption {
+        switch mode {
+        case .off: return .off
+        case .standard: return .standard
+        default: return .active
+        }
+    }
+
     private func configure() async {
         guard let renderer, let worker, active else { return }
         let revision = configurationRevision
         do {
             camera.setCinemaAWBWarmProfile(cinemaAWBProfile(from: preferences.awbWarmMode))
             camera.setCinemaAWBEnabled(preferences.cinemaAWB)
+            camera.setStabilizationTier(Self.s9Tier(from: preferences.stabilizationMode))
             camera.exposureAE.setFacePriorityEnabled(preferences.facePriorityAE)
             camera.exposureAE.setMainsFrequency(preferences.mainsFrequency == 50 ? .hz50 : .hz60)
             let (route, selectedLens) = try selectedRoute()

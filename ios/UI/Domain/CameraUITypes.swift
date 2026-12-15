@@ -126,6 +126,13 @@ enum AWBWarmMode: String, Codable, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 }
 
+enum VideoStabilizationModeOption: String, Codable, CaseIterable, Identifiable, Sendable {
+    case off = "关"
+    case standard = "标准"
+    case active = "超级防抖"
+    var id: String { rawValue }
+}
+
 struct CameraPreferences: Codable, Equatable, Sendable {
     var resolution = "4K"
     var frameRate = 60
@@ -146,12 +153,13 @@ struct CameraPreferences: Codable, Equatable, Sendable {
     var cinemaAWB = true
     var facePriorityAE = true
     var awbWarmMode = AWBWarmMode.standard
+    var stabilizationMode = VideoStabilizationModeOption.standard
     var exposureOverlay = false
 
     enum CodingKeys: String, CodingKey {
         case resolution, frameRate, codec, captureColor, aspect, grid, histogram, zebra
         case focusPeaking, haptics, microphone, mainsFrequency, tripodDimming, livePhoto, appIcon
-        case frontCameraMirror, cinemaAWB, facePriorityAE, awbWarmMode, exposureOverlay
+        case frontCameraMirror, cinemaAWB, facePriorityAE, awbWarmMode, stabilizationMode, exposureOverlay
     }
 
     init() {}
@@ -177,6 +185,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
         cinemaAWB = try container.decodeIfPresent(Bool.self, forKey: .cinemaAWB) ?? true
         facePriorityAE = try container.decodeIfPresent(Bool.self, forKey: .facePriorityAE) ?? true
         awbWarmMode = try container.decodeIfPresent(AWBWarmMode.self, forKey: .awbWarmMode) ?? .standard
+        stabilizationMode = try container.decodeIfPresent(VideoStabilizationModeOption.self, forKey: .stabilizationMode) ?? .standard
         exposureOverlay = try container.decodeIfPresent(Bool.self, forKey: .exposureOverlay) ?? false
     }
 
@@ -201,6 +210,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
         try container.encode(cinemaAWB, forKey: .cinemaAWB)
         try container.encode(facePriorityAE, forKey: .facePriorityAE)
         try container.encode(awbWarmMode, forKey: .awbWarmMode)
+        try container.encode(stabilizationMode, forKey: .stabilizationMode)
         try container.encode(exposureOverlay, forKey: .exposureOverlay)
     }
 
@@ -448,6 +458,7 @@ enum CameraUIEvent {
     case message(String)
     case photoCaptured(URL?, message: String)
     case deviceOrientation(DevicePhysicalOrientation)
+    case activeStabilizationChanged(VideoStabilizationModeOption)
 }
 
 /// M4 adapters must deliver events on the main actor. A completed stop is emitted

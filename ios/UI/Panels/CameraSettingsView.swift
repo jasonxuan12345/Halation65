@@ -55,6 +55,27 @@ struct CameraSettingsView: View {
                         .disabled(!model.canAdjust)
                     Toggle("人脸优先测光", isOn: model.preferenceBinding(\.facePriorityAE))
                         .disabled(!model.canAdjust)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("视频防抖").font(.system(size: 13))
+                        HStack(spacing: 6) {
+                            ForEach(VideoStabilizationModeOption.allCases) { mode in
+                                let selected = model.preferences.stabilizationMode == mode
+                                Button {
+                                    model.setPreference(\.stabilizationMode, mode)
+                                } label: {
+                                    Text(mode.rawValue).font(.system(size: 12, weight: selected ? .semibold : .regular))
+                                        .frame(maxWidth: .infinity, minHeight: 36)
+                                        .background(selected ? CameraUITheme.elevated : CameraUITheme.surface,
+                                                    in: RoundedRectangle(cornerRadius: 6))
+                                }
+                            }
+                        }
+                        if model.activeStabilizationMode != model.preferences.stabilizationMode {
+                            Text("实际生效：\(model.activeStabilizationMode.rawValue)")
+                                .font(.system(size: 12))
+                                .foregroundStyle(CameraUITheme.muted)
+                        }
+                    }
                     Toggle("构图网格", isOn: model.preferenceBinding(\.grid))
                     Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
                     Toggle("取景曝光读数", isOn: model.preferenceBinding(\.exposureOverlay))
