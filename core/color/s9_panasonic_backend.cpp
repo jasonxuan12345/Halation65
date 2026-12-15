@@ -37,6 +37,21 @@ Vec3f ApplyLinearExposureAndHalation(const Vec3f& scene_linear_2020, float linea
     return scene_linear_2020 * gain + scatter * halo;
 }
 
+namespace {
+
+float RgcCompressChannel(float dist, float th, float lim, float power) noexcept {
+    if (dist <= th) {
+        return dist;
+    }
+    const float range = (std::max)(lim - th, 1e-4f);
+    const float t_norm = (std::min)((std::max)((1.0f - th) / range, 1e-4f), 0.9999f);
+    const float s = range / std::pow(std::pow(t_norm, -power) - 1.0f, 1.0f / power);
+    const float nd = (dist - th) / (std::max)(s, 1e-4f);
+    return th + s * nd / std::pow(1.0f + std::pow(nd, power), 1.0f / power);
+}
+
+} // namespace
+
 Vec3f ApplyLightweightAcesRgc(const Vec3f& rgb) noexcept {
     const float achromatic = (std::max)((std::max)(rgb.r, rgb.g), rgb.b);
     if (achromatic <= 1e-6f) {
@@ -46,33 +61,29 @@ Vec3f ApplyLightweightAcesRgc(const Vec3f& rgb) noexcept {
             (std::max)(rgb.b, 0.0f)};
     }
 
-    constexpr float k_th = 0.85f;
-    constexpr float k_lim = 0.999f;
-    constexpr float k_s = k_lim - k_th;
+    constexpr float k_th_r = 0.815f;
+    constexpr float k_th_g = 0.803f;
+    constexpr float k_th_b = 0.880f;
+    constexpr float k_lim_r = 1.350f;
+    constexpr float k_lim_g = 1.350f;
+    constexpr float k_lim_b = 1.400f;
+    constexpr float k_power = 1.20f;
 
+    const float inv_a = 1.0f / achromatic;
     const Vec3f d{
-        (achromatic - rgb.r) / achromatic,
-        (achromatic - rgb.g) / achromatic,
-        (achromatic - rgb.b) / achromatic};
+        (achromatic - rgb.r) * inv_a,
+        (achromatic - rgb.g) * inv_a,
+        (achromatic - rgb.b) * inv_a};
 
-    Vec3f d_compressed = d;
-    if (d.r > k_th) {
-        const float excess = d.r - k_th;
-        d_compressed.r = k_th + k_s * (excess / (excess + k_s));
-    }
-    if (d.g > k_th) {
-        const float excess = d.g - k_th;
-        d_compressed.g = k_th + k_s * (excess / (excess + k_s));
-    }
-    if (d.b > k_th) {
-        const float excess = d.b - k_th;
-        d_compressed.b = k_th + k_s * (excess / (excess + k_s));
-    }
+    const Vec3f d_compressed{
+        RgcCompressChannel(d.r, k_th_r, k_lim_r, k_power),
+        RgcCompressChannel(d.g, k_th_g, k_lim_g, k_power),
+        RgcCompressChannel(d.b, k_th_b, k_lim_b, k_power)};
 
-  return Vec3f{
-      (std::max)(achromatic * (1.0f - d_compressed.r), 0.0f),
-      (std::max)(achromatic * (1.0f - d_compressed.g), 0.0f),
-      (std::max)(achromatic * (1.0f - d_compressed.b), 0.0f)};
+    return Vec3f{
+        (std::max)(achromatic * (1.0f - d_compressed.r), 0.0f),
+        (std::max)(achromatic * (1.0f - d_compressed.g), 0.0f),
+        (std::max)(achromatic * (1.0f - d_compressed.b), 0.0f)};
 }
 
 Vec3f LinearBt2020ToPanasonicVGamut(const Vec3f& rgb2020) noexcept {

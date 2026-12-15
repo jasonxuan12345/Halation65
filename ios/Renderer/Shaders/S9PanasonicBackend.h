@@ -21,19 +21,34 @@ inline float3 apply_linear_exposure_and_halation(float3 sceneLinear2020, float l
         sceneLinear2020, linearExposureMakeUpGain, float3(0.0f), 0.0f);
 }
 
+inline float rgc_compress_channel(float dist, float th, float lim, float power) {
+    if (dist <= th) {
+        return dist;
+    }
+    const float range = max(lim - th, 1e-4f);
+    const float tNorm = clamp((1.0f - th) / range, 1e-4f, 0.9999f);
+    const float s = range / pow(pow(tNorm, -power) - 1.0f, 1.0f / power);
+    const float nd = (dist - th) / max(s, 1e-4f);
+    return th + s * nd / pow(1.0f + pow(nd, power), 1.0f / power);
+}
+
 inline float3 apply_lightweight_aces_rgc(float3 rgb) {
     const float achromatic = max(max(rgb.r, rgb.g), rgb.b);
     if (achromatic <= 1e-6f) {
         return max(rgb, 0.0f);
     }
 
-    const float th = 0.85f;
-    const float lim = 0.999f;
-    const float s = lim - th;
+    constexpr float3 kThreshold = float3(0.815f, 0.803f, 0.880f);
+    constexpr float3 kLimit = float3(1.350f, 1.350f, 1.400f);
+    constexpr float kPower = 1.20f;
 
-    const float3 d = (achromatic - rgb) / achromatic;
-    const float3 excess = max(d - th, 0.0f);
-    const float3 dCompressed = select(d, th + s * (excess / (excess + s)), d > th);
+    const float invA = 1.0f / achromatic;
+    const float3 d = (achromatic - rgb) * invA;
+
+    const float3 dCompressed = float3(
+        rgc_compress_channel(d.r, kThreshold.r, kLimit.r, kPower),
+        rgc_compress_channel(d.g, kThreshold.g, kLimit.g, kPower),
+        rgc_compress_channel(d.b, kThreshold.b, kLimit.b, kPower));
 
     const float3 compressedRGB = achromatic * (1.0f - dCompressed);
     return max(compressedRGB, 0.0f);

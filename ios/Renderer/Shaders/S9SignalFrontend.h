@@ -74,15 +74,8 @@ inline float3 decode_tier_a_hlg_to_aligned_linear_bt2020(float3 hlgRGB) {
     float3 sceneLinear = E * invOOTF * midGrayGain;
 
     const float Y_lin = max(dot(sceneLinear, float3(0.2627f, 0.6780f, 0.0593f)), 1e-5f);
-    const float knee = 1.20f;
-    if (Y_lin > knee) {
-        const float excess = Y_lin - knee;
-        const float Y_expanded = knee + excess * (1.0f + 0.35f * excess);
-        sceneLinear *= (Y_expanded / Y_lin);
-    }
-
-    const float Y_final = dot(sceneLinear, float3(0.2627f, 0.6780f, 0.0593f));
-    return max(mix(float3(Y_final), sceneLinear, 0.92f), 0.0f);
+    const float hiGate = smoothstep(1.0f, 4.5f, Y_lin);
+    return max(mix(sceneLinear, float3(Y_lin), hiGate * 0.28f), 0.0f);
 }
 
 inline float apply_tier_desharp_luma(float yCenter, float yNeighborAvg, int activeTier,

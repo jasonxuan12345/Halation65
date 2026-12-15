@@ -79,38 +79,53 @@ int main() {
     const Vec3f hlg_hot{0.98f, 0.98f, 0.98f};
     const Vec3f tier_a_hot = DecodeTierAHlgToAlignedLinearBt2020(hlg_hot);
     const float luma_hot = Bt2020Luma(tier_a_hot);
-    const Vec3f hlg_hot_no_knee = Vec3f{
-        S9HlgInverseOetf1D(0.98f),
-        S9HlgInverseOetf1D(0.98f),
-        S9HlgInverseOetf1D(0.98f)};
-    const float y_s = Bt2020Luma(hlg_hot_no_knee);
-    const float inv_ootf = std::pow((std::max)(y_s, 1e-6f), -0.1666667f);
-    const Vec3f pre_knee = hlg_hot_no_knee * (inv_ootf * 1.427546f);
-    const float y_lin_pre = Bt2020Luma(pre_knee);
-    Check(y_lin_pre > 1.20f, "HLG hot pre-knee Y_lin > 1.20");
-    Check(luma_hot > 1.20f && luma_hot > y_lin_pre * 0.99f, "HLG highlight knee soft-expands luma");
+    Check(luma_hot > 1.0f, "Tier-A HLG hot neutral Y > 1.0");
+
+    const Vec3f hlg_hot_sat{1.5f, 0.5f, 0.55f};
+    const Vec3f hot_e{
+        S9HlgInverseOetf1D(hlg_hot_sat.r),
+        S9HlgInverseOetf1D(hlg_hot_sat.g),
+        S9HlgInverseOetf1D(hlg_hot_sat.b)};
+    const float y_s_hot = (std::max)(Bt2020Luma(hot_e), 1e-6f);
+    const Vec3f scene_pre_hot = hot_e * (std::pow(y_s_hot, -0.1666667f) * 1.427546f);
+    const float y_lin_pre_hot = Bt2020Luma(scene_pre_hot);
+    const Vec3f tier_a_hot_sat = DecodeTierAHlgToAlignedLinearBt2020(hlg_hot_sat);
+    Check(y_lin_pre_hot > 1.0f, "Tier-A HLG hot saturated pre-rolloff Y > 1.0");
+    const auto chroma_mag = [](const Vec3f& c, float y) noexcept {
+        const float dr = c.r - y;
+        const float dg = c.g - y;
+        const float db = c.b - y;
+        return std::sqrt(dr * dr + dg * dg + db * db);
+    };
+    const float chroma_pre = chroma_mag(scene_pre_hot, y_lin_pre_hot);
+    const float y_post = Bt2020Luma(tier_a_hot_sat);
+    const float chroma_post = chroma_mag(tier_a_hot_sat, y_post);
+    Check(chroma_post < chroma_pre * 0.95f, "Tier-A HLG Y>1 smooth highlight rolloff reduces chroma");
 
     const Vec3f saturated{0.5f, 0.55f, 0.45f};
-    const Vec3f desat = DecodeTierAHlgToAlignedLinearBt2020(saturated);
-    const float y_desat = Bt2020Luma(desat);
-    const Vec3f saturated_lin = saturated; // placeholder for ratio check
-    (void)saturated_lin;
+    const Vec3f decoded_mid = DecodeTierAHlgToAlignedLinearBt2020(saturated);
     const float inv_ootf_s = std::pow((std::max)(Bt2020Luma(Vec3f{
         S9HlgInverseOetf1D(0.5f), S9HlgInverseOetf1D(0.55f), S9HlgInverseOetf1D(0.45f)}), 1e-6f),
         -0.1666667f);
-    Vec3f scene_no_desat = Vec3f{
+    const Vec3f scene_mid = Vec3f{
         S9HlgInverseOetf1D(0.5f),
         S9HlgInverseOetf1D(0.55f),
-        S9HlgInverseOetf1D(0.45f)};
-    scene_no_desat = scene_no_desat * (inv_ootf_s * 1.427546f);
-    const float chroma_scale = 0.92f;
-    const float y_nd = Bt2020Luma(scene_no_desat);
-    const Vec3f expected_desat{
-        y_nd + chroma_scale * (scene_no_desat.r - y_nd),
-        y_nd + chroma_scale * (scene_no_desat.g - y_nd),
-        y_nd + chroma_scale * (scene_no_desat.b - y_nd)};
-    Check(Near(desat.r, expected_desat.r, 2e-3f) && Near(desat.g, expected_desat.g, 2e-3f), "Tier-A 0.92x chroma desat");
-    Check(Near(y_desat, y_nd, 2e-3f), "Tier-A desat preserves luma");
+        S9HlgInverseOetf1D(0.45f)} * (inv_ootf_s * 1.427546f);
+    Check(Near(decoded_mid.r, scene_mid.r, 1e-5f) && Near(decoded_mid.g, scene_mid.g, 1e-5f)
+              && Near(decoded_mid.b, scene_mid.b, 1e-5f),
+          "Tier-A HLG Y<=1.0 full saturation (no global 0.92 desat)");
+
+    const Vec3f hot_log{0.90f, 0.82f, 0.76f};
+    const Vec3f tier_s_hot = DecodeTierSAppleLogToLinearBt2020(hot_log);
+    const Vec3f tier_s_expected{
+        S9AppleLogToLinear1D(hot_log.r),
+        S9AppleLogToLinear1D(hot_log.g),
+        S9AppleLogToLinear1D(hot_log.b)};
+    const float y_tier_s_hot = Bt2020Luma(tier_s_hot);
+    Check(y_tier_s_hot > 2.0f, "Tier-S Apple Log hot colorful Y > 2.0");
+    Check(Near(tier_s_hot.r, tier_s_expected.r, 1e-6f) && Near(tier_s_hot.g, tier_s_expected.g, 1e-6f)
+              && Near(tier_s_hot.b, tier_s_expected.b, 1e-6f),
+          "Tier-S hot highlight 100% passthrough (no extra desat)");
 
     const float y_center = 0.55f;
     const float y_avg = 0.50f;

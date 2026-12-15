@@ -72,7 +72,26 @@ int main() {
     const Vec3f rgc_in = ApplyLightweightAcesRgc(in_gamut);
     Check(Near(rgc_in.r, in_gamut.r, 1e-6f) && Near(rgc_in.g, in_gamut.g, 1e-6f)
               && Near(rgc_in.b, in_gamut.b, 1e-6f),
-          "ACES RGC in-gamut (d<=0.85) identity");
+          "ACES RGC in-gamut (d<=0.803) identity");
+
+    constexpr float k_rgc_th_g = 0.803f;
+    const float ach_ok = 0.40f;
+    const Vec3f within_rgc_th{ach_ok, ach_ok * (1.0f - 0.802f), ach_ok * 0.30f};
+    const float d_g_ok = (ach_ok - within_rgc_th.g) / ach_ok;
+    const Vec3f rgc_within = ApplyLightweightAcesRgc(within_rgc_th);
+    Check(d_g_ok <= k_rgc_th_g, "Fixture d.g <= 0.803");
+    Check(Near(rgc_within.r, within_rgc_th.r, 1e-6f) && Near(rgc_within.g, within_rgc_th.g, 1e-6f)
+              && Near(rgc_within.b, within_rgc_th.b, 1e-6f),
+          "ACES RGC d<=0.803 identity (zero effective error)");
+
+    const Vec3f extreme_led_vgamut{0.05f, -0.50f, 1.5f};
+    const Vec3f extreme_rgc = ApplyLightweightAcesRgc(extreme_led_vgamut);
+    const float ach_ext = (std::max)((std::max)(extreme_led_vgamut.r, extreme_led_vgamut.g),
+                                     extreme_led_vgamut.b);
+    const float d_g_ext = (ach_ext - extreme_led_vgamut.g) / ach_ext;
+    Check(d_g_ext > 1.3f, "Extreme LED fixture d.g > 1.3");
+    Check(extreme_rgc.r > 0.0f && extreme_rgc.g > 0.0f && extreme_rgc.b > 0.0f,
+          "Extreme LED RGC all channels > 0 (no hard zero clip)");
 
     const Vec3f neon2020{0.0f, 0.0f, 1.5f};
     const Vec3f vgamut_raw{

@@ -19,6 +19,11 @@ inline float Clamp01(float x) noexcept {
     return (std::min)((std::max)(x, 0.0f), 1.0f);
 }
 
+inline float Smoothstep(float edge0, float edge1, float x) noexcept {
+    const float t = Clamp01((x - edge0) / (edge1 - edge0));
+    return t * t * (3.0f - 2.0f * t);
+}
+
 } // namespace
 
 Vec3f Ycbcr10BitVideoRangeToBt2020Rgb(float y_raw, float cb_raw, float cr_raw) noexcept {
@@ -87,16 +92,12 @@ Vec3f DecodeTierAHlgToAlignedLinearBt2020(const Vec3f& hlg_rgb) noexcept {
     Vec3f scene_linear = e * (inv_ootf * k_mid_gray_gain);
 
     const float y_lin = (std::max)(Bt2020Luma(scene_linear), 1e-5f);
-    constexpr float k_knee = 1.20f;
-    if (y_lin > k_knee) {
-        const float excess = y_lin - k_knee;
-        const float y_expanded = k_knee + excess * (1.0f + 0.35f * excess);
-        scene_linear = scene_linear * (y_expanded / y_lin);
-    }
-
-    const float y_final = Bt2020Luma(scene_linear);
-    const Vec3f chroma = scene_linear - Vec3f{y_final, y_final, y_final};
-    const Vec3f out{y_final + 0.92f * chroma.r, y_final + 0.92f * chroma.g, y_final + 0.92f * chroma.b};
+    const float hi_gate = Smoothstep(1.0f, 4.5f, y_lin);
+    const float mix_amt = hi_gate * 0.28f;
+    const Vec3f out{
+        scene_linear.r + (y_lin - scene_linear.r) * mix_amt,
+        scene_linear.g + (y_lin - scene_linear.g) * mix_amt,
+        scene_linear.b + (y_lin - scene_linear.b) * mix_amt};
     return Vec3f{
         (std::max)(out.r, 0.0f),
         (std::max)(out.g, 0.0f),
