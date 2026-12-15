@@ -99,7 +99,7 @@ struct CameraSettingsView: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Halation65 · v1.0")
-                        Text("配方和导入的 LUT 会保留。")
+                        Text("预设和导入的 LUT 会保留。")
                     }.padding(.vertical, 12)
                 }
             }

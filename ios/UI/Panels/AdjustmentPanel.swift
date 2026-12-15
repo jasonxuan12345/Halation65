@@ -22,7 +22,7 @@ struct AdjustmentPanel: View {
             HStack {
                 CameraTextButton(title: "重置") { model.resetAdjustment() }
                 Spacer()
-                CameraTextButton(title: "保存配方", prominent: true) {
+                CameraTextButton(title: "保存预设", prominent: true) {
                     model.recipeNamePrompt = .save
                 }
             }.padding(.top, 8).padding(.bottom, landscape ? 4 : 12)

@@ -103,15 +103,42 @@ final class CameraUIModel {
     var isFrontPreviewMirrored: Bool { cameraPosition == .front }
     var allLUTs: [LUTEntry] { LUTEntry.builtIns + importedLUTs }
     var selectedRecipe: CameraRecipe? { recipes.first { $0.id == selectedRecipeID } }
-    var recipeName: String { selectedRecipe?.name ?? "自定配方" }
+    var recipeName: String { selectedRecipe?.name ?? "自定预设" }
     var isRecipeModified: Bool { selectedRecipe.map { $0.grade != grade } ?? true }
 
-    var recipeHUDTitle: String {
-        if let recipe = selectedRecipe, grade == recipe.grade { return recipe.name }
-        if let recipe = selectedRecipe, lutSignature(grade) == lutSignature(recipe.grade) {
-            return recipe.name + "·"
+    var recipeHUDTitle: String { lutPairLabel(for: grade, compact: true) }
+
+    /// Look IDs shown on the style dial, matching `LUTSelectionSheet` for `.look`.
+    var dialLookOptionIDs: [String] {
+        var ids = [LUTEntry.noneID]
+        ids.append(contentsOf: importedLUTs
+            .filter { $0.slot == .look && !$0.isTechnicalLogBase }
+            .map(\.id))
+        ids.append(contentsOf: LUTEntry.builtIns.filter { $0.slot == .look }.map(\.id))
+        for entry in importedLUTs where entry.slot != .look && !entry.isTechnicalLogBase {
+            if !ids.contains(entry.id) { ids.append(entry.id) }
         }
-        return lutPairLabel(for: grade, compact: true)
+        let active = grade.lookID
+        if active != LUTEntry.noneID, !ids.contains(active),
+           let entry = allLUTs.first(where: { $0.id == active }), !entry.isTechnicalLogBase {
+            ids.append(active)
+        }
+        return ids
+    }
+
+    func dialLookIndex(for lookID: String? = nil) -> Int {
+        let id = lookID ?? grade.lookID
+        return dialLookOptionIDs.firstIndex(of: id) ?? 0
+    }
+
+    func selectDialLook(optionID: String) {
+        guard canAdjust else { return }
+        if optionID == LUTEntry.noneID {
+            clearLUT(for: .look)
+            return
+        }
+        guard let entry = allLUTs.first(where: { $0.id == optionID }) else { return }
+        selectLUT(entry, for: .look)
     }
 
     var recipeHUDDetail: String { lutPairLabel(for: grade, compact: false) }
@@ -139,15 +166,15 @@ final class CameraUIModel {
     }
 
     func lutPairLabel(for grade: GradeSettings, compact: Bool) -> String {
-        let baseActive = grade.baseID != LUTEntry.noneID && grade.baseStrength > 0
-        let lookActive = grade.lookID != LUTEntry.noneID && grade.lookStrength > 0
-        if !baseActive && !lookActive { return "标准原色" }
-        if baseActive && lookActive {
+        let baseSelected = grade.baseID != LUTEntry.noneID
+        let lookSelected = grade.lookID != LUTEntry.noneID
+        if !baseSelected && !lookSelected { return "标准原色" }
+        if baseSelected && lookSelected {
             let full = "\(lutName(grade.baseID)) × \(lutName(grade.lookID))"
             if compact && full.count > 24 { return "CUSTOM Ⅱ" }
             return full
         }
-        if baseActive { return lutName(grade.baseID) }
+        if baseSelected { return lutName(grade.baseID) }
         return lutName(grade.lookID)
     }
 
@@ -499,7 +526,7 @@ final class CameraUIModel {
     func saveRecipe(named name: String) {
         guard canAdjust else { return }
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { errorMessage = "请输入配方名称。"; return }
+        guard !clean.isEmpty else { errorMessage = "请输入预设名称。"; return }
         let recipe = CameraRecipe(name: uniqueName(String(clean.prefix(40))), grade: grade)
         recipes.append(recipe)
         selectedRecipeID = recipe.id
@@ -510,9 +537,9 @@ final class CameraUIModel {
     func renameRecipe(_ recipe: CameraRecipe, to name: String) {
         guard canAdjust, !recipe.isBuiltIn, let index = recipes.firstIndex(where: { $0.id == recipe.id }) else { return }
         let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
-        guard !name.isEmpty else { errorMessage = "请输入配方名称。"; return }
+        guard !name.isEmpty else { errorMessage = "请输入预设名称。"; return }
         guard !recipes.contains(where: { $0.id != recipe.id && $0.name == name }) else {
-            errorMessage = "已有同名配方，请使用其他名称。"; return
+            errorMessage = "已有同名预设，请使用其他名称。"; return
         }
         recipes[index].name = name
         flushSave()
@@ -523,7 +550,7 @@ final class CameraUIModel {
         recipes[index].grade = grade
         selectedRecipeID = recipe.id
         flushSave()
-        notice = "已更新配方"
+        notice = "已更新预设"
     }
 
     func deleteRecipe(_ recipe: CameraRecipe) {
@@ -678,11 +705,11 @@ final class CameraUIModel {
         do {
             let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
             guard ((attributes[.size] as? NSNumber)?.intValue ?? Int.max) <= 65536 else {
-                throw UIDataError.invalid("配方文件不能大于 64 KB。")
+                throw UIDataError.invalid("预设文件不能大于 64 KB。")
             }
             let value = try JSONDecoder().decode(RecipeTransfer.self, from: Data(contentsOf: url))
             guard value.version == 1, !value.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw UIDataError.invalid("配方版本或名称无效。")
+                throw UIDataError.invalid("预设版本或名称无效。")
             }
             var grade = value.grade
             if grade.baseID != LUTEntry.noneID, !allLUTs.contains(where: { $0.id == grade.baseID }), let name = value.baseName {
@@ -780,7 +807,7 @@ final class CameraUIModel {
         let hasBase = value.baseID == LUTEntry.noneID || allLUTs.contains(where: { $0.id == value.baseID })
         let hasLook = value.lookID == LUTEntry.noneID || allLUTs.contains(where: { $0.id == value.lookID })
         guard hasBase, hasLook else {
-            errorMessage = "请先导入这份配方使用的 BASE 和 LOOK LUT。"
+            errorMessage = "请先导入这份预设使用的 BASE 和 LOOK LUT。"
             return false
         }
         return true

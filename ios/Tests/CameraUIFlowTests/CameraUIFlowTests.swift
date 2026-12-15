@@ -182,7 +182,7 @@ final class CameraUIFlowTests: XCTestCase {
         let selected = NSPredicate(format: "label CONTAINS %@", "阿莱影调")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: title)], timeout: 3), .completed)
         title.tap()
-        XCTAssertTrue(app.staticTexts["配方库"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["我的预设"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["管理 LUT"].exists)
     }
 
@@ -213,7 +213,7 @@ final class CameraUIFlowTests: XCTestCase {
             XCTAssertTrue(halation.isHittable)
             XCTAssertTrue(grain.isHittable)
             XCTAssertLessThanOrEqual(grain.frame.maxY, scroll.frame.maxY + 1)
-            XCTAssertLessThanOrEqual(grain.frame.maxY, app.buttons["保存配方"].frame.minY)
+            XCTAssertLessThanOrEqual(grain.frame.maxY, app.buttons["保存预设"].frame.minY)
             capture(landscape ? "15-landscape-texture-bottom" : "14-portrait-texture-bottom", app: app)
             app.buttons["收起面板"].tap()
         }
@@ -241,7 +241,7 @@ final class CameraUIFlowTests: XCTestCase {
         capture("01-portrait-home", app: app)
         app.buttons["camera.adjustments"].tap()
         capture("03-portrait-color", app: app)
-        app.buttons["保存配方"].tap()
+        app.buttons["保存预设"].tap()
         let name = app.textFields["recipe.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
@@ -295,7 +295,7 @@ final class CameraUIFlowTests: XCTestCase {
         capture("12-landscape-whitebalance", app: app)
         app.buttons["收起面板"].tap()
         app.buttons["camera.recipeMenu"].tap()
-        XCTAssertTrue(app.staticTexts["配方库"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["我的预设"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["管理 LUT"].waitForExistence(timeout: 3))
         capture("08-landscape-library", app: app)
         app.buttons["收起面板"].tap()

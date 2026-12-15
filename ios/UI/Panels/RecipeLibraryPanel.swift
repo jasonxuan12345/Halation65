@@ -25,11 +25,11 @@ struct RecipeLibraryPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeader(title: "配方库", landscape: landscape) { model.show(nil) }
+            PanelHeader(title: "我的预设", landscape: landscape) { model.show(nil) }
             HStack {
-                Text("\(model.recipes.count) 份配方").font(CameraUITheme.mono(10)).foregroundStyle(CameraUITheme.muted)
+                Text("\(model.recipes.count) 份预设").font(CameraUITheme.mono(10)).foregroundStyle(CameraUITheme.muted)
                 Spacer()
-                CameraIconButton(symbol: "square.and.arrow.down", label: "导入配方") { importing = true }
+                CameraIconButton(symbol: "square.and.arrow.down", label: "导入预设") { importing = true }
                 Button("管理 LUT") { model.showingLUTManager = true }
                     .font(.system(size: 13, weight: .medium)).frame(minHeight: 44)
                     .accessibilityIdentifier("管理 LUT")
@@ -50,14 +50,14 @@ struct RecipeLibraryPanel: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             HStack {
-                CameraTextButton(title: "新建配方") { model.newRecipe() }
+                CameraTextButton(title: "新建预设") { model.newRecipe() }
                 Spacer()
                 CameraTextButton(title: "调节当前", prominent: true) { model.show(.adjustments) }
             }.padding(.bottom, landscape ? 4 : 12)
         }
         .padding(.horizontal, landscape ? 12 : 16).background(CameraUITheme.panel)
         .disabled(!model.canAdjust)
-        .confirmationDialog("删除这份配方？", isPresented: Binding(
+        .confirmationDialog("删除这份预设？", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             if let recipe = deleting {
                 Button("删除「\(recipe.name)」", role: .destructive) { model.deleteRecipe(recipe); deleting = nil }
@@ -71,7 +71,7 @@ struct RecipeLibraryPanel: View {
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: exportName) { result in
             switch result {
-            case .success: model.notice = "配方已导出"
+            case .success: model.notice = "预设已导出"
             case .failure(let error):
                 if (error as NSError).code != CocoaError.Code.userCancelled.rawValue { model.errorMessage = error.localizedDescription }
             }
@@ -100,7 +100,7 @@ struct RecipeLibraryPanel: View {
                 }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityAddTraits(model.selectedRecipeID == recipe.id ? [.isSelected] : [])
             Menu {
-                Button("导出配方", systemImage: "square.and.arrow.up") { export(recipe) }
+                Button("导出预设", systemImage: "square.and.arrow.up") { export(recipe) }
                 if !recipe.isBuiltIn {
                     Button("重命名", systemImage: "pencil") { model.recipeNamePrompt = .rename(recipe) }
                     Button("用当前设置更新", systemImage: "arrow.triangle.2.circlepath") { model.updateRecipe(recipe) }

@@ -2,10 +2,13 @@ import SwiftUI
 
 struct RecipeDial: View {
     var model: CameraUIModel
-    @State private var scrollRecipeID: UUID?
+    @State private var scrollLookID: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var selectedID: UUID? { scrollRecipeID ?? model.selectedRecipeID ?? model.recipes.first?.id }
+    private var lookOptions: [String] { model.dialLookOptionIDs }
+    private var selectedLookID: String {
+        scrollLookID ?? model.grade.lookID
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -17,21 +20,23 @@ struct RecipeDial: View {
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 0) {
-                                ForEach(model.recipes) { recipe in
-                                    tick(for: recipe)
+                                ForEach(lookOptions, id: \.self) { optionID in
+                                    tick(for: optionID)
                                         .frame(width: cell, height: 28)
-                                        .id(recipe.id)
+                                        .id(optionID)
                                 }
                             }
                             .padding(.horizontal, inset)
                         }
-                        .scrollDisabled(!model.canAdjust)
+                        .scrollDisabled(!model.canAdjust || lookOptions.count <= 1)
                         .onAppear { scrollToSelection(proxy, animated: false) }
-                        .onChange(of: model.selectedRecipeID) { _, _ in scrollToSelection(proxy, animated: true) }
+                        .onChange(of: model.grade.lookID) { _, _ in scrollToSelection(proxy, animated: true) }
+                        .onChange(of: model.dialLookOptionIDs) { _, _ in scrollToSelection(proxy, animated: false) }
                         .simultaneousGesture(
                             DragGesture(minimumDistance: 8)
                                 .onEnded { value in
-                                    guard model.canAdjust, abs(value.translation.width) > abs(value.translation.height) else { return }
+                                    guard model.canAdjust, lookOptions.count > 1,
+                                          abs(value.translation.width) > abs(value.translation.height) else { return }
                                     snap(from: value.translation.width, proxy: proxy)
                                 }
                         )
@@ -47,7 +52,7 @@ struct RecipeDial: View {
 
             recipeTitleButton
         }
-        .sensoryFeedback(.selection, trigger: model.selectedRecipeID) { _, _ in model.preferences.haptics }
+        .sensoryFeedback(.selection, trigger: model.grade.lookID) { _, _ in model.preferences.haptics }
     }
 
     private var recipeTitleButton: some View {
@@ -62,50 +67,51 @@ struct RecipeDial: View {
                 .frame(minHeight: 36)
         }
         .disabled(!model.canAdjust && !model.recipeHUDShowsCompactCustom)
-        .accessibilityLabel("当前配方，\(model.recipeHUDDetail)")
+        .accessibilityLabel("当前预设，\(model.recipeHUDDetail)")
         .accessibilityIdentifier("camera.recipeMenu")
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.35).onEnded { _ in model.show(.recipes) }
         )
     }
 
-    private func tick(for recipe: CameraRecipe) -> some View {
+    private func tick(for optionID: String) -> some View {
         Button {
             guard model.canAdjust else { return }
-            scrollRecipeID = recipe.id
-            model.applyRecipe(recipe)
+            scrollLookID = optionID
+            model.selectDialLook(optionID: optionID)
         } label: {
             VStack(spacing: 3) {
                 Capsule()
-                    .fill(selectedID == recipe.id ? CameraUITheme.muted : CameraUITheme.outline.opacity(0.45))
-                    .frame(width: 2, height: selectedID == recipe.id ? 14 : 8)
+                    .fill(selectedLookID == optionID ? CameraUITheme.muted : CameraUITheme.outline.opacity(0.45))
+                    .frame(width: 2, height: selectedLookID == optionID ? 14 : 8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("camera.recipe.\(recipe.id.uuidString)")
-        .accessibilityAddTraits(selectedID == recipe.id ? [.isSelected] : [])
+        .accessibilityIdentifier("camera.lookDial.\(optionID)")
+        .accessibilityAddTraits(selectedLookID == optionID ? [.isSelected] : [])
     }
 
     private func scrollToSelection(_ proxy: ScrollViewProxy, animated: Bool) {
-        guard let id = model.selectedRecipeID else { return }
+        let id = lookOptions[model.dialLookIndex()]
         if animated && !reduceMotion {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { proxy.scrollTo(id, anchor: .center) }
         } else {
             proxy.scrollTo(id, anchor: .center)
         }
-        scrollRecipeID = id
+        scrollLookID = id
     }
 
     private func snap(from delta: CGFloat, proxy: ScrollViewProxy) {
-        guard let current = model.selectedRecipeID,
-              let index = model.recipes.firstIndex(where: { $0.id == current }) else { return }
-        let nextIndex = delta < 0 ? min(model.recipes.count - 1, index + 1) : max(0, index - 1)
-        let recipe = model.recipes[nextIndex]
-        model.applyRecipe(recipe)
-        scrollRecipeID = recipe.id
+        let options = lookOptions
+        let index = model.dialLookIndex()
+        let nextIndex = delta < 0 ? min(options.count - 1, index + 1) : max(0, index - 1)
+        guard nextIndex != index else { return }
+        let optionID = options[nextIndex]
+        model.selectDialLook(optionID: optionID)
+        scrollLookID = optionID
         withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
-            proxy.scrollTo(recipe.id, anchor: .center)
+            proxy.scrollTo(optionID, anchor: .center)
         }
     }
 }

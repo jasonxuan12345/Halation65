@@ -70,7 +70,7 @@ struct LUTLibrarySheet: View {
                 if let entry = deleting {
                     let usage = model.lutUsage(entry)
                     if usage.inCurrentGrade || usage.recipeCount > 0 {
-                        Text("删除后，当前画面或相关配方将自动切回默认内置 LUT。")
+                        Text("删除后，当前画面或相关预设将自动切回默认内置 LUT。")
                     }
                 }
             }

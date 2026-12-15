@@ -589,7 +589,7 @@ final class LiveCameraTransport: CameraUITransport {
                   let look = lookEnabled
                     ? library.entries.first(where: { $0.id == wanted.lookID })
                     : LUTEntry.builtIns.first(where: { $0.id == "lumix-standard" }) else {
-                throw UIDataError.invalid("找不到配方使用的 LUT，请重新选择。")
+                throw UIDataError.invalid("找不到预设使用的 LUT，请重新选择。")
             }
             let pair = base.id + "/" + look.id
             if pair != loadedLUTPair {
@@ -636,7 +636,7 @@ final class LiveCameraTransport: CameraUITransport {
             renderer?.updateControlState(workMode: .idle1080p, debugViewMode: .normal,
                                          diagnosticAuditsEnabled: false, opticalParams: optical)
             guard await worker.awaitUIPublication(controller: camera.colorController, controlQueue: camera.exposureAE.controlQueue) else {
-                throw UIDataError.invalid("调色纹理尚未就绪，请重新选择配方后重试。")
+                throw UIDataError.invalid("调色纹理尚未就绪，请重新选择预设后重试。")
             }
             guard revision == gradeRevision, !Task.isCancelled else { return }
             acceptedGrade = applied; lastGradeError = nil
