@@ -96,6 +96,59 @@ enum LiveCapturePolicy {
             maxSeconds: settings.autoShutter && !settings.locked ? hardware.maxSeconds : seconds),
                 AEExposure(seconds: seconds, iso: iso))
     }
+
+    static func isStandardNaturalColor(grade: GradeSettings) -> Bool {
+        grade.baseID == LUTEntry.noneID && grade.lookID == LUTEntry.noneID
+    }
+
+    static func photoUsesS9Pipeline(captureMode: CaptureMode, grade: GradeSettings) -> Bool {
+        captureMode == .photo && !isStandardNaturalColor(grade: grade)
+    }
+
+    static func userOutputResolution(preferences: CameraPreferences) -> CaptureResolution {
+        preferences.resolution == "1080p" ? .fhd1080p : .uhd4k
+    }
+
+    static func requestedCaptureTier(preferences: CameraPreferences) -> CaptureTier {
+        preferences.captureColor == .appleLog ? .s : .a
+    }
+
+    /// S9 LUT photo is fixed 4K30; standard-natural photo and video honor user fps/resolution.
+    static func streamTarget(captureMode: CaptureMode, grade: GradeSettings,
+                             preferences: CameraPreferences) -> (fps: Int, resolution: CaptureResolution) {
+        if photoUsesS9Pipeline(captureMode: captureMode, grade: grade) {
+            return (30, .uhd4k)
+        }
+        return (preferences.frameRate, userOutputResolution(preferences: preferences))
+    }
+
+    /// Route fallbacks never cross 1080p/4K; S9 photo only tries 4K@30.
+    static func captureRouteAttempts(captureMode: CaptureMode, grade: GradeSettings,
+                                     preferences: CameraPreferences, requestedTier: CaptureTier,
+                                     front: Bool) -> [(fps: Int, resolution: CaptureResolution, tier: CaptureTier?)] {
+        let target = streamTarget(captureMode: captureMode, grade: grade, preferences: preferences)
+        if photoUsesS9Pipeline(captureMode: captureMode, grade: grade) {
+            var rows: [(Int, CaptureResolution, CaptureTier?)] = [(30, .uhd4k, requestedTier)]
+            if requestedTier == .s { rows.append((30, .uhd4k, .a)) }
+            return rows
+        }
+        let res = target.resolution
+        var fpsOrder = [target.fps]
+        if target.fps != 30 { fpsOrder.append(30) }
+        if target.fps != 24 { fpsOrder.append(24) }
+        if front, !fpsOrder.contains(30) { fpsOrder.append(30) }
+        var seen = Set<String>()
+        var rows: [(Int, CaptureResolution, CaptureTier?)] = []
+        let tierAttempts: [CaptureTier?] = requestedTier == .s ? [requestedTier, .a] : [requestedTier]
+        for fps in fpsOrder {
+            for requested in tierAttempts {
+                let key = "\(fps)-\(res.rawValue)-\(requested?.rawValue ?? "primary")"
+                guard seen.insert(key).inserted else { continue }
+                rows.append((fps, res, requested))
+            }
+        }
+        return rows
+    }
 }
 
 /// Bundled 33^3 Rec.709 .cube LUTs located in `ios/UI/Resources/LUTs/`.

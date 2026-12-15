@@ -8,6 +8,8 @@ struct S9MergedPass3Params {
     float halationStrength;
     float halationDampRate;
     float shadowLiftParam;
+    float vignetteStrength;
+    float vignetteAspect;
 };
 
 kernel void s9MergedPass3ColorFinish(
@@ -46,8 +48,14 @@ kernel void s9MergedPass3ColorFinish(
         kS9ChromaBilateralSigmaLumaRel,
         kS9ChromaBilateralSigmaChromaRel);
 
-    float3 cleanRGB = apply_camera_optics_micro_contrast_and_chroma_clean(
-        centerLinear,
+    float3 cleanRGB = centerLinear;
+    if (params.vignetteStrength > 0.0f) {
+        float2 d = (uv - 0.5f) * float2(params.vignetteAspect, 1.0f) * 0.55f;
+        float cos2 = 1.0f / (1.0f + dot(d, d));
+        cleanRGB *= mix(1.0f, cos2 * cos2, clamp(params.vignetteStrength, 0.0f, 1.0f));
+    }
+    cleanRGB = apply_camera_optics_micro_contrast_and_chroma_clean(
+        cleanRGB,
         fineY,
         mediumY,
         filteredCoCg,
@@ -71,6 +79,7 @@ kernel void s9MergedPass3ColorFinish(
         const float chromaComp = 1.0f + deltaP * (1.6f * (1.0f - wToe));
         vlogRGB = clamp(float3(yVlog + deltaP) + chromaDiff * chromaComp, float3(0.125f), float3(1.0f));
     }
-    const float3 graded = clamp(float3(nativeLumixCubeLUT.sample(lutSampler, vlogRGB).rgb), 0.0f, 1.0f);
+    const float3 graded = clamp(
+        sample_native_lumix_vlog_lut(vlogRGB, nativeLumixCubeLUT, lutSampler), 0.0f, 1.0f);
     gradedCroppedTex.write(half4(half3(graded), 1.0h), gid);
 }

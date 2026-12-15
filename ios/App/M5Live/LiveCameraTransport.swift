@@ -47,6 +47,7 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var captureOrientation = RecordingOrientation.portrait
     @ObservationIgnored private var active = true
     @ObservationIgnored private var viewing = true
+    @ObservationIgnored private var previewStreamSuspended = false
     @ObservationIgnored private var ready = false
     @ObservationIgnored private var bootstrapped = false
     @ObservationIgnored private var starting = false
@@ -166,7 +167,15 @@ final class LiveCameraTransport: CameraUITransport {
             renderer = render
             hardware.onShutter = { [weak self] _ in self?.requestShutter?() }
             hardware.onWake = { [weak self] in self?.submit(.wake) }
-            capability = await capabilityTask
+            let report = await capabilityTask
+            guard report.meetsProductionTierBaseline, LiveProductionHardwareGate.meetsMinimumMetalGPU else {
+                preparing = false
+                status = "需要 iPhone 13 (A15) 或更新机型才能使用 Halation65 相机。"
+                onEvent?(.availability(false, status))
+                onEvent?(.failure(status))
+                return
+            }
+            capability = report
             preparing = false
             let motion = MotionTelemetryService.shared
             captureOrientation = motion.currentPhysicalOrientation
@@ -210,7 +219,9 @@ final class LiveCameraTransport: CameraUITransport {
         case .applyGrade(let value):
             guard !recording, !starting else { return }
             if value.autoWhiteBalance { captureCurrentWhiteBalance = false }
+            let wasStandard = LiveCapturePolicy.isStandardNaturalColor(grade: grade)
             grade = value
+            if wasStandard != LiveCapturePolicy.isStandardNaturalColor(grade: value), capability != nil { enqueueConfiguration() }
             enqueueGrade()
         case .lockWhiteBalance(let value):
             guard !recording, !starting else { return }
@@ -252,11 +263,32 @@ final class LiveCameraTransport: CameraUITransport {
         case .setComparing(let value):
             guard !recording, !starting else { return }
             comparing = value; enqueueGrade()
-        case .setViewfinderActive(let value):
+        case .setViewfinderActive(let value, let pauseCaptureStream):
             viewing = value
             hardware.setEnabled(value && ready && active)
             camera.setCameraControlsEnabled(value && ready && active && !recording)
-            if value { power.touch() }
+            guard !recording, !starting else { break }
+            if value {
+                power.touch()
+                guard ready, active else { break }
+                Task { [weak self] in
+                    guard let self else { return }
+                    if self.previewStreamSuspended {
+                        await self.camera.setPreviewDeliverySuspended(false)
+                        self.previewStreamSuspended = false
+                    }
+                    await self.renderer?.setSleeping(false)
+                }
+            } else if ready, active {
+                Task { [weak self] in
+                    guard let self else { return }
+                    await self.renderer?.setSleeping(true)
+                    if pauseCaptureStream, self.camera.session.isRunning {
+                        await self.camera.setPreviewDeliverySuspended(true)
+                        self.previewStreamSuspended = true
+                    }
+                }
+            }
             syncLivePhotoState()
         case .sceneActive(let value): sceneChanged(value)
         case .wake:
@@ -285,8 +317,8 @@ final class LiveCameraTransport: CameraUITransport {
             captureMode = mode
             isPhotoMode = mode == .photo
             syncLivePhotoState()
-            guard ready, capability != nil else { return }
-            Task { await syncCaptureModality() }
+            guard capability != nil else { return }
+            enqueueConfiguration()
         }
     }
 
@@ -318,9 +350,13 @@ final class LiveCameraTransport: CameraUITransport {
 
     private func tierRequest(resolution: CaptureResolution, fps: Int) -> CameraTierRequest {
         CameraTierRequest(
-            isStandardNaturalColor: grade.baseID == LUTEntry.noneID && grade.lookID == LUTEntry.noneID,
+            isStandardNaturalColor: LiveCapturePolicy.isStandardNaturalColor(grade: grade),
             proAppleLogEnabled: preferences.captureColor == .appleLog,
             resolution: resolution, fps: fps, forceTierBMock: false)
+    }
+
+    private func usesNativePhotoOutput() -> Bool {
+        LiveCapturePolicy.isStandardNaturalColor(grade: grade)
     }
 
     private func resolveNegotiatedRoute(_ route: CaptureSelection, fps: Int, resolution: CaptureResolution) -> (route: CaptureSelection, negotiation: CameraTierNegotiation?) {
@@ -342,34 +378,19 @@ final class LiveCameraTransport: CameraUITransport {
         if nextHDR != camera.systemVideoHDREnabled { return true }
         if nextBypass != (sessionNegotiation?.bypassLUT == true) { return true }
         if adopts, let picked = next?.selection, picked != selection { return true }
+        let target = LiveCapturePolicy.streamTarget(captureMode: captureMode, grade: grade, preferences: preferences)
+        if selection.fps != target.fps || selection.resolution != target.resolution { return true }
         return false
     }
 
     private func selectedRoute() throws -> (route: CaptureSelection, lens: FocalLengthOption) {
         guard let capability else { throw UIDataError.invalid("相机尚未准备完成。") }
-        let tier: CaptureTier = preferences.captureColor == .appleLog ? .s : preferences.captureColor == .hlg ? .a : .b
-        let outputResolution: CaptureResolution = preferences.resolution == "1080p" ? .fhd1080p : .uhd4k
+        let tier = LiveCapturePolicy.requestedCaptureTier(preferences: preferences)
+        let requests = LiveCapturePolicy.captureRouteAttempts(captureMode: captureMode, grade: grade,
+                                                              preferences: preferences, requestedTier: tier,
+                                                              front: cameraPosition == .front)
         if cameraPosition == .front {
-            let requests: [(Int, CaptureResolution, CaptureTier?)] = [
-                (preferences.frameRate, outputResolution, tier),
-                (preferences.frameRate, .fhd1080p, tier),
-                (preferences.frameRate, .fhd1080p, .a),
-                (preferences.frameRate, .fhd1080p, .b),
-                (30, .fhd1080p, .a),
-                (30, .fhd1080p, .b),
-                (24, .fhd1080p, .a),
-                (24, .fhd1080p, .b),
-                (preferences.frameRate, .uhd4k, .a),
-                (preferences.frameRate, .uhd4k, .b),
-                (30, .uhd4k, .a),
-                (30, .uhd4k, .b),
-                (24, .uhd4k, .a),
-                (24, .uhd4k, .b),
-            ]
-            var seen = Set<String>()
             for (fps, res, requested) in requests {
-                let key = "\(fps)-\(res.rawValue)-\(requested?.rawValue ?? "nil")"
-                guard seen.insert(key).inserted else { continue }
                 guard let route = LiveFocalLengthPolicy.route(kind: .front, lenses: capability.lenses,
                     fps: fps, tier: requested, resolution: res) else { continue }
                 let resolved = resolveNegotiatedRoute(route, fps: fps, resolution: res)
@@ -382,22 +403,6 @@ final class LiveCameraTransport: CameraUITransport {
                 }
             }
             throw UIDataError.invalid("前置摄像头没有可用的拍摄档位。")
-        }
-        let requests: [(Int, CaptureResolution, CaptureTier?)]
-        if outputResolution == .fhd1080p {
-            requests = [
-                (preferences.frameRate, .uhd4k, tier), (preferences.frameRate, .fhd1080p, tier),
-                (preferences.frameRate, .uhd4k, nil), (preferences.frameRate, .fhd1080p, nil),
-                (24, .uhd4k, tier), (24, .fhd1080p, tier),
-                (24, .uhd4k, nil), (24, .fhd1080p, nil)
-            ]
-        } else {
-            requests = [
-                (preferences.frameRate, .uhd4k, tier), (preferences.frameRate, .uhd4k, nil),
-                (24, .uhd4k, tier), (24, .uhd4k, nil),
-                (preferences.frameRate, .fhd1080p, tier), (preferences.frameRate, .fhd1080p, nil),
-                (24, .fhd1080p, nil)
-            ]
         }
         let kinds: [LensKind] = desiredLens.kind == .wide ? [.wide] : [desiredLens.kind, .wide]
         for (fps, res, requested) in requests {
@@ -481,7 +486,7 @@ final class LiveCameraTransport: CameraUITransport {
                 try await camera.configureAudioCapture(enabled:
                     preferences.microphone != "静音" && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
             }
-            let useNativePhoto = sessionNegotiation?.useNativePhotoOutput == true
+            let useNativePhoto = usesNativePhotoOutput()
             let photoModality = captureMode == .photo
             renderer.setS9BurstCaptureEnabled(photoModality && !useNativePhoto)
             if captureMode == .photo {
@@ -499,15 +504,10 @@ final class LiveCameraTransport: CameraUITransport {
             acceptedLens = selectedLens
             guard revision == configurationRevision else { return }
             desiredLens = selectedLens
-            if cameraPosition == .back {
+            if cameraPosition == .back, captureMode != .photo {
                 preferences.frameRate = route.fps
                 preferences.captureColor = route.tier == .s ? .appleLog : route.tier == .a ? .hlg : .standard
-                let desiredOutput: CaptureResolution = preferences.resolution == "1080p" ? .fhd1080p : .uhd4k
-                if desiredOutput == .uhd4k && route.resolution == .fhd1080p {
-                    preferences.resolution = "1080p"
-                }
                 if preferences.codec == .proRes { preferences.codec = .hevc10 }
-                if route.tier == .b { preferences.codec = .hevc8 }
                 if !["内置单声道", "静音"].contains(preferences.microphone) { preferences.microphone = "内置单声道" }
                 preferences.zebra = false; preferences.focusPeaking = false
                 desiredBackLens = selectedLens
@@ -543,15 +543,15 @@ final class LiveCameraTransport: CameraUITransport {
             if available { values.resolutions.append(res.rawValue) }
         }
         values.frameRates = [24, 30, 60].filter { DeviceTierPolicy.select(lens: lens, fps: $0, resolution: route.resolution) != nil }
-        values.captureColors = CaptureTier.allCases.compactMap { tier in
+        values.captureColors = [CaptureTier.s, .a].compactMap { tier in
             guard DeviceTierPolicy.select(lens: lens, fps: route.fps, requested: tier, resolution: route.resolution) != nil else { return nil }
-            return tier == .s ? .appleLog : tier == .a ? .hlg : .standard
+            return tier == .s ? .appleLog : .hlg
         }
         values.supportsFrontCamera = capability.lenses.contains { $0.position == "front" && !$0.isVirtual }
         values.lenses = LiveFocalLengthPolicy.options(lenses: capability.lenses, fps: route.fps,
                                                      tier: route.tier, resolution: route.resolution,
                                                      position: cameraPosition.rawValue)
-        values.codecs = route.tier == .b ? [.hevc8] : [.hevc10, .hevc8]
+        values.codecs = [.hevc10]
         values.microphones = ["内置单声道", "静音"]
         values.advancedMonitoring = false
         onEvent?(.capabilities(values))
@@ -633,6 +633,7 @@ final class LiveCameraTransport: CameraUITransport {
             optical.grainSigma = comparing ? 0 : Float(wanted.grain * 0.025)
             optical.seriousThermal1Tap = currentPolicy.serious1Tap
             currentOptical = optical
+            renderer?.setS9RealtimeVLogLutEnabled(s9LutActive)
             renderer?.updateControlState(workMode: .idle1080p, debugViewMode: .normal,
                                          diagnosticAuditsEnabled: false, opticalParams: optical)
             guard await worker.awaitUIPublication(controller: camera.colorController, controlQueue: camera.exposureAE.controlQueue) else {
@@ -692,7 +693,7 @@ final class LiveCameraTransport: CameraUITransport {
             guard let self else { return }
             await self.configurationTask?.value
             let photo = self.captureMode == .photo
-            let useNativePhoto = self.sessionNegotiation?.useNativePhotoOutput == true
+            let useNativePhoto = self.usesNativePhotoOutput()
             self.modalityTransitionSnapshot = self.renderer?.captureLightweightSnapshot()
             self.isTransitioningModality = true
             await self.renderer?.setSleeping(true)
@@ -708,7 +709,7 @@ final class LiveCameraTransport: CameraUITransport {
                 let actualPhoto = self.camera.captureModality == .photo
                 self.captureMode = actualPhoto ? .photo : .video
                 self.isPhotoMode = actualPhoto
-                self.renderer?.setPhotoPreviewP3(actualPhoto && self.sessionNegotiation?.useNativePhotoOutput == true)
+                self.renderer?.setPhotoPreviewP3(actualPhoto && self.usesNativePhotoOutput())
                 self.syncLivePhotoState()
                 self.onEvent?(.failure(error.localizedDescription))
             }
@@ -760,7 +761,7 @@ final class LiveCameraTransport: CameraUITransport {
         let captureMirrored = isFront && preferences.frontCameraMirror
         let xpan = preferences.aspect == .xpan
         let live = preferences.livePhoto
-        if captureMode == .photo, sessionNegotiation?.useNativePhotoOutput == true {
+        if captureMode == .photo, usesNativePhotoOutput() {
             let ring = renderer.ring
             let paired = livePhoto
             Task {
@@ -908,7 +909,7 @@ final class LiveCameraTransport: CameraUITransport {
                 directory: photos,
                 grainStrength: optical.grainSigma,
                 halationStrength: optical.halationStrength,
-                microContrastAmount: S9BurstMergePass3Pipeline.defaultMicroContrastAmount,
+                microContrastAmount: optical.invLtmStrength,
                 assetIdentifier: assetID)
         } catch S9DualPathError.noBurstFramesAvailable {
             return try await renderer.captureStillPhoto(
@@ -1033,8 +1034,7 @@ final class LiveCameraTransport: CameraUITransport {
                 guard self.active, !self.stopRequested else { throw CancellationError() }
                 self.updateMonitor()
                 let outputRes: CaptureResolution = self.preferences.resolution == "1080p" ? .fhd1080p : selection.resolution
-                let use8Bit = self.preferences.codec == .hevc8 || selection.tier == .b
-                let profile: VideoEncodingProfile = use8Bit
+                let profile: VideoEncodingProfile = self.preferences.codec == .hevc8
                     ? .hevc8BitSDR_1_1_1(width: Int(outputRes.width), height: Int(outputRes.height), fps: selection.fps)
                     : .hevc10BitSDR_1_1_1(width: Int(outputRes.width), height: Int(outputRes.height), fps: selection.fps)
                 let audioAudit = await self.camera.audioAudit()
@@ -1140,6 +1140,7 @@ final class LiveCameraTransport: CameraUITransport {
                 await self.stopTask?.value
                 await self.renderer?.setSleeping(true)
                 await self.camera.stop()
+                self.previewStreamSuspended = false
             }
         } else if capability != nil {
             // enqueueConfiguration retains this request while a start/stop is
@@ -1154,9 +1155,11 @@ final class LiveCameraTransport: CameraUITransport {
     private func tick() async {
         guard let selection else { return }
         let isRecording = recording
-        let state = await power.tick(fps: selection.fps, recording: isRecording, active: active && ready)
+        let nativePreviewFPS = await camera.nativePreviewFrameRate()
+        let thermalFPS = nativePreviewFPS > 0 ? nativePreviewFPS : selection.fps
+        let state = await power.tick(fps: thermalFPS, recording: isRecording, active: active && ready)
         let dimmed = state.tripod && preferences.tripodDimming && !dimSuppressed
-        let policy = PreviewPowerPolicyResolver.resolve(fps: selection.fps, thermal: state.thermal, tripod: dimmed)
+        let policy = PreviewPowerPolicyResolver.resolve(fps: thermalFPS, thermal: state.thermal, tripod: dimmed)
         currentPolicy = policy
         renderer?.setEffectivePreviewPowerPolicy(policy)
         hardware.dimmed = dimmed

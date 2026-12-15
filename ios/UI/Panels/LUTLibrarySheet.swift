@@ -90,10 +90,10 @@ struct LUTLibrarySheet: View {
         } message: { Text(model.errorMessage ?? "") }
         .tint(CameraUITheme.text).preferredColorScheme(.dark)
             .interactiveDismissDisabled(model.isImporting)
-            .onAppear { model.isLUTPickerPresented = true; model.transport.submit(.setViewfinderActive(false)) }
+            .onAppear { model.isLUTPickerPresented = true; model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: false)) }
             .onDisappear {
                 model.isLUTPickerPresented = false
-                model.transport.submit(.setViewfinderActive(model.panel != .settings && !model.showingLUTManager))
+                model.transport.submit(.setViewfinderActive(model.panel != .settings && !model.showingLUTManager, pauseCaptureStream: false))
             }
     }
 

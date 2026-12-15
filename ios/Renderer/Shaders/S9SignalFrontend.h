@@ -90,6 +90,9 @@ inline float apply_tier_desharp_luma(float yCenter, float yNeighborAvg, int acti
     if (activeTier == TIER_S_APPLE_LOG_10BIT) {
         return yCenter;
     }
+    if (desharpStrength <= 0.0f) {
+        return yCenter;
+    }
     const float strength = clamp(desharpStrength, 0.0f, 1.0f);
     const float highFreq = yCenter - yNeighborAvg;
     return clamp(yCenter - highFreq * strength, 0.0f, 1.0f);
@@ -98,7 +101,7 @@ inline float apply_tier_desharp_luma(float yCenter, float yNeighborAvg, int acti
 inline float sample_tier_desharped_luma(texture2d<float, access::sample> lumaTex, float2 uv,
                                         int activeTier, float desharpStrength, sampler s) {
     const float yCenter = lumaTex.sample(s, uv).r;
-    if (activeTier == TIER_S_APPLE_LOG_10BIT) {
+    if (activeTier == TIER_S_APPLE_LOG_10BIT || desharpStrength <= 0.0f) {
         return yCenter;
     }
     const float2 texSize = float2(lumaTex.get_width(), lumaTex.get_height());

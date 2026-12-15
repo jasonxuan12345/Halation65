@@ -70,6 +70,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var effectivePower = EffectivePreviewPowerPolicy()
     private var powerRamp = PreviewPowerRamp()
     private var m4PowerEnabled = false
+    private var s9RealtimeVLogLutEnabled = true
+    func setS9RealtimeVLogLutEnabled(_ value: Bool) {
+        queue.async { self.s9RealtimeVLogLutEnabled = value }
+    }
     func setEffectivePreviewPowerPolicy(_ policy: EffectivePreviewPowerPolicy) {
         queue.async {
             self.m4PowerEnabled = true
@@ -857,7 +861,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     let (_, commandBuffer) = try entry.enqueueStillBurstCapture(from: ring, aspect: aspect) { frozen, cmd in
                         let exposure = self.exposureAE?.currentExposureSnapshot() ?? AEExposure(seconds: 1 / 60, iso: 100)
                         let uniforms = frozen.makePass12Uniforms(
-                            activeTier: UInt32(lease.tier.idtMode), currentISO: Float(exposure.iso))
+                            activeTier: lease.tier.s9ActiveTier,
+                            currentISO: Float(exposure.iso),
+                            desharpStrength: self.opticalParams.desharpStrength)
                         let linear = try pass12.encode(snapshot: frozen, uniforms: uniforms, commandBuffer: cmd)
                         let pyramidOut = try pass25.encode(
                             croppedLinearTex: linear, halationThreshold: 0.85, commandBuffer: cmd)
@@ -868,6 +874,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                             microContrastAmount: microContrastAmount,
                             halationStrength: halationStrength,
                             shadowLiftParam: frozen.shadowLiftParam(from: self.exposureAE),
+                            vignetteStrength: self.opticalParams.vignetteStrength,
+                            vignetteAspect: Float(linear.width) / Float(linear.height),
                             commandBuffer: cmd)
                         finalTexture = try pass4.encode(
                             gradedCroppedTex: graded, aspect: aspect, grainStrength: grainStrength,
@@ -1217,7 +1225,9 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, previewTex,
                     mockOut?.luma, mockOut?.chroma], counters: counterBuffer, counterBase: counterBase + 2,
                 outputChromaLeft: currentWorkMode != .idle1080p && currentMedia?.outputChromaLeft == true,
-                isPhotoPreviewP3: photoPreviewP3, trimEV: trimEV)
+                isPhotoPreviewP3: photoPreviewP3, trimEV: trimEV,
+                useS9VLogLut: s9RealtimeVLogLutEnabled && !currentDiagnostics,
+                vLogLut: lease.vlogTexture)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
                        pendingStill: stillTexture == nil ? nil : captureRequest)

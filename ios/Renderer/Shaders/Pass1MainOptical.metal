@@ -1,6 +1,9 @@
 #include "CommonUniforms.h"
 #include "M0QuadReduction.h"
 #include "SDRDisplayFinish.h"
+#include "S9PanasonicBackend.h"
+
+constant bool kS9VLogRealtimeLut [[function_constant(kFC_S9VLogRealtimeLut)]];
 
 constant uint kBaseplateMode      [[function_constant(kFC_BaseplateMode)]];
 constant uint kPipelineWorkMode   [[function_constant(kFC_PipelineWorkMode)]];
@@ -211,6 +214,7 @@ kernel void pass1MainOptical(
     texture2d<float, access::sample> texCamY        [[texture(0)]],
     texture2d<float, access::sample> texCamUV       [[texture(1)]],
     texture3d<half, access::read>    texLut         [[texture(2)]],
+    texture3d<half, access::sample>  texVLogLut     [[texture(9)]],
     texture2d<half, access::sample>  texPyr0B       [[texture(3)]],
     texture2d<half, access::sample>  texPyr0C       [[texture(4)]],
     texture2d<half, access::sample>  texBlueNoise   [[texture(5)]],
@@ -266,8 +270,9 @@ kernel void pass1MainOptical(
     half yFull = decodeLumaFull((kPipelineWorkMode == 0u || !sourceMatchesOutput)
         ? texCamY.sample(linearClamp, uvY).r : texCamY.read(gid).r);
 
-    // 1. High-Frequency Radial 4-Tap Rotated-Grid Desharp
-    if (!kSeriousThermal1Tap && uniforms.desharpStrength > 0.0f) {
+    // 1. High-Frequency Radial 4-Tap Rotated-Grid Desharp (Tier-A HLG only; Apple Log bypass)
+    const bool allowPass1Desharp = kBaseplateMode == 0u;
+    if (allowPass1Desharp && !kSeriousThermal1Tap && uniforms.desharpStrength > 0.0f) {
         float2 centered = uvNorm - 0.5f;
         float r = length(centered);
         float tapScale = (0.65f + 0.75f * r) * uniforms.focalLengthNormScale
@@ -349,9 +354,34 @@ kernel void pass1MainOptical(
         rgbCam = rgbEncoded;
     }
 
-    // 4. PHOTO preview: sRGB Display P3, hue-preserving 0.18 inverse S, Apple Log LUT.
-    //    VIDEO keeps the pre-LUT cos^4 vignette locked to (uvNorm - 0.5).
-    if (isPhotoPreviewP3()) {
+    const bool s9VLogRealtimeLut = is_function_constant_defined(kS9VLogRealtimeLut) && kS9VLogRealtimeLut;
+    half3 rgbClean;
+
+    // 4. S9 realtime: decode once to scene-linear BT.2020, optical edits, then V-Log LUT.
+    if (s9VLogRealtimeLut && !isPhotoPreviewP3()) {
+        const int activeTier = (kBaseplateMode == 2u) ? TIER_S_APPLE_LOG_10BIT : TIER_A_HLG_10BIT;
+        float3 sceneLin = (activeTier == TIER_S_APPLE_LOG_10BIT)
+            ? decode_tier_s_apple_log(float3(rgbCam))
+            : decode_tier_a_hlg_to_aligned_linear_bt2020(float3(rgbCam));
+        if (abs(trimGain - 1.0f) > 1e-4f) {
+            sceneLin *= clamp(trimGain, 0.78f, 1.28f);
+        }
+        if (uniforms.vignetteStrength > 0.0f) {
+            float2 d = (uvNorm - 0.5f) * float2(uniforms.vignetteAspect, 1.0f) * 0.55f;
+            float cos2 = 1.0f / (1.0f + dot(d, d));
+            sceneLin *= mix(1.0f, cos2 * cos2, clamp(uniforms.vignetteStrength, 0.0f, 1.0f));
+        }
+        if (uniforms.halationStrength > 0.0f) {
+            half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
+            half damp = fast::exp2(-half(uniforms.halationDampRate) * yFull * yFull);
+            half hAmt = hEnergy * half(uniforms.halationStrength) * damp * 0.35h;
+            sceneLin += float3(float(hAmt), float(hAmt) * 0.28f, 0.0f);
+        }
+        rgbClean = half3(render_s9_vlog_lut_from_scene_linear_bt2020(
+            sceneLin, texVLogLut, linearClamp));
+    } else if (isPhotoPreviewP3()) {
+    // PHOTO preview: sRGB Display P3, hue-preserving 0.18 inverse S, Apple Log LUT.
+    // VIDEO keeps the pre-LUT cos^4 vignette locked to (uvNorm - 0.5).
         float3 srgbCode = float3(rgbCam);
         float3 rgbDispP3 = select(
             pow((max(srgbCode, 0.0f) + 0.055f) * (1.0f / 1.055f), 2.4f),
@@ -384,6 +414,7 @@ kernel void pass1MainOptical(
         float3 outEnc = select(logVal, toeVal, r < Rt);
         outEnc = select(outEnc, float3(0.0f), r <= R0);
         rgbCam = half3(clamp(outEnc, 0.0f, 1.0f));
+        rgbClean = sampleTetrahedral33(texLut, rgbCam);
     } else if (!isPhotoPreviewP3() && (abs(trimGain - 1.0f) > 1e-4f || uniforms.vignetteStrength > 0.0f || uniforms.halationStrength > 0.0f)) {
         half3 linCam = approxSignalToLinear3(rgbCam);
         if (abs(trimGain - 1.0f) > 1e-4f) {
@@ -402,10 +433,10 @@ kernel void pass1MainOptical(
             linCam += half3(hAmt, hAmt * 0.28h, 0.0h);
         }
         rgbCam = approxLinearToSignal3(linCam);
+        rgbClean = sampleTetrahedral33(texLut, rgbCam);
+    } else {
+        rgbClean = sampleTetrahedral33(texLut, rgbCam);
     }
-
-    // 5. Branchless 33^3 Tetrahedral 3D LUT Lookup
-    half3 rgbClean = sampleTetrahedral33(texLut, rgbCam);
 
     // 6. Gate-Anchored Blue-Noise Grain (or +/-0.5 LSB TPDF dither when grainSigma <= 0)
     float2 uvGate = (uvNorm - uniforms.cropGateMinUV) / max(uniforms.cropGateMaxUV - uniforms.cropGateMinUV, float2(1e-6f));

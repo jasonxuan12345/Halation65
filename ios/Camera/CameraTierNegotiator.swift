@@ -29,7 +29,7 @@ enum CameraTierNegotiator {
 
     static func negotiate(lens: LensCapability, request: CameraTierRequest) -> CameraTierNegotiation? {
         if request.isStandardNaturalColor {
-            guard let selection = select(.a, lens: lens, request: request) ?? select(.b, lens: lens, request: request) else { return nil }
+            guard let selection = select(.a, lens: lens, request: request) else { return nil }
             return make(.standard, selection: selection, downgraded: false)
         }
         if request.proAppleLogEnabled {

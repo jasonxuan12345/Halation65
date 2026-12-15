@@ -63,6 +63,28 @@ inline float3 encode_linear_vgamut_to_vlog(float3 linearVGamut) {
         linear_to_panasonic_vlog_1d(linearVGamut.b)), 0.0f, 1.0f);
 }
 
+inline float3 lumix_vlog_lut_texel_uv(float3 vlogRGB, float lutSize) {
+    return (vlogRGB * (lutSize - 1.0f) + 0.5f) / lutSize;
+}
+
+inline float3 sample_native_lumix_vlog_lut(float3 vlogRGB,
+                                             texture3d<half, access::sample> nativeLumixCubeLUT,
+                                             sampler lutSampler) {
+    const float lutSize = float(nativeLumixCubeLUT.get_width());
+    const float3 lutUV = lumix_vlog_lut_texel_uv(vlogRGB, lutSize);
+    return float3(nativeLumixCubeLUT.sample(lutSampler, lutUV).rgb);
+}
+
+inline float3 render_s9_vlog_lut_from_scene_linear_bt2020(
+    float3 sceneLinear2020,
+    texture3d<half, access::sample> nativeLumixCubeLUT,
+    sampler lutSampler) {
+    const float3 linearVGamut = linear_bt2020_to_panasonic_vgamut(sceneLinear2020);
+    const float3 vlogRGB = encode_linear_vgamut_to_vlog(linearVGamut);
+    const float3 finalColor = sample_native_lumix_vlog_lut(vlogRGB, nativeLumixCubeLUT, lutSampler);
+    return clamp(finalColor, 0.0f, 1.0f);
+}
+
 // Native Lumix cube is bound as texture3d<half> with hardware trilinear sampling.
 inline float3 render_s9_realtime_lut_pipeline(float3 inputSignal, int activeTier,
                                               float linearExposureMakeUpGain,
@@ -76,7 +98,7 @@ inline float3 render_s9_realtime_lut_pipeline(float3 inputSignal, int activeTier
 
     const float3 linearVGamut = linear_bt2020_to_panasonic_vgamut(sceneLinear2020);
     const float3 vlogRGB = encode_linear_vgamut_to_vlog(linearVGamut);
-    const float3 finalColor = float3(nativeLumixCubeLUT.sample(lutSampler, vlogRGB).rgb);
+    const float3 finalColor = sample_native_lumix_vlog_lut(vlogRGB, nativeLumixCubeLUT, lutSampler);
     return clamp(finalColor, 0.0f, 1.0f);
 }
 
@@ -95,7 +117,7 @@ inline float3 render_s9_realtime_lut_pipeline(float3 inputSignal, int activeTier
 
     const float3 linearVGamut = linear_bt2020_to_panasonic_vgamut(sceneLinear2020);
     const float3 vlogRGB = encode_linear_vgamut_to_vlog(linearVGamut);
-    const float3 finalColor = float3(nativeLumixCubeLUT.sample(lutSampler, vlogRGB).rgb);
+    const float3 finalColor = sample_native_lumix_vlog_lut(vlogRGB, nativeLumixCubeLUT, lutSampler);
     return clamp(finalColor, 0.0f, 1.0f);
 }
 

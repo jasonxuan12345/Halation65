@@ -5,8 +5,8 @@ final class OpticalPipeline {
     private var states: [Int: MTLComputePipelineState] = [:]
     private static func key(_ tier: CaptureTier, _ mode: PipelineWorkMode, _ topLeft: Bool,
                             _ serious: Bool, _ transfer: Bool, _ left: Bool, _ eightBit: Bool,
-                            _ photoPreviewP3: Bool = false) -> Int {
-        (((((((tier.idtMode * 3 + mode.rawValue) * 2 + (topLeft ? 1 : 0)) * 2 + (serious ? 1 : 0)) * 2 + (transfer ? 1 : 0)) * 2 + (left ? 1 : 0)) * 2 + (eightBit ? 1 : 0)) * 2 + (photoPreviewP3 ? 1 : 0))
+                            _ photoPreviewP3: Bool = false, _ s9VLog: Bool = false) -> Int {
+        ((((((((tier.idtMode * 3 + mode.rawValue) * 2 + (topLeft ? 1 : 0)) * 2 + (serious ? 1 : 0)) * 2 + (transfer ? 1 : 0)) * 2 + (left ? 1 : 0)) * 2 + (eightBit ? 1 : 0)) * 2 + (photoPreviewP3 ? 1 : 0)) * 2 + (s9VLog ? 1 : 0))
     }
     init(device: MTLDevice, library: MTLLibrary) throws {
         for tier in CaptureTier.allCases {
@@ -16,6 +16,7 @@ final class OpticalPipeline {
                         for transfer in [false, true] where !transfer || mode != .idle1080p {
                           for left in [false, true] where !left || mode != .idle1080p {
                            for eightBit in mode == .idle1080p ? [tier == .b] : [false, true] {
+                            for s9VLog in (tier == .b ? [false] : [false, true]) {
                             let constants = MTLFunctionConstantValues()
                             var base = UInt32(tier.idtMode), work = UInt32(mode.rawValue)
                             var phase = topLeft, thermal = serious, recording = transfer
@@ -28,13 +29,15 @@ final class OpticalPipeline {
                             constants.setConstantValue(&outputLeft, type: .bool, index: 9)
                             var output8 = eightBit
                             constants.setConstantValue(&output8, type: .bool, index: 10)
+                            var s9 = s9VLog
+                            constants.setConstantValue(&s9, type: .bool, index: Int(kFC_S9VLogRealtimeLut.rawValue))
                             let fn = try library.makeFunction(name: "pass1MainOptical", constantValues: constants)
                             let pso = try device.makeComputePipelineState(function: fn)
                             guard pso.maxTotalThreadsPerThreadgroup >= 256,
                                   pso.staticThreadgroupMemoryLength == (left ? 1024 : 0) else {
                                 throw NSError(domain: "M3.Pass1", code: 1, userInfo: [NSLocalizedDescriptionKey: "Pass1 requires 256 threads, Center 0 bytes / Left 1024 bytes shared memory"])
                             }
-                            states[Self.key(tier, mode, topLeft, serious, transfer, left, eightBit)] = pso
+                            states[Self.key(tier, mode, topLeft, serious, transfer, left, eightBit, false, s9VLog)] = pso
                             if mode == .idle1080p && tier == .b && eightBit && !transfer && !left {
                                 let photoConstants = MTLFunctionConstantValues()
                                 photoConstants.setConstantValue(&base, type: .uint, index: 0)
@@ -54,6 +57,7 @@ final class OpticalPipeline {
                                 }
                                 states[Self.key(tier, mode, topLeft, serious, transfer, left, eightBit, true)] = photoPSO
                             }
+                            }
                            }
                           }
                         }
@@ -65,7 +69,8 @@ final class OpticalPipeline {
     func encode(command: MTLCommandBuffer, tier: CaptureTier, mode: PipelineWorkMode,
                 topLeft: Bool, serious: Bool, recordingTransfer: Bool, uniforms: inout FrameUniforms,
                 textures: [MTLTexture?], counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0,
-                outputChromaLeft: Bool = false, isPhotoPreviewP3: Bool = false, trimEV: Float = 0) throws {
+                outputChromaLeft: Bool = false, isPhotoPreviewP3: Bool = false, trimEV: Float = 0,
+                useS9VLogLut: Bool = false, vLogLut: MTLTexture? = nil) throws {
         var outW = 1920, outH = 1080
         if mode != .idle1080p {
             guard textures.count >= 9, let luma = textures[7], let chroma = textures[8],
@@ -83,13 +88,15 @@ final class OpticalPipeline {
             descriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = counterBase + 1
         }
         let eightBit = mode == .idle1080p ? tier == .b : textures[7]?.pixelFormat == .r8Unorm
-        guard let pso = states[Self.key(tier, mode, topLeft, serious, recordingTransfer, outputChromaLeft, eightBit, isPhotoPreviewP3)],
+        let s9VLog = useS9VLogLut && tier != .b && !isPhotoPreviewP3
+        guard let pso = states[Self.key(tier, mode, topLeft, serious, recordingTransfer, outputChromaLeft, eightBit, isPhotoPreviewP3, s9VLog)],
               let encoder = command.makeComputeCommandEncoder(descriptor: descriptor) else {
             throw NSError(domain: "M2.Pass1", code: 2, userInfo: [NSLocalizedDescriptionKey: "Pass1 encoding failed"])
         }
         encoder.label = "Pass1.\(mode.label)"
         encoder.setComputePipelineState(pso)
         for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
+        encoder.setTexture(s9VLog ? (vLogLut ?? textures[2]) : textures[2], index: 9)
         encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         var trimGain = exp2(min(0.35, max(-0.35, trimEV)))
         encoder.setBytes(&trimGain, length: MemoryLayout<Float>.stride, index: 1)

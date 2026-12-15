@@ -21,6 +21,9 @@ ae = read("ios/Camera/ExposureAEController.swift")
 camera = read("ios/Camera/CameraSessionManager.swift")
 policy = read("ios/App/M5Live/LiveCapturePolicy.swift")
 transport = read("ios/App/M5Live/LiveCameraTransport.swift")
+tier_policy = read("ios/Camera/DeviceTierPolicy.swift")
+pass1_shader = read("ios/Renderer/Shaders/Pass1MainOptical.metal")
+probe = read("ios/App/M0Harness/M0ProbeRenderer.swift")
 def function_body(marker):
     start = camera.index(marker)
     match = re.search(r"\n    (?:private )?func ", camera[start + len(marker):])
@@ -150,4 +153,46 @@ check("spotBuffer: aeContext?.meteringPoint == nil ? nil" in renderer
 check("uint weight = uint(round(1024.0f" in shader and "64u" in shader
       and "if (any(uv < 0.0f) || any(uv > 1.0f)) return" in shader,
       "Gaussian ROI has bounded integer accumulation and normalized edge support")
+check("var s9ActiveTier: UInt32" in tier_policy
+      and "case .s: 0" in tier_policy and "case .a, .b: 1" in tier_policy,
+      "CaptureTier maps shader activeTier S=0 A/HLG=1 independent of idtMode")
+check("s9ActiveTier" in probe and "lease.tier.idtMode" not in probe.split("makePass12Uniforms", 1)[1].split(")", 1)[0],
+      "burst pass12 uses s9ActiveTier not idtMode")
+check("allowPass1Desharp = kBaseplateMode == 0u" in pass1_shader,
+      "Pass1 desharp enabled for HLG only")
+check("decode_tier_a_hlg_to_aligned_linear_bt2020" in pass1_shader
+      and "render_s9_vlog_lut_from_scene_linear_bt2020" in pass1_shader
+      and "texVLogLut" in pass1_shader,
+      "Pass1 S9 decodes to scene-linear once before optics and V-Log LUT")
+check("sample_native_lumix_vlog_lut" in read("ios/Renderer/Shaders/S9PanasonicBackend.h"),
+      "V-Log LUT sampling uses normalized texel centers")
+check("vignetteStrength" in read("ios/Renderer/Shaders/S9BurstMergePass3.metal"),
+      "burst pass3 applies user vignette in scene-linear")
+check("setS9RealtimeVLogLutEnabled" in transport and "streamTarget" in read("ios/App/M5Live/LiveCapturePolicy.swift"),
+      "live transport gates S9 LUT; photo stream target comes from capture policy")
+policy_route = read("ios/App/M5Live/LiveCapturePolicy.swift")
+check("captureRouteAttempts" in policy_route and "photoUsesS9Pipeline" in policy_route,
+      "route policy derives S9 photo stream without stale negotiation")
+check("requestedTier == .s" in policy_route and "(30, .uhd4k, .a)" in policy_route,
+      "release route falls back to explicit HLG tier instead of nil Apple Log scan")
+check("fpsOrder.append(30)" in policy_route and policy_route.index("fpsOrder.append(30)") < policy_route.index("fpsOrder.append(24)"),
+      "video fps fallback prefers 30 before 24 at the same resolution")
+probe_src = read("ios/Camera/CapabilityProbe.swift")
+check("meetsProductionTierBaseline" in probe_src and "meetsProductionTierBaseline" in transport
+      and "LiveProductionHardwareGate" in probe_src and "meetsMinimumMetalGPU" in transport,
+      "production capability gate enforces A15+ Metal Apple8 and 10-bit HLG 4K30")
+check("setPreviewDeliverySuspended" in read("ios/Camera/CameraSessionManager.swift")
+      and "pauseCaptureStream" in transport and "setViewfinderActive" in transport,
+      "gallery overlay pauses preview delivery without session stop or try restart")
+check("nativePreviewFrameRate" in read("ios/Camera/CameraSessionManager.swift")
+      and "nativePreviewFPS" in transport,
+      "thermal preview policy keys off native stream fps not UI preference alone")
+check("previewSuspended" in read("ios/Camera/StreamPowerState.swift"),
+      "overlay pause has dedicated admission state distinct from deep sleep")
+fair_policy = read("ios/Camera/PreviewPowerPolicyResolver.swift")
+check("case .fair:" in fair_policy and "fps >= 30 ? 2" in fair_policy,
+      "fair thermal halves preview cadence before serious rendering cuts")
+lumix = read("ios/UI/Resources/LUTs/lumix-standard.cube")
+check("#LUMIXPHOTOSTYLE VLOG" in lumix and "V-Log" in lumix,
+      "lumix-standard cube is V-Log domain with Lumix style marker")
 print(f"S9 AE integration contracts PASS {checks} checks (not Swift compilation/device evidence)")

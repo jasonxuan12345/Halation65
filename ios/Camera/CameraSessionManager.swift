@@ -447,6 +447,27 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
     }
 
+    func setPreviewDeliverySuspended(_ suspended: Bool) async {
+        await withCheckedContinuation { c in
+            frames.async {
+                if suspended {
+                    if self.admission.state == .activeIdle || self.admission.state == .lightSleep30Hz {
+                        self.admission.state = .previewSuspended
+                    }
+                } else if self.admission.state == .previewSuspended {
+                    self.admission.state = .activeIdle
+                }
+                c.resume()
+            }
+        }
+    }
+
+    func nativePreviewFrameRate() async -> Int {
+        await withCheckedContinuation { c in
+            frames.async { c.resume(returning: max(1, self.admission.fps)) }
+        }
+    }
+
     func suspendForDeepSleep() async {
         await withCheckedContinuation { c in
             queue.async {

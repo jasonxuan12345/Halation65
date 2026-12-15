@@ -2,6 +2,9 @@ import AVFoundation
 import Darwin
 import Foundation
 import VideoToolbox
+#if canImport(Metal)
+import Metal
+#endif
 
 struct FormatCapability: Codable {
     let formatIndex: Int
@@ -32,7 +35,7 @@ struct LensCapability: Codable, Identifiable {
     var supportedRoutes: [CaptureSelection] {
         CaptureResolution.allCases.flatMap { resolution in
             [24, 30, 60].flatMap { fps in
-                CaptureTier.allCases.compactMap {
+                [CaptureTier.s, .a].compactMap {
                     DeviceTierPolicy.select(lens: self, fps: fps, requested: $0, resolution: resolution)
                 }
             }
@@ -59,6 +62,25 @@ struct CapabilityReport: Codable {
     let lenses: [LensCapability]
     let proResHardware: [EncoderCapability]
     let enumerationScope: String
+
+    /// Production live capture requires iPhone 13 (A15)+ 10-bit HLG 4K30 on at least one physical lens.
+    var meetsProductionTierBaseline: Bool {
+        lenses.contains { lens in
+            !lens.isVirtual && DeviceTierPolicy.select(lens: lens, fps: 30, requested: .a, resolution: .uhd4k) != nil
+        }
+    }
+}
+
+enum LiveProductionHardwareGate {
+    /// Live 入口要求 A15 (Metal Apple8) 及以上，与 4K HLG 能力探测互补。
+    static var meetsMinimumMetalGPU: Bool {
+        #if canImport(Metal)
+        guard let device = MTLCreateSystemDefaultDevice() else { return false }
+        return device.supportsFamily(.apple8)
+        #else
+        return false
+        #endif
+    }
 }
 
 enum CapabilityProbe {
@@ -170,7 +192,7 @@ enum CapabilityProbe {
                     guard format.videoSupportedFrameRateRanges.contains(where: {
                         $0.minFrameRate <= Double(fps) && $0.maxFrameRate >= Double(fps)
                     }) else { continue }
-                    for tier in CaptureTier.allCases {
+                    for tier in CaptureTier.allCases where tier != .b {
                         let supported = format.supportedColorSpaces.contains(tier.colorSpace)
                         var pixels: [OSType] = []
                         var rowError: String? = supported ? nil : "colorSpace unsupported"

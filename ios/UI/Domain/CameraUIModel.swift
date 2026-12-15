@@ -282,7 +282,7 @@ final class CameraUIModel {
         guard phase == .idle, !isImporting else { return }
         setComparing(false)
         panel = destination
-        transport.submit(.setViewfinderActive(destination != .settings))
+        transport.submit(.setViewfinderActive(destination != .settings, pauseCaptureStream: false))
     }
 
     func setCaptureMode(_ mode: CaptureMode) {
@@ -371,7 +371,7 @@ final class CameraUIModel {
             setComparing(false)
             phase = .starting
             startingAt = now()
-            transport.submit(.setViewfinderActive(true))
+            transport.submit(.setViewfinderActive(true, pauseCaptureStream: false))
             transport.submit(.startRecording)
         case .recording:
             phase = .stopping
@@ -494,7 +494,7 @@ final class CameraUIModel {
     func sceneActive(_ active: Bool) {
         setComparing(false)
         transport.submit(.sceneActive(active))
-        transport.submit(.setViewfinderActive(active && panel != .settings))
+        transport.submit(.setViewfinderActive(active && panel != .settings, pauseCaptureStream: false))
         if !active {
             flushSave()
             if phase == .recording || phase == .starting {

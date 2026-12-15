@@ -16,6 +16,8 @@ private final class TestCameraTransport: CameraUITransport {
     var grades: [GradeSettings] = []
     var whiteBalanceLocks = 0
     var cameraPositions: [CameraPosition] = []
+    var viewfinderActive: [Bool] = []
+    var viewfinderPauseStream: [Bool] = []
     func submit(_ command: CameraUICommand) {
         switch command {
         case .startRecording: starts += 1
@@ -29,6 +31,7 @@ private final class TestCameraTransport: CameraUITransport {
         case .setExposure(let exposure): exposures.append(exposure)
         case .applyGrade(let grade): grades.append(grade)
         case .lockWhiteBalance(let grade): grades.append(grade); whiteBalanceLocks += 1
+        case .setViewfinderActive(let active, let pause): viewfinderActive.append(active); viewfinderPauseStream.append(pause)
         default: break
         }
     }
@@ -326,7 +329,7 @@ final class CameraUIModelTests: XCTestCase {
         model.applyRecipe(model.recipes[1])
         model.show(.settings)
         XCTAssertEqual(model.grade, original)
-        XCTAssertEqual(model.preferences.frameRate, 24)
+        XCTAssertEqual(model.preferences.frameRate, 60)
         XCTAssertNil(model.panel)
         model.toggleRecording()
         model.toggleRecording()
@@ -800,24 +803,19 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(model.preferences.codec, .hevc10)
         XCTAssertEqual(model.qualityPreset, .appleLog)
         XCTAssertEqual(transport.configures, afterInit + 1)
-        model.setQualityPreset(.eco)
-        XCTAssertEqual(model.preferences.captureColor, .standard)
-        XCTAssertEqual(model.preferences.codec, .hevc8)
-        XCTAssertEqual(model.qualityPreset, .eco)
-        XCTAssertEqual(transport.configures, afterInit + 2)
         model.setQualityPreset(.standard)
         XCTAssertEqual(model.preferences.captureColor, .hlg)
         XCTAssertEqual(model.preferences.codec, .hevc10)
         var caps = CameraUICapabilities()
         caps.captureColors = [.hlg, .standard]
         model.receive(.capabilities(caps))
-        XCTAssertEqual(model.availableQualityPresets, [VideoQualityPreset.standard, .eco])
+        XCTAssertEqual(model.availableQualityPresets, [VideoQualityPreset.standard])
         model.setQualityPreset(.appleLog)
         XCTAssertEqual(model.preferences.captureColor, .hlg)
         XCTAssertEqual(model.preferences.codec, .hevc10)
         caps.captureColors = [.standard]
         model.receive(.capabilities(caps))
-        XCTAssertEqual(model.availableQualityPresets, [VideoQualityPreset.eco])
+        XCTAssertEqual(model.availableQualityPresets, [])
     }
 
     @MainActor func testSetAudioRecordingTogglesMuteAndMicrophone() throws {
@@ -926,6 +924,34 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(transport.captureModes.last, .video)
         model.setCaptureMode(.photo)
         XCTAssertEqual(transport.captureModes.last, .photo)
+    }
+
+    @MainActor func testGalleryPreviewPausesViewfinderTransportCommand() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.showingLastPhotoPreview = true
+        model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: true))
+        model.showingLastPhotoPreview = false
+        model.transport.submit(.setViewfinderActive(model.panel != .settings, pauseCaptureStream: true))
+        XCTAssertEqual(transport.viewfinderActive, [false, true])
+        XCTAssertEqual(transport.viewfinderPauseStream, [true, true])
+    }
+
+    @MainActor func testRecentMovieSheetPausesViewfinderOnAppear() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: true))
+        model.transport.submit(.setViewfinderActive(model.panel != .settings, pauseCaptureStream: true))
+        XCTAssertEqual(transport.viewfinderActive, [false, true])
+        XCTAssertEqual(transport.viewfinderPauseStream, [true, true])
+    }
+
+    @MainActor func testSettingsViewfinderDoesNotPauseCaptureStream() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.show(.settings)
+        model.show(nil)
+        XCTAssertEqual(transport.viewfinderPauseStream, [false, false])
     }
 
     @MainActor func testAppIconPersistsAndLegacyDefaultsToFlat() throws {

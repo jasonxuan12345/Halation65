@@ -18,8 +18,8 @@ for fps in [24, 30, 60] {
     }
 }
 let expected: [(Int, CameraThermalState, Bool, Int, Double)] = [
-    (60, .fair, false, 1, 0), (60, .serious, false, 3, 0.046), (60, .serious, true, 4, 0.062),
-    (30, .fair, false, 1, 0), (30, .serious, false, 2, 0.062), (24, .fair, false, 1, 0), (24, .serious, true, 2, 0.078)]
+    (60, .fair, false, 2, 0.030), (60, .serious, false, 3, 0.046), (60, .serious, true, 4, 0.062),
+    (30, .fair, false, 2, 0.062), (30, .serious, false, 2, 0.062), (24, .fair, false, 1, 0), (24, .serious, true, 2, 0.078)]
 for (fps, state, dark, divisor, duration) in expected {
     let p = PreviewPowerPolicyResolver.resolve(fps: fps, thermal: state, tripod: dark)
     check(p.divisor == divisor && p.minimumPresentDuration == duration, "ADR exact table")

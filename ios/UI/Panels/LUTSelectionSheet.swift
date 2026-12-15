@@ -48,13 +48,13 @@ struct LUTSelectionSheet: View {
                 Button("好", role: .cancel) { model.errorMessage = nil }
             } message: { Text(model.errorMessage ?? "") }
         }.tint(CameraUITheme.text).preferredColorScheme(.dark)
-            .onAppear { model.isLUTPickerPresented = true; model.transport.submit(.setViewfinderActive(false)) }
+            .onAppear { model.isLUTPickerPresented = true; model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: false)) }
             .onDisappear {
                 model.isLUTPickerPresented = false
                 if openManagerOnDismiss {
                     model.showingLUTManager = true
                 } else {
-                    model.transport.submit(.setViewfinderActive(model.panel != .settings && !model.showingLUTManager))
+                    model.transport.submit(.setViewfinderActive(model.panel != .settings && !model.showingLUTManager, pauseCaptureStream: false))
                 }
             }
     }

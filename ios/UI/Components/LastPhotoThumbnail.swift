@@ -34,6 +34,9 @@ struct LastPhotoThumbnail: View {
                 LastPhotoPreview(url: url) { model.showingLastPhotoPreview = false }
             }
         }
+        .onChange(of: model.showingLastPhotoPreview) { _, showing in
+            model.transport.submit(.setViewfinderActive(!showing && model.panel != .settings, pauseCaptureStream: true))
+        }
         .cameraControlRotation(model: model, reduceMotion: reduceMotion)
     }
 }

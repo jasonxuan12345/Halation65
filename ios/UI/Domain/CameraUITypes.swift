@@ -84,27 +84,23 @@ enum CaptureColor: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 enum VideoQualityPreset: String, CaseIterable, Identifiable, Sendable {
-    case standard = "标准", appleLog = "Apple Log", eco = "节能"
+    case standard = "标准", appleLog = "Apple Log"
     var id: String { rawValue }
 
     var captureColor: CaptureColor {
         switch self {
         case .standard: return .hlg
         case .appleLog: return .appleLog
-        case .eco: return .standard
         }
     }
 
-    var codec: VideoCodec { self == .eco ? .hevc8 : .hevc10 }
+    var codec: VideoCodec { .hevc10 }
 
     static func from(captureColor: CaptureColor, codec: VideoCodec) -> Self {
-        if let match = allCases.first(where: { $0.captureColor == captureColor && $0.codec == codec }) {
-            return match
-        }
+        _ = codec
         switch captureColor {
-        case .hlg: return .standard
+        case .hlg, .standard: return .standard
         case .appleLog: return .appleLog
-        case .standard: return .eco
         }
     }
 }
@@ -132,7 +128,7 @@ enum AWBWarmMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
 struct CameraPreferences: Codable, Equatable, Sendable {
     var resolution = "4K"
-    var frameRate = 24
+    var frameRate = 60
     var codec = VideoCodec.hevc10
     var captureColor = CaptureColor.hlg
     var aspect = ViewfinderAspect.full
@@ -163,7 +159,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         resolution = try container.decodeIfPresent(String.self, forKey: .resolution) ?? "4K"
-        frameRate = try container.decodeIfPresent(Int.self, forKey: .frameRate) ?? 24
+        frameRate = try container.decodeIfPresent(Int.self, forKey: .frameRate) ?? 60
         codec = try container.decodeIfPresent(VideoCodec.self, forKey: .codec) ?? .hevc10
         captureColor = try container.decodeIfPresent(CaptureColor.self, forKey: .captureColor) ?? .hlg
         aspect = try container.decodeIfPresent(ViewfinderAspect.self, forKey: .aspect) ?? .full
@@ -211,7 +207,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
     var sanitized: Self {
         var result = self
         if !["4K", "1080p"].contains(resolution) { result.resolution = "4K" }
-        if ![24, 25, 30, 60].contains(frameRate) { result.frameRate = 24 }
+        if ![24, 25, 30, 60].contains(frameRate) { result.frameRate = 60 }
         if ![50, 60].contains(mainsFrequency) { result.mainsFrequency = 50 }
         if !["内置立体声", "内置单声道", "外接麦克风", "静音"].contains(microphone) {
             result.microphone = "内置立体声"
@@ -421,7 +417,7 @@ enum CameraUICommand {
     case startRecording
     case stopRecording
     case focus(FocusPoint)
-    case setViewfinderActive(Bool)
+    case setViewfinderActive(Bool, pauseCaptureStream: Bool)
     case sceneActive(Bool)
     case setComparing(Bool)
     case wake

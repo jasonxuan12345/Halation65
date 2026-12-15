@@ -33,7 +33,8 @@ enum H65FunctionConstantIndex : uint32_t {
     kFC_DisplayExtendedRange = 8, // bool: decode display signal for linear EDR surface
     kFC_OutputChromaLeft = 9, // bool: 32x8 / 30x8 apron 6-tap Left output; false=Center box
     kFC_Output8Bit = 10, // bool: destination encoding depth, independent of camera IDT
-    kFC_IsPhotoPreviewP3 = 11 // bool: PHOTO viewfinder bridges sRGB Display P3 into the Apple Log LUT
+    kFC_IsPhotoPreviewP3 = 11, // bool: PHOTO viewfinder bridges sRGB Display P3 into the Apple Log LUT
+    kFC_S9VLogRealtimeLut = 12 // bool: scene-linear BT.2020 -> V-Gamut -> V-Log -> baked V-Log LUT (10-bit S/A)
 };
 
 enum H65DebugViewMode : uint32_t {

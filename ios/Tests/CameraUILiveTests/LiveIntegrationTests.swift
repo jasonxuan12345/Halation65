@@ -596,11 +596,15 @@ final class LiveIntegrationTests: XCTestCase {
             let data = try LiveBuiltinLUTs.cube(id: entry.id)
             let parsed = try CubeLUTImporter.parse(String(decoding: data, as: UTF8.self))
             XCTAssertEqual(parsed.size, 33, "Expected 33^3 cube for \(entry.id)")
-            XCTAssertFalse(parsed.isTechnicalLogBase, "Built-in \(entry.id) should stay Rec.709")
+            if entry.id == "lumix-standard" {
+                XCTAssertTrue(parsed.isTechnicalLogBase, "lumix-standard is V-Log domain")
+            } else {
+                XCTAssertFalse(parsed.isTechnicalLogBase, "Built-in \(entry.id) should stay Rec.709")
+            }
         }
         let base = try LiveBuiltinLUTs.cube(id: "lumix-standard")
         let look = try LiveBuiltinLUTs.cube(id: "fuji-classic-neg")
-        XCTAssertEqual(bridge.loadCubes(base: base, baseName: "Rec709_LumixStandard", look: look, lookName: "Rec709_FujiClassicNeg"), 0)
+        XCTAssertEqual(bridge.loadCubes(base: base, baseName: "LumixStandard_VLog", look: look, lookName: "Rec709_FujiClassicNeg"), 0)
         let slot = bridge.reserveWriteSlot()
         XCTAssertGreaterThanOrEqual(slot, 0)
         XCTAssertEqual(bridge.bake(slot: slot, recipe: LutEngineBridge.defaultRecipe(mode: 2)), 0)
@@ -782,6 +786,77 @@ final class LiveIntegrationTests: XCTestCase {
         let route = try XCTUnwrap(LiveFocalLengthPolicy.route(kind: .front, lenses: [front], fps: 24,
                                                               tier: .a, resolution: .uhd4k))
         XCTAssertEqual(route.deviceID, "front")
+    }
+
+    func testLiveCaptureRouteAttemptsNeverCrossResolution() {
+        var prefs = CameraPreferences()
+        prefs.resolution = "1080p"
+        prefs.frameRate = 60
+        let grade = GradeSettings()
+        let attempts1080 = LiveCapturePolicy.captureRouteAttempts(captureMode: .video, grade: grade,
+                                                                  preferences: prefs, requestedTier: .a, front: false)
+        XCTAssertFalse(attempts1080.isEmpty)
+        XCTAssertTrue(attempts1080.allSatisfy { $0.resolution == .fhd1080p })
+        XCTAssertFalse(attempts1080.contains { $0.resolution == .uhd4k })
+        prefs.resolution = "4K"
+        let attempts4K = LiveCapturePolicy.captureRouteAttempts(captureMode: .video, grade: grade,
+                                                                preferences: prefs, requestedTier: .a, front: false)
+        XCTAssertTrue(attempts4K.allSatisfy { $0.resolution == .uhd4k })
+        XCTAssertFalse(attempts4K.contains { $0.resolution == .fhd1080p })
+    }
+
+    func testLiveCaptureS9PhotoRouteIs4K30Only() {
+        var prefs = CameraPreferences()
+        prefs.resolution = "1080p"
+        prefs.frameRate = 60
+        var grade = GradeSettings()
+        grade.baseID = "lumix-standard"
+        let attempts = LiveCapturePolicy.captureRouteAttempts(captureMode: .photo, grade: grade,
+                                                              preferences: prefs, requestedTier: .a, front: false)
+        XCTAssertEqual(attempts.map { ($0.fps, $0.resolution, $0.tier) }, [(30, .uhd4k, .a)])
+    }
+
+    func testLiveCaptureVideoFpsFallbackPrefers30Before24() {
+        var prefs = CameraPreferences()
+        prefs.resolution = "4K"
+        prefs.frameRate = 60
+        let grade = GradeSettings()
+        let attempts = LiveCapturePolicy.captureRouteAttempts(captureMode: .video, grade: grade,
+                                                              preferences: prefs, requestedTier: .a, front: false)
+        let fpsSequence = attempts.map(\.fps).reduce(into: [Int]()) { unique, fps in
+            if unique.last != fps { unique.append(fps) }
+        }
+        XCTAssertEqual(fpsSequence, [60, 30, 24])
+    }
+
+    func testLiveCaptureAppleLogReleaseRouteFallsBackToHLG() {
+        var prefs = CameraPreferences()
+        prefs.captureColor = .appleLog
+        let grade = GradeSettings()
+        let attempts = LiveCapturePolicy.captureRouteAttempts(captureMode: .video, grade: grade,
+                                                              preferences: prefs, requestedTier: .s, front: false)
+        XCTAssertTrue(attempts.contains { $0.tier == .s })
+        XCTAssertTrue(attempts.contains { $0.tier == .a })
+        XCTAssertFalse(attempts.contains { $0.tier == nil })
+    }
+
+    func testLiveCaptureStandardNaturalPhotoPreservesUserStreamChoice() {
+        var prefs = CameraPreferences()
+        prefs.resolution = "1080p"
+        prefs.frameRate = 60
+        let grade = GradeSettings()
+        let target = LiveCapturePolicy.streamTarget(captureMode: .photo, grade: grade, preferences: prefs)
+        XCTAssertEqual(target.fps, 60)
+        XCTAssertEqual(target.resolution, .fhd1080p)
+    }
+
+    func testCapabilityReportProductionBaselineRequiresHLG4K30() {
+        let ok = Self.lens(formats: [Self.row(0, 3840, 2160, 30, .a)])
+        XCTAssertTrue(CapabilityReport(lenses: [ok], proResHardware: [], enumerationScope: "test")
+            .meetsProductionTierBaseline)
+        let sdrOnly = Self.lens(formats: [Self.row(0, 1920, 1080, 30, .b)])
+        XCTAssertFalse(CapabilityReport(lenses: [sdrOnly], proResHardware: [], enumerationScope: "test")
+            .meetsProductionTierBaseline)
     }
 
     func testFrontDeviceTierPolicyAllowsMissingStabilizationAndPrefersStabilized() {

@@ -1,7 +1,7 @@
 import Foundation
 
 enum StreamPowerState: String, Codable {
-    case activeIdle, lightSleep30Hz, deepSleepStopped, recordingDualOut
+    case activeIdle, lightSleep30Hz, deepSleepStopped, recordingDualOut, previewSuspended
 }
 
 enum StreamPowerPolicy {
@@ -34,7 +34,7 @@ struct CaptureFrameAdmission {
     mutating func admit() -> Bool {
         sequence &+= 1
         audit.received += 1
-        if state == .deepSleepStopped { audit.stoppedDropped += 1; return false }
+        if state == .deepSleepStopped || state == .previewSuspended { audit.stoppedDropped += 1; return false }
         if state == .lightSleep30Hz && fps == 60 && sequence % 2 == 1 {
             audit.lightDropped += 1; return false
         }

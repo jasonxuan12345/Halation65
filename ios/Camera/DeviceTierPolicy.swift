@@ -12,6 +12,8 @@ enum CaptureTier: String, CaseIterable, Codable, Identifiable {
                    : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
     }
     var idtMode: Int { switch self { case .s: 2; case .a: 0; case .b: 1 } }
+    /// Metal S9 shader tier: Apple Log 0, HLG 1 (independent of LUT engine idtMode).
+    var s9ActiveTier: UInt32 { switch self { case .s: 0; case .a, .b: 1 } }
 }
 
 enum CaptureResolution: String, CaseIterable, Codable, Equatable {
@@ -37,7 +39,7 @@ enum DeviceTierPolicy {
                        forceTierBMock: Bool = false,
                        resolution: CaptureResolution = .uhd4k) -> CaptureSelection? {
         guard !lens.isVirtual, [24, 30, 60].contains(fps) else { return nil }
-        let tiers: [CaptureTier] = forceTierBMock ? [.b] : requested.map { [$0] } ?? [.s, .a, .b]
+        let tiers: [CaptureTier] = forceTierBMock ? [.b] : requested.map { [$0] } ?? [.s, .a]
         let requiresStabilization = lens.position == "back"
         for tier in tiers {
             let candidates = lens.formats.filter {

@@ -196,6 +196,16 @@ final class CameraControlTests: XCTestCase {
             profile: .warm, state: &state))
     }
 
+    func testFairThermalHalvesPreviewCadenceBeforeRenderingCuts() {
+        let fair60 = PreviewPowerPolicyResolver.resolve(fps: 60, thermal: .fair, tripod: false)
+        XCTAssertEqual(fair60.divisor, 2)
+        XCTAssertEqual(fair60.dim, 1)
+        XCTAssertFalse(fair60.serious1Tap)
+        let serious60 = PreviewPowerPolicyResolver.resolve(fps: 60, thermal: .serious, tripod: false)
+        XCTAssertGreaterThan(serious60.divisor, fair60.divisor)
+        XCTAssertLessThan(serious60.dim, 1)
+    }
+
     func testArbitrationAndWakeRamp() {
         let dark = PreviewPowerPolicyResolver.resolve(fps: 60, thermal: .serious, tripod: true)
         XCTAssertEqual(dark.divisor, 4); XCTAssertEqual(dark.dim, 0.3)
@@ -524,12 +534,17 @@ final class CameraControlTests: XCTestCase {
         XCTAssertTrue(result?.bypassLUT == true)
         XCTAssertFalse(result?.downgradedFromTierS == true)
         let sdrOnly = makeTierLens(tiers: [.b], resolutions: [.fhd1080p], rates: [30])
-        let fallback = CameraTierNegotiator.negotiate(lens: sdrOnly, request: CameraTierRequest(
-            isStandardNaturalColor: true, proAppleLogEnabled: true,
-            resolution: .fhd1080p, fps: 30, forceTierBMock: false))
-        XCTAssertEqual(fallback?.effectiveTier, .standard)
-        XCTAssertEqual(fallback?.selection.tier, .b)
-        XCTAssertTrue(fallback?.bypassLUT == true)
+        XCTAssertNil(CameraTierNegotiator.negotiate(lens: sdrOnly, request: CameraTierRequest(
+            isStandardNaturalColor: true, proAppleLogEnabled: false,
+            resolution: .fhd1080p, fps: 30, forceTierBMock: false)))
+    }
+
+    func testCaptureTierS9ActiveTierMapsShaderIndicesNotIdtMode() {
+        XCTAssertEqual(CaptureTier.s.s9ActiveTier, 0)
+        XCTAssertEqual(CaptureTier.a.s9ActiveTier, 1)
+        XCTAssertEqual(CaptureTier.b.s9ActiveTier, 1)
+        XCTAssertEqual(CaptureTier.s.idtMode, 2)
+        XCTAssertEqual(CaptureTier.a.idtMode, 0)
     }
 
     func testCameraTierANegotiatesHLGAcrossRates() {
