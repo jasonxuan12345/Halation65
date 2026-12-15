@@ -78,9 +78,11 @@ enum CubeLUTImporter {
         let title: String?
         let grid: [SIMD3<Double>]
         let minimum: SIMD3<Double>, maximum: SIMD3<Double>
+        let vlogPhotoStyleMarker: Bool
 
         var isTechnicalLogBase: Bool {
-            CubeLUTImporter.curveLooksTechnicalBase(grid: grid, size: size, minimum: minimum, maximum: maximum)
+            vlogPhotoStyleMarker
+                || CubeLUTImporter.curveLooksTechnicalBase(grid: grid, size: size, minimum: minimum, maximum: maximum)
         }
 
         func sample(_ point: SIMD3<Double>) -> SIMD3<Double> {
@@ -97,6 +99,7 @@ enum CubeLUTImporter {
         var minimum = SIMD3<Double>(0, 0, 0)
         var maximum = SIMD3<Double>(1, 1, 1)
         var seenHeaders = Set<String>()
+        let vlogMarker = text.range(of: "#LUMIXPHOTOSTYLE VLOG", options: .caseInsensitive) != nil
         for raw in text.split(whereSeparator: \.isNewline) {
             let line = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)[0]
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -150,7 +153,8 @@ enum CubeLUTImporter {
         guard minimum.x < maximum.x, minimum.y < maximum.y, minimum.z < maximum.z else {
             throw UIDataError.invalid("LUT 输入范围的最大值必须大于最小值。")
         }
-        return ParsedCube(size: size, title: title, grid: grid, minimum: minimum, maximum: maximum)
+        return ParsedCube(size: size, title: title, grid: grid, minimum: minimum, maximum: maximum,
+                          vlogPhotoStyleMarker: vlogMarker)
     }
 
     private static func curveLooksTechnicalBase(
