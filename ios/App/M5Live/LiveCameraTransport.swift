@@ -261,7 +261,7 @@ final class LiveCameraTransport: CameraUITransport {
             }
             enqueueConfiguration()
         case .focus(let point):
-            guard ready, viewing, !recording, !starting else { return }
+            guard ready, viewing, !starting else { return }
             power.touch()
             let isFront = cameraPosition == .front
             let effective = LiveCapturePolicy.effectiveOrientation(previewOrientation, isFront: isFront)

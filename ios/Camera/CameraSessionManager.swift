@@ -141,6 +141,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var uiExposure: ExposureSettings?
     private var uiAutoWhiteBalance = true
     private var uiManualWhiteBalance: (deviceID: String, temperature: Double, tint: Double)?
+    private var subjectAreaObserver: NSObjectProtocol?
     #endif
     private var device: AVCaptureDevice?
     private var selection: CaptureSelection?
@@ -213,6 +214,12 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             self.queue.async { self.applyExposure(target, context: context, completion: completion) }
         }
     }
+
+    deinit {
+        #if H65_LIVE_UI
+        if let token = subjectAreaObserver { NotificationCenter.default.removeObserver(token) }
+        #endif
+    }
     func setForceVideoOnly(_ enabled: Bool) async {
         await withCheckedContinuation { c in queue.async { self.forceVideoOnly = enabled; c.resume() } }
     }
@@ -279,15 +286,15 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
         }
         d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
-        if d.focusMode == .locked {
+        if d.isFocusModeSupported(.continuousAutoFocus) {
+            d.focusMode = .continuousAutoFocus
+            exposureAE.setMeteringPoint(nil)
+        } else if d.focusMode == .locked {
             if d.isFocusModeSupported(.locked) {
                 if d.isLockingFocusWithCustomLensPositionSupported {
                     d.setFocusModeLocked(lensPosition: CameraControlLimits.clamp(d.lensPosition, lower: 0, upper: 1), completionHandler: nil)
                 } else { d.focusMode = .locked }
             }
-        } else if d.isFocusModeSupported(.continuousAutoFocus) {
-            d.focusMode = .continuousAutoFocus
-            exposureAE.setMeteringPoint(nil)
         }
         applySmoothAutoFocusPolicy(device: d, recording: true)
         #else
@@ -800,6 +807,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             connection.isCameraIntrinsicMatrixDeliveryEnabled = true
         }
         if self.device?.uniqueID != device.uniqueID {
+            #if H65_LIVE_UI
+            removeSubjectAreaObserver()
+            #endif
             whiteBalanceSanitizer = CameraWhiteBalanceSanitizer()
             cinemaAWBState = CinemaAWBEstimator.CinemaAWBState()
             dampedAWBSynced = false
@@ -1412,8 +1422,10 @@ extension CameraSessionManager {
     func focusUI(_ point: FocusPoint) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in queue.async {
             do {
-                guard self.exposureAE.recordingToken == nil, let d = self.device else { throw SetupError.staleRecordingControls }
+                guard let d = self.device else { throw SetupError.staleRecordingControls }
                 try d.lockForConfiguration(); defer { d.unlockForConfiguration() }
+                d.isSubjectAreaChangeMonitoringEnabled = true
+                self.ensureSubjectAreaObserver(for: d)
                 if d.isFocusPointOfInterestSupported {
                     d.focusPointOfInterest = CGPoint(x: point.x, y: point.y)
                     if d.isFocusModeSupported(.autoFocus) { d.focusMode = .autoFocus }
@@ -1425,6 +1437,37 @@ extension CameraSessionManager {
                 c.resume()
             } catch { c.resume(throwing: error) }
         } }
+    }
+
+    private func ensureSubjectAreaObserver(for device: AVCaptureDevice) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        removeSubjectAreaObserver()
+        subjectAreaObserver = NotificationCenter.default.addObserver(
+            forName: AVCaptureDevice.subjectAreaDidChangeNotification,
+            object: device,
+            queue: nil
+        ) { [weak self] _ in
+            self?.queue.async { self?.handleSubjectAreaDidChange() }
+        }
+    }
+
+    private func removeSubjectAreaObserver() {
+        if let token = subjectAreaObserver {
+            NotificationCenter.default.removeObserver(token)
+            subjectAreaObserver = nil
+        }
+    }
+
+    private func handleSubjectAreaDidChange() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard let d = device else { return }
+        do {
+            try d.lockForConfiguration()
+            defer { d.unlockForConfiguration() }
+            if d.isFocusPointOfInterestSupported { d.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5) }
+            if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+            exposureAE.setMeteringPoint(nil)
+        } catch { NSLog("Subject-area CAF restore failed: %@", String(describing: error)) }
     }
     func resetUIFocus() async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in queue.async {

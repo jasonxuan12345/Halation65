@@ -12,19 +12,11 @@ struct LiveMetalPreview: View {
         return transport.previewIsLandscape ? (16.0 / 9.0) : (9.0 / 16.0)
     }
 
-    /// Largest cover aspect for photo + video so CAMetalLayer drawableSize does not jump on modality switch.
-    private var stableMetalCoverAspect: CGFloat {
-        if transport.previewIsLandscape {
-            return max(4.0 / 3.0, 16.0 / 9.0)
-        }
-        return max(3.0 / 4.0, 9.0 / 16.0)
-    }
-
     var body: some View {
         Group {
             if let renderer = transport.renderer {
                 GeometryReader { geometry in
-                    let aspect = stableMetalCoverAspect
+                    let aspect = naturalAspect
                     let surfaceWidth = max(geometry.size.width, geometry.size.height * aspect)
                     LiveMetalSurface(renderer: renderer, hardware: transport.hardware,
                                      orientationChanged: transport.orientationChanged)
