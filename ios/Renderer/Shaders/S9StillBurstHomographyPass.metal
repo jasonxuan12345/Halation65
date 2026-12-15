@@ -24,5 +24,5 @@ kernel void s9EvaluateHomographyWarp(
         H_i_to_0 = uniforms.H3to0;
     }
 
-    outWarpedUVs[gid] = warp_uv_with_homography(croppedUV, H_i_to_0, uniforms.sourceSize);
+    outWarpedUVs[gid] = warp_ref_uv_to_history_uv(croppedUV, H_i_to_0, uniforms.sourceSize);
 }

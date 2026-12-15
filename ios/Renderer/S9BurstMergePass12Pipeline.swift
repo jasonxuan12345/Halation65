@@ -1,9 +1,30 @@
 import Foundation
 import Metal
 
+struct S9BurstLumaSharpnessProbeBatch: @unchecked Sendable {
+    let commandBuffer: MTLCommandBuffer
+    private let scoreBuffer: MTLBuffer
+    let validCount: Int
+
+    func readScoresAfterGPUCompletion() -> [Float] {
+        var scores = [Float](repeating: 0, count: validCount)
+        let base = scoreBuffer.contents().assumingMemoryBound(to: Float.self)
+        for i in 0..<validCount {
+            scores[i] = base[i]
+        }
+        return scores
+    }
+
+    func waitForScores() -> [Float] {
+        commandBuffer.waitUntilCompleted()
+        return readScoresAfterGPUCompletion()
+    }
+}
+
 final class S9BurstMergePass12Pipeline: @unchecked Sendable {
     private let device: MTLDevice
     private let pipelineState: MTLComputePipelineState
+    private let sharpnessPipelineState: MTLComputePipelineState?
     private let lock = NSLock()
     private var croppedTexture: MTLTexture?
     private var cachedWidth: Int = 0
@@ -15,6 +36,45 @@ final class S9BurstMergePass12Pipeline: @unchecked Sendable {
             throw S9DualPathError.textureAllocationFailed
         }
         pipelineState = try device.makeComputePipelineState(function: function)
+        if let sharpFn = library.makeFunction(name: "s9BurstLumaSharpnessProbe") {
+            sharpnessPipelineState = try device.makeComputePipelineState(function: sharpFn)
+        } else {
+            sharpnessPipelineState = nil
+        }
+    }
+
+    func enqueueLumaSharpnessProbeBatch(
+        slots: [BurstTextureSlot],
+        validCount: Int,
+        commandQueue: MTLCommandQueue
+    ) -> S9BurstLumaSharpnessProbeBatch? {
+        guard let sharpnessPipelineState, validCount > 0,
+              let scoreBuffer = device.makeBuffer(
+                length: MemoryLayout<Float>.stride * validCount,
+                options: .storageModeShared),
+              let commandBuffer = commandQueue.makeCommandBuffer(),
+              let encoder = commandBuffer.makeComputeCommandEncoder() else {
+            return nil
+        }
+
+        encoder.label = "halation65.s9BurstLumaSharpnessProbe.batch"
+        encoder.setComputePipelineState(sharpnessPipelineState)
+        for i in 0..<validCount {
+            encoder.setTexture(slots[i].lumaTex, index: 0)
+            var grid: UInt32 = 12
+            encoder.setBytes(&grid, length: MemoryLayout<UInt32>.stride, index: 1)
+            let offset = i * MemoryLayout<Float>.stride
+            encoder.setBuffer(scoreBuffer, offset: offset, index: 0)
+            encoder.dispatchThreads(
+                MTLSize(width: 1, height: 1, depth: 1),
+                threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+        }
+        encoder.endEncoding()
+        commandBuffer.commit()
+        return S9BurstLumaSharpnessProbeBatch(
+            commandBuffer: commandBuffer,
+            scoreBuffer: scoreBuffer,
+            validCount: validCount)
     }
 
     func acquireCroppedLinearTexture(for aspect: S9CameraAspect) throws -> MTLTexture {
@@ -73,20 +133,14 @@ final class S9BurstMergePass12Pipeline: @unchecked Sendable {
 
         let width = dstTex.width
         let height = dstTex.height
-        let threads = MTLSize(width: width, height: height, depth: 1)
-        let tgWidth = min(pipelineState.threadExecutionWidth, width)
-        let tgHeight = max(1, pipelineState.maxTotalThreadsPerThreadgroup / tgWidth)
-        let threadgroup = MTLSize(width: tgWidth, height: tgHeight, depth: 1)
-        if h65SupportsNonUniformThreadgroups(device) {
-            encoder.dispatchThreads(threads, threadsPerThreadgroup: threadgroup)
-        } else {
-            encoder.dispatchThreadgroups(
-                MTLSize(
-                    width: (width + tgWidth - 1) / tgWidth,
-                    height: (height + tgHeight - 1) / tgHeight,
-                    depth: 1),
-                threadsPerThreadgroup: threadgroup)
-        }
+        let block = 16
+        let threadgroup = MTLSize(width: block, height: block, depth: 1)
+        encoder.dispatchThreadgroups(
+            MTLSize(
+                width: (width + block - 1) / block,
+                height: (height + block - 1) / block,
+                depth: 1),
+            threadsPerThreadgroup: threadgroup)
         encoder.endEncoding()
         return dstTex
     }

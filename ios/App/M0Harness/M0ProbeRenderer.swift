@@ -125,6 +125,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var s9Pass4: S9UpscaleAndGrainPass4Pipeline?
     private var burstRingBuffer: PrivateBurstTextureRingBuffer?
     private var burstRingKey: (width: Int, height: Int)?
+    private var s9StillBurstCaptureInFlight = false
     private var livePhotoEnabled = false
     private var photoPreviewP3 = false
     private var profileFrameRequest: (id: UUID, reply: CheckedContinuation<Bool, Never>)?
@@ -279,6 +280,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let library = metalLibrary
         s9BurstEntry = S9StillBurstPipelineEntry(device: device)
         s9Pass12 = try S9BurstMergePass12Pipeline(device: device, library: library)
+        s9BurstEntry?.pass12Pipeline = s9Pass12
         s9Pass25 = try S9PyramidBlurPass25Pipeline(device: device, library: library)
         s9Pass3 = try S9BurstMergePass3Pipeline(device: device, library: library)
         s9Pass4 = try S9UpscaleAndGrainPass4Pipeline(device: device, library: library)
@@ -838,6 +840,12 @@ final class M0ProbeRenderer: @unchecked Sendable {
             queue.async {
                 do { try self.ensureS9BurstPipelines() }
                 catch { continuation.resume(throwing: error); return }
+                guard !self.s9StillBurstCaptureInFlight else {
+                    continuation.resume(throwing: NSError(
+                        domain: "Halation65.S9Burst", code: 3,
+                        userInfo: [NSLocalizedDescriptionKey: "正在处理上一张 S9 连拍静态图"]))
+                    return
+                }
                 guard let entry = self.s9BurstEntry,
                       let pass12 = self.s9Pass12,
                       let pass25 = self.s9Pass25,
@@ -854,46 +862,64 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         userInfo: [NSLocalizedDescriptionKey: "LUT 租约不可用"]))
                     return
                 }
-                let refPTS = ring.snapshotSlots().first?.timestamp ?? 0
-                let pts = CMTime(seconds: refPTS, preferredTimescale: 600)
-                do {
-                    var finalTexture: MTLTexture?
-                    let (_, commandBuffer) = try entry.enqueueStillBurstCapture(from: ring, aspect: aspect) { frozen, cmd in
-                        let exposure = self.exposureAE?.currentExposureSnapshot() ?? AEExposure(seconds: 1 / 60, iso: 100)
-                        let uniforms = frozen.makePass12Uniforms(
-                            activeTier: lease.tier.s9ActiveTier,
-                            currentISO: Float(exposure.iso),
-                            desharpStrength: self.opticalParams.desharpStrength)
-                        let linear = try pass12.encode(snapshot: frozen, uniforms: uniforms, commandBuffer: cmd)
-                        let pyramidOut = try pass25.encode(
-                            croppedLinearTex: linear, halationThreshold: 0.85, commandBuffer: cmd)
-                        let graded = try pass3.encode(
-                            croppedLinearTex: linear,
-                            pyramidOutputs: pyramidOut,
-                            nativeLumixCubeLUT: lease.vlogTexture,
-                            microContrastAmount: microContrastAmount,
-                            halationStrength: halationStrength,
-                            shadowLiftParam: frozen.shadowLiftParam(from: self.exposureAE),
-                            vignetteStrength: self.opticalParams.vignetteStrength,
-                            vignetteAspect: Float(linear.width) / Float(linear.height),
-                            commandBuffer: cmd)
-                        finalTexture = try pass4.encode(
-                            gradedCroppedTex: graded, aspect: aspect, grainStrength: grainStrength,
-                            commandBuffer: cmd)
+                self.s9StillBurstCaptureInFlight = true
+                var finalTexture: MTLTexture?
+                let exposure = self.exposureAE?.currentExposureSnapshot() ?? AEExposure(seconds: 1 / 60, iso: 100)
+                entry.enqueueStillBurstCapture(
+                    from: ring,
+                    aspect: aspect,
+                    currentISO: Float(exposure.iso),
+                    workQueue: self.queue
+                ) { frozen, cmd in
+                    let uniforms = frozen.makePass12Uniforms(
+                        activeTier: lease.tier.s9ActiveTier,
+                        currentISO: Float(exposure.iso),
+                        desharpStrength: self.opticalParams.desharpStrength)
+                    let linear = try pass12.encode(snapshot: frozen, uniforms: uniforms, commandBuffer: cmd)
+                    let pyramidOut = try pass25.encode(
+                        croppedLinearTex: linear, halationThreshold: 0.85, commandBuffer: cmd)
+                    let graded = try pass3.encode(
+                        croppedLinearTex: linear,
+                        pyramidOutputs: pyramidOut,
+                        nativeLumixCubeLUT: lease.vlogTexture,
+                        microContrastAmount: microContrastAmount,
+                        halationStrength: halationStrength,
+                        shadowLiftParam: frozen.shadowLiftParam(from: self.exposureAE),
+                        vignetteStrength: self.opticalParams.vignetteStrength,
+                        vignetteAspect: Float(linear.width) / Float(linear.height),
+                        commandBuffer: cmd)
+                    finalTexture = try pass4.encode(
+                        gradedCroppedTex: graded, aspect: aspect, grainStrength: grainStrength,
+                        commandBuffer: cmd)
+                } completion: { result in
+                    switch result {
+                    case .failure(let error):
+                        self.s9StillBurstCaptureInFlight = false
+                        self.ring.release(lease)
+                        continuation.resume(throwing: error)
+                    case .success(let (frozen, commandBuffer)):
+                        commandBuffer.addCompletedHandler { _ in
+                            self.queue.async {
+                                self.s9StillBurstCaptureInFlight = false
+                                self.ring.release(lease)
+                                guard commandBuffer.status == .completed, let finalTexture else {
+                                    continuation.resume(throwing: NSError(
+                                        domain: "Halation65.S9Burst", code: 2,
+                                        userInfo: [NSLocalizedDescriptionKey: "连拍静态渲染失败"]))
+                                    return
+                                }
+                                do {
+                                    let url = try S9StillPhotoExporter.exportToFile(
+                                        from: finalTexture, directory: directory, format: format, metadata: metadata,
+                                        assetIdentifier: assetIdentifier)
+                                    let pts = CMTime(seconds: frozen.captureReferenceTimestamp, preferredTimescale: 600)
+                                    continuation.resume(returning: (url, pts))
+                                } catch {
+                                    continuation.resume(throwing: error)
+                                }
+                            }
+                        }
                     }
-                    commandBuffer.waitUntilCompleted()
-                    self.ring.release(lease)
-                    guard commandBuffer.status == .completed, let finalTexture else {
-                        throw NSError(domain: "Halation65.S9Burst", code: 2,
-                                      userInfo: [NSLocalizedDescriptionKey: "连拍静态渲染失败"])
-                    }
-                    let url = try S9StillPhotoExporter.exportToFile(
-                        from: finalTexture, directory: directory, format: format, metadata: metadata,
-                        assetIdentifier: assetIdentifier)
-                    continuation.resume(returning: (url, pts))
-                } catch {
-                    self.ring.release(lease)
-                    continuation.resume(throwing: error)
                 }
             }
         }

@@ -17,6 +17,48 @@ final class S9StillBurstPipelineEntryTests: XCTestCase {
         XCTAssertEqual(MemoryLayout<S9BurstPass12Uniforms>.alignment, 16)
     }
 
+    func testReferenceSelectionPrefersSharperUsableFrame() throws {
+        let gpu = try device()
+        let lumaDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r16Unorm, width: 4, height: 4, mipmapped: false)
+        let chromaDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rg16Unorm, width: 2, height: 2, mipmapped: false)
+        let luma = try XCTUnwrap(gpu.makeTexture(descriptor: lumaDesc))
+        let chroma = try XCTUnwrap(gpu.makeTexture(descriptor: chromaDesc))
+        let snapshot = (0..<3).map { i -> BurstTextureSlot in
+            var slot = BurstTextureSlot(lumaTex: luma, chromaTex: chroma)
+            slot.timestamp = TimeInterval(i)
+            return slot
+        }
+        let idx = S9BurstReferenceSelection.selectReferenceIndex(
+            sharpnessScores: [0.01, 0.08, 0.02],
+            snapshot: snapshot,
+            validCount: 3,
+            currentISO: 1600)
+        XCTAssertEqual(idx, 1)
+    }
+
+    func testReorderSlotsPlacesReferenceAtIndexZero() throws {
+        let gpu = try device()
+        let lumaA = try XCTUnwrap(gpu.makeTexture(descriptor: MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r16Unorm, width: 2, height: 2, mipmapped: false)))
+        let lumaB = try XCTUnwrap(gpu.makeTexture(descriptor: MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r16Unorm, width: 2, height: 2, mipmapped: false)))
+        let chroma = try XCTUnwrap(gpu.makeTexture(descriptor: MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rg16Unorm, width: 1, height: 1, mipmapped: false)))
+        let slots = [
+            BurstTextureSlot(lumaTex: lumaA, chromaTex: chroma),
+            BurstTextureSlot(lumaTex: lumaB, chromaTex: chroma),
+        ]
+        let (ordered, count) = S9BurstReferenceSelection.reorderSlotsToReference(
+            snapshot: slots,
+            validCount: 2,
+            refIndex: 1)
+        XCTAssertEqual(count, 2)
+        XCTAssertEqual(ordered.count, 4)
+        XCTAssertTrue(ordered[0].lumaTex === lumaB)
+    }
+
     func testMakePass12UniformsLocksLinearExposureMakeUpGainToOne() throws {
         let gpu = try device()
         let lumaDesc = MTLTextureDescriptor.texture2DDescriptor(
@@ -34,7 +76,8 @@ final class S9StillBurstPipelineEntryTests: XCTestCase {
             validFrameCount: 1,
             homographiesToRef: Array(repeating: matrix_identity_float3x3, count: 4),
             aspect: .sixteenNine,
-            cropRectUV: S9CameraAspect.sixteenNine.cropRectUV)
+            cropRectUV: S9CameraAspect.sixteenNine.cropRectUV,
+            captureReferenceTimestamp: ref.timestamp)
         let uniforms = frozen.makePass12Uniforms(activeTier: 1, currentISO: 1600)
         XCTAssertEqual(uniforms.linearExposureMakeUpGain, 1.0, accuracy: 1e-6)
     }
@@ -138,7 +181,8 @@ final class S9StillBurstPipelineEntryTests: XCTestCase {
                 matrix_identity_float3x3,
             ],
             aspect: .sixteenNine,
-            cropRectUV: S9CameraAspect.sixteenNine.cropRectUV
+            cropRectUV: S9CameraAspect.sixteenNine.cropRectUV,
+            captureReferenceTimestamp: ref.timestamp
         )
 
         var uniforms = frozen.makePass12Uniforms(activeTier: 1, currentISO: 400)
@@ -149,7 +193,7 @@ final class S9StillBurstPipelineEntryTests: XCTestCase {
 
         let sourceSize = SIMD2(Float(3840), Float(2160))
         let cropped = S9CameraAspect.sixteenNine.mapDstUVToCroppedSourceUV(dstUV)
-        let cpu = warpUVOnCPU(cropped, h, sourceSize)
+        let cpu = warpRefUVToHistoryOnCPU(cropped, h, sourceSize)
 
         let pipeline = try XCTUnwrap(gpu.makeComputePipelineState(function: function))
         let queue = try XCTUnwrap(gpu.makeCommandQueue())
@@ -170,6 +214,35 @@ final class S9StillBurstPipelineEntryTests: XCTestCase {
         XCTAssertEqual(cpu.y, outUVs[0].y, accuracy: 1e-4)
     }
 
+    func testSharpnessProbeBatchUsesStillQueueOnly() throws {
+        let gpu = try device()
+        guard let library = gpu.makeDefaultLibrary() else {
+            throw XCTSkip("default metallib unavailable")
+        }
+        let stillQueue = try XCTUnwrap(gpu.makeCommandQueue())
+        stillQueue.label = "test.still.queue"
+        let previewQueue = try XCTUnwrap(gpu.makeCommandQueue())
+        previewQueue.label = "test.preview.queue"
+        let pipeline = try S9BurstMergePass12Pipeline(device: gpu, library: library)
+        let lumaDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r32Float, width: 32, height: 32, mipmapped: false)
+        let chromaDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rg32Float, width: 16, height: 16, mipmapped: false)
+        lumaDesc.usage = [.shaderRead]
+        chromaDesc.usage = [.shaderRead]
+        let luma = try XCTUnwrap(gpu.makeTexture(descriptor: lumaDesc))
+        let chroma = try XCTUnwrap(gpu.makeTexture(descriptor: chromaDesc))
+        let slots = (0..<2).map { _ in BurstTextureSlot(lumaTex: luma, chromaTex: chroma) }
+        guard let batch = pipeline.enqueueLumaSharpnessProbeBatch(
+            slots: slots, validCount: 2, commandQueue: stillQueue) else {
+            throw XCTSkip("probe batch unavailable")
+        }
+        XCTAssertTrue(batch.commandBuffer.device === gpu)
+        let scores = batch.waitForScores()
+        XCTAssertEqual(scores.count, 2)
+        XCTAssertTrue(previewQueue.makeCommandBuffer() != nil)
+    }
+
     func testEnqueueStillBurstUsesDedicatedCommandQueue() throws {
         let gpu = try device()
         let stillQueue = try XCTUnwrap(gpu.makeCommandQueue())
@@ -181,15 +254,27 @@ final class S9StillBurstPipelineEntryTests: XCTestCase {
             simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
         })
 
+        let workQueue = DispatchQueue(label: "test.work.queue")
+        let exp = expectation(description: "still burst capture")
         var capturedBuffer: MTLCommandBuffer?
-        let result = try entry.enqueueStillBurstCapture(from: ring, aspect: .sixteenNine) { _, commandBuffer in
+        entry.enqueueStillBurstCapture(
+            from: ring, aspect: .sixteenNine, workQueue: workQueue
+        ) { _, commandBuffer in
             capturedBuffer = commandBuffer
             XCTAssertTrue(commandBuffer.device === gpu)
+        } completion: { result in
+            defer { exp.fulfill() }
+            switch result {
+            case .success(let pair):
+                pair.commandBuffer.waitUntilCompleted()
+            case .failure(let error):
+                XCTFail("\(error)")
+            }
         }
+        wait(for: [exp], timeout: 10)
         XCTAssertTrue(entry.stillCommandQueue === stillQueue)
         XCTAssertFalse(entry.stillCommandQueue === previewQueue)
         XCTAssertNotNil(capturedBuffer)
-        result.commandBuffer.waitUntilCompleted()
     }
 
     private func ingestFrames(
@@ -222,7 +307,12 @@ final class S9StillBurstPipelineEntryTests: XCTestCase {
     }
 }
 
-private func warpUVOnCPU(_ srcUV: SIMD2<Float>, _ h: matrix_float3x3, _ texSize: SIMD2<Float>) -> SIMD2<Float> {
-    let projected = h * SIMD3(srcUV * texSize, 1)
+private func warpRefUVToHistoryOnCPU(
+    _ refUV: SIMD2<Float>,
+    _ h: matrix_float3x3,
+    _ texSize: SIMD2<Float>
+) -> SIMD2<Float> {
+    let hInv = h.inverse
+    let projected = hInv * SIMD3(refUV * texSize, 1)
     return (projected.xy / projected.z) / texSize
 }

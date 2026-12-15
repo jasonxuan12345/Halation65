@@ -25,11 +25,15 @@ final class PrivateBurstTextureRingBuffer: @unchecked Sendable {
     private var validCount: Int = 0
     private var frameCounter: UInt64 = 0
     private var freezeUntil: TimeInterval = 0
+    private var retainUntilProbeComplete = false
     private let lock = NSLock()
 
     var isFrozen: Bool {
         lock.lock()
         defer { lock.unlock() }
+        if retainUntilProbeComplete {
+            return true
+        }
         guard freezeUntil > 0 else { return false }
         let now = ProcessInfo.processInfo.systemUptime
         if now >= freezeUntil {
@@ -37,6 +41,26 @@ final class PrivateBurstTextureRingBuffer: @unchecked Sendable {
             return false
         }
         return true
+    }
+
+    func beginSnapshotRetentionForStillCapture() {
+        lock.lock()
+        retainUntilProbeComplete = true
+        lock.unlock()
+    }
+
+    func scheduleSnapshotReleaseWhenCommandBufferCompletes(_ commandBuffer: MTLCommandBuffer) {
+        commandBuffer.addCompletedHandler { [weak self] _ in
+            self?.releaseProbeRetention()
+        }
+    }
+
+    func releaseProbeRetention() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard retainUntilProbeComplete else { return }
+        retainUntilProbeComplete = false
+        freezeUntil = 0
     }
 
     func freezeSlots(for duration: TimeInterval = 0.035) {
@@ -91,6 +115,10 @@ final class PrivateBurstTextureRingBuffer: @unchecked Sendable {
         intrinsics: matrix_float3x3
     ) -> Bool {
         lock.lock()
+        if retainUntilProbeComplete {
+            lock.unlock()
+            return false
+        }
         if freezeUntil > 0 {
             let now = ProcessInfo.processInfo.systemUptime
             if now < freezeUntil {
@@ -169,6 +197,10 @@ final class PrivateBurstTextureRingBuffer: @unchecked Sendable {
         intrinsics: matrix_float3x3
     ) -> Bool {
         lock.lock()
+        if retainUntilProbeComplete {
+            lock.unlock()
+            return false
+        }
         if freezeUntil > 0 {
             let now = ProcessInfo.processInfo.systemUptime
             if now < freezeUntil {

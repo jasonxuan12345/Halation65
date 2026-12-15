@@ -10,6 +10,7 @@ struct S9FrozenBurstFrameSet: @unchecked Sendable {
     let homographiesToRef: [matrix_float3x3]
     let aspect: S9CameraAspect
     let cropRectUV: SIMD4<Float>
+    let captureReferenceTimestamp: TimeInterval
 
     func makePass12Uniforms(
         activeTier: UInt32,
@@ -40,6 +41,7 @@ struct S9FrozenBurstFrameSet: @unchecked Sendable {
 
 final class S9StillBurstPipelineEntry: @unchecked Sendable {
     let stillCommandQueue: MTLCommandQueue
+    weak var pass12Pipeline: S9BurstMergePass12Pipeline?
 
     init?(device: MTLDevice) {
         guard let queue = device.makeCommandQueue() else { return nil }
@@ -69,21 +71,24 @@ final class S9StillBurstPipelineEntry: @unchecked Sendable {
         return k * rotation * k.inverse
     }
 
-    func freezeAndComputeHomographies(
-        from ringBuffer: PrivateBurstTextureRingBuffer,
-        aspect: S9CameraAspect
-    ) throws -> S9FrozenBurstFrameSet {
-        let snapshot = ringBuffer.snapshotSlots()
-        ringBuffer.freezeSlots(for: 0.035)
-        guard let refSlot = snapshot.first else {
-            throw S9DualPathError.noBurstFramesAvailable
-        }
+    private func buildFrozenBurstFrameSet(
+        snapshot: [BurstTextureSlot],
+        validFrameCount: Int,
+        sharpness: [Float],
+        aspect: S9CameraAspect,
+        currentISO: Float
+    ) -> S9FrozenBurstFrameSet {
+        let refIndex = S9BurstReferenceSelection.selectReferenceIndex(
+            sharpnessScores: sharpness,
+            snapshot: snapshot,
+            validCount: validFrameCount,
+            currentISO: currentISO)
 
-        let validFrameCount = snapshot.count
-        var allSlots = snapshot
-        while allSlots.count < PrivateBurstTextureRingBuffer.defaultCapacity {
-            allSlots.append(refSlot)
-        }
+        let (allSlots, _) = S9BurstReferenceSelection.reorderSlotsToReference(
+            snapshot: snapshot,
+            validCount: validFrameCount,
+            refIndex: refIndex)
+        let refSlot = allSlots[0]
 
         var homographiesToRef: [matrix_float3x3] = []
         homographiesToRef.reserveCapacity(allSlots.count)
@@ -108,22 +113,112 @@ final class S9StillBurstPipelineEntry: @unchecked Sendable {
             validFrameCount: validFrameCount,
             homographiesToRef: homographiesToRef,
             aspect: aspect,
-            cropRectUV: aspect.cropRectUV
+            cropRectUV: aspect.cropRectUV,
+            captureReferenceTimestamp: refSlot.timestamp
         )
     }
 
-    @discardableResult
+    func freezeAndComputeHomographies(
+        from ringBuffer: PrivateBurstTextureRingBuffer,
+        aspect: S9CameraAspect,
+        currentISO: Float = 400
+    ) throws -> S9FrozenBurstFrameSet {
+        let snapshot = ringBuffer.snapshotSlots()
+        guard snapshot.first != nil else {
+            throw S9DualPathError.noBurstFramesAvailable
+        }
+        let validFrameCount = snapshot.count
+        ringBuffer.freezeSlots(for: 0.035)
+        let sharpness = Array(repeating: Float(0), count: validFrameCount)
+        return buildFrozenBurstFrameSet(
+            snapshot: snapshot,
+            validFrameCount: validFrameCount,
+            sharpness: sharpness,
+            aspect: aspect,
+            currentISO: currentISO)
+    }
+
+    func cancelProbeRetention(on ringBuffer: PrivateBurstTextureRingBuffer) {
+        ringBuffer.releaseProbeRetention()
+    }
+
     func enqueueStillBurstCapture(
         from ringBuffer: PrivateBurstTextureRingBuffer,
         aspect: S9CameraAspect,
-        encode: (S9FrozenBurstFrameSet, MTLCommandBuffer) throws -> Void
-    ) throws -> (snapshot: S9FrozenBurstFrameSet, commandBuffer: MTLCommandBuffer) {
-        let snapshot = try freezeAndComputeHomographies(from: ringBuffer, aspect: aspect)
-        guard let commandBuffer = stillCommandQueue.makeCommandBuffer() else {
-            throw S9DualPathError.textureAllocationFailed
+        currentISO: Float = 400,
+        workQueue: DispatchQueue,
+        encode: @escaping (S9FrozenBurstFrameSet, MTLCommandBuffer) throws -> Void,
+        completion: @escaping (Result<(snapshot: S9FrozenBurstFrameSet, commandBuffer: MTLCommandBuffer), Error>) -> Void
+    ) {
+        let snapshot = ringBuffer.snapshotSlots()
+        guard snapshot.first != nil else {
+            completion(.failure(S9DualPathError.noBurstFramesAvailable))
+            return
         }
-        try encode(snapshot, commandBuffer)
-        commandBuffer.commit()
-        return (snapshot, commandBuffer)
+        let validFrameCount = snapshot.count
+
+        if let pass12Pipeline, validFrameCount > 1,
+           let batch = pass12Pipeline.enqueueLumaSharpnessProbeBatch(
+               slots: snapshot,
+               validCount: validFrameCount,
+               commandQueue: stillCommandQueue) {
+            ringBuffer.beginSnapshotRetentionForStillCapture()
+            batch.commandBuffer.addCompletedHandler { [weak self] _ in
+                workQueue.async {
+                    guard let self else {
+                        ringBuffer.releaseProbeRetention()
+                        completion(.failure(S9DualPathError.textureAllocationFailed))
+                        return
+                    }
+                    do {
+                        let sharpness = batch.readScoresAfterGPUCompletion()
+                        let frozen = self.buildFrozenBurstFrameSet(
+                            snapshot: snapshot,
+                            validFrameCount: validFrameCount,
+                            sharpness: sharpness,
+                            aspect: aspect,
+                            currentISO: currentISO)
+                        guard let commandBuffer = self.stillCommandQueue.makeCommandBuffer() else {
+                            ringBuffer.releaseProbeRetention()
+                            throw S9DualPathError.textureAllocationFailed
+                        }
+                        try encode(frozen, commandBuffer)
+                        ringBuffer.scheduleSnapshotReleaseWhenCommandBufferCompletes(commandBuffer)
+                        commandBuffer.commit()
+                        completion(.success((frozen, commandBuffer)))
+                    } catch {
+                        ringBuffer.releaseProbeRetention()
+                        completion(.failure(error))
+                    }
+                }
+            }
+            return
+        }
+
+        workQueue.async { [weak self] in
+            guard let self else {
+                completion(.failure(S9DualPathError.textureAllocationFailed))
+                return
+            }
+            do {
+                ringBuffer.freezeSlots(for: 0.035)
+                let sharpness = Array(repeating: Float(0), count: validFrameCount)
+                let frozen = self.buildFrozenBurstFrameSet(
+                    snapshot: snapshot,
+                    validFrameCount: validFrameCount,
+                    sharpness: sharpness,
+                    aspect: aspect,
+                    currentISO: currentISO)
+                guard let commandBuffer = self.stillCommandQueue.makeCommandBuffer() else {
+                    throw S9DualPathError.textureAllocationFailed
+                }
+                try encode(frozen, commandBuffer)
+                ringBuffer.scheduleSnapshotReleaseWhenCommandBufferCompletes(commandBuffer)
+                commandBuffer.commit()
+                completion(.success((frozen, commandBuffer)))
+            } catch {
+                completion(.failure(error))
+            }
+        }
     }
 }

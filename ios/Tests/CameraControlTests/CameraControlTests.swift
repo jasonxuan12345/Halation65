@@ -265,7 +265,8 @@ final class CameraControlTests: XCTestCase {
             validFrameCount: 1,
             homographiesToRef: Array(repeating: matrix_identity_float3x3, count: 4),
             aspect: .sixteenNine,
-            cropRectUV: S9CameraAspect.sixteenNine.cropRectUV)
+            cropRectUV: S9CameraAspect.sixteenNine.cropRectUV,
+            captureReferenceTimestamp: f0Pts)
 
         let ae = ExposureAEController()
         let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1 / 10000, maxSeconds: 1)

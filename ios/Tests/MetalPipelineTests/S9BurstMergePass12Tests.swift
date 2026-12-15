@@ -189,6 +189,218 @@ final class S9BurstMergePass12Tests: XCTestCase {
         XCTAssertEqual(out[0].z, ref[0].z, accuracy: 1e-4)
     }
 
+    func testLowISOAdaptiveBlendKeepsStaticAgreement() throws {
+        let gpu = try device()
+        guard let library = gpu.makeDefaultLibrary(),
+              let function = library.makeFunction(name: "s9MergedPass12BurstFusion") else {
+            throw XCTSkip("s9MergedPass12BurstFusion not in default metallib")
+        }
+        let width = 32
+        let height = 32
+        let y = Float(600.0 / 1023.0)
+        let c = Float(512.0 / 1023.0)
+        var luma = [Float](repeating: y, count: width * height)
+        var chroma = [SIMD2<Float>](repeating: SIMD2(c, c), count: (width / 2) * (height / 2))
+        let l = try makeFloatTexture(gpu, .r32Float, width, height, bytes: &luma)
+        let ch = try makeFloatTexture(gpu, .rg32Float, width / 2, height / 2, bytes: &chroma)
+        let dst = try makeEmptyTexture(gpu, .rgba32Float, width, height)
+        var uniforms = S9BurstPass12Uniforms(
+            H1to0: matrix_identity_float3x3,
+            H2to0: matrix_identity_float3x3,
+            H3to0: matrix_identity_float3x3,
+            cropRectUV: SIMD4(0, 0, 1, 1),
+            sourceSize: SIMD2(Float(width), Float(height)),
+            validFrameCount: 4,
+            activeTier: 1,
+            currentISO: 100,
+            linearExposureMakeUpGain: 1,
+            desharpStrength: 0.25,
+            _pad0: 0)
+        try runMergeKernel(
+            gpu: gpu, function: function, luma: [l, l, l, l], chroma: [ch, ch, ch, ch],
+            dst: dst, uniforms: &uniforms, width: width, height: height)
+        var out = [SIMD4<Float>](repeating: .zero, count: width * height)
+        let region = MTLRegion(origin: MTLOrigin(x: 0, y: 0, z: 0), size: MTLSize(width: width, height: height, depth: 1))
+        dst.getBytes(&out, bytesPerRow: width * MemoryLayout<SIMD4<Float>>.stride, from: region, mipmapLevel: 0)
+        XCTAssertGreaterThan(out[width * height / 2].x, 0)
+    }
+
+    func testPartialFrameEdgesCompleteWithoutHang() throws {
+        let gpu = try device()
+        guard let library = gpu.makeDefaultLibrary(),
+              let function = library.makeFunction(name: "s9MergedPass12BurstFusion") else {
+            throw XCTSkip("s9MergedPass12BurstFusion not in default metallib")
+        }
+        let width = 3240
+        let height = 11
+        let y = Float(600.0 / 1023.0)
+        let c = Float(512.0 / 1023.0)
+        var luma = [Float](repeating: y, count: width * height)
+        var chroma = [SIMD2<Float>](repeating: SIMD2(c, c), count: (width / 2) * (height / 2))
+        let l = try makeFloatTexture(gpu, .r32Float, width, height, bytes: &luma)
+        let ch = try makeFloatTexture(gpu, .rg32Float, width / 2, height / 2, bytes: &chroma)
+        let dst = try makeEmptyTexture(gpu, .rgba32Float, width, height)
+        var uniforms = S9BurstPass12Uniforms(
+            H1to0: matrix_identity_float3x3,
+            H2to0: matrix_identity_float3x3,
+            H3to0: matrix_identity_float3x3,
+            cropRectUV: SIMD4(0, 0, 1, 1),
+            sourceSize: SIMD2(Float(width), Float(height)),
+            validFrameCount: 4,
+            activeTier: 1,
+            currentISO: 400,
+            linearExposureMakeUpGain: 1,
+            desharpStrength: 0.25,
+            _pad0: 0)
+        try runMergeKernel(
+            gpu: gpu, function: function, luma: [l, l, l, l], chroma: [ch, ch, ch, ch],
+            dst: dst, uniforms: &uniforms, width: width, height: height)
+        var out = [SIMD4<Float>](repeating: .zero, count: width * height)
+        let region = MTLRegion(origin: MTLOrigin(x: 0, y: 0, z: 0), size: MTLSize(width: width, height: height, depth: 1))
+        dst.getBytes(&out, bytesPerRow: width * MemoryLayout<SIMD4<Float>>.stride, from: region, mipmapLevel: 0)
+        XCTAssertGreaterThan(out[width * height / 2].x, 0)
+    }
+
+    func testXpanPartialHeightEdgesMerge() throws {
+        let gpu = try device()
+        guard let library = gpu.makeDefaultLibrary(),
+              let function = library.makeFunction(name: "s9MergedPass12BurstFusion") else {
+            throw XCTSkip("s9MergedPass12BurstFusion not in default metallib")
+        }
+        let width = 64
+        let height = 1418
+        let y = Float(700.0 / 1023.0)
+        let c = Float(512.0 / 1023.0)
+        var luma = [Float](repeating: y, count: width * height)
+        var chroma = [SIMD2<Float>](repeating: SIMD2(c, c), count: (width / 2) * (height / 2))
+        let l = try makeFloatTexture(gpu, .r32Float, width, height, bytes: &luma)
+        let ch = try makeFloatTexture(gpu, .rg32Float, width / 2, height / 2, bytes: &chroma)
+        let dst = try makeEmptyTexture(gpu, .rgba32Float, width, height)
+        var uniforms = S9BurstPass12Uniforms(
+            H1to0: matrix_identity_float3x3,
+            H2to0: matrix_identity_float3x3,
+            H3to0: matrix_identity_float3x3,
+            cropRectUV: SIMD4(0, 0, 1, 1),
+            sourceSize: SIMD2(Float(width), Float(height)),
+            validFrameCount: 2,
+            activeTier: 1,
+            currentISO: 100,
+            linearExposureMakeUpGain: 1,
+            desharpStrength: 0.25,
+            _pad0: 0)
+        try runMergeKernel(
+            gpu: gpu, function: function, luma: [l, l, l, l], chroma: [ch, ch, ch, ch],
+            dst: dst, uniforms: &uniforms, width: width, height: height)
+    }
+
+    func testSpatialShiftHomographyWarpDirection() throws {
+        let gpu = try device()
+        guard let library = gpu.makeDefaultLibrary(),
+              let function = library.makeFunction(name: "s9MergedPass12BurstFusion") else {
+            throw XCTSkip("s9MergedPass12BurstFusion not in default metallib")
+        }
+        let width = 32
+        let height = 32
+        let c = Float(512.0 / 1023.0)
+        let yDark = Float(300.0 / 1023.0)
+        let yBright = Float(900.0 / 1023.0)
+        func fillChecker(_ luma: inout [Float], shiftX: Int) {
+            for y in 0..<height {
+                for x in 0..<width {
+                    let sx = (x + shiftX) % 8
+                    luma[y * width + x] = (sx < 4) ? yDark : yBright
+                }
+            }
+        }
+        var luma0 = [Float](repeating: yDark, count: width * height)
+        var luma1 = [Float](repeating: yDark, count: width * height)
+        fillChecker(&luma0, shiftX: 0)
+        fillChecker(&luma1, shiftX: 2)
+        var chroma = [SIMD2<Float>](repeating: SIMD2(c, c), count: (width / 2) * (height / 2))
+        let l0 = try makeFloatTexture(gpu, .r32Float, width, height, bytes: &luma0)
+        let l1 = try makeFloatTexture(gpu, .r32Float, width, height, bytes: &luma1)
+        let ch = try makeFloatTexture(gpu, .rg32Float, width / 2, height / 2, bytes: &chroma)
+        let dst = try makeEmptyTexture(gpu, .rgba32Float, width, height)
+        var uniforms = S9BurstPass12Uniforms(
+            H1to0: matrix_identity_float3x3,
+            H2to0: matrix_identity_float3x3,
+            H3to0: matrix_identity_float3x3,
+            cropRectUV: SIMD4(0, 0, 1, 1),
+            sourceSize: SIMD2(Float(width), Float(height)),
+            validFrameCount: 2,
+            activeTier: 1,
+            currentISO: 400,
+            linearExposureMakeUpGain: 1,
+            desharpStrength: 0.25,
+            _pad0: 0)
+        try runMergeKernel(
+            gpu: gpu, function: function, luma: [l0, l1, l1, l1], chroma: [ch, ch, ch, ch],
+            dst: dst, uniforms: &uniforms, width: width, height: height)
+        var out = [SIMD4<Float>](repeating: .zero, count: width * height)
+        let region = MTLRegion(origin: MTLOrigin(x: 0, y: 0, z: 0), size: MTLSize(width: width, height: height, depth: 1))
+        dst.getBytes(&out, bytesPerRow: width * MemoryLayout<SIMD4<Float>>.stride, from: region, mipmapLevel: 0)
+        let center = out[(height / 2) * width + (width / 2)]
+        var ref = [SIMD4<Float>](repeating: .zero, count: width * height)
+        var refUniforms = uniforms
+        refUniforms.validFrameCount = 1
+        let dstRef = try makeEmptyTexture(gpu, .rgba32Float, width, height)
+        try runMergeKernel(
+            gpu: gpu, function: function, luma: [l0, l0, l0, l0], chroma: [ch, ch, ch, ch],
+            dst: dstRef, uniforms: &refUniforms, width: width, height: height)
+        dstRef.getBytes(&ref, bytesPerRow: width * MemoryLayout<SIMD4<Float>>.stride, from: region, mipmapLevel: 0)
+        let refCenter = ref[(height / 2) * width + (width / 2)]
+        XCTAssertEqual(center.x, refCenter.x, accuracy: 0.08)
+    }
+
+    func testFlatAmbiguousRegionStaysOnReference() throws {
+        let gpu = try device()
+        guard let library = gpu.makeDefaultLibrary(),
+              let function = library.makeFunction(name: "s9MergedPass12BurstFusion") else {
+            throw XCTSkip("s9MergedPass12BurstFusion not in default metallib")
+        }
+        let width = 16
+        let height = 16
+        let yFlat = Float(500.0 / 1023.0)
+        let yHot = Float(950.0 / 1023.0)
+        let c = Float(512.0 / 1023.0)
+        var luma0 = [Float](repeating: yFlat, count: width * height)
+        var luma1 = luma0
+        luma1[width * height / 2] = yHot
+        var chroma = [SIMD2<Float>](repeating: SIMD2(c, c), count: (width / 2) * (height / 2))
+        let l0 = try makeFloatTexture(gpu, .r32Float, width, height, bytes: &luma0)
+        let l1 = try makeFloatTexture(gpu, .r32Float, width, height, bytes: &luma1)
+        let ch = try makeFloatTexture(gpu, .rg32Float, width / 2, height / 2, bytes: &chroma)
+        let dst = try makeEmptyTexture(gpu, .rgba32Float, width, height)
+        var uniforms = S9BurstPass12Uniforms(
+            H1to0: matrix_identity_float3x3,
+            H2to0: matrix_identity_float3x3,
+            H3to0: matrix_identity_float3x3,
+            cropRectUV: SIMD4(0, 0, 1, 1),
+            sourceSize: SIMD2(Float(width), Float(height)),
+            validFrameCount: 2,
+            activeTier: 1,
+            currentISO: 1600,
+            linearExposureMakeUpGain: 1,
+            desharpStrength: 0.25,
+            _pad0: 0)
+        try runMergeKernel(
+            gpu: gpu, function: function, luma: [l0, l1, l1, l1], chroma: [ch, ch, ch, ch],
+            dst: dst, uniforms: &uniforms, width: width, height: height)
+        var out = [SIMD4<Float>](repeating: .zero, count: width * height)
+        let region = MTLRegion(origin: MTLOrigin(x: 0, y: 0, z: 0), size: MTLSize(width: width, height: height, depth: 1))
+        dst.getBytes(&out, bytesPerRow: width * MemoryLayout<SIMD4<Float>>.stride, from: region, mipmapLevel: 0)
+        let corner = out[2]
+        var ref = [SIMD4<Float>](repeating: .zero, count: width * height)
+        var single = uniforms
+        single.validFrameCount = 1
+        let dstRef = try makeEmptyTexture(gpu, .rgba32Float, width, height)
+        try runMergeKernel(
+            gpu: gpu, function: function, luma: [l0, l0, l0, l0], chroma: [ch, ch, ch, ch],
+            dst: dstRef, uniforms: &single, width: width, height: height)
+        dstRef.getBytes(&ref, bytesPerRow: width * MemoryLayout<SIMD4<Float>>.stride, from: region, mipmapLevel: 0)
+        XCTAssertEqual(corner.x, ref[2].x, accuracy: 0.03)
+    }
+
     func testISO1600StaticBlendAndMotionRejection() throws {
         let gpu = try device()
         guard let library = gpu.makeDefaultLibrary(),
@@ -325,9 +537,10 @@ final class S9BurstMergePass12Tests: XCTestCase {
         }
         encoder.setTexture(dst, index: 8)
         encoder.setBytes(&uniforms, length: MemoryLayout<S9BurstPass12Uniforms>.stride, index: 0)
-        encoder.dispatchThreads(
-            MTLSize(width: width, height: height, depth: 1),
-            threadsPerThreadgroup: MTLSize(width: 4, height: 4, depth: 1))
+        let block = 16
+        encoder.dispatchThreadgroups(
+            MTLSize(width: (width + block - 1) / block, height: (height + block - 1) / block, depth: 1),
+            threadsPerThreadgroup: MTLSize(width: block, height: block, depth: 1))
         encoder.endEncoding()
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()

@@ -15,4 +15,10 @@ inline float2 warp_uv_with_homography(float2 srcUV, float3x3 H_i_to_0, float2 te
     return (projected.xy / projected.z) / texSize;
 }
 
+// Reference (F0) UV -> history Fi sample UV; H_i_to_0 maps Fi -> F0.
+inline float2 warp_ref_uv_to_history_uv(float2 refUV, float3x3 H_i_to_0, float2 texSize) {
+    const float3x3 H_0_to_i = H_i_to_0.inverse();
+    return warp_uv_with_homography(refUV, H_0_to_i, texSize);
+}
+
 #endif
