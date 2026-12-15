@@ -1247,14 +1247,17 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
 
     func captureHighQualityPhoto(flashMode: AVCaptureDevice.FlashMode = .off,
-                                 mirrored: Bool = false) async throws -> RawCapturedPhotoPayload {
+                                 mirrored: Bool = false,
+                                 orientation: RecordingOrientation? = nil) async throws -> RawCapturedPhotoPayload {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<RawCapturedPhotoPayload, Error>) in
             queue.async {
                 guard self.captureModality == .photo, self.useNativePhotoOutput else {
                     c.resume(throwing: SetupError.unavailableSelection)
                     return
                 }
-                self.photoController.capture24MPPhoto(flashMode: flashMode, mirrored: mirrored) { c.resume(with: $0) }
+                self.photoController.capture24MPPhoto(
+                    flashMode: flashMode, mirrored: mirrored, orientation: orientation
+                ) { c.resume(with: $0) }
             }
         }
     }

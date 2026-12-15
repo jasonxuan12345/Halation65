@@ -52,7 +52,8 @@ final class S9BurstMergePass12Pipeline: @unchecked Sendable {
     func enqueueLumaSharpnessProbeBatch(
         slots: [BurstTextureSlot],
         validCount: Int,
-        commandQueue: MTLCommandQueue
+        commandQueue: MTLCommandQueue,
+        onCompleted: ((MTLCommandBuffer) -> Void)? = nil
     ) -> S9BurstLumaSharpnessProbeBatch? {
         guard let sharpnessPipelineState, validCount > 0,
               let scoreBuffer = device.makeBuffer(
@@ -76,6 +77,9 @@ final class S9BurstMergePass12Pipeline: @unchecked Sendable {
                 threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
         }
         encoder.endEncoding()
+        if let onCompleted {
+            commandBuffer.addCompletedHandler(onCompleted)
+        }
         commandBuffer.commit()
         return S9BurstLumaSharpnessProbeBatch(
             commandBuffer: commandBuffer,

@@ -905,34 +905,32 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     finalTexture = try pass4.encode(
                         gradedCroppedTex: graded, aspect: aspect, grainStrength: grainStrength,
                         commandBuffer: cmd)
+                    cmd.addCompletedHandler { _ in
+                        self.queue.async {
+                            self.s9StillBurstCaptureInFlight = false
+                            self.ring.release(lease)
+                            guard cmd.status == .completed, let finalTexture else {
+                                continuation.resume(throwing: NSError(
+                                    domain: "Halation65.S9Burst", code: 2,
+                                    userInfo: [NSLocalizedDescriptionKey: "连拍静态渲染失败"]))
+                                return
+                            }
+                            do {
+                                let url = try S9StillPhotoExporter.exportToFile(
+                                    from: finalTexture, directory: directory, format: format, metadata: metadata,
+                                    assetIdentifier: assetIdentifier)
+                                let pts = CMTime(seconds: frozen.captureReferenceTimestamp, preferredTimescale: 600)
+                                continuation.resume(returning: (url, pts))
+                            } catch {
+                                continuation.resume(throwing: error)
+                            }
+                        }
+                    }
                 } completion: { result in
-                    switch result {
-                    case .failure(let error):
+                    if case .failure(let error) = result {
                         self.s9StillBurstCaptureInFlight = false
                         self.ring.release(lease)
                         continuation.resume(throwing: error)
-                    case .success(let (frozen, commandBuffer)):
-                        commandBuffer.addCompletedHandler { _ in
-                            self.queue.async {
-                                self.s9StillBurstCaptureInFlight = false
-                                self.ring.release(lease)
-                                guard commandBuffer.status == .completed, let finalTexture else {
-                                    continuation.resume(throwing: NSError(
-                                        domain: "Halation65.S9Burst", code: 2,
-                                        userInfo: [NSLocalizedDescriptionKey: "连拍静态渲染失败"]))
-                                    return
-                                }
-                                do {
-                                    let url = try S9StillPhotoExporter.exportToFile(
-                                        from: finalTexture, directory: directory, format: format, metadata: metadata,
-                                        assetIdentifier: assetIdentifier)
-                                    let pts = CMTime(seconds: frozen.captureReferenceTimestamp, preferredTimescale: 600)
-                                    continuation.resume(returning: (url, pts))
-                                } catch {
-                                    continuation.resume(throwing: error)
-                                }
-                            }
-                        }
                     }
                 }
             }

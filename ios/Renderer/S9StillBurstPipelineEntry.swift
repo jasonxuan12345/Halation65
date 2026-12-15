@@ -161,37 +161,37 @@ final class S9StillBurstPipelineEntry: @unchecked Sendable {
            let batch = pass12Pipeline.enqueueLumaSharpnessProbeBatch(
                slots: snapshot,
                validCount: validFrameCount,
-               commandQueue: stillCommandQueue) {
+               commandQueue: stillCommandQueue,
+               onCompleted: { [weak self] _ in
+                   workQueue.async {
+                       guard let self else {
+                           ringBuffer.releaseProbeRetention()
+                           completion(.failure(S9DualPathError.textureAllocationFailed))
+                           return
+                       }
+                       do {
+                           let sharpness = batch.readScoresAfterGPUCompletion()
+                           let frozen = self.buildFrozenBurstFrameSet(
+                               snapshot: snapshot,
+                               validFrameCount: validFrameCount,
+                               sharpness: sharpness,
+                               aspect: aspect,
+                               currentISO: currentISO)
+                           guard let commandBuffer = self.stillCommandQueue.makeCommandBuffer() else {
+                               ringBuffer.releaseProbeRetention()
+                               throw S9DualPathError.textureAllocationFailed
+                           }
+                           try encode(frozen, commandBuffer)
+                           ringBuffer.scheduleSnapshotReleaseWhenCommandBufferCompletes(commandBuffer)
+                           commandBuffer.commit()
+                           completion(.success((frozen, commandBuffer)))
+                       } catch {
+                           ringBuffer.releaseProbeRetention()
+                           completion(.failure(error))
+                       }
+                   }
+               }) {
             ringBuffer.beginSnapshotRetentionForStillCapture()
-            batch.commandBuffer.addCompletedHandler { [weak self] _ in
-                workQueue.async {
-                    guard let self else {
-                        ringBuffer.releaseProbeRetention()
-                        completion(.failure(S9DualPathError.textureAllocationFailed))
-                        return
-                    }
-                    do {
-                        let sharpness = batch.readScoresAfterGPUCompletion()
-                        let frozen = self.buildFrozenBurstFrameSet(
-                            snapshot: snapshot,
-                            validFrameCount: validFrameCount,
-                            sharpness: sharpness,
-                            aspect: aspect,
-                            currentISO: currentISO)
-                        guard let commandBuffer = self.stillCommandQueue.makeCommandBuffer() else {
-                            ringBuffer.releaseProbeRetention()
-                            throw S9DualPathError.textureAllocationFailed
-                        }
-                        try encode(frozen, commandBuffer)
-                        ringBuffer.scheduleSnapshotReleaseWhenCommandBufferCompletes(commandBuffer)
-                        commandBuffer.commit()
-                        completion(.success((frozen, commandBuffer)))
-                    } catch {
-                        ringBuffer.releaseProbeRetention()
-                        completion(.failure(error))
-                    }
-                }
-            }
             return
         }
 
@@ -201,7 +201,7 @@ final class S9StillBurstPipelineEntry: @unchecked Sendable {
                 return
             }
             do {
-                ringBuffer.freezeSlots(for: 0.035)
+                ringBuffer.beginSnapshotRetentionForStillCapture()
                 let sharpness = Array(repeating: Float(0), count: validFrameCount)
                 let frozen = self.buildFrozenBurstFrameSet(
                     snapshot: snapshot,
@@ -210,6 +210,7 @@ final class S9StillBurstPipelineEntry: @unchecked Sendable {
                     aspect: aspect,
                     currentISO: currentISO)
                 guard let commandBuffer = self.stillCommandQueue.makeCommandBuffer() else {
+                    ringBuffer.releaseProbeRetention()
                     throw S9DualPathError.textureAllocationFailed
                 }
                 try encode(frozen, commandBuffer)
@@ -217,6 +218,7 @@ final class S9StillBurstPipelineEntry: @unchecked Sendable {
                 commandBuffer.commit()
                 completion(.success((frozen, commandBuffer)))
             } catch {
+                ringBuffer.releaseProbeRetention()
                 completion(.failure(error))
             }
         }

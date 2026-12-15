@@ -800,7 +800,8 @@ final class LiveCameraTransport: CameraUITransport {
                     self.onEvent?(.failure("相机仍在准备，请稍后重试。")); return
                 }
                 do {
-                    let rawPayload = try await camera.captureHighQualityPhoto(mirrored: captureMirrored)
+                    let rawPayload = try await camera.captureHighQualityPhoto(
+                        mirrored: captureMirrored, orientation: effective)
                     let opticalSnapshot = currentOptical
                     let photos = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                         .appendingPathComponent("Photos", isDirectory: true)

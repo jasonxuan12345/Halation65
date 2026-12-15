@@ -79,9 +79,19 @@ final class PhotoCaptureOutputController: NSObject {
         }.last
     }
 
+    private static func videoRotationAngle(for orientation: RecordingOrientation) -> CGFloat {
+        switch orientation {
+        case .portrait: return 90
+        case .portraitUpsideDown: return 270
+        case .landscapeLeft: return 180
+        case .landscapeRight: return 0
+        }
+    }
+
     func capture24MPPhoto(
         flashMode: AVCaptureDevice.FlashMode = .off,
         mirrored: Bool = false,
+        orientation: RecordingOrientation? = nil,
         completion: @escaping (Result<RawCapturedPhotoPayload, Error>) -> Void
     ) {
         let settings: AVCapturePhotoSettings
@@ -108,9 +118,14 @@ final class PhotoCaptureOutputController: NSObject {
         inFlightDelegates[uid] = proxy
         stateLock.unlock()
 
-        if let conn = photoOutput.connection(with: .video), conn.isVideoMirroringSupported {
-            conn.automaticallyAdjustsVideoMirroring = false
-            conn.isVideoMirrored = mirrored
+        if let conn = photoOutput.connection(with: .video) {
+            if conn.isVideoMirroringSupported {
+                conn.automaticallyAdjustsVideoMirroring = false
+                conn.isVideoMirrored = mirrored
+            }
+            if let orientation, conn.isVideoRotationAngleSupported {
+                conn.videoRotationAngle = Self.videoRotationAngle(for: orientation)
+            }
         }
         photoOutput.capturePhoto(with: settings, delegate: proxy)
     }
@@ -119,19 +134,29 @@ final class PhotoCaptureOutputController: NSObject {
 private final class PhotoCaptureDelegateProxy: NSObject, AVCapturePhotoCaptureDelegate {
     private let uniqueID: Int64
     private let handler: (Int64, Result<RawCapturedPhotoPayload, Error>) -> Void
+    private let finishLock = NSLock()
+    private var didFinish = false
 
     init(uniqueID: Int64, handler: @escaping (Int64, Result<RawCapturedPhotoPayload, Error>) -> Void) {
         self.uniqueID = uniqueID
         self.handler = handler
     }
 
+    private func deliverOnce(_ result: Result<RawCapturedPhotoPayload, Error>) {
+        finishLock.lock()
+        defer { finishLock.unlock() }
+        guard !didFinish else { return }
+        didFinish = true
+        handler(uniqueID, result)
+    }
+
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         if let error {
-            handler(uniqueID, .failure(error))
+            deliverOnce(.failure(error))
             return
         }
         guard let data = photo.fileDataRepresentation() else {
-            handler(uniqueID, .failure(NSError(domain: "Halation65.M55", code: -101, userInfo: [NSLocalizedDescriptionKey: "Empty HEIC data"])))
+            deliverOnce(.failure(NSError(domain: "Halation65.M55", code: -101, userInfo: [NSLocalizedDescriptionKey: "Empty HEIC data"])))
             return
         }
         let payload = RawCapturedPhotoPayload(
@@ -140,6 +165,15 @@ private final class PhotoCaptureDelegateProxy: NSObject, AVCapturePhotoCaptureDe
             livePhotoMovieURL: nil,
             captureTimestamp: photo.timestamp
         )
-        handler(uniqueID, .success(payload))
+        deliverOnce(.success(payload))
+    }
+
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,
+        error: Error?
+    ) {
+        guard let error else { return }
+        deliverOnce(.failure(error))
     }
 }
