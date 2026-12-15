@@ -134,7 +134,7 @@ enum VideoStabilizationModeOption: String, Codable, CaseIterable, Identifiable, 
 }
 
 struct CameraPreferences: Codable, Equatable, Sendable {
-    var resolution = "4K"
+    var resolution = "1080p"
     var frameRate = 60
     var codec = VideoCodec.hevc10
     var captureColor = CaptureColor.hlg
@@ -166,7 +166,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        resolution = try container.decodeIfPresent(String.self, forKey: .resolution) ?? "4K"
+        resolution = try container.decodeIfPresent(String.self, forKey: .resolution) ?? "1080p"
         frameRate = try container.decodeIfPresent(Int.self, forKey: .frameRate) ?? 60
         codec = try container.decodeIfPresent(VideoCodec.self, forKey: .codec) ?? .hevc10
         captureColor = try container.decodeIfPresent(CaptureColor.self, forKey: .captureColor) ?? .hlg
@@ -216,7 +216,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
 
     var sanitized: Self {
         var result = self
-        if !["4K", "1080p"].contains(resolution) { result.resolution = "4K" }
+        if !["4K", "1080p"].contains(resolution) { result.resolution = "1080p" }
         if ![24, 25, 30, 60].contains(frameRate) { result.frameRate = 60 }
         if ![50, 60].contains(mainsFrequency) { result.mainsFrequency = 50 }
         if !["内置立体声", "内置单声道", "外接麦克风", "静音"].contains(microphone) {
