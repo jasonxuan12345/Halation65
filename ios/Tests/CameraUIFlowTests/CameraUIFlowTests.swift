@@ -8,16 +8,41 @@ final class CameraUIFlowTests: XCTestCase {
 
     override func tearDownWithError() throws { XCUIDevice.shared.orientation = .portrait }
 
+    private func exposureOverlayToggle(app: XCUIApplication) -> XCUIElement {
+        app.switches["settings.exposureOverlay"].firstMatch
+    }
+
+    private func scrollExposureOverlayIntoView(app: XCUIApplication) {
+        let toggle = exposureOverlayToggle(app: app)
+        for _ in 0..<5 where !toggle.exists || !toggle.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(toggle.exists)
+        XCTAssertTrue(toggle.isHittable)
+    }
+
+    private func setExposureOverlayToggle(_ enabled: Bool, app: XCUIApplication) {
+        scrollExposureOverlayIntoView(app: app)
+        let toggle = exposureOverlayToggle(app: app)
+        let isOn = (toggle.value as? String) == "1"
+        if isOn != enabled { toggle.tap() }
+        XCTAssertEqual((toggle.value as? String) == "1", enabled)
+    }
+
     private func setExposureOverlay(_ enabled: Bool, app: XCUIApplication) {
         let settings = app.buttons["设置"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 3))
         settings.tap()
-        let toggle = app.switches["取景曝光读数"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
-        let isOn = (toggle.value as? String) == "1"
-        if isOn != enabled { toggle.tap() }
+        XCTAssertTrue(app.staticTexts["视频格式"].waitForExistence(timeout: 3))
+        setExposureOverlayToggle(enabled, app: app)
         app.buttons["返回取景"].tap()
         XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
+        let readout = shutterReadoutButton(app: app)
+        if enabled {
+            XCTAssertTrue(readout.waitForExistence(timeout: 3))
+        } else {
+            XCTAssertFalse(readout.exists)
+        }
     }
 
     private func launch() -> XCUIApplication {
@@ -321,12 +346,11 @@ final class CameraUIFlowTests: XCTestCase {
         app.buttons["收起面板"].tap()
         app.buttons["设置"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["视频格式"].waitForExistence(timeout: 3))
-        let exposureToggle = app.switches["取景曝光读数"]
-        XCTAssertTrue(exposureToggle.waitForExistence(timeout: 3))
-        if (exposureToggle.value as? String) != "1" { exposureToggle.tap() }
+        setExposureOverlayToggle(true, app: app)
         capture("07-landscape-settings", app: app)
         app.buttons["返回取景"].tap()
         XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
+        XCTAssertTrue(shutterReadoutButton(app: app).waitForExistence(timeout: 3))
         XCUIDevice.shared.orientation = .portrait
         assertOrientation(landscape: false, app: app)
         let shutter = shutterReadoutButton(app: app)

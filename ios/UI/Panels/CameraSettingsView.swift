@@ -79,6 +79,7 @@ struct CameraSettingsView: View {
                     Toggle("构图网格", isOn: model.preferenceBinding(\.grid))
                     Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
                     Toggle("取景曝光读数", isOn: model.preferenceBinding(\.exposureOverlay))
+                        .accessibilityIdentifier("settings.exposureOverlay")
                     Toggle("录制声音", isOn: Binding(
                         get: { model.audioRecordingEnabled },
                         set: { model.setAudioRecording($0) }
