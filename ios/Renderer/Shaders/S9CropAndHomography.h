@@ -20,7 +20,8 @@ inline float3x3 invert_float3x3(float3x3 m) {
     float3 b = m[1];
     float3 c = m[2];
     float det = dot(a, cross(b, c));
-    return float3x3(cross(b, c), cross(c, a), cross(a, b)) / det;
+    const float3x3 cof = float3x3(cross(b, c), cross(c, a), cross(a, b));
+    return transpose(cof) * (1.0f / det);
 }
 
 // Reference (F0) UV -> history Fi sample UV; H_i_to_0 maps Fi -> F0.
