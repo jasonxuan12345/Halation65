@@ -87,7 +87,7 @@ final class LiveCameraTransport: CameraUITransport {
         return UIImage(data: data)
     }
 
-    private static func saveLaunchPlaceholder(_ image: UIImage) {
+    nonisolated private static func saveLaunchPlaceholder(_ image: UIImage) {
         guard let data = image.jpegData(compressionQuality: 0.7) else { return }
         try? data.write(to: launchPlaceholderURL, options: .atomic)
     }
@@ -1089,7 +1089,7 @@ final class LiveCameraTransport: CameraUITransport {
                 if !withAudio { self.onEvent?(.message("当前为静音录制")) }
             } catch {
                 var result: VideoRecorderCoordinator.Result?
-                if recorder.state != .idle {
+                if let recorder = self.recorder, recorder.state != .idle {
                     result = await recorder.stop(reason: error is CancellationError ? "cancelled" : "startFailed")
                 }
                 self.starting = false

@@ -6,6 +6,12 @@ struct S9BurstLumaSharpnessProbeBatch: @unchecked Sendable {
     private let scoreBuffer: MTLBuffer
     let validCount: Int
 
+    init(commandBuffer: MTLCommandBuffer, scoreBuffer: MTLBuffer, validCount: Int) {
+        self.commandBuffer = commandBuffer
+        self.scoreBuffer = scoreBuffer
+        self.validCount = validCount
+    }
+
     func readScoresAfterGPUCompletion() -> [Float] {
         var scores = [Float](repeating: 0, count: validCount)
         let base = scoreBuffer.contents().assumingMemoryBound(to: Float.self)

@@ -5,7 +5,7 @@ import ImageIO
 #endif
 
 struct LastPhotoThumbnail: View {
-    var model: CameraUIModel
+    @Bindable var model: CameraUIModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
