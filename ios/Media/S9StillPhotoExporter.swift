@@ -221,9 +221,9 @@ enum S9StillPhotoExporter {
                     min(max(rgb.y, 0), 1),
                     min(max(rgb.z, 0), 1))
                 let bi = i * 4
-                bytes[bi] = UInt8(clamped.z * 255)
+                bytes[bi] = UInt8(clamped.x * 255)
                 bytes[bi + 1] = UInt8(clamped.y * 255)
-                bytes[bi + 2] = UInt8(clamped.x * 255)
+                bytes[bi + 2] = UInt8(clamped.z * 255)
                 bytes[bi + 3] = 255
             }
             let row = texture.width * 4

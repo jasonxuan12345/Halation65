@@ -32,7 +32,8 @@ kernel void s9MergedPass3ColorFinish(
     constexpr sampler lutSampler(coord::normalized, address::clamp_to_edge, filter::linear);
 
     const float2 uv = (float2(gid) + 0.5f) / float2(w, h);
-    const float hMid = float(mediumAndHalationTex.sample(pyramidSampler, uv).r);
+    const half4 halationMid = mediumAndHalationTex.sample(pyramidSampler, uv);
+    const float hMid = halationMid.g;
     const float hWide = float(halationWideTex.sample(pyramidSampler, uv).r);
 
     const float3 centerLinear = float3(croppedLinearTex.read(gid).rgb);

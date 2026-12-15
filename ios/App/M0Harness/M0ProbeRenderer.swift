@@ -837,7 +837,12 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
     func setS9BurstCaptureEnabled(_ enabled: Bool) {
         if enabled { warmUpS9BurstPipelinesIfNeeded() }
-        queue.async { self.s9BurstEnabled = enabled }
+        queue.async {
+            self.s9BurstEnabled = enabled
+            if !enabled && !self.s9StillBurstCaptureInFlight {
+                self.burstRingBuffer = nil
+            }
+        }
     }
 
     func captureS9StillBurst(
@@ -1337,8 +1342,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     textures: [mapped.luma, mapped.chroma, lease.texture,
                         pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, stillSource,
                         nil, nil],
-                    isPhotoPreviewP3: photoPreviewP3,
-                    filmGrainTexture: pyramid.texFilmGrain)
+                    isPhotoPreviewP3: photoPreviewP3, trimEV: trimEV,
+                    useS9VLogLut: s9RealtimeVLogLutEnabled && !currentDiagnostics,
+                    vLogLut: lease.vlogTexture,
+                    filmGrainTexture: pyramid.texFilmGrain,
+                    chromaTnrTexture: chromaTnrStrength > 0 ? pyramid.texChromaHistCurr : nil)
                 try encodePhotoSDR(command: command, destination: stillTexture, source: stillSource,
                     mapped: mapped, uniforms: uniforms)
             } catch {

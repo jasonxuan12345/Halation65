@@ -130,6 +130,10 @@ enum LiveCapturePolicy {
         if photoUsesS9Pipeline(captureMode: captureMode, grade: grade) {
             var rows: [(Int, CaptureResolution, CaptureTier?)] = [(30, .uhd4k, requestedTier)]
             if requestedTier == .s { rows.append((30, .uhd4k, .a)) }
+            if front {
+                rows.append((30, .fhd1080p, requestedTier))
+                if requestedTier == .s { rows.append((30, .fhd1080p, .a)) }
+            }
             return rows
         }
         let res = target.resolution
