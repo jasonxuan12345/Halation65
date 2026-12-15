@@ -37,7 +37,7 @@ struct AudioLevelMeter: View {
                         let rect = CGRect(x: CGFloat(index) * (size.width / 12), y: CGFloat(channel) * 6,
                                           width: max(1, size.width / 12 - 2), height: 3)
                         let lit = Double(index) / 12 < level
-                        let color = index > 10 ? CameraUITheme.record : CameraUITheme.accent
+                        let color = index > 10 ? CameraUITheme.record : CameraUITheme.text
                         context.fill(Path(rect), with: .color(lit ? color.opacity(0.85) : CameraUITheme.outline.opacity(0.5)))
                     }
                 }
@@ -49,10 +49,8 @@ struct AudioLevelMeter: View {
 struct FormatReadout: View {
     var model: CameraUIModel
     var body: some View {
-        HStack(spacing: 8) {
-            Text("\(model.preferences.resolution) / \(model.preferences.frameRate)").font(CameraUITheme.mono())
-            Text("BURN LUT").font(CameraUITheme.mono(9)).foregroundStyle(CameraUITheme.muted)
-        }.lineLimit(1).minimumScaleFactor(0.8)
+        Text("\(model.preferences.resolution) / \(model.preferences.frameRate)").font(CameraUITheme.mono())
+            .lineLimit(1).minimumScaleFactor(0.8)
     }
 }
 
@@ -69,7 +67,8 @@ struct ExposureReadout: View {
                 Image(systemName: "lock.fill").font(.system(size: 9)).accessibilityLabel("参数已锁定")
             }
         }.font(CameraUITheme.mono(11)).foregroundStyle(CameraUITheme.muted)
-            .padding(.horizontal, 10).background(CameraUITheme.panel, in: Capsule())
+            .padding(.horizontal, 8)
+            .accessibilityIdentifier("camera.exposureReadout")
     }
     private func entry(_ title: String, tab: ExposureTab) -> some View {
         Button { model.exposureTab = tab; model.show(.exposure) } label: {
@@ -88,15 +87,19 @@ struct RecordTrigger: View {
     var body: some View {
         Button { model.triggerShutter() } label: {
             ZStack {
-                Circle().stroke(photo ? Color.white : (model.phase == .idle ? CameraUITheme.outline : CameraUITheme.record),
-                                lineWidth: photo ? 4 : 1)
+                Circle().stroke(CameraUITheme.outline.opacity(photo ? 0.7 : 1), lineWidth: 2)
+                if photo {
+                    Circle().stroke(Color.white.opacity(0.92), lineWidth: 3).padding(5)
+                }
+                Circle().stroke(model.phase == .idle && !photo ? CameraUITheme.record.opacity(0.35) : .clear, lineWidth: 5)
+                    .padding(photo ? 0 : 2)
                 RoundedRectangle(cornerRadius: coreRadius)
                     .fill(photo ? Color.white : CameraUITheme.record)
                     .frame(width: coreSize, height: coreSize)
                     .scaleEffect(busy ? 0.7 : 1)
                     .opacity(busy ? 0 : 1)
                 ProgressView().tint(CameraUITheme.record).opacity(busy ? 1 : 0)
-            }.frame(width: 68, height: 68).contentShape(Circle())
+            }.frame(width: 72, height: 72).contentShape(Circle())
                 .scaleEffect(model.isCapturingPhoto ? 0.92 : 1)
                 .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.70), value: model.captureMode)
                 .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.70), value: model.phase)

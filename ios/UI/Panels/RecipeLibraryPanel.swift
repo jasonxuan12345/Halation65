@@ -87,7 +87,7 @@ struct RecipeLibraryPanel: View {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(recipe.name).font(.system(size: 14))
-                            .foregroundStyle(model.selectedRecipeID == recipe.id ? CameraUITheme.accent : CameraUITheme.text)
+                            .foregroundStyle(CameraUITheme.text)
                             .accessibilityIdentifier(recipe.name)
                         Text(landscape ? "风格 \(Int(recipe.grade.lookStrength * 100))%" :
                              "\(model.lutName(recipe.grade.baseID)) · \(model.lutName(recipe.grade.lookID)) \(Int(recipe.grade.lookStrength * 100))%")
@@ -95,7 +95,7 @@ struct RecipeLibraryPanel: View {
                     }
                     Spacer(minLength: 0)
                     if model.selectedRecipeID == recipe.id {
-                        Image(systemName: "checkmark").font(.system(size: 12)).foregroundStyle(CameraUITheme.accent)
+                        Image(systemName: "checkmark").font(.system(size: 12)).foregroundStyle(CameraUITheme.text)
                     }
                 }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityAddTraits(model.selectedRecipeID == recipe.id ? [.isSelected] : [])

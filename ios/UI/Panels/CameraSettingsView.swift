@@ -57,6 +57,7 @@ struct CameraSettingsView: View {
                         .disabled(!model.canAdjust)
                     Toggle("构图网格", isOn: model.preferenceBinding(\.grid))
                     Toggle("直方图", isOn: model.preferenceBinding(\.histogram))
+                    Toggle("取景曝光读数", isOn: model.preferenceBinding(\.exposureOverlay))
                     Toggle("录制声音", isOn: Binding(
                         get: { model.audioRecordingEnabled },
                         set: { model.setAudioRecording($0) }
@@ -103,7 +104,7 @@ struct CameraSettingsView: View {
                 }
             }
             .scrollContentBackground(.hidden).background(CameraUITheme.surface)
-            .tint(CameraUITheme.accent).disabled(!model.canAdjust)
+            .tint(CameraUITheme.text).disabled(!model.canAdjust)
         }
         .background(CameraUITheme.surface)
         .confirmationDialog("恢复默认拍摄设置？", isPresented: $resetting, titleVisibility: .visible) {

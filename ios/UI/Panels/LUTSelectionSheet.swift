@@ -47,7 +47,7 @@ struct LUTSelectionSheet: View {
                 get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
                 Button("好", role: .cancel) { model.errorMessage = nil }
             } message: { Text(model.errorMessage ?? "") }
-        }.tint(CameraUITheme.accent).preferredColorScheme(.dark)
+        }.tint(CameraUITheme.text).preferredColorScheme(.dark)
             .onAppear { model.isLUTPickerPresented = true; model.transport.submit(.setViewfinderActive(false)) }
             .onDisappear {
                 model.isLUTPickerPresented = false
@@ -67,7 +67,7 @@ struct LUTSelectionSheet: View {
             HStack {
                 Text("无（不使用）").font(.system(size: 14))
                 Spacer()
-                if selectedID == LUTEntry.noneID { Image(systemName: "checkmark").foregroundStyle(CameraUITheme.accent) }
+                if selectedID == LUTEntry.noneID { Image(systemName: "checkmark").foregroundStyle(CameraUITheme.text) }
             }.frame(minHeight: 44).foregroundStyle(CameraUITheme.text)
         }
         .buttonStyle(.plain)
@@ -88,7 +88,7 @@ struct LUTSelectionSheet: View {
                     }
                 }
                 Spacer()
-                if entry.id == selectedID { Image(systemName: "checkmark").foregroundStyle(CameraUITheme.accent) }
+                if entry.id == selectedID { Image(systemName: "checkmark").foregroundStyle(CameraUITheme.text) }
             }.frame(minHeight: 44).foregroundStyle(CameraUITheme.text)
         }
         .buttonStyle(.plain)

@@ -52,6 +52,7 @@ final class CameraUIModel {
     private(set) var isBurstCapturing = false
     private(set) var photoFlashCount = 0
     private(set) var lastPhotoURL: URL?
+    var showingLastPhotoPreview = false
     private(set) var isImporting = false
     private(set) var isComparing = false
     private(set) var isDimmingSuppressed = false
@@ -104,6 +105,20 @@ final class CameraUIModel {
     var selectedRecipe: CameraRecipe? { recipes.first { $0.id == selectedRecipeID } }
     var recipeName: String { selectedRecipe?.name ?? "自定配方" }
     var isRecipeModified: Bool { selectedRecipe.map { $0.grade != grade } ?? true }
+
+    var recipeHUDTitle: String {
+        if let recipe = selectedRecipe, grade == recipe.grade { return recipe.name }
+        if let recipe = selectedRecipe, lutSignature(grade) == lutSignature(recipe.grade) {
+            return recipe.name + "·"
+        }
+        return lutPairLabel(for: grade, compact: true)
+    }
+
+    var recipeHUDDetail: String { lutPairLabel(for: grade, compact: false) }
+
+    var recipeHUDShowsCompactCustom: Bool {
+        recipeHUDTitle == "CUSTOM Ⅱ"
+    }
     var lutDirectory: URL { storageDirectory.appendingPathComponent("LUTs", isDirectory: true) }
     var availableQualityPresets: [VideoQualityPreset] {
         VideoQualityPreset.allCases.filter { capabilities.captureColors.contains($0.captureColor) }
@@ -116,7 +131,24 @@ final class CameraUIModel {
 
     func lutName(_ id: String) -> String {
         if id == LUTEntry.noneID { return "无" }
-        return allLUTs.first { $0.id == id }?.name ?? "未找到 LUT"
+        return (allLUTs.first { $0.id == id }?.name ?? "未找到 LUT").replacingOccurrences(of: "_", with: " ")
+    }
+
+    func lutSignature(_ grade: GradeSettings) -> String {
+        "\(grade.baseID)|\(grade.lookID)|\(grade.baseStrength)|\(grade.lookStrength)"
+    }
+
+    func lutPairLabel(for grade: GradeSettings, compact: Bool) -> String {
+        let baseActive = grade.baseID != LUTEntry.noneID && grade.baseStrength > 0
+        let lookActive = grade.lookID != LUTEntry.noneID && grade.lookStrength > 0
+        if !baseActive && !lookActive { return "标准原色" }
+        if baseActive && lookActive {
+            let full = "\(lutName(grade.baseID)) × \(lutName(grade.lookID))"
+            if compact && full.count > 24 { return "CUSTOM Ⅱ" }
+            return full
+        }
+        if baseActive { return lutName(grade.baseID) }
+        return lutName(grade.lookID)
     }
 
     func setGrade<Value>(_ keyPath: WritableKeyPath<GradeSettings, Value>, _ value: Value) {

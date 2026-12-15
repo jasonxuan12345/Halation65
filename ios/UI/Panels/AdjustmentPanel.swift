@@ -82,7 +82,7 @@ struct WhiteBalanceControls: View {
     var body: some View {
         VStack(spacing: 14) {
             Toggle("自动白平衡", isOn: model.gradeBinding(\.autoWhiteBalance))
-                .font(.system(size: 13)).tint(CameraUITheme.accent).frame(minHeight: 44)
+                .font(.system(size: 13)).tint(CameraUITheme.text).frame(minHeight: 44)
             HStack(spacing: 6) {
                 ForEach(AWBWarmMode.allCases) { mode in
                     let selected = model.preferences.awbWarmMode == mode
@@ -91,7 +91,7 @@ struct WhiteBalanceControls: View {
                     } label: {
                         Text(mode.rawValue).font(.system(size: 12, weight: selected ? .semibold : .regular))
                             .frame(maxWidth: .infinity, minHeight: 36)
-                            .background(selected ? CameraUITheme.accent.opacity(0.22) : CameraUITheme.surface,
+                            .background(selected ? CameraUITheme.elevated : CameraUITheme.surface,
                                         in: RoundedRectangle(cornerRadius: 6))
                     }
                 }

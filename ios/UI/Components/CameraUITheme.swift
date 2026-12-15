@@ -4,15 +4,15 @@ import UIKit
 #endif
 
 enum CameraUITheme {
-    static let surface = Color(hex: 0x111210)
-    static let panel = Color(hex: 0x1B1D19)
-    static let elevated = Color(hex: 0x242721)
-    static let text = Color(hex: 0xE9E7DF)
-    static let muted = Color(hex: 0xB5B4AC)
-    static let outline = Color(hex: 0x484B41)
-    static let subtle = Color(hex: 0x32352D)
-    static let accent = Color(hex: 0xC9D49A)
-    static let record = Color(hex: 0xD6382E)
+    static let surface = Color(hex: 0x000000)
+    static let panel = Color(hex: 0x141414)
+    static let elevated = Color(hex: 0x242424)
+    static let text = Color(hex: 0xF2F2F2)
+    static let muted = Color(hex: 0x999999)
+    static let outline = Color(hex: 0x383838)
+    static let subtle = Color(hex: 0x2C2C2C)
+    static let accent = Color(hex: 0xD6A65C)
+    static let record = Color(hex: 0xE53935)
     static let drawerAnimation = Animation.timingCurve(0.2, 0, 0, 1, duration: 0.22)
     static func mono(_ size: CGFloat = 13) -> Font { .system(size: size, weight: .medium, design: .monospaced) }
 }
@@ -87,10 +87,10 @@ struct CameraTabBar<Value: Hashable>: View {
             ForEach(values, id: \.self) { value in
                 Button { selection = value } label: {
                     Text(title(value)).font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(selection == value ? CameraUITheme.accent : CameraUITheme.muted)
+                        .foregroundStyle(selection == value ? CameraUITheme.text : CameraUITheme.muted)
                         .frame(minWidth: 44, minHeight: 44)
                         .overlay(alignment: .bottom) {
-                            if selection == value { Rectangle().fill(CameraUITheme.accent).frame(height: 1) }
+                            if selection == value { Rectangle().fill(CameraUITheme.text).frame(height: 1) }
                         }
                 }.accessibilityAddTraits(selection == value ? [.isSelected] : [])
             }
@@ -121,7 +121,7 @@ struct DetentDial: View {
             HStack {
                 Text(title).foregroundStyle(CameraUITheme.muted)
                 Spacer()
-                Text(formatted(value)).foregroundStyle(CameraUITheme.accent).monospacedDigit()
+                Text(formatted(value)).foregroundStyle(CameraUITheme.text).monospacedDigit()
             }.font(CameraUITheme.mono(12))
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
@@ -137,7 +137,7 @@ struct DetentDial: View {
                             context.stroke(line, with: .color(index.isMultiple(of: 5) ? CameraUITheme.muted : CameraUITheme.outline), lineWidth: 1)
                         }
                     }
-                    Rectangle().fill(CameraUITheme.accent).frame(width: 2, height: 32)
+                    Rectangle().fill(CameraUITheme.text).frame(width: 2, height: 32)
                         .offset(x: 11 + max(0, geometry.size.width - 24) * CGFloat(fraction))
                 }
                 .contentShape(Rectangle())
@@ -269,8 +269,8 @@ struct WhiteBalancePad: View {
                     Spacer()
                     Text("G").foregroundStyle(CameraUITheme.muted)
                 }.font(CameraUITheme.mono(10)).padding(8)
-                Circle().stroke(CameraUITheme.accent, lineWidth: 1.5).frame(width: 20, height: 20)
-                    .overlay { Circle().fill(CameraUITheme.accent).frame(width: 3, height: 3) }
+                Circle().stroke(CameraUITheme.text, lineWidth: 1.5).frame(width: 20, height: 20)
+                    .overlay { Circle().fill(CameraUITheme.text).frame(width: 3, height: 3) }
                     .position(x: 14 + (geometry.size.width - 28) * CGFloat((temperature - 2000) / 8000),
                               y: 14 + (geometry.size.height - 28) * CGFloat((100 - tint) / 200))
             }

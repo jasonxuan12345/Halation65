@@ -68,10 +68,10 @@ struct CameraViewfinder: View {
                         .scaleEffect(model.isDemo ? min(2.5, max(0.75, CGFloat(model.lens.focalLengthMM) / 24.0)) : 1)
                         .scaleEffect(x: (model.isDemo && model.isFrontPreviewMirrored) ? -1 : 1, y: 1)
                     if model.preferences.grid { grid }
-                    if model.isDemo && model.preferences.zebra { zebra }
-                    if model.isDemo && model.preferences.focusPeaking { peaking }
+                    if model.captureMode == .video && model.isDemo && model.preferences.zebra { zebra }
+                    if model.captureMode == .video && model.isDemo && model.preferences.focusPeaking { peaking }
                     if let focus = model.focusPoint {
-                        RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.accent, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.text, lineWidth: 1)
                             .frame(width: 44, height: 44)
                             .background(Color.black.opacity(0.001))
                             .accessibilityElement(children: .ignore)
@@ -97,7 +97,8 @@ struct CameraViewfinder: View {
                                     }
                             }
                             Spacer()
-                            if model.preferences.histogram && (model.isDemo || model.phase == .idle) {
+                            if model.captureMode == .video, model.preferences.histogram,
+                               model.isDemo || model.phase == .idle {
                                 histogram
                                     .cameraControlRotation(model: model, reduceMotion: reduceMotion)
                             }
@@ -163,8 +164,8 @@ struct CameraViewfinder: View {
             Text(model.isComparing ? "原始画面" : "按住对比")
         }.font(.system(size: 12)).padding(.horizontal, 12).frame(minHeight: 44)
             .background(CameraUITheme.panel, in: Capsule())
-            .overlay { Capsule().stroke(model.isComparing ? CameraUITheme.accent : CameraUITheme.outline, lineWidth: 1) }
-            .foregroundStyle(model.isComparing ? CameraUITheme.accent : CameraUITheme.text)
+            .overlay { Capsule().stroke(model.isComparing ? CameraUITheme.text : CameraUITheme.outline, lineWidth: 1) }
+            .foregroundStyle(CameraUITheme.text)
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($compareHeld) { _, state, _ in state = true })
             .accessibilityElement(children: .ignore)
@@ -202,7 +203,7 @@ struct CameraViewfinder: View {
 
     private var peaking: some View {
         GeometryReader { geometry in
-            Rectangle().stroke(CameraUITheme.accent.opacity(0.7), lineWidth: 1)
+            Rectangle().stroke(CameraUITheme.text.opacity(0.7), lineWidth: 1)
                 .frame(width: geometry.size.width * 0.30, height: geometry.size.height * 0.22)
                 .position(x: geometry.size.width * 0.51, y: geometry.size.height * 0.64)
         }.allowsHitTesting(false).accessibilityHidden(true)

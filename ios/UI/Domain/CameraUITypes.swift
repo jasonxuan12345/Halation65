@@ -150,11 +150,12 @@ struct CameraPreferences: Codable, Equatable, Sendable {
     var cinemaAWB = true
     var facePriorityAE = true
     var awbWarmMode = AWBWarmMode.standard
+    var exposureOverlay = false
 
     enum CodingKeys: String, CodingKey {
         case resolution, frameRate, codec, captureColor, aspect, grid, histogram, zebra
         case focusPeaking, haptics, microphone, mainsFrequency, tripodDimming, livePhoto, appIcon
-        case frontCameraMirror, cinemaAWB, facePriorityAE, awbWarmMode
+        case frontCameraMirror, cinemaAWB, facePriorityAE, awbWarmMode, exposureOverlay
     }
 
     init() {}
@@ -180,6 +181,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
         cinemaAWB = try container.decodeIfPresent(Bool.self, forKey: .cinemaAWB) ?? true
         facePriorityAE = try container.decodeIfPresent(Bool.self, forKey: .facePriorityAE) ?? true
         awbWarmMode = try container.decodeIfPresent(AWBWarmMode.self, forKey: .awbWarmMode) ?? .standard
+        exposureOverlay = try container.decodeIfPresent(Bool.self, forKey: .exposureOverlay) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -203,6 +205,7 @@ struct CameraPreferences: Codable, Equatable, Sendable {
         try container.encode(cinemaAWB, forKey: .cinemaAWB)
         try container.encode(facePriorityAE, forKey: .facePriorityAE)
         try container.encode(awbWarmMode, forKey: .awbWarmMode)
+        try container.encode(exposureOverlay, forKey: .exposureOverlay)
     }
 
     var sanitized: Self {
@@ -264,7 +267,7 @@ struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
     static let builtIns: [Self] = [
         .init(id: "lumix-standard", name: "Lumix Standard", slot: .base),
         .init(id: "fuji-classic-neg", name: "Fuji Classic Neg", slot: .base),
-        .init(id: "arri-classic-709", name: "ARRI Classic 709", slot: .base),
+        .init(id: "arri-classic-709", name: "ARRI", slot: .base),
         .init(id: "hasselblad-standard", name: "Hasselblad Standard", slot: .base),
         .init(id: "leica-classic", name: "Leica Classic", slot: .base),
         .init(id: "olympus-om", name: "Olympus OM", slot: .base)

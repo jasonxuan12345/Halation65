@@ -39,7 +39,7 @@ struct ExposurePanel: View {
             HStack {
                 Text("SHUTTER · \(Int(Double(model.preferences.frameRate) / Double(model.exposure.shutter) * 360))°")
                 Spacer()
-                Text(model.exposure.autoShutter ? "AUTO" : "MANUAL").foregroundStyle(CameraUITheme.accent)
+                Text(model.exposure.autoShutter ? "AUTO" : "MANUAL").foregroundStyle(CameraUITheme.text)
             }.font(CameraUITheme.mono(11)).foregroundStyle(CameraUITheme.muted)
             DetentDial(title: "快门速度", value: Binding(
                 get: { Double(shutters.firstIndex(of: model.exposure.shutter) ?? 0) },
