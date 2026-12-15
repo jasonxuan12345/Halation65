@@ -38,6 +38,7 @@ final class MicroPyramidResources {
     let texPreview1080p: MTLTexture
     let texPreviewPhoto4x3: MTLTexture
     let texBlueNoise: MTLTexture
+    let texFilmGrain: MTLTexture
     let histRingBuffers: [MTLBuffer]
     let spotHistRingBuffers: [MTLBuffer]
     let awbGridRingBuffers: [MTLBuffer]
@@ -116,6 +117,25 @@ final class MicroPyramidResources {
                 bytesPerRow: 64)
         }
         texBlueNoise = noiseTex
+
+        let grainDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r8Unorm, width: 256, height: 256, mipmapped: false)
+        grainDesc.storageMode = .shared
+        grainDesc.usage = .shaderRead
+        guard let grainTex = device.makeTexture(descriptor: grainDesc) else {
+            throw NSError(domain: "Halation65.Pyramid", code: 5,
+                          userInfo: [NSLocalizedDescriptionKey: "无法创建胶片颗粒纹理"])
+        }
+        grainTex.label = "FilmGrain 256x256"
+        let grainBytes = Self.generateTileableFilmGrain256x256()
+        grainBytes.withUnsafeBytes { raw in
+            grainTex.replace(
+                region: MTLRegionMake2D(0, 0, 256, 256),
+                mipmapLevel: 0,
+                withBytes: raw.baseAddress!,
+                bytesPerRow: 256)
+        }
+        texFilmGrain = grainTex
     }
 
     // Caller owns this frame slot until the corresponding GPU command completes
@@ -223,5 +243,43 @@ final class MicroPyramidResources {
         }
 
         return ranks.map { UInt8(($0 * 256) / count) }
+    }
+
+    /// Deterministic 256×256 tileable band-limited cluster grain (~1.5–2 px correlation).
+    static func generateTileableFilmGrain256x256() -> [UInt8] {
+        let n = 256
+        let count = n * n
+        var white = [Float](repeating: 0, count: count)
+        var rx: UInt32 = 0x8f3a2c19
+        var ry: UInt32 = 0x6d4e7b01
+        for i in 0..<count {
+            rx &+= 3_242_174_889
+            ry &+= 2_447_445_414
+            white[i] = Float(rx) * (1.0 / Float(UInt32.max))
+        }
+        let k: [Float] = [1, 2, 1, 2, 4, 2, 1, 2, 1].map { $0 / 16.0 }
+        var filtered = [Float](repeating: 0, count: count)
+        for y in 0..<n {
+            for x in 0..<n {
+                var sum: Float = 0
+                for dy in -1...1 {
+                    let yy = (y + dy + n) % n
+                    for dx in -1...1 {
+                        let xx = (x + dx + n) % n
+                        sum += white[yy * n + xx] * k[(dy + 1) * 3 + (dx + 1)]
+                    }
+                }
+                filtered[y * n + x] = sum
+            }
+        }
+        let mean = filtered.reduce(0, +) / Float(count)
+        var varAcc: Float = 0
+        for v in filtered { varAcc += (v - mean) * (v - mean) }
+        let std = sqrt(varAcc / Float(count))
+        let scale: Float = 42
+        return filtered.map { v in
+            let u = (v - mean) / std * scale + 128
+            return UInt8(min(255, max(0, Int(round(u)))))
+        }
     }
 }

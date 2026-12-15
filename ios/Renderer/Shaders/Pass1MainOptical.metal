@@ -166,7 +166,7 @@ static inline void writeRecordingValues(
 {
     if (gid.x < outSize.x && gid.y < outSize.y) {
         if (!recordingOutput8Bit()) {
-            uint y10 = uint(clamp(round(float(yNorm) * 876.0f + 64.0f), 64.0f, 940.0f));
+            uint y10 = uint(clamp(round(float(yNorm) * 876.0f + 64.0f + codeDither), 64.0f, 940.0f));
             texOutY.write(float4(float(y10 << 6) / 65535.0f, 0.0f, 0.0f, 1.0f), gid);
         } else {
             uint y8 = uint(clamp(round(yNorm * 219.0f + 16.0f + codeDither), 16.0f, 235.0f));
@@ -177,7 +177,7 @@ static inline void writeRecordingValues(
         if (((gid.x | gid.y) & 1u) == 0u) {
             uint2 halfGid = gid >> 1;
             if (!recordingOutput8Bit()) {
-                uint2 uv10 = uint2(clamp(round(float2(uvAvg) * 896.0f + 512.0f), 64.0f, 960.0f));
+                uint2 uv10 = uint2(clamp(round(float2(uvAvg) * 896.0f + 512.0f + codeDither), 64.0f, 960.0f));
                 texOutUV.write(float4(float2(uv10 << 6) / 65535.0f, 0.0f, 1.0f), halfGid);
             } else {
                 uint2 uv8 = uint2(clamp(round(uvAvg * 224.0f + 128.0f + codeDither), 16.0f, 240.0f));
@@ -219,6 +219,7 @@ kernel void pass1MainOptical(
     texture2d<half, access::sample>  texPyr0C       [[texture(4)]],
     texture2d<half, access::sample>  texBlueNoise   [[texture(5)]],
     texture2d<half, access::write>   texPreview1080 [[texture(6)]],
+    texture2d<half, access::sample>  texFilmGrain   [[texture(10)]],
     texture2d<float, access::write>  texOutY        [[texture(7)]],
     texture2d<float, access::write>  texOutUV       [[texture(8)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]],
@@ -248,6 +249,7 @@ kernel void pass1MainOptical(
     if (kPipelineWorkMode == 0u && (gid.x >= outSize.x || gid.y >= outSize.y)) return;
     constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
     constexpr sampler noiseRepeat(coord::normalized, address::repeat, filter::nearest);
+    constexpr sampler grainRepeatLinear(coord::normalized, address::repeat, filter::linear);
 
     const bool sourceMatchesOutput = (camW == outSize.x && camH == outSize.y);
     float2 uvY;
@@ -438,19 +440,17 @@ kernel void pass1MainOptical(
         rgbClean = sampleTetrahedral33(texLut, rgbCam);
     }
 
-    // 6. Gate-Anchored Blue-Noise Grain (or +/-0.5 LSB TPDF dither when grainSigma <= 0)
+    // 6. Film-grain aesthetic (256² cluster) decoupled from blue-noise quantizer TPDF
     float2 uvGate = (uvNorm - uniforms.cropGateMinUV) / max(uniforms.cropGateMaxUV - uniforms.cropGateMinUV, float2(1e-6f));
     float2 grainRes = float2(float(outSize.x), float(outSize.y));
     float2 noiseUV = uvGate * (grainRes / 64.0f) + uniforms.grainPhaseOffset;
-    half n1 = texBlueNoise.sample(noiseRepeat, noiseUV).r - 0.5h;
-    half grainDelta;
+    half grainDelta = 0.0h;
     if (uniforms.grainSigma > 0.0f) {
-        half lumaGate = 1.0h - saturate(abs(yFull - 0.45h) * 1.4h);
-        grainDelta = n1 * half(uniforms.grainSigma) * (0.45h + 0.55h * lumaGate);
-    } else {
-        half n2 = texBlueNoise.sample(noiseRepeat, noiseUV + float2(0.37f, 0.73f)).r - 0.5h;
-        float lsb = (kBaseplateMode != 1u) ? (0.5f / 1023.0f) : (0.5f / 255.0f);
-        grainDelta = recordingOutput8Bit() && kPipelineWorkMode != 0u ? 0.0h : (n1 + n2) * half(lsb);
+        float yClean = saturate(dot(float3(rgbClean), float3(0.2126f, 0.7152f, 0.0722f)));
+        float env = 4.0f * yClean * (1.0f - yClean);
+        float2 grainUV = uvGate * (grainRes * (1.0f / 256.0f)) + uniforms.grainPhaseOffset;
+        float g = float(texFilmGrain.sample(grainRepeatLinear, grainUV).r) - 0.5f;
+        grainDelta = half(g * uniforms.grainSigma * env);
     }
 
     half3 rgbMaster = saturate(rgbClean + grainDelta);
@@ -462,11 +462,11 @@ kernel void pass1MainOptical(
         return;
     }
 
-    half3 rgbPreview = saturate(rgbClean + grainDelta * half(uniforms.previewGrainCompGain));
-    // Compatibility recording always has TPDF at the FINAL 8-bit quantizer,
-    // independent of aesthetic grain, avoiding half precision swallowing it.
-    float codeDither = recordingOutput8Bit() ? 0.5f * (float(n1) +
-        float(texBlueNoise.sample(noiseRepeat,noiseUV+float2(0.37f,0.73f)).r-0.5h)) : 0.0f;
+      half3 rgbPreview = saturate(rgbClean + grainDelta * half(uniforms.previewGrainCompGain));
+    half bn1 = texBlueNoise.sample(noiseRepeat, noiseUV).r - 0.5h;
+    half bn2 = texBlueNoise.sample(noiseRepeat, noiseUV + float2(0.37f, 0.73f)).r - 0.5h;
+    float codeDither = (kPipelineWorkMode != 0u)
+        ? 0.5f * float(bn1 + bn2) : 0.0f;
     threadgroup half2 tgCbCr[8][32];
     if (kOutputChromaLeft) {
         float3 signal = recordingSignal(rgbMaster, kRecordingBT1886);

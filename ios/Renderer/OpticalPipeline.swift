@@ -70,7 +70,8 @@ final class OpticalPipeline {
                 topLeft: Bool, serious: Bool, recordingTransfer: Bool, uniforms: inout FrameUniforms,
                 textures: [MTLTexture?], counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0,
                 outputChromaLeft: Bool = false, isPhotoPreviewP3: Bool = false, trimEV: Float = 0,
-                useS9VLogLut: Bool = false, vLogLut: MTLTexture? = nil) throws {
+                useS9VLogLut: Bool = false, vLogLut: MTLTexture? = nil,
+                filmGrainTexture: MTLTexture? = nil) throws {
         var outW = 1920, outH = 1080
         if mode != .idle1080p {
             guard textures.count >= 9, let luma = textures[7], let chroma = textures[8],
@@ -97,6 +98,7 @@ final class OpticalPipeline {
         encoder.setComputePipelineState(pso)
         for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
         encoder.setTexture(s9VLog ? (vLogLut ?? textures[2]) : textures[2], index: 9)
+        encoder.setTexture(filmGrainTexture ?? textures[5], index: 10)
         encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         var trimGain = exp2(min(0.35, max(-0.35, trimEV)))
         encoder.setBytes(&trimGain, length: MemoryLayout<Float>.stride, index: 1)

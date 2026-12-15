@@ -87,6 +87,10 @@ final class OpticalModulator {
         }
     }
 
+    static func scaledGrainSigma(_ baseSigma: Float, captureFPS: Int) -> Float {
+        captureFPS >= 50 ? baseSigma * 0.65 : baseSigma
+    }
+
     func makeUniforms(
         tier: CaptureTier,
         topLeftChroma: Bool,
@@ -98,7 +102,8 @@ final class OpticalModulator {
         debugViewMode: UInt32 = 0,
         focalLengthNormScale: Float = 1,
         sourceWidth: Int = 3840,
-        sourceHeight: Int = 2160
+        sourceHeight: Int = 2160,
+        captureFPS: Int = 30
     ) -> FrameUniforms {
         let chromaW = Float(sourceWidth) / 2.0
         let chromaH = Float(sourceHeight) / 2.0
@@ -119,7 +124,7 @@ final class OpticalModulator {
             halationDampRate: params.halationDampRate,
             vignetteStrength: params.vignetteStrength,
             vignetteAspect: Float(sourceWidth) / Float(sourceHeight),
-            grainSigma: params.grainSigma,
+            grainSigma: Self.scaledGrainSigma(params.grainSigma, captureFPS: captureFPS),
             previewGrainCompGain: params.previewGrainCompGain,
             maxEdrHeadroom: 2.0,
             cinemaDimFactor: 1.0,

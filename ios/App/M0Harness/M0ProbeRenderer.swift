@@ -1182,7 +1182,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
             debugViewMode: currentDebugView.rawValue,
             focalLengthNormScale: opticalSync?.snapshot.focalScale ?? 1,
             sourceWidth: mapped.luma.width,
-            sourceHeight: mapped.luma.height)
+            sourceHeight: mapped.luma.height,
+            captureFPS: captureFPS)
 
         let displayValues = displayPower.values(at: now)
         let resolvedValues = powerRamp.values(at: now)
@@ -1253,7 +1254,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 outputChromaLeft: currentWorkMode != .idle1080p && currentMedia?.outputChromaLeft == true,
                 isPhotoPreviewP3: photoPreviewP3, trimEV: trimEV,
                 useS9VLogLut: s9RealtimeVLogLutEnabled && !currentDiagnostics,
-                vLogLut: lease.vlogTexture)
+                vLogLut: lease.vlogTexture,
+                filmGrainTexture: pyramid.texFilmGrain)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
                        pendingStill: stillTexture == nil ? nil : captureRequest)
@@ -1278,7 +1280,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     textures: [mapped.luma, mapped.chroma, lease.texture,
                         pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, stillSource,
                         nil, nil],
-                    isPhotoPreviewP3: photoPreviewP3)
+                    isPhotoPreviewP3: photoPreviewP3,
+                    filmGrainTexture: pyramid.texFilmGrain)
                 try encodePhotoSDR(command: command, destination: stillTexture, source: stillSource,
                     mapped: mapped, uniforms: uniforms)
             } catch {
