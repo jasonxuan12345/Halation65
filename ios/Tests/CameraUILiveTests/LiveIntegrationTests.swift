@@ -813,7 +813,10 @@ final class LiveIntegrationTests: XCTestCase {
         grade.baseID = "lumix-standard"
         let attempts = LiveCapturePolicy.captureRouteAttempts(captureMode: .photo, grade: grade,
                                                               preferences: prefs, requestedTier: .a, front: false)
-        XCTAssertEqual(attempts.map { ($0.fps, $0.resolution, $0.tier) }, [(30, .uhd4k, .a)])
+        XCTAssertEqual(attempts.count, 1)
+        XCTAssertEqual(attempts[0].fps, 30)
+        XCTAssertEqual(attempts[0].resolution, .uhd4k)
+        XCTAssertEqual(attempts[0].tier, .a)
     }
 
     func testLiveCaptureVideoFpsFallbackPrefers30Before24() {
