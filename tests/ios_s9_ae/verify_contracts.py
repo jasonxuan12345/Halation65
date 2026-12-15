@@ -158,8 +158,8 @@ check("var s9ActiveTier: UInt32" in tier_policy
       "CaptureTier maps shader activeTier S=0 A/HLG=1 independent of idtMode")
 check("s9ActiveTier" in probe and "lease.tier.idtMode" not in probe.split("makePass12Uniforms", 1)[1].split(")", 1)[0],
       "burst pass12 uses s9ActiveTier not idtMode")
-check("allowPass1Desharp = kBaseplateMode == 0u" in pass1_shader,
-      "Pass1 desharp enabled for HLG only")
+check("allowPass1Desharp = true" in pass1_shader,
+      "Pass1 desharp enabled for all baseplate modes in live preview")
 check("decode_tier_a_hlg_to_aligned_linear_bt2020" in pass1_shader
       and "render_s9_vlog_lut_from_scene_linear_bt2020" in pass1_shader
       and "texVLogLut" in pass1_shader,
