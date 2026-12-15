@@ -657,7 +657,7 @@ final class CameraUIModelTests: XCTestCase {
         let recipe = try XCTUnwrap(model.recipes.last)
         model.renameLUT(entry, to: "  Custom Name  ")
         XCTAssertEqual(model.importedLUTs.first { $0.id == entry.id }?.name, "Custom Name")
-        model.renameLUT(try XCTUnwrap(model.importedLUTs.first { $0.id == entry.id }), to: "Soft Neutral")
+        model.renameLUT(try XCTUnwrap(model.importedLUTs.first { $0.id == entry.id }), to: "Lumix Standard")
         XCTAssertEqual(model.errorMessage, "已有同名 LUT，请使用其他名称。")
         XCTAssertEqual(model.importedLUTs.first { $0.id == entry.id }?.name, "Custom Name")
         model.renameLUT(try XCTUnwrap(model.importedLUTs.first { $0.id == entry.id }), to: "   ")

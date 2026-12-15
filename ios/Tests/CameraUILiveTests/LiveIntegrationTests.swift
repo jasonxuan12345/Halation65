@@ -596,11 +596,7 @@ final class LiveIntegrationTests: XCTestCase {
             let data = try LiveBuiltinLUTs.cube(id: entry.id)
             let parsed = try CubeLUTImporter.parse(String(decoding: data, as: UTF8.self))
             XCTAssertEqual(parsed.size, 33, "Expected 33^3 cube for \(entry.id)")
-            if entry.id == "lumix-standard" {
-                XCTAssertTrue(parsed.isTechnicalLogBase, "lumix-standard is V-Log domain")
-            } else {
-                XCTAssertFalse(parsed.isTechnicalLogBase, "Built-in \(entry.id) should stay Rec.709")
-            }
+            XCTAssertTrue(parsed.isTechnicalLogBase, "Built-in \(entry.id) is V-Log domain")
         }
         let base = try LiveBuiltinLUTs.cube(id: "lumix-standard")
         let look = try LiveBuiltinLUTs.cube(id: "fuji-classic-neg")
@@ -722,7 +718,8 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertNil(DeviceTierPolicy.select(lens: lens, fps: 60, resolution: .fhd1080p))
         let sdrOnly = Self.lens(formats: [Self.row(0, 1920, 1080, 30, .b)])
         XCTAssertEqual(DeviceTierPolicy.select(lens: sdrOnly, fps: 30, requested: .s, resolution: .fhd1080p), nil)
-        XCTAssertEqual(DeviceTierPolicy.select(lens: sdrOnly, fps: 30, resolution: .fhd1080p)?.tier, .b)
+        XCTAssertNil(DeviceTierPolicy.select(lens: sdrOnly, fps: 30, resolution: .fhd1080p))
+        XCTAssertEqual(DeviceTierPolicy.select(lens: sdrOnly, fps: 30, requested: .b, resolution: .fhd1080p)?.tier, .b)
         XCTAssertNil(DeviceTierPolicy.select(lens: sdrOnly, fps: 30, resolution: .uhd4k))
     }
 

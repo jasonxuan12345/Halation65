@@ -68,11 +68,13 @@ final class CameraUIFlowTests: XCTestCase {
         for landscape in [false, true] {
             XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
             assertOrientation(landscape: landscape, app: app)
+            if landscape { setExposureOverlay(true, app: app) }
+            let adjustments = app.buttons["camera.adjustments"]
+            XCTAssertTrue(adjustments.isHittable)
             let collapsed = assertLensControl(expanded: false, app: app)
             let leadingEdge = collapsed.frame.minX
-            let adjustments = app.buttons["camera.adjustments"]
             XCTAssertEqual(collapsed.frame.width, 44, accuracy: 1)
-            XCTAssertEqual(collapsed.frame.height, adjustments.frame.height, accuracy: 1)
+            XCTAssertEqual(collapsed.frame.height, 44, accuracy: 1)
             XCTAssertFalse(app.buttons["camera.lens.demo-ultra"].exists)
 
             collapsed.tap()
@@ -81,11 +83,11 @@ final class CameraUIFlowTests: XCTestCase {
             XCTAssertEqual(expanded.frame.height, 44, accuracy: 1)
             XCTAssertEqual(expanded.frame.minX, leadingEdge, accuracy: 1)
             XCTAssertLessThanOrEqual(expanded.frame.maxX, adjustments.frame.minX - 8)
+            XCTAssertFalse(expanded.frame.intersects(adjustments.frame))
             if landscape {
-                setExposureOverlay(true, app: app)
-                let exposure = app.buttons.matching(identifier: "camera.exposureReadout").firstMatch
-                XCTAssertTrue(exposure.waitForExistence(timeout: 2))
-                XCTAssertLessThanOrEqual(expanded.frame.maxX, exposure.frame.minX)
+                let shutter = shutterReadoutButton(app: app)
+                XCTAssertTrue(shutter.waitForExistence(timeout: 2))
+                XCTAssertFalse(expanded.frame.intersects(shutter.frame))
             }
 
             let lensID = landscape ? "demo-wide" : "demo-ultra"
@@ -175,15 +177,24 @@ final class CameraUIFlowTests: XCTestCase {
     func testHomeRecipeMenuSelectsRecipeAndOpensLibrary() {
         let app = launch()
         let title = app.buttons["camera.recipeMenu"]
-        let arri = app.buttons["camera.recipe.65000000-0000-0000-0000-000000000002"]
-        XCTAssertTrue(arri.waitForExistence(timeout: 3))
         capture("13-portrait-recipe-menu", app: app)
+        title.tap()
+        XCTAssertTrue(app.staticTexts["我的预设"].waitForExistence(timeout: 3))
+        let arri = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "阿莱影调")).firstMatch
+        let recipeList = app.tables.firstMatch
+        for _ in 0..<8 where !arri.isHittable {
+            XCTAssertTrue(recipeList.exists)
+            recipeList.swipeUp()
+        }
+        XCTAssertTrue(arri.waitForExistence(timeout: 3))
         arri.tap()
-        let selected = NSPredicate(format: "label CONTAINS %@", "阿莱影调")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: title)], timeout: 3), .completed)
+        app.buttons["收起面板"].tap()
+        let arriHUD = NSPredicate(format: "label CONTAINS %@", "ARRI")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: arriHUD, object: title)], timeout: 3), .completed)
         title.tap()
         XCTAssertTrue(app.staticTexts["我的预设"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["管理 LUT"].exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.recipes").exists)
     }
 
     func testTextureScrollFromDialRevealsHalationAndGrainInBothOrientations() {
@@ -192,6 +203,8 @@ final class CameraUIFlowTests: XCTestCase {
             XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
             assertOrientation(landscape: landscape, app: app)
             app.buttons["camera.adjustments"].tap()
+            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.adjustments").firstMatch
+                .waitForExistence(timeout: 3))
             app.buttons["质感"].tap()
             let namedScroll = app.scrollViews["adjustments.scroll"]
             let scroll = namedScroll.exists ? namedScroll : app.scrollViews.firstMatch
@@ -285,16 +298,22 @@ final class CameraUIFlowTests: XCTestCase {
         assertOrientation(landscape: true, app: app)
         capture("02-landscape-home", app: app)
         app.buttons["camera.adjustments"].tap()
-        XCTAssertTrue(app.staticTexts["底色（还原）"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.adjustments").firstMatch
+            .waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "dial.底色（还原）").firstMatch
+            .waitForExistence(timeout: 3))
         capture("09-landscape-color", app: app)
         app.buttons["质感"].tap()
-        XCTAssertTrue(app.staticTexts["细节柔化"].exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "dial.细节柔化").firstMatch
+            .waitForExistence(timeout: 3))
         capture("11-landscape-texture", app: app)
         app.buttons["白平衡"].tap()
         XCTAssertTrue(app.switches["自动白平衡"].waitForExistence(timeout: 3))
         capture("12-landscape-whitebalance", app: app)
         app.buttons["收起面板"].tap()
         app.buttons["camera.recipeMenu"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.recipes").firstMatch
+            .waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["我的预设"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["管理 LUT"].waitForExistence(timeout: 3))
         capture("08-landscape-library", app: app)
@@ -309,18 +328,35 @@ final class CameraUIFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
         XCUIDevice.shared.orientation = .portrait
         assertOrientation(landscape: false, app: app)
-        app.buttons["1/48"].tap()
-        XCTAssertTrue(app.staticTexts["快门速度"].waitForExistence(timeout: 3))
+        let shutter = shutterReadoutButton(app: app)
+        XCTAssertTrue(shutter.waitForExistence(timeout: 3))
+        shutter.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.exposure").firstMatch
+            .waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "dial.快门速度").firstMatch
+            .waitForExistence(timeout: 3))
         capture("05-portrait-exposure", app: app)
     }
 
+    private func shutterReadoutButton(app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH '1/'")).firstMatch
+    }
+
     private func assertOrientation(landscape: Bool, app: XCUIApplication) {
-        let predicate = NSPredicate { _, _ in
-            let frame = app.windows.firstMatch.frame
-            return landscape ? frame.width > frame.height : frame.height > frame.width
+        let device = NSPredicate { _, _ in
+            switch XCUIDevice.shared.orientation {
+            case .landscapeLeft, .landscapeRight: return landscape
+            case .portrait: return !landscape
+            default: return false
+            }
         }
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 8), .completed,
-                       "The app must actually rotate before testing its layout.")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: device, object: nil)], timeout: 8), .completed,
+                       "The device must settle in the requested physical orientation.")
+        let portraitWindow = NSPredicate { _, _ in
+            let frame = app.windows.firstMatch.frame
+            return frame.height > frame.width
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: portraitWindow, object: nil)], timeout: 8), .completed,
+                       "The interface stays portrait-locked while controls follow device orientation.")
     }
 }
