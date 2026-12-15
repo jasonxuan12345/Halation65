@@ -277,3 +277,43 @@ struct AEHysteresisGate: Sendable {
         return false
     }
 }
+
+struct DampedAEController: Sendable {
+    var wakeThresholdEV: Float = 0.18
+    var lockThresholdEV: Float = 0.08
+    var cutThresholdEV: Float = 2.00
+    var tauNormal: Float = 0.50
+    var tauFast: Float = 0.15
+    var maxRateEVPerSec: Float = 3.00
+
+    private var isTracking = false
+    private var currentAppliedEV: Float = 0
+
+    mutating func forceWake() { isTracking = true }
+
+    mutating func reset(toEV ev: Float) {
+        currentAppliedEV = ev
+        isTracking = false
+    }
+
+    mutating func step(targetEV: Float, dt: Float) -> (appliedEV: Float, didChange: Bool) {
+        let safeDt = max(min(dt, 0.1), 1.0 / 120.0)
+        let err = targetEV - currentAppliedEV
+        let absErr = abs(err)
+        if !isTracking {
+            guard absErr > wakeThresholdEV else { return (currentAppliedEV, false) }
+            isTracking = true
+        } else if absErr < lockThresholdEV {
+            isTracking = false
+            return (currentAppliedEV, false)
+        }
+        let tau = absErr > cutThresholdEV ? tauFast : tauNormal
+        let alpha = 1 - exp(-safeDt / max(tau, 1e-3))
+        var delta = err * alpha
+        let fast = absErr > cutThresholdEV
+        let maxStep = maxRateEVPerSec * safeDt * (fast ? 2.5 : 1.0)
+        delta = min(max(delta, -maxStep), maxStep)
+        currentAppliedEV += delta
+        return (currentAppliedEV, abs(delta) > 1e-4)
+    }
+}

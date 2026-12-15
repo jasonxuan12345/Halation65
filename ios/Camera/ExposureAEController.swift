@@ -390,6 +390,9 @@ final class ExposureAEController: @unchecked Sendable {
     private var photoOutdoorUnlocked = false
     var smoothMode = false
     private var hysteresis = AEHysteresisGate()
+    private var dampedAE = DampedAEController()
+    private var dampedAppliedEV: Float = 0
+    private var lastDampedStepTime: Double?
     private var faceTracker = AEFaceTracker()
     private var latestFaces: [AEFaceBox] = []
     private var latestAperture: Double?
@@ -427,7 +430,10 @@ final class ExposureAEController: @unchecked Sendable {
             guard $0.meteringPoint != point else { return }
             $0.meteringPoint = point; $0.epoch &+= 1; $0.settled = false
         }
-        controlQueue.async { self.hysteresis.forceEngage() }
+        controlQueue.async {
+            self.hysteresis.forceEngage()
+            self.dampedAE.forceWake()
+        }
     }
     func setFacePriorityEnabled(_ enabled: Bool) {
         controlQueue.async {
@@ -566,6 +572,10 @@ final class ExposureAEController: @unchecked Sendable {
         velocityEV = 0; targetExposureLog2 = nil
         hardwareApplyInFlight = false; hardwareApplyStartedAt = nil
         smoothExposureLog2 = log2(max(current.seconds * current.iso, 1e-12))
+        let ev = Float(log2(max(current.seconds * current.iso, 1e-12)))
+        dampedAE.reset(toEV: ev)
+        dampedAppliedEV = ev
+        lastDampedStepTime = nil
         hysteresis.reset(); faceTracker.reset()
         if ndRecommended { ndRecommended = false; onNDRecommendation?(false) }
     }
@@ -874,6 +884,10 @@ final class ExposureAEController: @unchecked Sendable {
                 self.smoothExposureLog2 = log2(max(self.current.seconds * self.current.iso, 1e-12))
                 self.hardwareApplyInFlight = false
                 self.hardwareApplyStartedAt = nil
+                let ev = Float(log2(max(self.current.seconds * self.current.iso, 1e-12)))
+                self.dampedAE.reset(toEV: ev)
+                self.dampedAppliedEV = ev
+                self.lastDampedStepTime = nil
                 self.hysteresis.reset(); self.faceTracker.reset()
             }
             let now = ProcessInfo.processInfo.systemUptime
@@ -933,20 +947,80 @@ final class ExposureAEController: @unchecked Sendable {
                 "L_p75": String(l.p75), "L_p98": String(l.p98)])
 
             if self.smoothMode || context.recording {
-                let targetLog2 = log2(max(frameProduct, 1e-12)) + Double(pro.effective)
-                let clampedTargetLog2 = min(log2(maxProduct), max(log2(minProduct), targetLog2))
-                self.targetExposureLog2 = clampedTargetLog2
-                let fullDesiredProduct = exp2(clampedTargetLog2)
-                let remEV = clampedTargetLog2 - self.smoothExposureLog2
-                if self.hysteresis.shouldAdjust(errorEV: remEV, now: now, recording: context.recording) {
-                    self.desiredProduct = fullDesiredProduct
+                let currentEV = Float(log2(max(self.current.seconds * self.current.iso, 1e-12)))
+                if abs(self.dampedAppliedEV - currentEV) > 1e-3 {
+                    self.dampedAE.reset(toEV: currentEV)
+                    self.dampedAppliedEV = currentEV
+                }
+                let targetEV = currentEV + Float(pro.effective)
+                let dampedDt: Float
+                if let last = self.lastDampedStepTime {
+                    dampedDt = Float(min(0.1, max(1.0 / 120.0, now - last)))
                 } else {
+                    dampedDt = Float(1.0 / Double(max(1, self.fps)))
+                }
+                self.lastDampedStepTime = now
+                let prevEV = self.dampedAppliedEV
+                let (appliedEV, didChange) = self.dampedAE.step(targetEV: targetEV, dt: dampedDt)
+                self.dampedAppliedEV = appliedEV
+                if !didChange {
                     self.desiredProduct = nil
                     self.controlEpoch.withLock {
                         if $0.epoch == context.epoch { $0.settled = true }
                     }
+                    return
                 }
-                self.stepRamp(now: now, context: context, limits: limits, latestError: Double(pro.effective))
+                let delta = Double(appliedEV - prevEV)
+                let commandedProduct = min(maxProduct, max(minProduct, exp2(Double(appliedEV))))
+                let remEV = delta
+                let target: AEExposure
+                if self.photoMode {
+                    let preferred = AEShutterPolicy.defaultSeconds(fps: self.fps, mains: self.mains, professional50Hz: self.professional50Hz)
+                    let safeDefault = AEShutterPolicy.safeRungs(mains: self.mains, limits: limits, fps: self.fps)
+                        .first(where: { $0 <= preferred + 1e-12 }) ?? min(preferred, limits.maxSeconds, 1.0 / Double(self.fps))
+                    _ = self.ultraDarkGate.update(current: self.current, error: remEV, defaultSeconds: safeDefault, maxISO: limits.maxISO)
+                    target = self.exposureForProduct(commandedProduct, limits: limits, lP50: l.p50, hwEV100: hwEV100)
+                } else {
+                    let sceneEV100Median = hwEV100 + log2(max(l.p50, 1e-4) / 0.18)
+                    if self.mains == .hz50, sceneEV100Median < 10.8 {
+                        target = self.exposureForProduct(commandedProduct, limits: limits, lP50: l.p50, hwEV100: hwEV100)
+                    } else {
+                        let preferred = AEShutterPolicy.defaultSeconds(fps: self.fps, mains: self.mains, professional50Hz: self.professional50Hz)
+                        let safeDefault = AEShutterPolicy.safeRungs(mains: self.mains, limits: limits, fps: self.fps)
+                            .first(where: { $0 <= preferred + 1e-12 }) ?? min(preferred, limits.maxSeconds, 1.0 / Double(self.fps))
+                        let ultraDark = self.ultraDarkGate.update(current: self.current, error: remEV, defaultSeconds: safeDefault, maxISO: limits.maxISO)
+                        target = AEShutterPolicy.target(current: self.current, step: delta, limits: limits,
+                            preferredSeconds: preferred, mains: self.mains, fps: self.fps, ultraDark: ultraDark)
+                    }
+                }
+                let shutterUnchanged = abs(log2(target.seconds / self.current.seconds)) <= 0.01
+                let isoUnchanged = abs(log2(target.iso / self.current.iso)) <= 0.01
+                self.controlEpoch.withLock {
+                    if $0.epoch == context.epoch {
+                        $0.settled = shutterUnchanged && isoUnchanged && abs(pro.effective) < 0.04
+                    }
+                }
+                guard !shutterUnchanged || !isoUnchanged else { return }
+                guard let apply = self.apply else { return }
+                let serial = self.gate.begin(at: now)
+                let previous = self.current
+                let pullDown = pro.pullDown
+                apply(target, context) { accepted, sync in
+                    self.controlQueue.async {
+                        guard self.accepts(context), self.gate.serial == serial else { return }
+                        if !accepted { self.current = previous }
+                        self.gate.complete(serial: serial, syncPTS: sync.isNumeric ? sync.seconds : nil)
+                        if accepted {
+                            let syncPTS = sync.isNumeric ? sync
+                                : (self.lastPTS.isFinite ? CMTime(seconds: self.lastPTS + 0.050, preferredTimescale: 1_000_000_000) : .invalid)
+                            if syncPTS.isNumeric {
+                                self.recordExposureSync(syncPTS, product: target.seconds * target.iso, pullDown: pullDown)
+                            }
+                        }
+                        self.telemetry?.update(["syncPTS": sync.isNumeric ? String(sync.seconds) : ""])
+                    }
+                }
+                self.current = target
                 return
             }
 
