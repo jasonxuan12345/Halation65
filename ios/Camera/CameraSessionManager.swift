@@ -1005,12 +1005,23 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                                                         d.maxAvailableVideoZoomFactor)
                                 d.automaticallyAdjustsVideoHDREnabled = true
                                 d.activeColorSpace = .P3_D65
-                                let previewFPS: Int32 = 30
-                                guard photoFormat.videoSupportedFrameRateRanges.contains(where: {
-                                    $0.minFrameRate <= Double(previewFPS) && $0.maxFrameRate >= Double(previewFPS)
-                                }) else { throw SetupError.unavailableSelection }
-                                d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: previewFPS)
-                                d.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: previewFPS)
+                                let frameRateRanges = photoFormat.videoSupportedFrameRateRanges
+                                let supports60 = frameRateRanges.contains {
+                                    $0.minFrameRate <= 60.0 && $0.maxFrameRate >= 60.0
+                                }
+                                let supports30 = frameRateRanges.contains {
+                                    $0.minFrameRate <= 30.0 && $0.maxFrameRate >= 30.0
+                                }
+                                if supports60 {
+                                    d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 60)
+                                    d.activeVideoMaxFrameDuration = CMTime(
+                                        value: 1, timescale: supports30 ? 30 : 60)
+                                } else if supports30 {
+                                    d.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
+                                    d.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
+                                } else {
+                                    throw SetupError.unavailableSelection
+                                }
                                 if d.isExposureModeSupported(.continuousAutoExposure) {
                                     d.exposureMode = .continuousAutoExposure
                                 }
