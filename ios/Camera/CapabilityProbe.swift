@@ -6,43 +6,6 @@ import VideoToolbox
 import Metal
 #endif
 
-struct FormatCapability: Codable {
-    let formatIndex: Int
-    let nativeSubtype: String
-    let width: Int32
-    let height: Int32
-    let fps: Int
-    let colorSpace: String
-    let outputPixelFormats: [OSType]
-    let outputPixelFormatNames: [String]
-    let standardStabilization: Bool
-    let error: String?
-    // Defaults keep existing synthetic format fixtures source compatible.
-    var videoFieldOfView: Float = 0
-    var maxZoomFactor: Double = 1
-    var isVideoBinned: Bool = false
-}
-
-struct LensCapability: Codable, Identifiable {
-    let id: String
-    let name: String
-    let type: String
-    let position: String
-    let isVirtual: Bool
-    let formats: [FormatCapability]
-    let supportsCameraControl: Bool
-    let error: String?
-    var supportedRoutes: [CaptureSelection] {
-        CaptureResolution.allCases.flatMap { resolution in
-            [24, 30, 60].flatMap { fps in
-                [CaptureTier.s, .a].compactMap {
-                    DeviceTierPolicy.select(lens: self, fps: fps, requested: $0, resolution: resolution)
-                }
-            }
-        }
-    }
-}
-
 struct EncoderCapability: Codable {
     let codec: String
     let fps: Int

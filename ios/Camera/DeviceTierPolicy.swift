@@ -34,6 +34,42 @@ struct CaptureSelection: Codable, Equatable {
     var height: Int32 { resolution.height }
 }
 
+struct FormatCapability: Codable {
+    let formatIndex: Int
+    let nativeSubtype: String
+    let width: Int32
+    let height: Int32
+    let fps: Int
+    let colorSpace: String
+    let outputPixelFormats: [OSType]
+    let outputPixelFormatNames: [String]
+    let standardStabilization: Bool
+    let error: String?
+    var videoFieldOfView: Float = 0
+    var maxZoomFactor: Double = 1
+    var isVideoBinned: Bool = false
+}
+
+struct LensCapability: Codable, Identifiable {
+    let id: String
+    let name: String
+    let type: String
+    let position: String
+    let isVirtual: Bool
+    let formats: [FormatCapability]
+    let supportsCameraControl: Bool
+    let error: String?
+    var supportedRoutes: [CaptureSelection] {
+        CaptureResolution.allCases.flatMap { resolution in
+            [24, 30, 60].flatMap { fps in
+                [CaptureTier.s, .a].compactMap {
+                    DeviceTierPolicy.select(lens: self, fps: fps, requested: $0, resolution: resolution)
+                }
+            }
+        }
+    }
+}
+
 enum DeviceTierPolicy {
     static func select(lens: LensCapability, fps: Int, requested: CaptureTier? = nil,
                        forceTierBMock: Bool = false,
