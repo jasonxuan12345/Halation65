@@ -327,7 +327,7 @@ struct CinemaAWBEstimator: Sendable {
         let alphaCCT = 1.0 - keepWarmRatio
         let mTrue = min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, mCurr + residual.deltaMired * alphaCCT))
 
-        let tintTarget = min(6.0, max(-6.0, currentTint + kDuvToTintScale * residual.deltaDuv))
+        let tintTarget = min(24.0, max(-20.0, currentTint + kDuvToTintScale * residual.deltaDuv))
         let dM = mTrue - mCurr, dT = tintTarget - currentTint
         if abs(dM) < 3.0 && abs(dT) < 0.8 {
             return (currentTemp, currentTint, false)
