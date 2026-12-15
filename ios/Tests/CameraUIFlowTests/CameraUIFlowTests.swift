@@ -21,28 +21,22 @@ final class CameraUIFlowTests: XCTestCase {
         XCTAssertTrue(toggle.isHittable)
     }
 
-    private func setExposureOverlayToggle(_ enabled: Bool, app: XCUIApplication) {
+    private func tapExposureOverlaySwitchOn(app: XCUIApplication) {
         scrollExposureOverlayIntoView(app: app)
         let toggle = exposureOverlayToggle(app: app)
-        let isOn = (toggle.value as? String) == "1"
-        if isOn != enabled { toggle.tap() }
-        XCTAssertEqual((toggle.value as? String) == "1", enabled)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
     }
 
-    private func setExposureOverlay(_ enabled: Bool, app: XCUIApplication) {
+    private func enableExposureOverlay(app: XCUIApplication) {
+        XCTAssertFalse(shutterReadoutButton(app: app).exists)
         let settings = app.buttons["设置"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 3))
         settings.tap()
         XCTAssertTrue(app.staticTexts["视频格式"].waitForExistence(timeout: 3))
-        setExposureOverlayToggle(enabled, app: app)
+        tapExposureOverlaySwitchOn(app: app)
         app.buttons["返回取景"].tap()
         XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
-        let readout = shutterReadoutButton(app: app)
-        if enabled {
-            XCTAssertTrue(readout.waitForExistence(timeout: 3))
-        } else {
-            XCTAssertFalse(readout.exists)
-        }
+        XCTAssertTrue(shutterReadoutButton(app: app).waitForExistence(timeout: 3))
     }
 
     private func launch() -> XCUIApplication {
@@ -93,7 +87,7 @@ final class CameraUIFlowTests: XCTestCase {
         for landscape in [false, true] {
             XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
             assertOrientation(landscape: landscape, app: app)
-            if landscape { setExposureOverlay(true, app: app) }
+            if landscape { enableExposureOverlay(app: app) }
             let adjustments = app.buttons["camera.adjustments"]
             XCTAssertTrue(adjustments.isHittable)
             let collapsed = assertLensControl(expanded: false, app: app)
@@ -344,9 +338,10 @@ final class CameraUIFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["管理 LUT"].waitForExistence(timeout: 3))
         capture("08-landscape-library", app: app)
         app.buttons["收起面板"].tap()
+        XCTAssertFalse(shutterReadoutButton(app: app).exists)
         app.buttons["设置"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["视频格式"].waitForExistence(timeout: 3))
-        setExposureOverlayToggle(true, app: app)
+        tapExposureOverlaySwitchOn(app: app)
         capture("07-landscape-settings", app: app)
         app.buttons["返回取景"].tap()
         XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
