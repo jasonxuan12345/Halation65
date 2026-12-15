@@ -948,11 +948,12 @@ final class ExposureAEController: @unchecked Sendable {
 
             if self.smoothMode || context.recording {
                 let currentEV = Float(log2(max(self.current.seconds * self.current.iso, 1e-12)))
-                if abs(self.dampedAppliedEV - currentEV) > 1e-3 {
+                let frameEV = Float(log2(max(frameProduct, 1e-12)))
+                if !self.dampedAppliedEV.isFinite || abs(self.dampedAppliedEV - currentEV) > 0.35 {
                     self.dampedAE.reset(toEV: currentEV)
                     self.dampedAppliedEV = currentEV
                 }
-                let targetEV = currentEV + Float(pro.effective)
+                let targetEV = frameEV + Float(pro.effective)
                 let dampedDt: Float
                 if let last = self.lastDampedStepTime {
                     dampedDt = Float(min(0.1, max(1.0 / 120.0, now - last)))

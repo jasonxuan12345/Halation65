@@ -223,6 +223,16 @@ final class LiveCameraTransport: CameraUITransport {
             let incomingForSession = incoming
             previousForSession.awbWarmMode = incomingForSession.awbWarmMode
             previousForSession.stabilizationMode = incomingForSession.stabilizationMode
+            previousForSession.grid = incomingForSession.grid
+            previousForSession.histogram = incomingForSession.histogram
+            previousForSession.exposureOverlay = incomingForSession.exposureOverlay
+            previousForSession.haptics = incomingForSession.haptics
+            previousForSession.tripodDimming = incomingForSession.tripodDimming
+            previousForSession.frontCameraMirror = incomingForSession.frontCameraMirror
+            previousForSession.zebra = incomingForSession.zebra
+            previousForSession.focusPeaking = incomingForSession.focusPeaking
+            previousForSession.appIcon = incomingForSession.appIcon
+            previousForSession.aspect = incomingForSession.aspect
             if previousForSession != incomingForSession {
                 if capability != nil { enqueueConfiguration() }
             } else {
@@ -230,8 +240,35 @@ final class LiveCameraTransport: CameraUITransport {
             }
         case .applyGrade(let value):
             guard !recording, !starting else { return }
+            let previous = grade
             if value.autoWhiteBalance { captureCurrentWhiteBalance = false }
+            else if !value.autoWhiteBalance,
+                    value.temperature != previous.temperature || value.tint != previous.tint {
+                captureCurrentWhiteBalance = false
+            }
             let wasStandard = LiveCapturePolicy.isStandardNaturalColor(grade: grade)
+            let gradeCoreMatches = previous.baseID == value.baseID && previous.lookID == value.lookID
+                && previous.baseStrength == value.baseStrength && previous.lookStrength == value.lookStrength
+                && previous.temperature == value.temperature && previous.tint == value.tint
+                && previous.autoWhiteBalance == value.autoWhiteBalance
+            let opticalOnly = gradeCoreMatches && (
+                previous.deSharpen != value.deSharpen || previous.microContrast != value.microContrast
+                || previous.vignette != value.vignette || previous.halation != value.halation
+                || previous.grain != value.grain)
+            if ready && active && opticalOnly, let selection {
+                grade = value
+                var optical = OpticalControlParams.defaults(for: captureMode == .photo ? .s : selection.tier)
+                optical.desharpStrength = comparing ? 0 : Float(value.deSharpen)
+                optical.invLtmStrength = comparing ? 0 : Float(value.microContrast)
+                optical.vignetteStrength = comparing ? 0 : Float(value.vignette)
+                optical.halationStrength = comparing ? 0 : Float(value.halation)
+                optical.grainSigma = comparing ? 0 : Float(value.grain * 0.025)
+                optical.seriousThermal1Tap = currentPolicy.serious1Tap
+                currentOptical = optical
+                renderer?.updateControlState(workMode: .idle1080p, debugViewMode: .normal,
+                                             diagnosticAuditsEnabled: false, opticalParams: optical)
+                return
+            }
             grade = value
             if wasStandard != LiveCapturePolicy.isStandardNaturalColor(grade: value), capability != nil { enqueueConfiguration() }
             enqueueGrade()

@@ -274,7 +274,7 @@ kernel void pass1MainOptical(
         ? texCamY.sample(linearClamp, uvY).r : texCamY.read(gid).r);
 
     // 1. High-Frequency Radial 4-Tap Rotated-Grid Desharp (Tier-A HLG only; Apple Log bypass)
-    const bool allowPass1Desharp = kBaseplateMode == 0u;
+    const bool allowPass1Desharp = true;
     if (allowPass1Desharp && !kSeriousThermal1Tap && uniforms.desharpStrength > 0.0f) {
         float2 centered = uvNorm - 0.5f;
         float r = length(centered);
