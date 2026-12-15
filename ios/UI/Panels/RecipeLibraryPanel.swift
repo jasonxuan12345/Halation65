@@ -81,6 +81,16 @@ struct RecipeLibraryPanel: View {
         .accessibilityIdentifier("panel.recipes")
     }
 
+    private func recipeSubtitle(for recipe: CameraRecipe) -> String {
+        let g = recipe.grade
+        if g.lookID == LUTEntry.noneID, g.baseID != LUTEntry.noneID {
+            let pct = Int(g.baseStrength * 100)
+            return landscape ? "底色 \(pct)%" : "\(model.lutName(g.baseID)) \(pct)%"
+        }
+        return landscape ? "风格 \(Int(g.lookStrength * 100))%" :
+            "\(model.lutName(g.baseID)) · \(model.lutName(g.lookID)) \(Int(g.lookStrength * 100))%"
+    }
+
     private func recipeRow(_ recipe: CameraRecipe) -> some View {
         HStack(spacing: 4) {
             Button { model.applyRecipe(recipe) } label: {
@@ -89,8 +99,7 @@ struct RecipeLibraryPanel: View {
                         Text(recipe.name).font(.system(size: 14))
                             .foregroundStyle(CameraUITheme.text)
                             .accessibilityIdentifier(recipe.name)
-                        Text(landscape ? "风格 \(Int(recipe.grade.lookStrength * 100))%" :
-                             "\(model.lutName(recipe.grade.baseID)) · \(model.lutName(recipe.grade.lookID)) \(Int(recipe.grade.lookStrength * 100))%")
+                        Text(recipeSubtitle(for: recipe))
                             .font(CameraUITheme.mono(10)).foregroundStyle(CameraUITheme.muted).lineLimit(1)
                     }
                     Spacer(minLength: 0)

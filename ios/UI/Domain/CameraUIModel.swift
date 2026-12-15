@@ -109,6 +109,34 @@ final class CameraUIModel {
 
     var recipeHUDTitle: String { lutPairLabel(for: grade, compact: true) }
 
+    /// Base IDs on the recipe dial (built-in base LUTs plus imports).
+    var dialBaseOptionIDs: [String] {
+        var ids = [LUTEntry.noneID]
+        ids.append(contentsOf: LUTEntry.builtIns.filter { $0.slot == .base }.map(\.id))
+        ids.append(contentsOf: importedLUTs.filter { $0.slot == .base }.map(\.id))
+        let active = grade.baseID
+        if active != LUTEntry.noneID, !ids.contains(active),
+           allLUTs.first(where: { $0.id == active }) != nil {
+            ids.append(active)
+        }
+        return ids
+    }
+
+    func dialBaseIndex(for baseID: String? = nil) -> Int {
+        let id = baseID ?? grade.baseID
+        return dialBaseOptionIDs.firstIndex(of: id) ?? 0
+    }
+
+    func selectDialBase(optionID: String) {
+        guard canAdjust else { return }
+        if optionID == LUTEntry.noneID {
+            clearLUT(for: .base)
+            return
+        }
+        guard let entry = allLUTs.first(where: { $0.id == optionID }) else { return }
+        selectLUT(entry, for: .base)
+    }
+
     /// Look IDs shown on the style dial, matching `LUTSelectionSheet` for `.look`.
     var dialLookOptionIDs: [String] {
         var ids = [LUTEntry.noneID]
@@ -240,7 +268,13 @@ final class CameraUIModel {
             errorMessage = "该 LUT 为 Log 还原型，只能用于底色（还原），不能叠加在风格层。"
             return
         }
-        if slot == .base { setGrade(\.baseID, entry.id) } else { setGrade(\.lookID, entry.id) }
+        if slot == .base {
+            setGrade(\.baseID, entry.id)
+            if grade.baseStrength <= 0 { setGrade(\.baseStrength, 1.0) }
+        } else {
+            setGrade(\.lookID, entry.id)
+            if grade.lookStrength <= 0 { setGrade(\.lookStrength, 1.0) }
+        }
     }
 
     func clearLUT(for slot: LUTSlot) {
@@ -281,6 +315,25 @@ final class CameraUIModel {
 
     func show(_ destination: CameraPanel?) {
         guard phase == .idle, !isImporting else { return }
+        if destination == .exposure, !isDemo {
+            var next = exposure
+            if next.autoShutter {
+                let raw = telemetry.actualShutter
+                if raw.isFinite, raw >= 1 {
+                    let valid = ExposureSettings.shutters.filter { Double($0) >= preferences.frameRate }
+                    if let snapped = valid.min(by: { abs(Double($0) - raw) < abs(Double($1) - raw) }) {
+                        next.shutter = snapped
+                    }
+                }
+            }
+            if next.autoISO {
+                let raw = telemetry.actualISO
+                if raw.isFinite {
+                    next.iso = GradeSettings.clamp(raw, to: 50...6400, fallback: next.iso)
+                }
+            }
+            exposure = next.sanitized
+        }
         setComparing(false)
         panel = destination
         transport.submit(.setViewfinderActive(destination != .settings, pauseCaptureStream: false))

@@ -25,8 +25,11 @@ struct LUTSelectionSheet: View {
                         ForEach(imported) { entry in row(entry) }
                     }
                 }
-                Section("内置") {
-                    ForEach(LUTEntry.builtIns.filter { $0.slot == slot }) { entry in row(entry) }
+                let builtIn = LUTEntry.builtIns.filter { $0.slot == slot }
+                if !builtIn.isEmpty {
+                    Section("内置") {
+                        ForEach(builtIn) { entry in row(entry) }
+                    }
                 }
                 if !otherImported.isEmpty {
                     Section("其他已导入 LUT") {
