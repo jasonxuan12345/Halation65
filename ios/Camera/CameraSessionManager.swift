@@ -978,7 +978,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             #if H65_LIVE_UI
             guard self.uiAutoWhiteBalance else { return }
             #endif
-            guard self.usesCustom3APipeline, self.session.isRunning, self.savedControls == nil, self.exposureAE.recordingToken == nil,
+            guard self.usesCustom3APipeline, self.session.isRunning, self.savedControls == nil,
                   !self.isBurstLockActive, self.cinemaAWBEnabled, let d = self.device,
                   d.isLockingWhiteBalanceWithCustomDeviceGainsSupported, pts.isNumeric else { return }
             let ptsSec = pts.seconds
