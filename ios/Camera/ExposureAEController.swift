@@ -960,6 +960,8 @@ final class ExposureAEController: @unchecked Sendable {
                     dampedDt = Float(1.0 / Double(max(1, self.fps)))
                 }
                 self.lastDampedStepTime = now
+                let previewTargetLog2 = log2(max(commandedProduct, minProduct))
+                self.advanceSpring(targetLog2: previewTargetLog2, rampDt: Double(dampedDt))
                 let prevEV = self.dampedAppliedEV
                 let (appliedEV, didChange) = self.dampedAE.step(targetEV: targetEV, dt: dampedDt)
                 self.dampedAppliedEV = appliedEV
