@@ -77,7 +77,7 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var burstCaptureTask: Task<Void, Never>?
     @ObservationIgnored private var heavySubsystemsTask: Task<Void, Never>?
 
-    private static var launchPlaceholderURL: URL {
+    nonisolated private static var launchPlaceholderURL: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("live_launch_placeholder.jpg")
     }
