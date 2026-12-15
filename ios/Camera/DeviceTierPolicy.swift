@@ -1,9 +1,16 @@
+import Foundation
+#if os(iOS)
 import AVFoundation
 import CoreVideo
+#endif
 
 enum CaptureTier: String, CaseIterable, Codable, Identifiable {
     case s = "S AppleLog", a = "A HLG", b = "B Mock 8-bit"
     var id: String { rawValue }
+    var idtMode: Int { switch self { case .s: 2; case .a: 0; case .b: 1 } }
+    /// Metal S9 shader tier: Apple Log 0, HLG 1 (independent of LUT engine idtMode).
+    var s9ActiveTier: UInt32 { switch self { case .s: 0; case .a, .b: 1 } }
+#if os(iOS)
     var colorSpace: AVCaptureColorSpace {
         switch self { case .s: .appleLog; case .a: .HLG_BT2020; case .b: .sRGB }
     }
@@ -11,9 +18,7 @@ enum CaptureTier: String, CaseIterable, Codable, Identifiable {
         self == .b ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
                    : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
     }
-    var idtMode: Int { switch self { case .s: 2; case .a: 0; case .b: 1 } }
-    /// Metal S9 shader tier: Apple Log 0, HLG 1 (independent of LUT engine idtMode).
-    var s9ActiveTier: UInt32 { switch self { case .s: 0; case .a, .b: 1 } }
+#endif
 }
 
 enum CaptureResolution: String, CaseIterable, Codable, Equatable {
@@ -23,6 +28,7 @@ enum CaptureResolution: String, CaseIterable, Codable, Equatable {
     var height: Int32 { self == .uhd4k ? 2160 : 1080 }
 }
 
+#if os(iOS)
 struct CaptureSelection: Codable, Equatable {
     let deviceID: String
     let formatIndex: Int
@@ -132,3 +138,4 @@ enum PhotoFormatPolicy {
         return capability(of: format, index: index)
     }
 }
+#endif
