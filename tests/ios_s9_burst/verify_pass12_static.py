@@ -47,8 +47,13 @@ check("scheduleSnapshotReleaseWhenCommandBufferCompletes" in ring
 capture_body = entry.split("func enqueueStillBurstCapture")[1].split("\nfunc ")[0]
 check("readScoresAfterGPUCompletion" in capture_body and "waitForScores" not in capture_body,
       "still capture reads probe scores without CPU wait on renderer queue")
-check("addCompletedHandler" in capture_body and "workQueue.async" in capture_body,
+check("onCompleted:" in capture_body and "workQueue.async" in capture_body,
       "probe completion resumes burst encode on renderer work queue")
+probe_batch_body = swift.split("func enqueueLumaSharpnessProbeBatch")[1].split("\n    func ")[0]
+check(
+    probe_batch_body.index("addCompletedHandler") < probe_batch_body.index("commandBuffer.commit()"),
+    "addCompletedHandler registered before commandBuffer.commit in probe batch",
+)
 renderer = read("ios/App/M0Harness/M0ProbeRenderer.swift")
 capture_fn = renderer.split("func captureS9StillBurst")[1].split("\n    func ")[0]
 check("enqueueStillBurstCapture" in capture_fn and "waitUntilCompleted" not in capture_fn,
