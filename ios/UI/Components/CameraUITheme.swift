@@ -13,7 +13,7 @@ enum CameraUITheme {
     static let subtle = Color(hex: 0x2C2C2C)
     static let accent = Color(hex: 0xD6A65C)
     static let record = Color(hex: 0xE53935)
-    static let drawerAnimation = Animation.timingCurve(0.2, 0, 0, 1, duration: 0.22)
+    static let drawerAnimation = Animation.spring(response: 0.34, dampingFraction: 0.86)
     static func mono(_ size: CGFloat = 13) -> Font { .system(size: size, weight: .medium, design: .monospaced) }
 }
 

@@ -17,6 +17,8 @@ struct CameraRootView: View {
             Group {
                 if model.panel == .settings {
                     CameraSettingsView(model: model)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .zIndex(10)
                 } else {
                     GeometryReader { geometry in
                         if geometry.size.width > geometry.size.height {
@@ -32,7 +34,7 @@ struct CameraRootView: View {
         }
         .foregroundStyle(CameraUITheme.text)
         .font(.system(size: 14))
-        .tint(CameraUITheme.text)
+        .tint(CameraUITheme.accent)
         .buttonStyle(CameraPressStyle())
         .preferredColorScheme(.dark)
         .statusBarHidden()
@@ -103,7 +105,7 @@ struct CameraRootView: View {
                 if model.panel == nil, model.phase == .idle, model.preferences.exposureOverlay, !model.isSystemOverlayActive {
                     ExposureReadout(model: model)
                         .padding(.leading, 16)
-                        .padding(.top, topSafeArea + 6)
+                        .padding(.top, max(topSafeArea + 6, portraitTopInset + 4))
                 }
             }
             .onPreferenceChange(PortraitOverlayHeights.self) { heights in

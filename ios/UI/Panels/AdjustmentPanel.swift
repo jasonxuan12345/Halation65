@@ -4,6 +4,7 @@ struct AdjustmentPanel: View {
     @Bindable var model: CameraUIModel
     var landscape: Bool
     @State private var choosingLUT: LUTSlot?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,7 +17,9 @@ struct AdjustmentPanel: View {
                     case .texture: textureControls
                     case .whiteBalance: WhiteBalanceControls(model: model)
                     }
-                }.padding(.top, 14).padding(.bottom, landscape ? 24 : 32)
+                }
+                .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: model.adjustmentTab)
+                .padding(.top, 14).padding(.bottom, landscape ? 24 : 32)
             }.scrollIndicators(.hidden)
                 .accessibilityIdentifier("adjustments.scroll")
             HStack {
@@ -82,7 +85,7 @@ struct WhiteBalanceControls: View {
     var body: some View {
         VStack(spacing: 14) {
             Toggle("自动白平衡", isOn: model.gradeBinding(\.autoWhiteBalance))
-                .font(.system(size: 13)).tint(CameraUITheme.text).frame(minHeight: 44)
+                .font(.system(size: 13)).tint(CameraUITheme.accent).frame(minHeight: 44)
             HStack(spacing: 6) {
                 ForEach(AWBWarmMode.allCases) { mode in
                     let selected = model.preferences.awbWarmMode == mode

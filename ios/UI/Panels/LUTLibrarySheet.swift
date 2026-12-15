@@ -88,7 +88,7 @@ struct LUTLibrarySheet: View {
             get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("好", role: .cancel) { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
-        .tint(CameraUITheme.text).preferredColorScheme(.dark)
+        .tint(CameraUITheme.accent).preferredColorScheme(.dark)
             .interactiveDismissDisabled(model.isImporting)
             .onAppear { model.isLUTPickerPresented = true; model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: false)) }
             .onDisappear {

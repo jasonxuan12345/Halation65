@@ -45,7 +45,7 @@ struct RecipeNameSheet: View {
                     }
                 }
         }.presentationDetents([.height(230)]).presentationDragIndicator(.visible)
-            .tint(CameraUITheme.text).preferredColorScheme(.dark)
+            .tint(CameraUITheme.accent).preferredColorScheme(.dark)
             .onAppear { focused = true; model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: false)) }
             .onDisappear { model.transport.submit(.setViewfinderActive(model.panel != .settings, pauseCaptureStream: false)) }
     }

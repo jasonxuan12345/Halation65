@@ -21,7 +21,7 @@ struct RecentMovieSheet: View {
             }.background(CameraUITheme.surface)
                 .navigationTitle("最近录像").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-        }.preferredColorScheme(.dark).tint(CameraUITheme.text)
+        }.preferredColorScheme(.dark).tint(CameraUITheme.accent)
             .onAppear { model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: true)); player.play() }
             .onDisappear { player.pause(); model.transport.submit(.setViewfinderActive(model.panel != .settings, pauseCaptureStream: true)) }
     }

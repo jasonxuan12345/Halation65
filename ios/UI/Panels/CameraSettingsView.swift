@@ -64,9 +64,15 @@ struct CameraSettingsView: View {
                                     model.setPreference(\.stabilizationMode, mode)
                                 } label: {
                                     Text(mode.rawValue).font(.system(size: 12, weight: selected ? .semibold : .regular))
+                                        .foregroundStyle(selected ? CameraUITheme.accent : CameraUITheme.text)
                                         .frame(maxWidth: .infinity, minHeight: 36)
-                                        .background(selected ? CameraUITheme.elevated : CameraUITheme.surface,
+                                        .background(selected ? CameraUITheme.accent.opacity(0.18) : CameraUITheme.surface,
                                                     in: RoundedRectangle(cornerRadius: 6))
+                                        .overlay {
+                                            if selected {
+                                                RoundedRectangle(cornerRadius: 6).stroke(CameraUITheme.accent, lineWidth: 1)
+                                            }
+                                        }
                                 }
                             }
                         }
@@ -126,7 +132,7 @@ struct CameraSettingsView: View {
                 }
             }
             .scrollContentBackground(.hidden).background(CameraUITheme.surface)
-            .tint(CameraUITheme.text).disabled(!model.canAdjust)
+            .tint(CameraUITheme.accent).disabled(!model.canAdjust)
         }
         .background(CameraUITheme.surface)
         .confirmationDialog("恢复默认拍摄设置？", isPresented: $resetting, titleVisibility: .visible) {
