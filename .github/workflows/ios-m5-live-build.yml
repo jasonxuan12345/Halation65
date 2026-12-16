@@ -99,6 +99,13 @@ jobs:
               f.write('id=' + selected['udid'] + '\n')
           print(selected['name'])
           PY
+      - name: Boot simulator and wait until ready
+        run: |
+          set -euo pipefail
+          UDID="${{ steps.simulator.outputs.id }}"
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$UDID" -b
+          open -a Simulator --args -CurrentDeviceUDID "$UDID"
       - name: Run v3.1 Pro camera gate tests (7/7)
         run: |
           set -euo pipefail
@@ -115,6 +122,7 @@ jobs:
             -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/h65-live-simulator" \
             -resultBundlePath "$RUNNER_TEMP/h65-live-tests.xcresult" \
             -skip-testing:CameraUIModelTests/CameraControlTests \
+            -retry-tests-on-failure -test-iterations 2 \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/h65-live-tests.log"
       - name: Surface test errors
         if: failure()

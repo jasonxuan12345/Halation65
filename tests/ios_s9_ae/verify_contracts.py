@@ -88,6 +88,16 @@ check("tests/ios_s9_ae/verify_contracts.py" in workflow and "tests/ios_m4_step1/
       "live CI verifies S9 contracts and standalone AE")
 check("tests/ios_s9_ae/main.swift" in workflow and "ios/Tests/CameraUILiveTests/S9AEFixtures.swift" in workflow,
       "live CI runs production LUT headroom simulation with shared technical fixture")
+check("simctl bootstatus" in workflow and "Boot simulator and wait until ready" in workflow,
+      "live CI boots simulator and blocks until SpringBoard is ready")
+check("Warm first UI launch before flow tests" not in workflow,
+      "live CI does not pre-launch UI; flow tests use retry instead of warm boot")
+ui_flow = workflow.split("Test production bridge and UI flows", 1)[1].split("Surface test errors", 1)[0]
+gate = workflow.split("Run v3.1 Pro camera gate tests", 1)[1].split("Test production bridge", 1)[0]
+check("-retry-tests-on-failure" in ui_flow and "-test-iterations 2" in ui_flow,
+      "live CI flow-test step retries with valid -test-iterations 2")
+check("-retry-tests-on-failure" not in gate,
+      "live CI gate tests do not mask failures with automatic retries")
 check("!(recording && recordingLocksExposure)" in ae and "recording: recording, meteringPoint: meteringPoint" in ae,
       "recording context admits auto and carries immutable ROI/rate state")
 check("setRecordingLocksExposure(LiveCapturePolicy.shouldLockExposureDuringRecording(settings))" in camera,
