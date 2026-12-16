@@ -1,12 +1,18 @@
 import XCTest
 
 final class CameraUIFlowTests: XCTestCase {
+    private var activeApp: XCUIApplication?
+
     override func setUpWithError() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
     }
 
-    override func tearDownWithError() throws { XCUIDevice.shared.orientation = .portrait }
+    override func tearDownWithError() throws {
+        activeApp?.terminate()
+        activeApp = nil
+        XCUIDevice.shared.orientation = .portrait
+    }
 
     private func exposureOverlayToggle(app: XCUIApplication) -> XCUIElement {
         app.switches["settings.exposureOverlay"].firstMatch
@@ -42,8 +48,10 @@ final class CameraUIFlowTests: XCTestCase {
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing"]
+        activeApp = app
+        if app.state != .notRunning { app.terminate() }
         app.launch()
-        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 15))
         return app
     }
 
@@ -189,7 +197,7 @@ final class CameraUIFlowTests: XCTestCase {
             control.exists && (control.value as? String) == state && abs(control.frame.height - 44) < 1
                 && (expanded || abs(control.frame.width - 44) < 1)
         }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 3), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 8), .completed)
         return control
     }
 

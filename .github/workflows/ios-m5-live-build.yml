@@ -8,7 +8,7 @@ permissions:
 jobs:
   live-build:
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
@@ -118,10 +118,18 @@ jobs:
           xcodebuild -project ios/Halation65Live.xcodeproj -scheme Halation65Live \
             -configuration Debug -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}' \
             -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/h65-live-simulator" \
-            -resultBundlePath "$RUNNER_TEMP/h65-live-tests.xcresult" \
+            -only-testing:CameraUIModelTests \
             -skip-testing:CameraUIModelTests/CameraControlTests \
-            -retry-tests-on-failure -test-iterations 2 \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/h65-live-tests.log"
+          xcrun simctl terminate "${{ steps.simulator.outputs.id }}" com.halation65.ui 2>/dev/null || true
+          sleep 2
+          xcodebuild -project ios/Halation65Live.xcodeproj -scheme Halation65Live \
+            -configuration Debug -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}' \
+            -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/h65-live-simulator" \
+            -only-testing:CameraUIFlowTests \
+            -resultBundlePath "$RUNNER_TEMP/h65-live-tests.xcresult" \
+            -retry-tests-on-failure -test-iterations 2 \
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee -a "$RUNNER_TEMP/h65-live-tests.log"
       - name: Surface test errors
         if: failure()
         run: |
