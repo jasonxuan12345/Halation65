@@ -652,7 +652,6 @@ final class ExposureAEController: @unchecked Sendable {
             if lutMounted { sceneEffective = min(sceneEffective, preFaceEffective + 0.45) }
         }
 
-        let sceneEV100Median = Float(hwEV100 + log2(max(l.p50, 1e-4) / 0.18))
         let totalBias = Float(bias) - lutMeta.headroomBiasEV
         let biasedEffective = sceneEffective + totalBias
 

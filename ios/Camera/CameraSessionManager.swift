@@ -1045,7 +1045,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
 
     func submitAwbGrid(_ grid: [SIMD4<Float>], pts: CMTime) {
-        queue.async {
+        queue.async { [weak self] in
+            guard let self else { return }
             #if H65_LIVE_UI
             guard self.uiAutoWhiteBalance else { return }
             #endif
