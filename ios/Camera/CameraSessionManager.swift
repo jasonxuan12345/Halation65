@@ -65,13 +65,24 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         session.automaticallyConfiguresApplicationAudioSession = false
         return session
     }()
-    let audioPipeline = try? PureCinemaAudioPipeline()
+    let audioPipeline = try? PureCinemaAudioPipeline(preferredChannels: 2, sessionMode: .videoRecording)
     let exposureAE: ExposureAEController
     let colorController: CameraColorController
     let photoController = PhotoCaptureOutputController()
     private(set) var captureModality: CaptureModality = .video
     private(set) var useNativePhotoOutput = false
-    private var usesCustom3APipeline: Bool { captureModality == .video || !useNativePhotoOutput }
+    private(set) var isStandardNaturalColor = false
+    private var usesNativeVideoAE: Bool {
+        #if H65_LIVE_UI
+        let settings = uiExposure ?? ExposureSettings()
+        return isStandardNaturalColor && LiveCapturePolicy.usesNativeAutoExposure(settings, isStandardNaturalColor: true)
+        #else
+        return false
+        #endif
+    }
+    private var usesCustom3APipeline: Bool {
+        (captureModality == .video && !usesNativeVideoAE) || (captureModality == .photo && !useNativePhotoOutput)
+    }
     let opticalSync = StabilizationOpticalSync()
     let m4Telemetry = M4TelemetryRecorder()
     private var telemetryLifecycle: M4TelemetryLifecycle?
@@ -110,7 +121,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 self.uiExposure?.bias = Double(value)
                 #endif
                 self.onExposureBiasChanged?(Double(value))
-                guard self.captureModality == .photo, self.useNativePhotoOutput, let d = self.device else { return }
+                guard !self.usesCustom3APipeline, let d = self.device else { return }
                 do {
                     try d.lockForConfiguration()
                     defer { d.unlockForConfiguration() }
@@ -120,6 +131,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             }
             bridge.onOverlay = { [weak self] in self?.onSystemControlsOverlay?($0) }
             let supported = bridge.install(session: session, queue: queue)
+            if supported { bridge.setValue(Float(userExposureBiasEV)) }
             cameraControlBridge = bridge
             m4Telemetry.update(["cameraControlSupported": String(supported)])
         } else { m4Telemetry.update(["cameraControlSupported": "false"]) }
@@ -173,6 +185,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var dampedAWB = DampedAWBController()
     private var dampedAWBSynced = false
     private var lastAwbGridPTS: Double?
+    private var awbSyncPTS: Double?
+    private var awbApplyStartedAt: Double?
     private struct AgileFocusTracker {
         var accumGyroAngleDeg = 0.0
         var lastMotionUptime: Double?
@@ -282,10 +296,12 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         guard exposureAE.recordingToken == token else { throw SetupError.staleRecordingControls }
         #if H65_LIVE_UI
         let settings = uiExposure ?? ExposureSettings()
-        if LiveCapturePolicy.shouldLockExposureDuringRecording(settings) {
+        if usesCustom3APipeline, LiveCapturePolicy.shouldLockExposureDuringRecording(settings) {
             d.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
         }
-        d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+        if !isStandardNaturalColor || !uiAutoWhiteBalance {
+            d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+        }
         if d.isFocusModeSupported(.continuousAutoFocus) {
             d.focusMode = .continuousAutoFocus
             exposureAE.setMeteringPoint(nil)
@@ -339,9 +355,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(250), leeway: .milliseconds(10))
         timer.setEventHandler { [weak self] in
-            guard let self, self.session.isRunning, self.savedControls == nil, self.usesCustom3APipeline,
+            guard let self, self.session.isRunning, self.savedControls == nil,
                   let d = self.device, let gains = self.whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { return }
-            if d.focusMode == .continuousAutoFocus { self.exposureAE.setMeteringPoint(nil) }
+            if self.usesCustom3APipeline && d.focusMode == .continuousAutoFocus { self.exposureAE.setMeteringPoint(nil) }
             let wb = d.temperatureAndTintValues(for: gains)
             let cct = wb.temperature
             let optical = self.opticalSync.snapshot
@@ -610,7 +626,18 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
 
     private func configureExposureAE(takeOwnership: Bool = true) throws {
         dispatchPrecondition(condition: .onQueue(queue))
-        guard usesCustom3APipeline, let d = device, let selection else { return }
+        guard let d = device, let selection else { return }
+        if !usesCustom3APipeline {
+            exposureAE.setActive(false)
+            guard d.isExposureModeSupported(.continuousAutoExposure) else { return }
+            try d.lockForConfiguration()
+            defer { d.unlockForConfiguration() }
+            applySmoothAutoFocusPolicy(device: d, recording: exposureAE.recordingToken != nil)
+            d.exposureMode = .continuousAutoExposure
+            let userBiasEV = CameraControlLimits.clamp(Float(userExposureBiasEV), lower: d.minExposureTargetBias, upper: d.maxExposureTargetBias)
+            d.setExposureTargetBias(userBiasEV, completionHandler: nil)
+            return
+        }
         let nativeLimits = AEHardwareLimits(minISO: Double(d.activeFormat.minISO), maxISO: Double(d.activeFormat.maxISO),
             minSeconds: d.activeFormat.minExposureDuration.seconds,
             maxSeconds: min(d.activeFormat.maxExposureDuration.seconds, d.activeVideoMinFrameDuration.seconds))
@@ -958,6 +985,38 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         return active
     }
 
+    func setStandardNaturalColor(_ enabled: Bool) {
+        queue.async {
+            guard self.isStandardNaturalColor != enabled else { return }
+            self.isStandardNaturalColor = enabled
+            self.dampedAWBSynced = false
+            self.lastAwbGridPTS = nil
+            self.awbSyncPTS = nil
+            self.awbApplyStartedAt = nil
+            guard self.session.isRunning, self.savedControls == nil, self.exposureAE.recordingToken == nil else { return }
+            if !enabled {
+                self.exposureAE.setActive(true)
+            }
+            do { try self.configureExposureAE() }
+            catch { NSLog("Standard color AE reconfigure failed: %@", String(describing: error)) }
+            #if H65_LIVE_UI
+            if self.uiAutoWhiteBalance, let d = self.device {
+                do {
+                    try d.lockForConfiguration()
+                    defer { d.unlockForConfiguration() }
+                    if enabled || !self.cinemaAWBEnabled {
+                        if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                            d.whiteBalanceMode = .continuousAutoWhiteBalance
+                        }
+                    } else {
+                        self.lockCinemaWhiteBalanceIfSupported(device: d)
+                    }
+                } catch { NSLog("Standard color WB reconfigure failed: %@", String(describing: error)) }
+            }
+            #endif
+        }
+    }
+
     func setCinemaAWBWarmProfile(_ profile: CinemaAWBWarmProfile) {
         queue.async { self.cinemaAWBWarmProfile = profile }
     }
@@ -968,9 +1027,11 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             if enabled {
                 self.dampedAWBSynced = false
                 self.lastAwbGridPTS = nil
+                self.awbSyncPTS = nil
+                self.awbApplyStartedAt = nil
             }
             #if H65_LIVE_UI
-            guard self.usesCustom3APipeline, self.uiAutoWhiteBalance, let d = self.device else { return }
+            guard !self.isStandardNaturalColor, self.uiAutoWhiteBalance, let d = self.device else { return }
             do {
                 try d.lockForConfiguration()
                 defer { d.unlockForConfiguration() }
@@ -988,10 +1049,19 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             #if H65_LIVE_UI
             guard self.uiAutoWhiteBalance else { return }
             #endif
-            guard self.usesCustom3APipeline, self.session.isRunning, self.savedControls == nil,
-                  !self.isBurstLockActive, self.cinemaAWBEnabled, let d = self.device,
-                  d.isLockingWhiteBalanceWithCustomDeviceGainsSupported, pts.isNumeric else { return }
+            guard !self.isStandardNaturalColor, self.session.isRunning, self.savedControls == nil,
+                  self.exposureAE.recordingToken == nil, !self.isBurstLockActive, self.cinemaAWBEnabled,
+                  let d = self.device, d.isLockingWhiteBalanceWithCustomDeviceGainsSupported,
+                  pts.isNumeric else { return }
             let ptsSec = pts.seconds
+            let now = ProcessInfo.processInfo.systemUptime
+            if let started = self.awbApplyStartedAt {
+                let timedOut = now - started >= 0.250
+                let synced = self.awbSyncPTS.map { ptsSec >= $0 } ?? false
+                guard timedOut || synced else { return }
+                self.awbApplyStartedAt = nil
+                self.awbSyncPTS = nil
+            }
             let dt: Float = if let last = self.lastAwbGridPTS { Float(max(ptsSec - last, 0)) } else { 1.0 / 30.0 }
             self.lastAwbGridPTS = ptsSec
             if !self.dampedAWBSynced {
@@ -1018,8 +1088,32 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             do {
                 try d.lockForConfiguration()
                 defer { d.unlockForConfiguration() }
-                d.setWhiteBalanceModeLocked(with: sanitized, completionHandler: nil)
-            } catch { NSLog("Cinema AWB apply failed: %@", String(describing: error)) }
+                self.awbApplyStartedAt = now
+                self.awbSyncPTS = nil
+                let deviceClock = self.output.connection(with: .video)?.inputPorts.first(where: { $0.mediaType == .video })?.clock
+                let sessionClock = self.session.synchronizationClock
+                d.setWhiteBalanceModeLocked(with: sanitized) { [weak self] sync in
+                    let converted: Double?
+                    if sync.isNumeric, let deviceClock, let sessionClock {
+                        let t = CMSyncConvertTime(sync, from: deviceClock, to: sessionClock)
+                        converted = t.isNumeric ? t.seconds : nil
+                    } else {
+                        converted = nil
+                    }
+                    self?.queue.async {
+                        if let converted {
+                            self?.awbSyncPTS = converted
+                        } else {
+                            self?.awbApplyStartedAt = nil
+                            self?.awbSyncPTS = nil
+                        }
+                    }
+                }
+            } catch {
+                self.awbApplyStartedAt = nil
+                self.awbSyncPTS = nil
+                NSLog("Cinema AWB apply failed: %@", String(describing: error))
+            }
         }
     }
 
@@ -1239,8 +1333,16 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                         self.captureModality = .video
                         self.exposureAE.setPhotoMode(false)
                         self.colorController.configure(mode: AEInputMode(rawValue: selection.tier.idtMode)!)
-                        self.exposureAE.setActive(true)
+                        self.exposureAE.setActive(self.usesCustom3APipeline)
                         try self.configureExposureAE()
+                        #if H65_LIVE_UI
+                        if self.isStandardNaturalColor, self.uiAutoWhiteBalance, let d = self.device,
+                           d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                            try d.lockForConfiguration()
+                            defer { d.unlockForConfiguration() }
+                            d.whiteBalanceMode = .continuousAutoWhiteBalance
+                        }
+                        #endif
                     }
                     self.frames.sync {
                         self.modalityEpoch &+= 1
@@ -1282,10 +1384,17 @@ extension CameraSessionManager {
                 let sanitized = value.sanitized
                 self.uiExposure = sanitized
                 self.userExposureBiasEV = sanitized.bias
-                if self.captureModality == .photo, self.useNativePhotoOutput {
+                if #available(iOS 18.0, *) {
+                    (self.cameraControlBridge as? CameraControlSliderBridge)?.setValue(Float(sanitized.bias))
+                }
+                if !self.usesCustom3APipeline {
                     guard let d = self.device else { throw SetupError.unavailableSelection }
+                    self.exposureAE.setActive(false)
                     try d.lockForConfiguration()
                     defer { d.unlockForConfiguration() }
+                    if d.isExposureModeSupported(.continuousAutoExposure) {
+                        d.exposureMode = .continuousAutoExposure
+                    }
                     let userBiasEV = CameraControlLimits.clamp(Float(sanitized.bias), lower: d.minExposureTargetBias, upper: d.maxExposureTargetBias)
                     d.setExposureTargetBias(userBiasEV, completionHandler: nil)
                     self.exposureAE.setUserExposureBiasEV(sanitized.bias)
@@ -1317,9 +1426,11 @@ extension CameraSessionManager {
                 try d.lockForConfiguration(); defer { d.unlockForConfiguration() }
                 self.dampedAWBSynced = false
                 self.lastAwbGridPTS = nil
+                self.awbSyncPTS = nil
+                self.awbApplyStartedAt = nil
                 var applied = value
                 if value.autoWhiteBalance {
-                    if self.usesCustom3APipeline, self.cinemaAWBEnabled {
+                    if !self.isStandardNaturalColor, self.cinemaAWBEnabled {
                         self.lockCinemaWhiteBalanceIfSupported(device: d)
                     } else if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                         d.whiteBalanceMode = .continuousAutoWhiteBalance

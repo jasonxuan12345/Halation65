@@ -17,11 +17,19 @@ struct CameraViewfinder: View {
         "\(model.captureMode.rawValue)-\(model.preferences.aspect.rawValue)-\(landscape)"
     }
 
+    private var isS9LutPhoto: Bool {
+        !model.isDemo && model.captureMode == .photo &&
+        (model.grade.baseID != LUTEntry.noneID || model.grade.lookID != LUTEntry.noneID)
+    }
+
     private var viewfinderAspect: CGFloat {
         if model.preferences.aspect == .xpan {
             return 2.39
         }
         if model.captureMode == .photo {
+            if isS9LutPhoto {
+                return landscape ? (3.0 / 2.0) : (2.0 / 3.0)
+            }
             return landscape ? (4.0 / 3.0) : (3.0 / 4.0)
         }
         return landscape ? (16.0 / 9.0) : (9.0 / 16.0)

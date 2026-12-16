@@ -8,6 +8,7 @@ struct CameraColorControls: Sendable, Equatable {
     var lookOpacity: Float = 1
     var neutralRec709 = false
     var naturalSDR = false
+    var standardDisplayHLG = false
     var freezeIlluminant = false
     var whiteBalanceAB: Float = 0
     var whiteBalanceGM: Float = 0

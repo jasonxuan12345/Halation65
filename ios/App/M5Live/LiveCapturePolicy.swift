@@ -38,8 +38,9 @@ enum LiveCapturePolicy {
         }
     }
 
-    static func usesNativeAutoExposure(_ settings: ExposureSettings) -> Bool {
-        false
+    static func usesNativeAutoExposure(_ settings: ExposureSettings,
+                                       isStandardNaturalColor: Bool = false) -> Bool {
+        isStandardNaturalColor && settings.autoShutter && settings.autoISO && !settings.locked
     }
 
     static func shouldLockExposureDuringRecording(_ settings: ExposureSettings) -> Bool {

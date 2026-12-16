@@ -6,7 +6,7 @@ struct LiveMetalPreview: View {
     @State private var placeholderOpacity: CGFloat = 1
 
     private var naturalAspect: CGFloat {
-        if transport.isPhotoMode {
+        if transport.isNativePhotoPreview {
             return transport.previewIsLandscape ? (4.0 / 3.0) : (3.0 / 4.0)
         }
         return transport.previewIsLandscape ? (16.0 / 9.0) : (9.0 / 16.0)
@@ -32,7 +32,7 @@ struct LiveMetalPreview: View {
                         withAnimation(.linear(duration: 0.15)) { placeholderOpacity = 0 }
                     }
                     .overlay {
-                        if transport.status != "相机已就绪" {
+                        if transport.status != "相机已就绪", !transport.isTransitioningModality {
                             VStack(spacing: 12) {
                                 if transport.preparing { ProgressView().tint(CameraUITheme.accent) }
                                 Text(transport.status).font(.system(size: 12)).multilineTextAlignment(.center)

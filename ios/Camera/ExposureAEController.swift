@@ -304,7 +304,7 @@ struct AESyncGate {
     mutating func admits(pts: Double, now: Double) -> Bool {
         guard pts.isFinite, now.isFinite else { return false }
         guard let submittedAt else { return true }
-        let timedOut = now - submittedAt >= 0.300
+        let timedOut = now - submittedAt >= 0.150
         if timedOut || syncPTS.map({ pts >= $0 }) == true {
             if timedOut { timeoutCount += 1 }
             self.submittedAt = nil; syncPTS = nil; return true
@@ -615,12 +615,21 @@ final class ExposureAEController: @unchecked Sendable {
                    faceLogY: Double? = nil, faceWeight: Double = 0,
                    meteringFrameProduct: Double? = nil) -> (step: Float, pullDown: Float, effective: Float) {
         func logL(_ value: Double) -> Double { log2(max(value, 1e-12)) }
-        let deltaEVP99 = log2(meter.mode.ceilP98) - logL(l.p99)
-        let deltaEVP95 = log2(meter.mode.ceilP95) - logL(l.p95)
-        let deltaEVFloorP50 = log2(meter.mode.darkFloorP50) - logL(l.p50)
-        let wPinpoint = Double(Self.fSmoothstep(1.5, 3.0, Float(logL(l.p99) - logL(l.p95))))
-        let deltaEVGuard = min(deltaEVP95, deltaEVFloorP50)
-        var sceneEffective = Float(deltaEVP99 + (max(deltaEVP99, deltaEVGuard) - deltaEVP99) * wPinpoint)
+        let rawKey = matrixKeyErrorEV(l: l, spotMean: spotMean, matrixLogY: matrixLogY,
+                                      faceLogY: faceLogY, faceWeight: faceWeight)
+        let evCeil95 = log2(meter.mode.ceilP95) - logL(l.p95)
+        let evCeil98 = log2(meter.mode.ceilP98) - logL(l.p98)
+        let evCeil = 0.5 * (evCeil95 + evCeil98 - hypot(evCeil95 - evCeil98, 0.12))
+        var sceneEffective: Float
+        if evCeil < 0 {
+            let capW = min(1.0, max(0.0, -evCeil / 0.12))
+            let capped = rawKey + (min(rawKey, 0.0) - rawKey) * capW
+            let u = min(1.0, max(0.0, (-evCeil - 0.15) / 0.85))
+            let w = u * u * (3.0 - 2.0 * u)
+            sceneEffective = Float(capped + (min(capped, evCeil) - capped) * w)
+        } else {
+            sceneEffective = Float(rawKey)
+        }
 
         let rawFaceConf: Float = (facePriorityEnabled && faceSkin.isValid)
             ? Self.fSmoothstep(0.020, 0.075, faceSkin.areaRatio) * faceSkin.confidence : 0
@@ -636,6 +645,7 @@ final class ExposureAEController: @unchecked Sendable {
             let skinFloorLin = 0.22 * exp2(-0.5 * lutMeta.midtoneBiasEV - allowedSensorUnderEV)
             let deltaEVFaceFloor = log2(skinFloorLin / max(faceSkin.skinP75LinY, 1e-4))
             let deltaEVFaceAntiShineCeil = log2(0.68 / max(faceSkin.skinP95LinY, 1e-4))
+            let deltaEVP99 = log2(meter.mode.ceilP98) - logL(l.p99)
             let safeFaceTarget = min(deltaEVFaceFloor, min(deltaEVFaceAntiShineCeil, Float(deltaEVP99) + 1.35))
             let activeFaceBlend = smoothedFaceWeight * wBacklit
             sceneEffective = sceneEffective * (1 - activeFaceBlend) + safeFaceTarget * activeFaceBlend
@@ -643,15 +653,7 @@ final class ExposureAEController: @unchecked Sendable {
         }
 
         let sceneEV100Median = Float(hwEV100 + log2(max(l.p50, 1e-4) / 0.18))
-        let rawKey = matrixKeyErrorEV(l: l, spotMean: spotMean, matrixLogY: matrixLogY,
-                                      faceLogY: faceLogY, faceWeight: faceWeight)
-        if sceneEV100Median < 5.5, l.p50 < 0.04, l.p95 <= meter.mode.ceilP95 * 2,
-           Float(deltaEVP99) >= 0 {
-            sceneEffective = max(sceneEffective, Float(rawKey) - 1.2)
-        }
-        let tDark = 1 - Self.fSmoothstep(2.0, 4.5, sceneEV100Median)
-        let evAdaptiveBias = -0.15 * tDark
-        let totalBias = Float(bias) - lutMeta.headroomBiasEV + evAdaptiveBias
+        let totalBias = Float(bias) - lutMeta.headroomBiasEV
         let biasedEffective = sceneEffective + totalBias
 
         let absErr = abs(biasedEffective)
@@ -949,11 +951,10 @@ final class ExposureAEController: @unchecked Sendable {
             if self.smoothMode || context.recording {
                 let currentEV = Float(log2(max(self.current.seconds * self.current.iso, 1e-12)))
                 let frameEV = Float(log2(max(frameProduct, 1e-12)))
-                if !self.dampedAppliedEV.isFinite || abs(self.dampedAppliedEV - currentEV) > 0.35 {
+                if !self.dampedAppliedEV.isFinite {
                     self.dampedAE.reset(toEV: currentEV)
                     self.dampedAppliedEV = currentEV
                 }
-                let targetEV = frameEV + Float(pro.effective)
                 let dampedDt: Float
                 if let last = self.lastDampedStepTime {
                     dampedDt = Float(min(0.1, max(1.0 / 120.0, now - last)))
@@ -961,11 +962,22 @@ final class ExposureAEController: @unchecked Sendable {
                     dampedDt = Float(1.0 / Double(max(1, self.fps)))
                 }
                 self.lastDampedStepTime = now
-                let previewTargetLog2 = log2(max(commandedProduct, minProduct))
-                self.advanceSpring(targetLog2: previewTargetLog2, rampDt: Double(dampedDt))
-                let prevEV = self.dampedAppliedEV
-                let (appliedEV, didChange) = self.dampedAE.step(targetEV: targetEV, dt: dampedDt)
+                guard admittedForSync else {
+                    if context.recording {
+                        self.smoothExposureLog2 = log2(max(frameProduct, minProduct))
+                    } else {
+                        self.advanceSpring(targetLog2: Double(self.dampedAppliedEV), rampDt: Double(dampedDt))
+                    }
+                    return
+                }
+                let targetEV = frameEV + Float(pro.effective)
+                let (appliedEV, didChange) = self.dampedAE.step(targetEV: targetEV, dt: dampedDt, recording: context.recording)
                 self.dampedAppliedEV = appliedEV
+                if context.recording {
+                    self.smoothExposureLog2 = log2(max(frameProduct, minProduct))
+                } else {
+                    self.advanceSpring(targetLog2: Double(appliedEV), rampDt: Double(dampedDt))
+                }
                 if !didChange {
                     self.desiredProduct = nil
                     self.controlEpoch.withLock {
@@ -973,9 +985,9 @@ final class ExposureAEController: @unchecked Sendable {
                     }
                     return
                 }
-                let delta = Double(appliedEV - prevEV)
                 let commandedProduct = min(maxProduct, max(minProduct, exp2(Double(appliedEV))))
-                let remEV = delta
+                let hardwareStep = log2(commandedProduct / max(self.current.seconds * self.current.iso, 1e-12))
+                let remEV = Double(targetEV - appliedEV)
                 let target: AEExposure
                 if self.photoMode {
                     let preferred = AEShutterPolicy.defaultSeconds(fps: self.fps, mains: self.mains, professional50Hz: self.professional50Hz)
@@ -992,7 +1004,7 @@ final class ExposureAEController: @unchecked Sendable {
                         let safeDefault = AEShutterPolicy.safeRungs(mains: self.mains, limits: limits, fps: self.fps)
                             .first(where: { $0 <= preferred + 1e-12 }) ?? min(preferred, limits.maxSeconds, 1.0 / Double(self.fps))
                         let ultraDark = self.ultraDarkGate.update(current: self.current, error: remEV, defaultSeconds: safeDefault, maxISO: limits.maxISO)
-                        target = AEShutterPolicy.target(current: self.current, step: delta, limits: limits,
+                        target = AEShutterPolicy.target(current: self.current, step: hardwareStep, limits: limits,
                             preferredSeconds: preferred, mains: self.mains, fps: self.fps, ultraDark: ultraDark)
                     }
                 }

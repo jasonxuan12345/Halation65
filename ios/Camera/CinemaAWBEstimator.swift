@@ -99,7 +99,7 @@ struct CinemaAWBEstimator: Sendable {
     /// v3.1 Pro 单调留暖比率（手册 4.1 #6）；`rawCCT` 为融合后估计色温。
     static func keepWarmRatio(estimatedRawCCT: Double, sceneEV100: Double,
                               profile: CinemaAWBWarmProfile = .standard) -> Double {
-        let wWarmCCT = 1.0 - smoothstep(3100.0, 4400.0, estimatedRawCCT)
+        let wWarmCCT = 1.0 - smoothstep(3400.0, 5200.0, estimatedRawCCT)
         switch profile {
         case .cool: return 0.0
         case .warm: return wWarmCCT * 0.50
@@ -250,18 +250,17 @@ struct CinemaAWBEstimator: Sendable {
         let fusedDeltaMired = (confGray * grayDeltaMired + confFaceAWB * faceEstDeltaMired + confHull * hullDeltaMired) / totalConf
         let fusedDeltaDuv = (confGray / totalConf) * grayDeltaDuv
 
-        let clampedMired = min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, baseMired + fusedDeltaMired))
-        let estimatedRawCCT = 1_000_000.0 / clampedMired
+        let sceneRawMired = min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, baseMired + fusedDeltaMired))
+        let estimatedRawCCT = 1_000_000.0 / sceneRawMired
         let keepWarmRatio = Self.keepWarmRatio(estimatedRawCCT: estimatedRawCCT, sceneEV100: sceneEV100 ?? 0,
                                                profile: profile)
-        let alphaCCT = 1.0 - keepWarmRatio
-
-        let freshTargetMired = baseMired + fusedDeltaMired * alphaCCT
-        let freshTargetTint = min(6.0, max(-6.0, baseTint + fusedDeltaDuv * kDuvToTintScale))
+        let warmRetainedMired = sceneRawMired - max(0.0, sceneRawMired - d65Mired) * keepWarmRatio
+        let freshTargetMired = min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, warmRetainedMired))
+        let freshTargetTint = min(24.0, max(-20.0, baseTint + fusedDeltaDuv * kDuvToTintScale))
 
         if !state.initialized {
             state.smoothedTargetMired = baseMired
-            state.smoothedTargetTint = min(6.0, max(-6.0, baseTint))
+            state.smoothedTargetTint = min(24.0, max(-20.0, baseTint))
             state.initialized = true
         }
         let effectiveStepAlpha = min(1.0, totalConf) * awbTemporalAlpha
@@ -269,8 +268,8 @@ struct CinemaAWBEstimator: Sendable {
         state.smoothedTargetTint += (freshTargetTint - state.smoothedTargetTint) * effectiveStepAlpha
 
         let nextTemp = min(9000.0, max(2300.0, 1_000_000.0 / state.smoothedTargetMired))
-        let nextTint = min(6.0, max(-6.0, state.smoothedTargetTint))
-        let applied = abs(log2(nextTemp / max(currentTemp, 1))) > 0.008 || abs(nextTint - currentTint) > 0.35
+        let nextTint = min(24.0, max(-20.0, state.smoothedTargetTint))
+        let applied = abs(log2(nextTemp / max(currentTemp, 1))) > 0.012 || abs(nextTint - currentTint) > 0.45
         guard applied else { return (currentTemp, currentTint, false) }
         return (nextTemp, nextTint, true)
     }

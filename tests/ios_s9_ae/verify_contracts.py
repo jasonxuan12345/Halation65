@@ -32,21 +32,34 @@ def function_body(marker):
 
 
 switch_body = function_body("func switchCaptureModality")
-photo_body, video_body = switch_body.split("mode == .video", 1)
+photo_body, video_body = switch_body.split("} else if mode == .video {", 1)
 check(".continuousAutoExposure" in photo_body and "mode == .photo" in photo_body, "photo modality enables native AE")
-check(".continuousAutoExposure" not in video_body, "video restore does not enable native AE")
-check(camera.count(".continuousAutoExposure") == photo_body.count(".continuousAutoExposure"),
-      "native AE only inside switchCaptureModality")
+check(".continuousAutoExposure" not in video_body and "setActive(self.usesCustom3APipeline)" in video_body
+      and "configureExposureAE()" in video_body,
+      "video restore routes AE through usesCustom3APipeline and configureExposureAE")
+expected_native_ae = (
+    photo_body.count(".continuousAutoExposure")
+    + function_body("private func configureExposureAE").count(".continuousAutoExposure")
+    + function_body("func configureUIExposure").count(".continuousAutoExposure")
+)
+check(camera.count(".continuousAutoExposure") == expected_native_ae,
+      "native AE only inside switchCaptureModality, configureExposureAE, and configureUIExposure")
 for label, marker in (
     ("configure", "private func configure(_ selection:"),
-    ("configureExposureAE", "private func configureExposureAE"),
     ("applyExposure", "private func applyExposure"),
     ("lockRecordingControlsNow", "private func lockRecordingControlsNow"),
     ("resumeFromDeepSleep", "func resumeFromDeepSleep"),
 ):
     check(".continuousAutoExposure" not in function_body(marker), f"{label} never enables native AE")
+check("!usesCustom3APipeline" in function_body("private func configureExposureAE")
+      and "usesNativeVideoAE" in camera
+      and ".continuousAutoExposure" in function_body("private func configureExposureAE"),
+      "configureExposureAE enables native AE strictly via usesCustom3APipeline/usesNativeVideoAE")
+check("!self.usesCustom3APipeline" in function_body("func configureUIExposure"),
+      "configureUIExposure gates native AE strictly on !usesCustom3APipeline")
 native_policy = policy.split("static func usesNativeAutoExposure", 1)[1].split("}", 1)[0]
-check("false" in native_policy and "autoShutter" not in native_policy, "native AE is disabled in every mode")
+check("isStandardNaturalColor" in native_policy and "settings.autoShutter && settings.autoISO && !settings.locked" in native_policy,
+      "native AE is enabled only for auto Standard Natural Color")
 check("settings.locked || (!settings.autoShutter && !settings.autoISO)" in policy, "only manual/locked recording locks S9")
 check("exposureAE.lastCommittedExposure" in camera, "recording uses committed exposure")
 check("ae.smoothMode = true" in camera, "live cold start uses smooth convergence")
@@ -106,8 +119,8 @@ release = camera.split("func endRecordingControls", 1)[1].split("private func lo
 check("if self.exposureAE.recordingLocksExposure, self.session.isRunning" in release,
       "auto recording release does not reapply stale exposure")
 record_lock = camera.split("private func lockRecordingControlsNow", 1)[1].split("private func restoreRecordingControls", 1)[0]
-check("if LiveCapturePolicy.shouldLockExposureDuringRecording(settings) {\n            d.setExposureModeCustom" in record_lock,
-      "automatic recording never locks a stale exposure target")
+check("if usesCustom3APipeline, LiveCapturePolicy.shouldLockExposureDuringRecording(settings) {\n            d.setExposureModeCustom" in record_lock,
+      "automatic and standard-native recording never locks a stale exposure target")
 configure = transport.split("private func configure()", 1)[1].split("private func publishCapabilities", 1)[0]
 check(configure.index("setMainsFrequency") < configure.index("camera.start(selection:") < configure.index("configureUIExposure(exposure)"),
       "mains preference precedes initial camera and UI AE configuration")

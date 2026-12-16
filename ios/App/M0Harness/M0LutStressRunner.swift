@@ -21,6 +21,11 @@ final class M0LutStressRunner: @unchecked Sendable {
             recipe.odtMode = 0
             recipe.density = 0
             recipe.highlightDesaturation = 0
+            if request.controls.standardDisplayHLG && request.mode == .hlg {
+                // Apple HLG Video HDR reserves highlight headroom above 0.75;
+                // anchor diffuse white at 0.86 so 18% mid-grey (~0.50 HLG) matches native stills.
+                recipe.hlgDiffuseWhite = 0.86
+            }
             if request.mode == .bt1886 {
                 recipe.inverseSContrast = 0
                 recipe.pathBMidGray = Float(pow(0.18, 1.0 / 2.4))

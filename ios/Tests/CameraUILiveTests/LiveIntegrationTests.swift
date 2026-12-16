@@ -317,6 +317,8 @@ final class LiveIntegrationTests: XCTestCase {
             var settings = ExposureSettings()
             settings.autoShutter = autoShutter; settings.autoISO = autoISO; settings.locked = locked
             XCTAssertFalse(LiveCapturePolicy.usesNativeAutoExposure(settings))
+            XCTAssertEqual(LiveCapturePolicy.usesNativeAutoExposure(settings, isStandardNaturalColor: true),
+                           autoShutter && autoISO && !locked)
             let shouldLock = locked || (!autoShutter && !autoISO)
             XCTAssertEqual(LiveCapturePolicy.shouldLockExposureDuringRecording(settings), shouldLock)
             let ae = ExposureAEController()

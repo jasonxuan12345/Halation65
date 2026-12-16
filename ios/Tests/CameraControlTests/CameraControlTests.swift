@@ -817,4 +817,143 @@ final class CameraControlTests: XCTestCase {
         }
         XCTAssertLessThanOrEqual(mounted.effective, unmounted.effective + 0.46)
     }
+
+    func testClosedLoopHardwareDelayedRecordingAEHasZeroHunting() {
+        let limits = AEHardwareLimits(minISO: 50, maxISO: 6400, minSeconds: 1.0 / 10000.0, maxSeconds: 1.0 / 30.0)
+        let ae = ExposureAEController()
+        ae.smoothMode = true
+        ae.setMainsFrequency(.hz50)
+        ae.setActive(true)
+        ae.setRecordingLocksExposure(false)
+        let initial = AEExposure(seconds: 1.0 / 50.0, iso: 200)
+        let context = ae.configure(mode: .hlg, fps: 60, limits: limits, initial: initial, waitForInitialSync: false)
+        _ = ae.setRecording(true)
+        ae.controlQueue.sync {}
+
+        var scheduled: [(applyPTS: Double, product: Double)] = []
+        var activeProduct = initial.seconds * initial.iso
+        var currentPTS = 0.0
+        var applyCount = 0
+        ae.apply = { target, ctx, completion in
+            applyCount += 1
+            let syncPTS = CMTime(seconds: currentPTS + 3.0 / 60.0, preferredTimescale: 600)
+            scheduled.append((applyPTS: syncPTS.seconds, product: target.seconds * target.iso))
+            completion(true, syncPTS)
+            _ = ctx
+        }
+
+        func hlgBin(forLinearY y: Double) -> Int {
+            let y1 = max(1e-7, y / 1.427546)
+            let e = pow(y1, 1.2)
+            let a = 0.17883277, b = 0.28466892, c = 0.55991073
+            let p = e <= 1.0 / 12.0 ? sqrt(3.0 * e) : a * log(12.0 * e - b) + c
+            return min(255, max(0, Int((p * 255.0).rounded())))
+        }
+
+        // Phase 1: static indoor scene with +/-2.5% flicker noise + 3-frame hardware pipeline delay.
+        // Initial activeProduct = 4.0; scene radiance 0.04 -> y = 0.16 (exact keyTarget = 0.160).
+        var steadyProducts: [Double] = []
+        for frame in 1...120 {
+            let ptsSec = Double(frame) / 60.0
+            currentPTS = ptsSec
+            while let first = scheduled.first, ptsSec >= first.applyPTS - 1e-6 {
+                activeProduct = first.product
+                scheduled.removeFirst()
+            }
+            let jitter = 1.0 + 0.025 * sin(Double(frame) * 0.7)
+            let yMid = 0.04 * activeProduct * jitter
+            var counts = [UInt32](repeating: 0, count: 256)
+            counts[hlgBin(forLinearY: yMid)] = 800
+            counts[hlgBin(forLinearY: yMid * 2.2)] = 150
+            counts[hlgBin(forLinearY: yMid * 3.0)] = 50
+            ae.submit(counts: counts, pts: CMTime(seconds: ptsSec, preferredTimescale: 600),
+                      context: context, actualExposureProduct: activeProduct)
+            ae.controlQueue.sync {}
+            if frame >= 40 { steadyProducts.append(log2(activeProduct)) }
+        }
+        let staticRangeEV = (steadyProducts.max() ?? 0) - (steadyProducts.min() ?? 0)
+        XCTAssertLessThan(staticRangeEV, 0.05)
+
+        // Phase 2: step scene brightness +2.0 EV (scene radiance 0.04 -> 0.16) and track to steady state.
+        var stepProducts: [Double] = []
+        for frame in 121...480 {
+            let ptsSec = Double(frame) / 60.0
+            currentPTS = ptsSec
+            while let first = scheduled.first, ptsSec >= first.applyPTS - 1e-6 {
+                activeProduct = first.product
+                scheduled.removeFirst()
+            }
+            let yMid = 0.16 * activeProduct
+            var counts = [UInt32](repeating: 0, count: 256)
+            counts[hlgBin(forLinearY: yMid)] = 800
+            counts[hlgBin(forLinearY: yMid * 2.2)] = 150
+            counts[hlgBin(forLinearY: yMid * 3.0)] = 50
+            ae.submit(counts: counts, pts: CMTime(seconds: ptsSec, preferredTimescale: 600),
+                      context: context, actualExposureProduct: activeProduct)
+            ae.controlQueue.sync {}
+            stepProducts.append(log2(activeProduct))
+        }
+        let convergedEV = stepProducts.suffix(30)
+        let tailRangeEV = (convergedEV.max() ?? 0) - (convergedEV.min() ?? 0)
+        XCTAssertLessThan(tailRangeEV, 0.05)
+        XCTAssertGreaterThan(applyCount, 0)
+    }
+
+    func testClosedLoopAWBFixedPointWarmRetentionAndGreenCast() {
+        // Simulate 3200K warm scene with green Duv offset (+0.009 -> ~+17.4 tint) in linear Rec.709.
+        let sceneTemp = 3200.0
+        let sceneMired = 1_000_000.0 / sceneTemp
+        let sceneDuv = 0.009
+
+        func linearRec709(u: Double, v: Double) -> SIMD3<Float> {
+            let denom = 6.0 * u - 16.0 * v + 12.0
+            let x = 9.0 * u / denom
+            let y = 4.0 * v / denom
+            let Y = 0.35
+            let X = Y * (x / y)
+            let Z = Y * ((1.0 - x - y) / y)
+            let r = 3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z
+            let g = -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z
+            let b = 0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z
+            return SIMD3<Float>(Float(max(0.01, r)), Float(max(0.01, g)), Float(max(0.01, b)))
+        }
+
+        var camTemp = 5600.0
+        var camTint = 0.0
+        var state = CinemaAWBEstimator.CinemaAWBState()
+        var temps: [Double] = []
+        var tints: [Double] = []
+        for _ in 0..<70 {
+            let camMired = 1_000_000.0 / camTemp
+            let duvShift = camTint / CinemaAWBEstimator.kDuvToTintScale
+            // Residual UV is shifted in Mired/Duv space around D65 proportionally to (scene - cam).
+            let remCCT = max(2000.0, min(12000.0, 1_000_000.0 / max(60.0, CinemaAWBEstimator.d65Mired + (sceneMired - camMired))))
+            let remDuv = (sceneDuv - CinemaAWBEstimator.d65Duv) - duvShift
+            let pUV = CinemaAWBEstimator.planckianUV(cct: remCCT)
+            let tp = CinemaAWBEstimator.planckianUV(cct: remCCT + 10)
+            let tm = CinemaAWBEstimator.planckianUV(cct: remCCT - 10)
+            let dx = tp.u - tm.u, dy = tp.v - tm.v
+            let dl = hypot(dx, dy)
+            let rUV = (u: pUV.u + (CinemaAWBEstimator.d65Duv + remDuv) * (dy / dl),
+                       v: pUV.v + (CinemaAWBEstimator.d65Duv + remDuv) * (-dx / dl))
+            let px = linearRec709(u: rUV.u, v: rUV.v)
+            let cell = SIMD4<Float>(px.x, px.y, px.z, 0.50)
+            let grid = [SIMD4<Float>](repeating: cell, count: CinemaAWBEstimator.gridWidth * CinemaAWBEstimator.gridHeight)
+            if let out = CinemaAWBEstimator.fuse(grid: grid, faceSkin: FaceSkinTelemetry(),
+                                                smoothedFaceWeight: 0, currentTemp: camTemp, currentTint: camTint,
+                                                sceneEV100: 5.5, awbTemporalAlpha: 0.35, profile: .standard, state: &state) {
+                camTemp = out.temperature
+                camTint = out.tint
+            }
+            temps.append(camTemp)
+            tints.append(camTint)
+        }
+        // Should retain ~26% warmth (fixed-point ~3600-3900K, NOT collapse to 3200K) and remove green cast (~+17.4 tint).
+        XCTAssertGreaterThan(camTemp, 3450)
+        XCTAssertLessThan(camTemp, 4050)
+        XCTAssertLessThan(abs(temps.last! - temps[45]), 20)
+        XCTAssertGreaterThan(camTint, 12.0)
+        XCTAssertLessThan(camTint, 22.0)
+        XCTAssertLessThan(abs(tints.last! - tints[45]), 0.5)
+    }
 }

@@ -53,7 +53,9 @@ try testTechnicalLogBase()
 for autoShutter in [false, true] { for autoISO in [false, true] { for locked in [false, true] {
     var settings = ExposureSettings()
     settings.autoShutter = autoShutter; settings.autoISO = autoISO; settings.locked = locked
-    require(!LiveCapturePolicy.usesNativeAutoExposure(settings), "all modes use S9")
+    require(!LiveCapturePolicy.usesNativeAutoExposure(settings), "LUT modes use S9 AE")
+    require(LiveCapturePolicy.usesNativeAutoExposure(settings, isStandardNaturalColor: true) == (autoShutter && autoISO && !locked),
+            "standard natural color uses native AE only when auto and unlocked")
     require(LiveCapturePolicy.shouldLockExposureDuringRecording(settings) == (locked || (!autoShutter && !autoISO)),
             "only manual or locked exposure locks on record")
 } } }

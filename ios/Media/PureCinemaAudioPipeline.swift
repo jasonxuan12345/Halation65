@@ -22,9 +22,13 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
     private var sourceSelection = "unconfigured"
     private let sessionLock = NSLock() // camera configuration / interruption recovery
     private var preparedFront: Bool? // sessionLock
+    private let preferredChannels: Int
+    private let sessionMode: AVAudioSession.Mode
     var onPCM: ((CMSampleBuffer) -> Void)? // assigned once before capture
 
-    init() throws {
+    init(preferredChannels: Int = 1, sessionMode: AVAudioSession.Mode = .measurement) throws {
+        self.preferredChannels = max(1, preferredChannels)
+        self.sessionMode = sessionMode
         pool = try AudioBlockPoolBox()
         tap = H65AudioCaptureTap(limiter: pool.limiter, owner: Unmanaged.passRetained(pool).toOpaque(),
             factory: audioPoolFactory, releaseOwner: audioPoolReleaseOwner)
@@ -98,9 +102,9 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
     func prepareSession(front: Bool) throws {
         sessionLock.lock(); defer { sessionLock.unlock() }
         let session = AVAudioSession.sharedInstance()
-        if preparedFront == front, session.mode == .measurement,
+        if preparedFront == front, session.mode == sessionMode,
            session.currentRoute.inputs.contains(where: { $0.portType == .builtInMic }) { return }
-        try session.setCategory(.playAndRecord, mode: .measurement, options: [.allowBluetoothA2DP, .defaultToSpeaker])
+        try session.setCategory(.playAndRecord, mode: sessionMode, options: [.allowBluetoothA2DP, .defaultToSpeaker])
         try session.setPreferredSampleRate(48_000)
         try session.setPreferredIOBufferDuration(0.010)
         try session.setActive(true)
@@ -110,7 +114,13 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
         try session.setPreferredInput(mic)
         let desired: AVAudioSession.Orientation = front ? .front : .back
         if let source = mic.dataSources?.first(where: { $0.orientation == desired }) {
-            if source.supportedPolarPatterns?.contains(.omnidirectional) == true {
+            let wantStereo = preferredChannels > 1 && source.supportedPolarPatterns?.contains(.stereo) == true
+            if wantStereo {
+                if (try? source.setPreferredPolarPattern(.stereo)) == nil,
+                   source.supportedPolarPatterns?.contains(.omnidirectional) == true {
+                    try source.setPreferredPolarPattern(.omnidirectional)
+                }
+            } else if source.supportedPolarPatterns?.contains(.omnidirectional) == true {
                 try source.setPreferredPolarPattern(.omnidirectional)
             }
             try mic.setPreferredDataSource(source)
@@ -120,7 +130,10 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
             // absence of a back/front selector cannot be reported as verified.
             queue.sync { sourceSelection = "orientationUnavailable:\(mic.selectedDataSource?.dataSourceName ?? "none")" }
         }
-        try session.setPreferredInputNumberOfChannels(1)
+        let targetChannels = preferredChannels > 1
+            ? min(preferredChannels, max(1, session.maximumInputNumberOfChannels))
+            : 1
+        try session.setPreferredInputNumberOfChannels(targetChannels)
         preparedFront = front
     }
     func outputSettings() -> [String: Any] {

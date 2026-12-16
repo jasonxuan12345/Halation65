@@ -10,6 +10,7 @@ final class LiveCameraTransport: CameraUITransport {
     var status = "正在准备相机…"
     var previewIsLandscape = false
     var isPhotoMode = false
+    var isNativePhotoPreview = false
     var preparing = true
     var permissionDenied = false
     var launchPlaceholderImage: UIImage?
@@ -314,7 +315,10 @@ final class LiveCameraTransport: CameraUITransport {
             let isFront = cameraPosition == .front
             let effective = LiveCapturePolicy.effectiveOrientation(previewOrientation, isFront: isFront)
             let naturalAspect: Double? = captureMode == .photo
-                ? (previewIsLandscape ? 4.0 / 3 : 3.0 / 4) : nil
+                ? (previewIsLandscape
+                    ? (isNativePhotoPreview ? 4.0 / 3 : 3.0 / 2)
+                    : (isNativePhotoPreview ? 3.0 / 4 : 2.0 / 3))
+                : nil
             let mapped = LiveCapturePolicy.focusPoint(point, orientation: effective, xpan: preferences.aspect == .xpan,
                                                       mirrored: isFront, naturalAspect: naturalAspect)
             Task { do { try await camera.focusUI(mapped) } catch { onEvent?(.failure(error.localizedDescription)) } }
@@ -374,10 +378,22 @@ final class LiveCameraTransport: CameraUITransport {
             Task { await camera.endBurstCaptureLock() }
         case .setCaptureMode(let mode):
             guard !recording, !starting else { return }
+            let previousMode = captureMode
             captureMode = mode
             isPhotoMode = mode == .photo
+            isNativePhotoPreview = mode == .photo && usesNativePhotoOutput()
             syncLivePhotoState()
             guard capability != nil else { return }
+            if let selection, let (route, _) = try? selectedRoute(),
+               route == selection,
+               camera.systemVideoHDREnabled == (sessionNegotiation?.enableSystemVideoHDR == true) {
+                Task { await self.syncCaptureModality() }
+                return
+            }
+            if previousMode != mode, selection != nil {
+                modalityTransitionSnapshot = renderer?.captureLightweightSnapshot()
+                isTransitioningModality = modalityTransitionSnapshot != nil
+            }
             enqueueConfiguration()
         }
     }
@@ -535,6 +551,7 @@ final class LiveCameraTransport: CameraUITransport {
         guard let renderer, let worker, active else { return }
         let revision = configurationRevision
         do {
+            camera.setStandardNaturalColor(LiveCapturePolicy.isStandardNaturalColor(grade: grade))
             camera.setCinemaAWBWarmProfile(cinemaAWBProfile(from: preferences.awbWarmMode))
             camera.setCinemaAWBEnabled(preferences.cinemaAWB)
             camera.setStabilizationTier(Self.s9Tier(from: preferences.stabilizationMode))
@@ -585,16 +602,25 @@ final class LiveCameraTransport: CameraUITransport {
                 preferences.frameRate = route.fps
                 preferences.captureColor = route.tier == .s ? .appleLog : route.tier == .a ? .hlg : .standard
                 if preferences.codec == .proRes { preferences.codec = .hevc10 }
-                if !["内置单声道", "静音"].contains(preferences.microphone) { preferences.microphone = "内置单声道" }
+                if !["内置立体声", "内置单声道", "静音"].contains(preferences.microphone) { preferences.microphone = "内置立体声" }
                 preferences.zebra = false; preferences.focusPeaking = false
                 desiredBackLens = selectedLens
             }
             acceptedPreferences = preferences
             isPhotoMode = captureMode == .photo
+            isNativePhotoPreview = captureMode == .photo && useNativePhoto
             updateMonitor()
             await renderer.setSleeping(false)
             try await camera.configureUIExposure(exposure)
             ready = true; preparing = false; status = "相机已就绪"
+            if isTransitioningModality {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(120))
+                    self?.isTransitioningModality = false
+                    try? await Task.sleep(for: .milliseconds(180))
+                    self?.modalityTransitionSnapshot = nil
+                }
+            }
             publishCapabilities(route)
             onEvent?(.preferencesApplied(preferences, lens: selectedLens))
             onEvent?(.availability(true, status))
@@ -605,6 +631,7 @@ final class LiveCameraTransport: CameraUITransport {
             if selection != nil { preferences = acceptedPreferences }
             desiredLens = acceptedLens
             onEvent?(.preferencesApplied(preferences, lens: acceptedLens))
+            isTransitioningModality = false; modalityTransitionSnapshot = nil
             status = error.localizedDescription; preparing = false
             ready = false; onEvent?(.availability(false, status)); onEvent?(.failure(status))
             syncLivePhotoState()
@@ -629,7 +656,7 @@ final class LiveCameraTransport: CameraUITransport {
                                                      tier: route.tier, resolution: route.resolution,
                                                      position: cameraPosition.rawValue)
         values.codecs = [.hevc10]
-        values.microphones = ["内置单声道", "静音"]
+        values.microphones = ["内置立体声", "静音"]
         values.advancedMonitoring = false
         onEvent?(.capabilities(values))
     }
@@ -677,6 +704,9 @@ final class LiveCameraTransport: CameraUITransport {
                 loadedLUTPair = pair
             }
             guard revision == gradeRevision, !Task.isCancelled else { return }
+            let isStandard = LiveCapturePolicy.isStandardNaturalColor(grade: wanted)
+            camera.setStandardNaturalColor(isStandard)
+            isNativePhotoPreview = captureMode == .photo && isStandard
             let captureWB = captureCurrentWhiteBalance
             captureCurrentWhiteBalance = false
             let applied = try await camera.configureUIWhiteBalance(wanted, captureCurrent: captureWB)
@@ -690,13 +720,14 @@ final class LiveCameraTransport: CameraUITransport {
                 onEvent?(.whiteBalanceLocked(temperature: grade.temperature, tint: grade.tint))
             }
             guard revision == gradeRevision, !Task.isCancelled else { return }
-            let bypassLUT = sessionNegotiation?.bypassLUT == true
+            let bypassLUT = sessionNegotiation?.bypassLUT == true || isStandard
             let s9LutActive = !comparing && !bypassLUT && (baseEnabled || lookEnabled)
             var controls = CameraColorControls()
             controls.baseOpacity = comparing || bypassLUT || !baseEnabled ? 0 : Float(wanted.baseStrength)
             controls.lookOpacity = comparing || bypassLUT || !lookEnabled ? 0 : Float(wanted.lookStrength)
             controls.neutralRec709 = comparing
             controls.naturalSDR = !comparing && (bypassLUT || controls.baseOpacity <= 0 && controls.lookOpacity <= 0)
+            controls.standardDisplayHLG = !comparing && isStandard
             controls.freezeIlluminant = !wanted.autoWhiteBalance
             if s9LutActive { controls.preserveAmbientWarmth = true }
             camera.colorController.setStaticReadOnlyLut(s9LutActive)
@@ -771,6 +802,8 @@ final class LiveCameraTransport: CameraUITransport {
             await self.configurationTask?.value
             let photo = self.captureMode == .photo
             let useNativePhoto = self.usesNativePhotoOutput()
+            self.isPhotoMode = photo
+            self.isNativePhotoPreview = photo && useNativePhoto
             self.modalityTransitionSnapshot = self.renderer?.captureLightweightSnapshot()
             self.isTransitioningModality = true
             await self.renderer?.setSleeping(true)
@@ -786,6 +819,7 @@ final class LiveCameraTransport: CameraUITransport {
                 let actualPhoto = self.camera.captureModality == .photo
                 self.captureMode = actualPhoto ? .photo : .video
                 self.isPhotoMode = actualPhoto
+                self.isNativePhotoPreview = actualPhoto && self.usesNativePhotoOutput()
                 self.renderer?.setPhotoPreviewP3(actualPhoto && self.usesNativePhotoOutput())
                 self.syncLivePhotoState()
                 self.onEvent?(.failure(error.localizedDescription))

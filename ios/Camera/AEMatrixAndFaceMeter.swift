@@ -279,8 +279,8 @@ struct AEHysteresisGate: Sendable {
 }
 
 struct DampedAEController: Sendable {
-    var wakeThresholdEV: Float = 0.18
-    var lockThresholdEV: Float = 0.08
+    var wakeThresholdEV: Float = 0.14
+    var lockThresholdEV: Float = 0.06
     var cutThresholdEV: Float = 2.00
     var tauNormal: Float = 0.50
     var tauFast: Float = 0.15
@@ -296,22 +296,25 @@ struct DampedAEController: Sendable {
         isTracking = false
     }
 
-    mutating func step(targetEV: Float, dt: Float) -> (appliedEV: Float, didChange: Bool) {
+    mutating func step(targetEV: Float, dt: Float, recording: Bool = false) -> (appliedEV: Float, didChange: Bool) {
         let safeDt = max(min(dt, 0.1), 1.0 / 120.0)
         let err = targetEV - currentAppliedEV
         let absErr = abs(err)
+        let wake = recording ? max(wakeThresholdEV, 0.28) : wakeThresholdEV
+        let lock = recording ? max(lockThresholdEV, 0.10) : lockThresholdEV
         if !isTracking {
-            guard absErr > wakeThresholdEV else { return (currentAppliedEV, false) }
+            guard absErr > wake else { return (currentAppliedEV, false) }
             isTracking = true
-        } else if absErr < lockThresholdEV {
+        } else if absErr < lock {
             isTracking = false
             return (currentAppliedEV, false)
         }
-        let tau = absErr > cutThresholdEV ? tauFast : tauNormal
+        let fast = absErr > cutThresholdEV
+        let tau = fast ? (recording ? 0.35 : tauFast) : (recording ? 1.35 : 0.70)
         let alpha = 1 - exp(-safeDt / max(tau, 1e-3))
         var delta = err * alpha
-        let fast = absErr > cutThresholdEV
-        let maxStep = maxRateEVPerSec * safeDt * (fast ? 2.5 : 1.0)
+        let rate = recording ? 0.85 : 1.80
+        let maxStep = rate * safeDt * (fast ? 2.5 : 1.0)
         delta = min(max(delta, -maxStep), maxStep)
         currentAppliedEV += delta
         return (currentAppliedEV, abs(delta) > 1e-4)

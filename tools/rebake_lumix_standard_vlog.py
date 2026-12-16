@@ -219,8 +219,31 @@ def write_cube(path, title, header_lines, grid):
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def transpose_rb_axes(grid, size):
+    """Fix .cube tables stored with R outermost / B innermost back to standard B-outer / R-inner."""
+    fixed = [None] * (size ** 3)
+    for ib in range(size):
+        for ig in range(size):
+            for ir in range(size):
+                fixed[(ib * size + ig) * size + ir] = grid[(ir * size + ig) * size + ib]
+    return fixed
+
+
+def verify_color_quadrants(grid, size, label):
+    red = sample_trilinear(grid, size, (0.55, 0.38, 0.38))
+    grn = sample_trilinear(grid, size, (0.38, 0.55, 0.38))
+    blu = sample_trilinear(grid, size, (0.38, 0.38, 0.55))
+    skin = sample_trilinear(grid, size, (0.52, 0.44, 0.38))
+    assert red[0] > red[1] and red[0] > red[2], f"{label}: red quadrant corrupted {red}"
+    assert grn[1] > grn[0] and grn[1] > grn[2], f"{label}: green quadrant corrupted {grn}"
+    assert blu[2] > blu[0] and blu[2] > blu[1], f"{label}: blue quadrant corrupted {blu}"
+    assert skin[0] > skin[1] > skin[2], f"{label}: skin quadrant corrupted {skin}"
+
+
 def rebake_brand(cube_name: str):
     _, legacy = parse_cube(git_show_cube(f"{GIT_LEGACY}/{cube_name}"))
+    if cube_name == "olympus-om.cube":
+        legacy = transpose_rb_axes(legacy, SIZE)
     k = calibration_k(legacy, SIZE)
     return calibrate_grid(legacy, k), legacy
 
@@ -270,6 +293,7 @@ def main():
         verify_lut_contract(grid, SIZE, label)
         verify_neutral_display(grid, SIZE)
         verify_hue_vs_legacy(legacy_by_name[cube_name], grid, SIZE, label)
+        verify_color_quadrants(grid, SIZE, label)
 
     write_cube(LUT_DIR / "lumix-standard.cube", brands[0][1], headers["lumix-standard.cube"], lumix_grid)
     write_cube(
