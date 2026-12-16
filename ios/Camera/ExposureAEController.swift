@@ -304,7 +304,7 @@ struct AESyncGate {
     mutating func admits(pts: Double, now: Double) -> Bool {
         guard pts.isFinite, now.isFinite else { return false }
         guard let submittedAt else { return true }
-        let timedOut = now - submittedAt >= 0.150
+        let timedOut = now - submittedAt >= 0.300
         if timedOut || syncPTS.map({ pts >= $0 }) == true {
             if timedOut { timeoutCount += 1 }
             self.submittedAt = nil; syncPTS = nil; return true
