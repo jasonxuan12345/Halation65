@@ -13,6 +13,7 @@ struct LastPhotoThumbnail: View {
     #if canImport(UIKit)
     @State private var libraryAsset: PHAsset?
     @State private var libraryThumbnail: UIImage?
+    @State private var refreshTask: Task<Void, Never>?
     #endif
 
     private var canOpenPreview: Bool {
@@ -76,6 +77,8 @@ struct LastPhotoThumbnail: View {
         .onChange(of: model.lastPhotoURL) { _, _ in refreshLibraryThumbnail() }
         .onChange(of: model.lastMovieURL) { _, _ in refreshLibraryThumbnail() }
         .onChange(of: model.phase) { _, _ in refreshLibraryThumbnail() }
+        .onChange(of: model.isReady) { _, ready in if ready { refreshLibraryThumbnail() } }
+        .onDisappear { refreshTask?.cancel(); refreshTask = nil }
         #endif
         .cameraControlRotation(model: model, reduceMotion: reduceMotion)
     }
@@ -91,7 +94,8 @@ struct LastPhotoThumbnail: View {
         guard !model.isDemo else { return }
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard status == .authorized || status == .limited else { return }
-        Task { await loadLatestLibraryAsset() }
+        refreshTask?.cancel()
+        refreshTask = Task { await loadLatestLibraryAsset() }
     }
 
     @MainActor
@@ -127,6 +131,7 @@ struct LastPhotoThumbnail: View {
             }
             return (asset, thumb)
         }.value
+        guard !Task.isCancelled else { return }
         libraryAsset = fetched.0
         libraryThumbnail = fetched.1
     }
@@ -225,13 +230,14 @@ private struct LibraryAssetPreview: View {
         await withCheckedContinuation { continuation in
             let options = PHImageRequestOptions()
             options.deliveryMode = .highQualityFormat
+            options.resizeMode = .fast
             options.isNetworkAccessAllowed = true
             let continuationLock = OSAllocatedUnfairLock<CheckedContinuation<UIImage?, Never>?>(
                 initialState: continuation
             )
             PHImageManager.default().requestImage(
                 for: asset,
-                targetSize: PHImageManagerMaximumSize,
+                targetSize: CGSize(width: 2400, height: 2400),
                 contentMode: .aspectFit,
                 options: options
             ) { image, _ in
