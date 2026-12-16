@@ -146,13 +146,14 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(model.grade.lookStrength, 0.42)
     }
 
-    @MainActor func testDialBaseOptionIDsIncludeBuiltInsAndSelectDialBasePreservesLook() async throws {
+    @MainActor func testdialBaseOptionIDsIncludeBuiltInsAndSelectDialBasePreservesLook() async throws {
         let storage = try directory()
         let cube = "TITLE \"Identity\"\nLUT_3D_SIZE 17\n" + String(repeating: "0 0 0\n", count: 4913)
         let warm = storage.appendingPathComponent("Kodak_Warm.cube")
         try cube.write(to: warm, atomically: true, encoding: .utf8)
         let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
-        XCTAssertEqual(await model.importLUTs([warm]), 1)
+        let imported = await model.importLUTs([warm])
+        XCTAssertEqual(imported, 1)
         let warmID = try XCTUnwrap(model.importedLUTs.first?.id)
         let builtInBases = LUTEntry.builtIns.filter { $0.slot == .base }.map(\.id)
         XCTAssertEqual(builtInBases.count, 6)
