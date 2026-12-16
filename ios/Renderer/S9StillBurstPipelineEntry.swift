@@ -158,7 +158,7 @@ final class S9StillBurstPipelineEntry: @unchecked Sendable {
         let validFrameCount = snapshot.count
 
         if let pass12Pipeline, validFrameCount > 1,
-           pass12Pipeline.enqueueLumaSharpnessProbeBatch(
+           let _ = pass12Pipeline.enqueueLumaSharpnessProbeBatch(
                slots: snapshot,
                validCount: validFrameCount,
                commandQueue: stillCommandQueue,
