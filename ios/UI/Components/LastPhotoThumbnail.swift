@@ -1,6 +1,7 @@
 import SwiftUI
 import Photos
 import AVKit
+import os
 #if canImport(UIKit)
 import UIKit
 import ImageIO
@@ -104,15 +105,25 @@ struct LastPhotoThumbnail: View {
             let manager = PHImageManager.default()
             let thumb = await withCheckedContinuation { (continuation: CheckedContinuation<UIImage?, Never>) in
                 let imageOptions = PHImageRequestOptions()
-                imageOptions.deliveryMode = .opportunistic
+                imageOptions.deliveryMode = .highQualityFormat
                 imageOptions.resizeMode = .fast
                 imageOptions.isNetworkAccessAllowed = true
+                let continuationLock = OSAllocatedUnfairLock<CheckedContinuation<UIImage?, Never>?>(
+                    initialState: continuation
+                )
                 manager.requestImage(
                     for: asset,
                     targetSize: CGSize(width: 120, height: 120),
                     contentMode: .aspectFill,
                     options: imageOptions
-                ) { image, _ in continuation.resume(returning: image) }
+                ) { image, _ in
+                    let cont = continuationLock.withLock { state in
+                        let taken = state
+                        state = nil
+                        return taken
+                    }
+                    cont?.resume(returning: image)
+                }
             }
             return (asset, thumb)
         }.value
@@ -215,12 +226,22 @@ private struct LibraryAssetPreview: View {
             let options = PHImageRequestOptions()
             options.deliveryMode = .highQualityFormat
             options.isNetworkAccessAllowed = true
+            let continuationLock = OSAllocatedUnfairLock<CheckedContinuation<UIImage?, Never>?>(
+                initialState: continuation
+            )
             PHImageManager.default().requestImage(
                 for: asset,
                 targetSize: PHImageManagerMaximumSize,
                 contentMode: .aspectFit,
                 options: options
-            ) { image, _ in continuation.resume(returning: image) }
+            ) { image, _ in
+                let cont = continuationLock.withLock { state in
+                    let taken = state
+                    state = nil
+                    return taken
+                }
+                cont?.resume(returning: image)
+            }
         }
     }
 
@@ -228,8 +249,16 @@ private struct LibraryAssetPreview: View {
         await withCheckedContinuation { continuation in
             let options = PHVideoRequestOptions()
             options.isNetworkAccessAllowed = true
+            let continuationLock = OSAllocatedUnfairLock<CheckedContinuation<AVAsset?, Never>?>(
+                initialState: continuation
+            )
             PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { av, _, _ in
-                continuation.resume(returning: av)
+                let cont = continuationLock.withLock { state in
+                    let taken = state
+                    state = nil
+                    return taken
+                }
+                cont?.resume(returning: av)
             }
         }
     }
