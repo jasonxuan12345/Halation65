@@ -310,7 +310,7 @@ struct DampedAEController: Sendable {
             return (currentAppliedEV, false)
         }
         let fast = absErr > cutThresholdEV
-        let tau = fast ? (recording ? 0.35 : tauFast) : (recording ? 1.35 : 0.70)
+        let tau = fast ? (recording ? 0.35 : tauFast) : (recording ? 1.35 : tauNormal)
         let alpha = 1 - exp(-safeDt / max(tau, 1e-3))
         var delta = err * alpha
         let rate: Float = recording ? 0.85 : 1.80

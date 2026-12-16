@@ -657,7 +657,7 @@ final class ExposureAEController: @unchecked Sendable {
 
         let absErr = abs(biasedEffective)
         let step: Float
-        if absErr < 0.08 {
+        if absErr < 0.03 {
             step = 0
         } else if recording {
             step = min(0.20, max(-0.20, biasedEffective * 0.45))

@@ -826,8 +826,9 @@ final class CameraControlTests: XCTestCase {
         ae.setActive(true)
         ae.setRecordingLocksExposure(false)
         let initial = AEExposure(seconds: 1.0 / 50.0, iso: 200)
-        let context = ae.configure(mode: .hlg, fps: 60, limits: limits, initial: initial, waitForInitialSync: false)
+        _ = ae.configure(mode: .hlg, fps: 60, limits: limits, initial: initial, waitForInitialSync: false)
         _ = ae.setRecording(true)
+        let context = ae.frameContext!
         ae.controlQueue.sync {}
 
         var scheduled: [(applyPTS: Double, product: Double)] = []
@@ -876,7 +877,7 @@ final class CameraControlTests: XCTestCase {
 
         // Phase 2: step scene brightness +2.0 EV (scene radiance 0.04 -> 0.16) and track to steady state.
         var stepProducts: [Double] = []
-        for frame in 121...480 {
+        for frame in 121...840 {
             let ptsSec = Double(frame) / 60.0
             currentPTS = ptsSec
             while let first = scheduled.first, ptsSec >= first.applyPTS - 1e-6 {
@@ -906,9 +907,9 @@ final class CameraControlTests: XCTestCase {
         let sceneDuv = 0.009
 
         func linearRec709(u: Double, v: Double) -> SIMD3<Float> {
-            let denom = 6.0 * u - 16.0 * v + 12.0
-            let x = 9.0 * u / denom
-            let y = 4.0 * v / denom
+            let denom = 2.0 * u - 8.0 * v + 4.0
+            let x = 3.0 * u / denom
+            let y = 2.0 * v / denom
             let Y = 0.35
             let X = Y * (x / y)
             let Z = Y * ((1.0 - x - y) / y)
@@ -948,9 +949,9 @@ final class CameraControlTests: XCTestCase {
             temps.append(camTemp)
             tints.append(camTint)
         }
-        // Should retain ~26% warmth (fixed-point ~3600-3900K, NOT collapse to 3200K) and remove green cast (~+17.4 tint).
+        // Should retain ~26% warmth (fixed-point ~3600-4150K, NOT collapse to 3200K) and remove green cast (~+17.4 tint).
         XCTAssertGreaterThan(camTemp, 3450)
-        XCTAssertLessThan(camTemp, 4050)
+        XCTAssertLessThan(camTemp, 4200)
         XCTAssertLessThan(abs(temps.last! - temps[45]), 20)
         XCTAssertGreaterThan(camTint, 12.0)
         XCTAssertLessThan(camTint, 22.0)

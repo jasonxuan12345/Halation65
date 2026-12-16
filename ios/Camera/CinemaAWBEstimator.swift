@@ -195,6 +195,7 @@ struct CinemaAWBEstimator: Sendable {
         let baseTint = currentTint
 
         var grayMiredSum = 0.0, grayDuvSum = 0.0, grayWeightSum = 0.0
+        var tintDuvSum = 0.0, tintWeightSum = 0.0
         var sceneMeanU = 0.0, sceneMeanV = 0.0, lumaSumAll = 1e-5
         var sceneCells = 0
 
@@ -217,15 +218,21 @@ struct CinemaAWBEstimator: Sendable {
 
         for cell in cells where cell.inTopGray {
             let gi = hypot(cell.u, cell.v)
+            let wLuma = smoothstep(0.015, 0.22, cell.linearY)
             let wPlanckNeutral = 1.0 - smoothstep(0.14, 0.28, gi)
-            let w = cell.wGi * smoothstep(0.015, 0.22, cell.linearY) * wPlanckNeutral
+            let w = cell.wGi * wLuma * wPlanckNeutral
             grayMiredSum += cell.deltaMired * w
             grayDuvSum += cell.deltaDuv * w
             grayWeightSum += w
+            let wCorridor = cell.wGi * wLuma * (1.0 - smoothstep(0.012, 0.025, abs(cell.deltaDuv))) * (1.0 - smoothstep(0.65, 0.95, gi))
+            tintDuvSum += cell.deltaDuv * wCorridor
+            tintWeightSum += wCorridor
         }
 
         let grayCoverage = grayWeightSum / Double(max(sceneCells, 1))
         let confGray = smoothstep(0.008, 0.040, grayCoverage)
+        let tintCoverage = tintWeightSum / Double(max(sceneCells, 1))
+        let confTint = max(confGray, smoothstep(0.005, 0.025, tintCoverage))
 
         var confFaceAWB = 0.0
         var faceEstDeltaMired = 0.0
@@ -243,19 +250,24 @@ struct CinemaAWBEstimator: Sendable {
         let confHull = abs(hullDeltaMired) > 3.0 ? (0.16 * (1.0 - confGray)) : 0.0
 
         let totalConf = confGray + confFaceAWB + confHull
-        guard totalConf > 1e-4 else { return (currentTemp, currentTint, false) }
+        guard max(totalConf, confTint) > 1e-4 else { return (currentTemp, currentTint, false) }
 
         let grayDeltaMired = grayWeightSum > 1e-5 ? grayMiredSum / grayWeightSum : 0.0
         let grayDeltaDuv = grayWeightSum > 1e-5 ? grayDuvSum / grayWeightSum : 0.0
-        let fusedDeltaMired = (confGray * grayDeltaMired + confFaceAWB * faceEstDeltaMired + confHull * hullDeltaMired) / totalConf
-        let fusedDeltaDuv = (confGray / totalConf) * grayDeltaDuv
+        let corridorDeltaDuv = tintWeightSum > 1e-5 ? tintDuvSum / tintWeightSum : grayDeltaDuv
+        let fusedDeltaMired = totalConf > 1e-4
+            ? (confGray * grayDeltaMired + confFaceAWB * faceEstDeltaMired + confHull * hullDeltaMired) / totalConf
+            : 0.0
+        let fusedDeltaDuv = confGray > 1e-4 ? (confGray / totalConf) * grayDeltaDuv : corridorDeltaDuv
 
         let sceneRawMired = min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, baseMired + fusedDeltaMired))
         let estimatedRawCCT = 1_000_000.0 / sceneRawMired
         let keepWarmRatio = Self.keepWarmRatio(estimatedRawCCT: estimatedRawCCT, sceneEV100: sceneEV100 ?? 0,
                                                profile: profile)
         let warmRetainedMired = sceneRawMired - max(0.0, sceneRawMired - d65Mired) * keepWarmRatio
-        let freshTargetMired = min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, warmRetainedMired))
+        let freshTargetMired = totalConf > 1e-4
+            ? min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, warmRetainedMired))
+            : baseMired
         let freshTargetTint = min(24.0, max(-20.0, baseTint + fusedDeltaDuv * kDuvToTintScale))
 
         if !state.initialized {
@@ -264,8 +276,9 @@ struct CinemaAWBEstimator: Sendable {
             state.initialized = true
         }
         let effectiveStepAlpha = min(1.0, totalConf) * awbTemporalAlpha
+        let effectiveTintAlpha = max(effectiveStepAlpha, min(1.0, confTint) * awbTemporalAlpha)
         state.smoothedTargetMired += (freshTargetMired - state.smoothedTargetMired) * effectiveStepAlpha
-        state.smoothedTargetTint += (freshTargetTint - state.smoothedTargetTint) * effectiveStepAlpha
+        state.smoothedTargetTint += (freshTargetTint - state.smoothedTargetTint) * effectiveTintAlpha
 
         let nextTemp = min(9000.0, max(2300.0, 1_000_000.0 / state.smoothedTargetMired))
         let nextTint = min(24.0, max(-20.0, state.smoothedTargetTint))
