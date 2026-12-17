@@ -119,12 +119,12 @@ final class LiveIntegrationTests: XCTestCase {
     }
 
     func testPureLutOnlyDisablesPostLutEffectsAndScalesLinearly() throws {
-        let base = try LiveBuiltinLUTs.cube(id: "lumix-standard")
-        let look = try LiveBuiltinLUTs.cube(id: "lumix-standard")
+        let base = try LiveBuiltinLUTs.cube(id: "fuji-classic-neg")
+        let look = try LiveBuiltinLUTs.cube(id: "fuji-classic-neg")
         let bridge = LutEngineBridge()
-        XCTAssertEqual(bridge.loadCubes(base: base, baseName: "LumixStandard_VLog", look: look, lookName: "LumixStandard_VLog"), 0)
-        let input = SIMD3<Double>(repeating: 0.5)
-        var outputs: [Double] = []
+        XCTAssertEqual(bridge.loadCubes(base: base, baseName: "Rec709_FujiClassicNeg", look: look, lookName: "Rec709_FujiClassicNeg"), 0)
+        let input = SIMD3<Double>(0.7, 0.4, 0.2)
+        var outputs: [SIMD3<Double>] = []
         for opacity in [Float(0), 0.5, 1.0] {
             var controls = CameraColorControls()
             controls.pureLutOnly = true
@@ -141,30 +141,58 @@ final class LiveIntegrationTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(slot, 0)
             defer { bridge.cancelWrite() }
             XCTAssertEqual(bridge.bake(slot: slot, recipe: recipe), 0)
-            outputs.append(bakedNode(bridge, slot: slot, input: input).x)
+            outputs.append(bakedNode(bridge, slot: slot, input: input))
         }
-        XCTAssertGreaterThan(outputs[1] - outputs[0], 0.01)
-        XCTAssertGreaterThan(outputs[2] - outputs[1], 0.01)
+        func channelMaxDiff(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
+            max(abs(a.x - b.x), abs(a.y - b.y), abs(a.z - b.z))
+        }
+        XCTAssertGreaterThan(channelMaxDiff(outputs[1], outputs[0]), 0.01)
+        XCTAssertGreaterThan(channelMaxDiff(outputs[2], outputs[1]), 0.01)
+        for channel in 0..<3 {
+            let o0 = [outputs[0].x, outputs[0].y, outputs[0].z][channel]
+            let o1 = [outputs[1].x, outputs[1].y, outputs[1].z][channel]
+            let o2 = [outputs[2].x, outputs[2].y, outputs[2].z][channel]
+            XCTAssertGreaterThanOrEqual(o1, min(o0, o2) - 1e-6)
+            XCTAssertLessThanOrEqual(o1, max(o0, o2) + 1e-6)
+        }
     }
 
     func testLivePhotoRecorderMuxAndNonBlockingSetActive() async throws {
         let recorder = LivePhotoRecorder()
         let before = CFAbsoluteTimeGetCurrent()
-        recorder.setActive(true, fps: 30, audioEnabled: false)
-        XCTAssertLessThan(CFDAbsoluteTimeGetCurrent() - before, 0.05)
+        recorder.setActive(true, fps: 30, audioEnabled: true)
+        XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - before, 0.05)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let shutter = LivePhotoRingPolicy.preRollSeconds + 0.5
         let totalFrames = Int((shutter + LivePhotoRingPolicy.postRollSeconds + 0.5) * 30)
+        let pcmTemplate = try M3Step3AudioValidation.makePCM()
         try await Task.detached(priority: .userInitiated) {
             for index in 0..<totalFrames {
                 var buffer: CVPixelBuffer?
+                var retries = 0
                 while buffer == nil {
+                    if retries >= 200 {
+                        throw NSError(domain: "Halation65.LiveIntegrationTests", code: 1,
+                                      userInfo: [NSLocalizedDescriptionKey: "acquirePixelBuffer timed out"])
+                    }
                     buffer = recorder.acquirePixelBuffer()
-                    if buffer == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+                    if buffer == nil {
+                        retries += 1
+                        try await Task.sleep(nanoseconds: 5_000_000)
+                    }
                 }
                 let pts = CMTime(seconds: Double(index) / 30.0, preferredTimescale: 600)
                 recorder.appendVideo(buffer!, pts: pts, duration: CMTime(value: 1, timescale: 30))
+                if index.isMultiple(of: 5) {
+                    var timing = CMSampleTimingInfo(duration: CMTime(value: 480, timescale: 48_000),
+                                                    presentationTimeStamp: pts, decodeTimeStamp: .invalid)
+                    var retimed: CMSampleBuffer?
+                    XCTAssertEqual(CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault,
+                        sampleBuffer: pcmTemplate, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+                        sampleBufferOut: &retimed), noErr)
+                    recorder.appendAudio(retimed!)
+                }
                 try await Task.sleep(nanoseconds: 12_000_000)
             }
         }.value
@@ -177,7 +205,9 @@ final class LiveIntegrationTests: XCTestCase {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
         XCTAssertGreaterThan(duration, 1.0)
+        let beforeOff = CFAbsoluteTimeGetCurrent()
         recorder.setActive(false, fps: 30)
+        XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - beforeOff, 0.05)
     }
 
     func testLivePhoto4x3CropUses1440By1080() {
