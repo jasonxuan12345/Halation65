@@ -728,11 +728,12 @@ final class LiveCameraTransport: CameraUITransport {
             controls.neutralRec709 = comparing
             controls.naturalSDR = !comparing && (bypassLUT || controls.baseOpacity <= 0 && controls.lookOpacity <= 0)
             controls.standardDisplayHLG = !comparing && isStandard
+            controls.pureLutOnly = !comparing
             controls.freezeIlluminant = !wanted.autoWhiteBalance
             if s9LutActive { controls.preserveAmbientWarmth = true }
             camera.colorController.setStaticReadOnlyLut(s9LutActive)
             camera.colorController.setControls(controls)
-            camera.exposureAE.setLutMounted(!comparing && !bypassLUT && (baseEnabled || lookEnabled))
+            camera.exposureAE.setLutMounted(s9LutActive && (wanted.baseStrength > 0 || wanted.lookStrength > 0))
             var optical = OpticalControlParams.defaults(for: captureMode == .photo ? .s : selection.tier)
             optical.desharpStrength = comparing ? 0 : Float(wanted.deSharpen)
             optical.invLtmStrength = comparing ? 0 : Float(wanted.microContrast)
@@ -910,9 +911,13 @@ final class LiveCameraTransport: CameraUITransport {
                         let url = try StillPhotoEncoder.saveHeicData(heicData, directory: photos)
                         var movieURL: URL?
                         if live, let assetID {
-                            movieURL = try await paired.capturePairedMovie(
-                                assetIdentifier: assetID, shutterPTS: rawPayload.captureTimestamp,
-                                orientation: effective, directory: photos, mirrored: captureMirrored)
+                            do {
+                                movieURL = try await paired.capturePairedMovie(
+                                    assetIdentifier: assetID, shutterPTS: rawPayload.captureTimestamp,
+                                    orientation: effective, directory: photos, mirrored: captureMirrored)
+                            } catch {
+                                movieURL = nil
+                            }
                         }
                         var imported = false
                         if Self.photoLibraryCanImport() {
@@ -952,9 +957,13 @@ final class LiveCameraTransport: CameraUITransport {
                     mirrored: captureMirrored, assetID: assetID)
                 var movieURL: URL?
                 if live, let assetID {
-                    movieURL = try await self.livePhoto.capturePairedMovie(
-                        assetIdentifier: assetID, shutterPTS: captured.pts,
-                        orientation: effective, directory: photos, mirrored: captureMirrored)
+                    do {
+                        movieURL = try await self.livePhoto.capturePairedMovie(
+                            assetIdentifier: assetID, shutterPTS: captured.pts,
+                            orientation: effective, directory: photos, mirrored: captureMirrored)
+                    } catch {
+                        movieURL = nil
+                    }
                 }
                 var imported = false
                 if Self.photoLibraryCanImport() {

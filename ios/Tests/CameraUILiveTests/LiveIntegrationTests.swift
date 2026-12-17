@@ -93,7 +93,7 @@ final class LiveIntegrationTests: XCTestCase {
                     controls: controls, damp: damp, automatic: false))
             }
             let natural = recipe()
-            XCTAssertEqual(natural.sdrReferenceExposureGain, 1.15)
+            XCTAssertEqual(natural.sdrReferenceExposureGain, 1)
             let bridge = LutEngineBridge()
             let slot = bridge.reserveWriteSlot()
             XCTAssertGreaterThanOrEqual(slot, 0)
@@ -102,9 +102,10 @@ final class LiveIntegrationTests: XCTestCase {
             XCTAssertEqual(bridge.bake(slot: slot, recipe: natural), 0)
             let input = SIMD3<Double>(repeating: 0.5)
             let output = bakedNode(bridge, slot: slot, input: input)
-            XCTAssertGreaterThan(output.x, reference709(input, mode: mode).x + 0.025)
-            XCTAssertEqual(output.x, output.y, accuracy: 0.0006)
-            XCTAssertEqual(output.x, output.z, accuracy: 0.0006)
+            let reference = reference709(input, mode: mode)
+            XCTAssertEqual(output.x, reference.x, accuracy: 0.002)
+            XCTAssertEqual(output.y, reference.y, accuracy: 0.002)
+            XCTAssertEqual(output.z, reference.z, accuracy: 0.002)
             let warm = recipe(damp: 0.30)
             XCTAssertEqual(warm.whiteBalanceAB, 0)
             XCTAssertEqual(warm.whiteBalanceGM, 0)
@@ -115,6 +116,68 @@ final class LiveIntegrationTests: XCTestCase {
             XCTAssertEqual(neutralWarm.whiteBalanceGM, 0)
             XCTAssertEqual(neutralWarm.sdrReferenceExposureGain, 1)
         }
+    }
+
+    func testPureLutOnlyDisablesPostLutEffectsAndScalesLinearly() throws {
+        let base = try LiveBuiltinLUTs.cube(id: "lumix-standard")
+        let look = try LiveBuiltinLUTs.cube(id: "lumix-standard")
+        let bridge = LutEngineBridge()
+        XCTAssertEqual(bridge.loadCubes(base: base, baseName: "LumixStandard_VLog", look: look, lookName: "LumixStandard_VLog"), 0)
+        let input = SIMD3<Double>(repeating: 0.5)
+        var outputs: [Double] = []
+        for opacity in [Float(0), 0.5, 1.0] {
+            var controls = CameraColorControls()
+            controls.pureLutOnly = true
+            controls.baseOpacity = opacity
+            controls.lookOpacity = 0
+            let recipe = M0LutStressRunner.colorRecipe(for: .init(revision: 0, serial: 0, mode: .appleLog,
+                controls: controls, damp: 0, automatic: false))
+            XCTAssertEqual(recipe.odtMode, 0)
+            XCTAssertEqual(recipe.density, 0)
+            XCTAssertEqual(recipe.highlightDesaturation, 0)
+            XCTAssertEqual(recipe.skinProtect, 0)
+            XCTAssertEqual(recipe.sdrReferenceExposureGain, 1)
+            let slot = bridge.reserveWriteSlot()
+            XCTAssertGreaterThanOrEqual(slot, 0)
+            defer { bridge.cancelWrite() }
+            XCTAssertEqual(bridge.bake(slot: slot, recipe: recipe), 0)
+            outputs.append(bakedNode(bridge, slot: slot, input: input).x)
+        }
+        XCTAssertGreaterThan(outputs[1] - outputs[0], 0.01)
+        XCTAssertGreaterThan(outputs[2] - outputs[1], 0.01)
+    }
+
+    func testLivePhotoRecorderMuxAndNonBlockingSetActive() async throws {
+        let recorder = LivePhotoRecorder()
+        let before = CFAbsoluteTimeGetCurrent()
+        recorder.setActive(true, fps: 30, audioEnabled: false)
+        XCTAssertLessThan(CFDAbsoluteTimeGetCurrent() - before, 0.05)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let shutter = LivePhotoRingPolicy.preRollSeconds + 0.5
+        let totalFrames = Int((shutter + LivePhotoRingPolicy.postRollSeconds + 0.5) * 30)
+        try await Task.detached(priority: .userInitiated) {
+            for index in 0..<totalFrames {
+                var buffer: CVPixelBuffer?
+                while buffer == nil {
+                    buffer = recorder.acquirePixelBuffer()
+                    if buffer == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+                }
+                let pts = CMTime(seconds: Double(index) / 30.0, preferredTimescale: 600)
+                recorder.appendVideo(buffer!, pts: pts, duration: CMTime(value: 1, timescale: 30))
+                try await Task.sleep(nanoseconds: 12_000_000)
+            }
+        }.value
+        let url = try await recorder.capturePairedMovie(
+            assetIdentifier: UUID().uuidString,
+            shutterPTS: CMTime(seconds: shutter, preferredTimescale: 600),
+            orientation: .landscapeLeft,
+            directory: directory)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration).seconds
+        XCTAssertGreaterThan(duration, 1.0)
+        recorder.setActive(false, fps: 30)
     }
 
     func testLivePhoto4x3CropUses1440By1080() {

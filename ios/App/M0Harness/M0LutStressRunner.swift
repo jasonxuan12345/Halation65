@@ -16,14 +16,13 @@ final class M0LutStressRunner: @unchecked Sendable {
         recipe.ambientCctKelvin = Float(request.equivalentCCT)
         recipe.baseOpacity = request.controls.baseOpacity; recipe.lookOpacity = request.controls.lookOpacity
         recipe.whiteBalanceAB = request.controls.whiteBalanceAB; recipe.whiteBalanceGM = request.controls.whiteBalanceGM
-        if request.controls.neutralRec709 || request.controls.naturalSDR {
-            // Standard Rec.709/BT.1886 output, rather than the legacy sRGB ODT.
+        if request.controls.neutralRec709 || request.controls.naturalSDR || request.controls.pureLutOnly {
             recipe.odtMode = 0
             recipe.density = 0
             recipe.highlightDesaturation = 0
+            recipe.skinProtect = 0
+            recipe.sdrReferenceExposureGain = 1.0
             if request.controls.standardDisplayHLG && request.mode == .hlg {
-                // Apple HLG Video HDR reserves highlight headroom above 0.75;
-                // anchor diffuse white at 0.86 so 18% mid-grey (~0.50 HLG) matches native stills.
                 recipe.hlgDiffuseWhite = 0.86
             }
             if request.mode == .bt1886 {
@@ -32,11 +31,6 @@ final class M0LutStressRunner: @unchecked Sendable {
                 recipe.softKneeStart = 0.96
                 recipe.softKneeMaxLinear = 1.0
             }
-        }
-        if request.controls.naturalSDR && !request.controls.neutralRec709 {
-            // 标准原色: +0.20 EV in linear light, before the C1 shoulder.
-            // Equal-channel gain keeps black at zero and D65 neutrals neutral.
-            recipe.sdrReferenceExposureGain = 1.15
         }
         return recipe
     }
