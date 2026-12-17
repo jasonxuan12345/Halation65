@@ -69,7 +69,7 @@ final class OpticalPipeline {
     func encode(command: MTLCommandBuffer, tier: CaptureTier, mode: PipelineWorkMode,
                 topLeft: Bool, serious: Bool, recordingTransfer: Bool, uniforms: inout FrameUniforms,
                 textures: [MTLTexture?], counters: MTLCounterSampleBuffer? = nil, counterBase: Int = 0,
-                outputChromaLeft: Bool = false, isPhotoPreviewP3: Bool = false, trimEV: Float = 0,
+                outputChromaLeft: Bool = false, isPhotoPreviewP3: Bool = false,
                 useS9VLogLut: Bool = false, vLogLut: MTLTexture? = nil,
                 filmGrainTexture: MTLTexture? = nil,
                 chromaTnrTexture: MTLTexture? = nil) throws {
@@ -102,8 +102,6 @@ final class OpticalPipeline {
         encoder.setTexture(filmGrainTexture ?? textures[5], index: 10)
         encoder.setTexture(chromaTnrTexture ?? textures[1], index: 11)
         encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
-        var trimGain = exp2(min(0.35, max(-0.35, trimEV)))
-        encoder.setBytes(&trimGain, length: MemoryLayout<Float>.stride, index: 1)
         let dstW = textures.count > 6 ? (textures[6]?.width ?? 1920) : 1920
         let dstH = textures.count > 6 ? (textures[6]?.height ?? 1080) : 1080
         let groups: MTLSize = mode == .idle1080p

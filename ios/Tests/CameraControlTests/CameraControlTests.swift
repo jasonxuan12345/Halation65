@@ -754,37 +754,15 @@ final class CameraControlTests: XCTestCase {
         XCTAssertTrue(probe.contains("CGColorSpace.itur_709"))
     }
 
-    func testSpringAENonBlockingTrimEVAndExposureGuards() {
+    func testExposureGuardsWithoutPreviewTrimGain() {
         let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1e-5, maxSeconds: 1)
         let ae = ExposureAEController()
         ae.smoothMode = true
         ae.setActive(true)
-        let context = ae.configure(mode: .hlg, fps: 30, limits: limits,
-                                   initial: AEExposure(seconds: 1 / 50, iso: 100))
+        _ = ae.configure(mode: .hlg, fps: 30, limits: limits,
+                         initial: AEExposure(seconds: 1 / 50, iso: 100))
         ae.apply = { _, _, _ in }
         ae.controlQueue.sync {}
-        var counts = [UInt32](repeating: 0, count: 256)
-        counts[128] = 720
-        counts[196] = 120
-        counts[220] = 40
-        let heldProduct = 100.0 * (1.0 / 50.0)
-        var trims: [Float] = []
-        for index in 1...24 {
-            let pts = CMTime(seconds: Double(index) / 30.0, preferredTimescale: 600)
-            ae.submit(counts: counts, pts: pts, context: context, actualExposureProduct: heldProduct)
-            ae.controlQueue.sync {}
-            trims.append(ae.trimEVSample(at: pts.seconds, actualExposureProduct: heldProduct))
-        }
-        XCTAssertGreaterThan(abs(trims.last! - trims.first!), 0.002)
-        let earlyRamp = (trims[7] - trims[0]) / 0.25
-        XCTAssertLessThanOrEqual(abs(earlyRamp), 1.25)
-        for pair in zip(trims, trims.dropFirst()) {
-            let perFrame = abs(pair.1 - pair.0) * 30
-            XCTAssertLessThanOrEqual(perFrame, 1.25)
-            XCTAssertGreaterThanOrEqual(perFrame, -1.55)
-        }
-        XCTAssertLessThanOrEqual(ae.trimEVSample(at: 2, actualExposureProduct: 1e-9), 0.35)
-        XCTAssertGreaterThanOrEqual(ae.trimEVSample(at: 2, actualExposureProduct: 1e12), -0.35)
 
         let dark = AELinearPercentiles(p25: 0.001, p50: 0.02, p75: 0.03, p95: 0.18, p98: 0.22, p99: 0.25)
         let darkRoom: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {

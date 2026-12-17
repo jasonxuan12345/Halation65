@@ -541,13 +541,6 @@ final class ExposureAEController: @unchecked Sendable {
     func currentExposureSnapshot() -> AEExposure {
         controlQueue.sync { current }
     }
-    func trimEVSample(at pts: Double, actualExposureProduct: Double? = nil) -> Float {
-        controlQueue.sync {
-            let actualProd = actualExposureProduct ?? self.exposureProduct(at: pts)
-            let trim = self.smoothExposureLog2 - log2(max(actualProd, 1e-12))
-            return Float(min(0.35, max(-0.35, trim)))
-        }
-    }
     func awbFaceContext(grid: [SIMD4<Float>]) -> (FaceSkinTelemetry, Float) {
         controlQueue.sync {
             let mat = AEMatrixMeter.evaluate(grid: grid, faces: self.latestFaces,

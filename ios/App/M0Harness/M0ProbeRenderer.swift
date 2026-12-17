@@ -1181,8 +1181,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let actualExposureProduct = Self.exposureProductFromSample(sample)
         let shadowLift: Float = (!currentDiagnostics && exposureAE != nil)
             ? (exposureAE?.shadowLiftSample(at: ptsSec, idtMode: tier.idtMode) ?? 0) : 0
-        let trimEV: Float = (!currentDiagnostics && !photoPreviewP3 && exposureAE != nil)
-            ? (exposureAE?.trimEVSample(at: ptsSec, actualExposureProduct: actualExposureProduct) ?? 0) : 0
         let exposure = exposureAE?.currentExposureSnapshot() ?? AEExposure(seconds: 1 / 60, iso: 100)
         let currentISO = Float(exposure.iso)
         let chromaTnrStrength = OpticalModulator.computeChromaTnrStrength(currentISO: currentISO)
@@ -1308,7 +1306,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, previewTex,
                     mockOut?.luma, mockOut?.chroma], counters: counterBuffer, counterBase: counterBase + 2,
                 outputChromaLeft: currentWorkMode != .idle1080p && currentMedia?.outputChromaLeft == true,
-                isPhotoPreviewP3: photoPreviewP3, trimEV: trimEV,
+                isPhotoPreviewP3: photoPreviewP3,
                 useS9VLogLut: s9RealtimeVLogLutEnabled && !currentDiagnostics,
                 vLogLut: lease.vlogTexture,
                 filmGrainTexture: pyramid.texFilmGrain,
@@ -1337,7 +1335,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     textures: [mapped.luma, mapped.chroma, lease.texture,
                         pyramid.texPyr0B, pyramid.texPyr0C, pyramid.texBlueNoise, stillSource,
                         nil, nil],
-                    isPhotoPreviewP3: photoPreviewP3, trimEV: trimEV,
+                    isPhotoPreviewP3: photoPreviewP3,
                     useS9VLogLut: s9RealtimeVLogLutEnabled && !currentDiagnostics,
                     vLogLut: lease.vlogTexture,
                     filmGrainTexture: pyramid.texFilmGrain,
