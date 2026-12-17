@@ -365,25 +365,58 @@ final class LivePhotoRecorder: @unchecked Sendable {
         var vi = 0
         var ai = 0
         var avFinished = false
+        var metadataDone = false
         let audioCount = audioInput == nil ? 0 : audio.count
 
+        func finishAVGroupIfStalled() {
+            guard !avFinished else { return }
+            avFinished = true
+            group.leave()
+        }
+
         func pump() {
-            guard writer.status == .writing, !avFinished else { return }
+            guard !avFinished else { return }
+            guard writer.status == .writing else {
+                finishAVGroupIfStalled()
+                return
+            }
             while writer.status == .writing {
                 let hasVideo = vi < video.count
                 let hasAudio = audioInput != nil && ai < audio.count
                 if !hasVideo && !hasAudio { break }
-                let writeAudio = hasAudio && (!hasVideo
+                let preferAudio = hasAudio && (!hasVideo
                     || CMSampleBufferGetPresentationTimeStamp(audio[ai])
                         <= CMSampleBufferGetPresentationTimeStamp(video[vi]))
-                let input = writeAudio ? audioInput! : videoInput
-                let sample = writeAudio ? audio[ai] : video[vi]
-                guard input.isReadyForMoreMediaData else { return }
+                var writeAudio = preferAudio
+                var input: AVAssetWriterInput = preferAudio ? audioInput! : videoInput
+                var sample = preferAudio ? audio[ai] : video[vi]
+                if !input.isReadyForMoreMediaData {
+                    if preferAudio {
+                        if hasVideo && videoInput.isReadyForMoreMediaData {
+                            writeAudio = false
+                            input = videoInput
+                            sample = video[vi]
+                        } else {
+                            return
+                        }
+                    } else if hasAudio && audioInput!.isReadyForMoreMediaData {
+                        writeAudio = true
+                        input = audioInput!
+                        sample = audio[ai]
+                    } else {
+                        return
+                    }
+                }
                 guard input.append(sample) else {
                     writer.cancelWriting()
+                    finishAVGroupIfStalled()
                     return
                 }
                 if writeAudio { ai += 1 } else { vi += 1 }
+            }
+            if writer.status != .writing {
+                finishAVGroupIfStalled()
+                return
             }
             if vi >= video.count && ai >= audioCount {
                 avFinished = true
@@ -394,11 +427,19 @@ final class LivePhotoRecorder: @unchecked Sendable {
         }
 
         videoInput.requestMediaDataWhenReady(on: writerQueue) { pump() }
+        audioInput?.requestMediaDataWhenReady(on: writerQueue) { pump() }
 
         if let metadataInput, let metadataAdaptor {
             group.enter()
             metadataInput.requestMediaDataWhenReady(on: writerQueue) {
-                guard writer.status == .writing, metadataInput.isReadyForMoreMediaData, !metadataDone else { return }
+                guard writer.status == .writing else {
+                    if !metadataDone {
+                        metadataDone = true
+                        group.leave()
+                    }
+                    return
+                }
+                guard metadataInput.isReadyForMoreMediaData, !metadataDone else { return }
                 let stillItem = AVMutableMetadataItem()
                 stillItem.key = "com.apple.quicktime.still-image-time" as NSString
                 stillItem.keySpace = AVMetadataKeySpace(rawValue: "mdta")
