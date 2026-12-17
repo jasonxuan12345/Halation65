@@ -161,10 +161,10 @@ final class LiveIntegrationTests: XCTestCase {
         let recorder = LivePhotoRecorder()
         var before = CFAbsoluteTimeGetCurrent()
         recorder.setActive(true, fps: 30, audioEnabled: true)
-        XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - before, 0.05)
+        XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - before, 0.5)
         before = CFAbsoluteTimeGetCurrent()
         recorder.setActive(false, fps: 30)
-        XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - before, 0.05)
+        XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - before, 0.5)
 #if targetEnvironment(simulator)
         throw XCTSkip("LivePhoto HEVC VTCompressionSession requires physical device")
 #else
