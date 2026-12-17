@@ -159,9 +159,16 @@ final class LiveIntegrationTests: XCTestCase {
 
     func testLivePhotoRecorderMuxAndNonBlockingSetActive() async throws {
         let recorder = LivePhotoRecorder()
-        let before = CFAbsoluteTimeGetCurrent()
+        var before = CFAbsoluteTimeGetCurrent()
         recorder.setActive(true, fps: 30, audioEnabled: true)
         XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - before, 0.05)
+        before = CFAbsoluteTimeGetCurrent()
+        recorder.setActive(false, fps: 30)
+        XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - before, 0.05)
+#if targetEnvironment(simulator)
+        throw XCTSkip("LivePhoto HEVC VTCompressionSession requires physical device")
+#else
+        recorder.setActive(true, fps: 30, audioEnabled: true)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -173,14 +180,7 @@ final class LiveIntegrationTests: XCTestCase {
                 var buffer: CVPixelBuffer?
                 var retries = 0
                 while buffer == nil {
-                    let maxRetries = index == 0 ? 40 : 200
-                    if retries >= maxRetries {
-                        if index == 0 {
-                            let beforeOff = CFAbsoluteTimeGetCurrent()
-                            recorder.setActive(false, fps: 30)
-                            XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - beforeOff, 0.05)
-                            throw XCTSkip("VTCompressionSession HEVC unavailable on simulator")
-                        }
+                    if retries >= (index == 0 ? 40 : 200) {
                         throw NSError(domain: "Halation65.LiveIntegrationTests", code: 1,
                                       userInfo: [NSLocalizedDescriptionKey: "acquirePixelBuffer timed out"])
                     }
@@ -213,9 +213,10 @@ final class LiveIntegrationTests: XCTestCase {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
         XCTAssertGreaterThan(duration, 1.0)
-        let beforeOff = CFAbsoluteTimeGetCurrent()
+        before = CFAbsoluteTimeGetCurrent()
         recorder.setActive(false, fps: 30)
-        XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - beforeOff, 0.05)
+        XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - before, 0.05)
+#endif
     }
 
     func testLivePhoto4x3CropUses1440By1080() {
