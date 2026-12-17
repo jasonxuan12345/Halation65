@@ -569,7 +569,7 @@ private struct CinemaSettingsOptionSheet: View {
         }
     }
 
-    private var mainsOptions: some View {
+    @ViewBuilder private var mainsOptions: some View {
         optionButton(title: "50 Hz", selected: model.preferences.mainsFrequency == 50) {
             model.setPreference(\.mainsFrequency, 50)
             dismiss()
