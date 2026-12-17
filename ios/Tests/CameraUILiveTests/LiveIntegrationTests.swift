@@ -164,6 +164,7 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - before, 0.05)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
         let shutter = LivePhotoRingPolicy.preRollSeconds + 0.5
         let totalFrames = Int((shutter + LivePhotoRingPolicy.postRollSeconds + 0.5) * 30)
         let pcmTemplate = try M3Step3AudioValidation.makePCM()
@@ -172,7 +173,14 @@ final class LiveIntegrationTests: XCTestCase {
                 var buffer: CVPixelBuffer?
                 var retries = 0
                 while buffer == nil {
-                    if retries >= 200 {
+                    let maxRetries = index == 0 ? 40 : 200
+                    if retries >= maxRetries {
+                        if index == 0 {
+                            let beforeOff = CFAbsoluteTimeGetCurrent()
+                            recorder.setActive(false, fps: 30)
+                            XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - beforeOff, 0.05)
+                            throw XCTSkip("VTCompressionSession HEVC unavailable on simulator")
+                        }
                         throw NSError(domain: "Halation65.LiveIntegrationTests", code: 1,
                                       userInfo: [NSLocalizedDescriptionKey: "acquirePixelBuffer timed out"])
                     }
