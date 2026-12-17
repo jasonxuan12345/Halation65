@@ -1,4 +1,5 @@
 import XCTest
+import CoreImage
 import CoreVideo
 import AVFoundation
 import Metal
@@ -957,4 +958,42 @@ final class CameraControlTests: XCTestCase {
         XCTAssertLessThan(camTint, 22.0)
         XCTAssertLessThan(abs(tints.last! - tints[45]), 0.5)
     }
+
+    #if H65_LIVE_UI
+    func testCaptureLightweightSnapshotHandlesPrivateBgr10a2Texture() throws {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let commandQueue = device.makeCommandQueue() else {
+            throw XCTSkip("Metal device unavailable")
+        }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgr10a2Unorm, width: 640, height: 360, mipmapped: false)
+        desc.storageMode = .private
+        desc.usage = [.shaderRead, .renderTarget]
+        guard let privateTex = device.makeTexture(descriptor: desc),
+              let cmd = commandQueue.makeCommandBuffer() else {
+            return XCTFail("Failed to allocate private bgr10a2Unorm texture")
+        }
+        let rpd = MTLRenderPassDescriptor()
+        rpd.colorAttachments[0].texture = privateTex
+        rpd.colorAttachments[0].loadAction = .clear
+        rpd.colorAttachments[0].clearColor = MTLClearColor(red: 0.25, green: 0.45, blue: 0.65, alpha: 1.0)
+        rpd.colorAttachments[0].storeAction = .store
+        do {
+            guard let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else {
+                return XCTFail("Failed to create clear pass")
+            }
+            enc.endEncoding()
+            cmd.commit()
+            cmd.waitUntilCompleted()
+        }
+        let ciContext = CIContext(mtlCommandQueue: commandQueue, options: [.cacheIntermediates: false])
+        let snapshot = M0ProbeRenderer.renderLightweightSnapshot(
+            from: privateTex, rotationQuadrants: 1, ciContext: ciContext)
+        XCTAssertNotNil(snapshot)
+        if let snapshot {
+            XCTAssertGreaterThan(snapshot.size.height, snapshot.size.width)
+            XCTAssertLessThanOrEqual(max(snapshot.size.width, snapshot.size.height), 360.5)
+        }
+    }
+    #endif
 }

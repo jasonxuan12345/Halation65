@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import ImageIO
 import Metal
 import QuartzCore
@@ -28,6 +29,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     private var lastTelemetryDivisor = 0
 
     private let commandQueue: MTLCommandQueue
+    private lazy var snapshotCIContext = CIContext(mtlCommandQueue: commandQueue, options: [.cacheIntermediates: false])
     private let mapper: MetalPipelineBridge
     private let pyramid: MicroPyramidResources
     private let modulator = OpticalModulator()
@@ -310,48 +312,41 @@ final class M0ProbeRenderer: @unchecked Sendable {
         return pool
     }
 
+    static func renderLightweightSnapshot(from texture: MTLTexture, rotationQuadrants: UInt32,
+                                          ciContext: CIContext) -> UIImage? {
+        guard texture.width > 0, texture.height > 0,
+              let space = CGColorSpace(name: CGColorSpace.itur_709),
+              var ci = CIImage(mtlTexture: texture, options: [.colorSpace: space]) else { return nil }
+        ci = ci.oriented(.downMirrored)
+        switch rotationQuadrants & 3 {
+        case 1: ci = ci.oriented(.right)
+        case 2: ci = ci.oriented(.down)
+        case 3: ci = ci.oriented(.left)
+        default: break
+        }
+        if (rotationQuadrants & 4) != 0 {
+            ci = ci.oriented(.upMirrored)
+        }
+        let maxEdge = max(ci.extent.width, ci.extent.height)
+        if maxEdge > 360 {
+            let scale = 360.0 / maxEdge
+            ci = ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        }
+        ci = ci.transformed(by: CGAffineTransform(translationX: -ci.extent.origin.x, y: -ci.extent.origin.y))
+        let width = max(1, Int(ci.extent.width.rounded()))
+        let height = max(1, Int(ci.extent.height.rounded()))
+        let rect = CGRect(x: 0, y: 0, width: width, height: height)
+        guard let cgImage = ciContext.createCGImage(ci, from: rect, format: .BGRA8, colorSpace: space) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
+    }
+
     func captureLightweightSnapshot() -> UIImage? {
         queue.sync {
             guard let texture = lastSnapshotPreviewTexture else { return nil }
-            let maxWidth = 360
-            let scale = min(1, Double(maxWidth) / Double(texture.width))
-            let width = max(1, Int(Double(texture.width) * scale))
-            let height = max(1, Int(Double(texture.height) * scale))
-            let row = width * 4
-            var bytes = [UInt8](repeating: 0, count: row * height)
-            let srcRow = texture.width * 4
-            var fullBytes = [UInt8](repeating: 0, count: srcRow * texture.height)
-            texture.getBytes(&fullBytes, bytesPerRow: srcRow,
-                             from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
-            if width == texture.width, height == texture.height {
-                bytes = fullBytes
-            } else {
-                for y in 0..<height {
-                    let srcY = min(texture.height - 1, y * texture.height / height)
-                    let srcStart = srcY * srcRow
-                    let dstStart = y * row
-                    for x in 0..<width {
-                        let srcX = min(texture.width - 1, x * texture.width / width)
-                        let si = srcStart + srcX * 4
-                        let di = dstStart + x * 4
-                        bytes[di] = fullBytes[si]
-                        bytes[di + 1] = fullBytes[si + 1]
-                        bytes[di + 2] = fullBytes[si + 2]
-                        bytes[di + 3] = fullBytes[si + 3]
-                    }
-                }
-            }
-            let data = Data(bytes) as CFData
-            guard let provider = CGDataProvider(data: data),
-                  let space = CGColorSpace(name: CGColorSpace.itur_709),
-                  let cgImage = CGImage(
-                      width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                      bytesPerRow: row, space: space,
-                      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
-                          .union(.byteOrder32Little),
-                      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-            else { return nil }
-            return UIImage(cgImage: cgImage)
+            return Self.renderLightweightSnapshot(
+                from: texture, rotationQuadrants: rotationQuadrants, ciContext: snapshotCIContext)
         }
     }
 
