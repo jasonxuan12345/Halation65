@@ -87,6 +87,11 @@ final class CameraUIFlowTests: XCTestCase {
         for identifier in ["camera.record", "camera.recipeMenu", "camera.recipeDial", "camera.lenses", "camera.captureMode", "camera.adjustments", "camera.lastPhoto"] {
             XCTAssertTrue(app.descendants(matching: .any).matching(identifier: identifier).firstMatch.isHittable, identifier)
         }
+        app.descendants(matching: .any).matching(identifier: "camera.lastPhoto").firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "camera.gallery").firstMatch
+            .waitForExistence(timeout: 3))
+        app.buttons.matching(identifier: "camera.gallery.close").firstMatch.tap()
+        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
         capture("16-portrait-full-width-preview", app: app)
     }
 

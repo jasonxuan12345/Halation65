@@ -45,6 +45,10 @@ targets:
       properties:
         GitCommitHash: $(GIT_COMMIT_HASH)
         UIFileSharingEnabled: true
+        UIAppFonts:
+        - GeistMono-Regular.ttf
+        - GeistMono-Medium.ttf
+        - GeistMono-SemiBold.ttf
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.halation65.ui

@@ -10,6 +10,7 @@ struct CameraViewfinder: View {
     var dismissLenses: () -> Void = {}
     @GestureState private var compareHeld = false
     @State private var shutterFlash = false
+    @Namespace private var focalNamespace
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -35,7 +36,10 @@ struct CameraViewfinder: View {
         return landscape ? (16.0 / 9.0) : (9.0 / 16.0)
     }
 
-    /// Portrait 9:16 starts at the physical top edge. XPAN remains centered in the unobscured window; landscape uses container center.
+    private var shootingChromeVisible: Bool {
+        model.panel != .adjustments
+    }
+
     private func resolvedCenterY(viewHeight: CGFloat, containerHeight: CGFloat, windowHeight: CGFloat) -> CGFloat {
         if model.preferences.aspect == .xpan && windowHeight >= viewHeight {
             return topOverlayInset + windowHeight / 2
@@ -89,29 +93,61 @@ struct CameraViewfinder: View {
                             .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
                             .allowsHitTesting(false)
                     }
+                    cropCornerMarks
+                        .opacity(shootingChromeVisible ? 1 : 0)
+                        .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: shootingChromeVisible)
                     VStack {
-                        HStack {
-                            if model.isDemo {
-                                Text("演示").font(.system(size: 10)).padding(.horizontal, 8).padding(.vertical, 5)
-                                    .background(CameraUITheme.surface.opacity(0.85), in: Capsule())
-                                    .contextMenu {
-                                        ForEach(MonitorThermalState.allCases) { state in
-                                            Button(state.rawValue) { model.receive(.thermal(state)) }
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                if model.isDemo {
+                                    Text("演示").font(.system(size: 10)).padding(.horizontal, 8).padding(.vertical, 5)
+                                        .background(CameraUITheme.surface.opacity(0.85), in: Capsule())
+                                        .contextMenu {
+                                            ForEach(MonitorThermalState.allCases) { state in
+                                                Button(state.rawValue) { model.receive(.thermal(state)) }
+                                            }
+                                            if model.isRecording {
+                                                Button("预览节能监看") { model.receive(.dimmed(true)) }
+                                                Button("预览异常停录") { model.receive(.failure("录制已中断，请检查设备状态后重试。")) }
+                                            }
                                         }
-                                        if model.isRecording {
-                                            Button("预览节能监看") { model.receive(.dimmed(true)) }
-                                            Button("预览异常停录") { model.receive(.failure("录制已中断，请检查设备状态后重试。")) }
-                                        }
-                                    }
+                                }
+                                lutCapsule
+                                    .opacity(shootingChromeVisible ? 1 : 0)
+                                if model.thermal != .nominal {
+                                    thermalCapsule
+                                        .opacity(shootingChromeVisible ? 1 : 0)
+                                }
                             }
                             Spacer()
-                            if model.captureMode == .video, model.preferences.histogram,
-                               model.isDemo || model.phase == .idle {
-                                histogram
-                                    .cameraControlRotation(model: model, reduceMotion: reduceMotion)
+                            VStack(alignment: .trailing, spacing: 8) {
+                                if shootingChromeVisible, model.phase == .idle {
+                                    if model.captureMode == .photo {
+                                        livePhotoButton
+                                    }
+                                    if model.capabilities.supportsFrontCamera {
+                                        GlassCircleButton(
+                                            symbol: "arrow.triangle.2.circlepath.camera",
+                                            label: model.cameraPosition == .front ? "切换至后置摄像头" : "切换至前置摄像头"
+                                        ) { model.toggleCameraPosition() }
+                                        .disabled(!model.canAdjust)
+                                        .cameraControlRotation(model: model, reduceMotion: reduceMotion)
+                                    }
+                                }
+                                if shootingChromeVisible,
+                                   model.captureMode == .video, model.preferences.histogram,
+                                   model.isDemo || model.phase == .idle {
+                                    histogram
+                                        .cameraControlRotation(model: model, reduceMotion: reduceMotion)
+                                }
                             }
                         }.padding(.top, model.preferences.aspect == .xpan ? 0 : topOverlayInset)
                         Spacer()
+                        if model.panel == nil, model.phase == .idle {
+                            focalGlassRail
+                                .opacity(shootingChromeVisible ? 1 : 0)
+                                .padding(.bottom, 8)
+                        }
                         if model.panel == .adjustments {
                             HStack {
                                 Spacer()
@@ -140,8 +176,6 @@ struct CameraViewfinder: View {
             }.frame(width: geometry.size.width, height: geometry.size.height)
                 .overlay {
                     if lensesExpanded {
-                        // Cover the whole viewing surface, including letterbox space.
-                        // This tap is consumed before the preview's focus gesture.
                         Color.clear.contentShape(Rectangle())
                             .onTapGesture { dismissLenses() }
                             .accessibilityLabel("收起焦段")
@@ -166,20 +200,152 @@ struct CameraViewfinder: View {
         .onDisappear { model.setComparing(false) }
     }
 
+    private var cropCornerMarks: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            CornerMarkShape(corner: .topLeading)
+                .stroke(Color.white.opacity(0.75), lineWidth: 1)
+                .frame(width: 14, height: 14)
+                .padding(12)
+            CornerMarkShape(corner: .topTrailing)
+                .stroke(Color.white.opacity(0.75), lineWidth: 1)
+                .frame(width: 14, height: 14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(12)
+            CornerMarkShape(corner: .bottomLeading)
+                .stroke(Color.white.opacity(0.75), lineWidth: 1)
+                .frame(width: 14, height: 14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .padding(12)
+            CornerMarkShape(corner: .bottomTrailing)
+                .stroke(Color.white.opacity(0.75), lineWidth: 1)
+                .frame(width: 14, height: 14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(12)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var lutCapsule: some View {
+        Button {
+            model.show(model.panel == .adjustments ? nil : .adjustments)
+        } label: {
+            HStack(spacing: 6) {
+                Circle().fill(CameraUITheme.record).frame(width: 4, height: 4)
+                Text(model.recipeHUDTitle.uppercased())
+                    .font(CameraUITheme.mono(11))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(CameraUITheme.text)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Color.black.opacity(0.42), in: Capsule())
+            .overlay { Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1) }
+        }
+        .buttonStyle(CameraPressStyle())
+        .disabled(!model.canAdjust)
+        .accessibilityLabel("当前预设，\(model.recipeHUDDetail)")
+        .accessibilityIdentifier("camera.adjustments")
+    }
+
+    private var thermalCapsule: some View {
+        Text(model.thermal == .fair ? "VF 30p ECO" : model.thermal == .serious ? "高温 · 节能监看" : "过热保护")
+            .font(CameraUITheme.mono(9))
+            .foregroundStyle(CameraUITheme.record)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Color.black.opacity(0.5), in: Capsule())
+            .overlay { Capsule().stroke(CameraUITheme.record.opacity(0.45), lineWidth: 1) }
+    }
+
+    private var livePhotoButton: some View {
+        Button { model.toggleLivePhoto() } label: {
+            Image(systemName: model.preferences.livePhoto ? "livephoto" : "livephoto.slash")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(model.preferences.livePhoto ? CameraUITheme.text : CameraUITheme.muted)
+                .frame(width: 44, height: 44)
+                .iosGlassButton()
+        }
+        .buttonStyle(CameraPressStyle())
+        .disabled(!model.canAdjust)
+        .accessibilityLabel("实况照片")
+        .accessibilityAddTraits(model.preferences.livePhoto ? [.isSelected] : [])
+        .cameraControlRotation(model: model, reduceMotion: reduceMotion)
+    }
+
+    private var focalGlassRail: some View {
+        HStack(spacing: 0) {
+            ForEach(model.capabilities.lenses) { lens in
+                Button { model.selectLens(lens) } label: {
+                    Text("\(lens.focalLengthMM)")
+                        .font(CameraUITheme.mono(12, weight: model.lens == lens ? .semibold : .medium))
+                        .foregroundStyle(model.lens == lens ? CameraUITheme.text : CameraUITheme.muted)
+                        .frame(minWidth: 40, minHeight: 36)
+                        .background {
+                            if model.lens == lens {
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [
+                                                Color.white.opacity(0.28),
+                                                Color.white.opacity(0.11),
+                                                Color.white.opacity(0.18),
+                                            ],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                    )
+                                    .overlay { Capsule().stroke(Color.white.opacity(0.38), lineWidth: 1) }
+                                    .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+                                    .matchedGeometryEffect(id: "focal-droplet", in: focalNamespace)
+                            }
+                        }
+                }
+                .buttonStyle(CameraPressStyle())
+                .disabled(!model.canAdjust)
+                .accessibilityLabel("\(lens.focalLengthMM) 毫米焦段")
+                .accessibilityIdentifier("camera.lens.\(lens.id)")
+                .accessibilityAddTraits(model.lens == lens ? [.isSelected] : [])
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background {
+            Capsule()
+                .fill(Color(hex: 0x121216).opacity(0.42))
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay { Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1) }
+                .shadow(color: .black.opacity(0.45), radius: 12, y: 8)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("焦段")
+        .accessibilityIdentifier("camera.lenses")
+    }
+
     private var compareControl: some View {
         HStack(spacing: 7) {
             Image(systemName: "square.lefthalf.filled")
             Text(model.isComparing ? "原始画面" : "按住对比")
-        }.font(.system(size: 12)).padding(.horizontal, 12).frame(minHeight: 44)
-            .background(CameraUITheme.panel, in: Capsule())
-            .overlay { Capsule().stroke(model.isComparing ? CameraUITheme.text : CameraUITheme.outline, lineWidth: 1) }
-            .foregroundStyle(CameraUITheme.text)
-            .gesture(DragGesture(minimumDistance: 0)
-                .updating($compareHeld) { _, state, _ in state = true })
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(model.isComparing ? "显示调色画面" : "显示原始画面")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { model.setComparing(!model.isComparing) }
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
+        .foregroundStyle(CameraUITheme.text)
+        .background {
+            Capsule()
+                .fill(Color.black.opacity(0.42))
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+        .overlay {
+            Capsule().stroke(Color.white.opacity(model.isComparing ? 0.22 : 0.12), lineWidth: 1)
+        }
+        .gesture(DragGesture(minimumDistance: 0)
+            .updating($compareHeld) { _, state, _ in state = true })
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(model.isComparing ? "显示调色画面" : "显示原始画面")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { model.setComparing(!model.isComparing) }
     }
 
     private var grid: some View {
@@ -227,10 +393,47 @@ struct CameraViewfinder: View {
                 let stride = size.width / CGFloat(max(1, bins.count))
                 context.fill(Path(CGRect(x: CGFloat(index) * stride, y: size.height * CGFloat(1 - value),
                                          width: max(0.5, stride - 0.5), height: size.height * CGFloat(value))),
-                             with: .color(CameraUITheme.text.opacity(0.65)))
+                             with: .color(CameraUITheme.text.opacity(0.75)))
             }
-        }.frame(width: 76, height: 32).padding(6).background(CameraUITheme.surface.opacity(0.8))
-            .accessibilityLabel(model.isDemo ? "演示亮度直方图" : "亮度直方图")
+        }
+        .frame(width: 76, height: 32)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(Color.black.opacity(0.42), in: Capsule())
+        .overlay { Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1) }
+        .accessibilityLabel(model.isDemo ? "演示亮度直方图" : "亮度直方图")
+    }
+}
+
+private enum CornerMark: CaseIterable {
+    case topLeading, topTrailing, bottomLeading, bottomTrailing
+}
+
+private struct CornerMarkShape: Shape {
+    var corner: CornerMark
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let length: CGFloat = 14
+        switch corner {
+        case .topLeading:
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY + length))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.minX + length, y: rect.minY))
+        case .topTrailing:
+            path.move(to: CGPoint(x: rect.maxX - length, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + length))
+        case .bottomLeading:
+            path.move(to: CGPoint(x: rect.minX, y: rect.maxY - length))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX + length, y: rect.maxY))
+        case .bottomTrailing:
+            path.move(to: CGPoint(x: rect.maxX, y: rect.maxY - length))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.maxX - length, y: rect.maxY))
+        }
+        return path
     }
 }
 

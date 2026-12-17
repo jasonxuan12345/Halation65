@@ -7,8 +7,9 @@ struct ExposurePanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeader(title: "曝光与白平衡", landscape: landscape) { model.show(nil) }
-            CameraTabBar(values: ExposureTab.allCases, selection: $model.exposureTab, title: { $0.rawValue })
+            grabber
+            header
+            exposureTabBar.padding(.top, 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     switch model.exposureTab {
@@ -20,18 +21,91 @@ struct ExposurePanel: View {
             }.scrollIndicators(.hidden)
             if model.exposureTab != .whiteBalance {
                 HStack {
-                    CameraTextButton(title: model.exposureTab == .shutter ? "快门自动" : "ISO 自动") {
+                    exposureFooterButton(title: model.exposureTab == .shutter ? "快门自动" : "ISO 自动") {
                         if model.exposureTab == .shutter { model.setExposure(\.autoShutter, true) }
                         else { model.setExposure(\.autoISO, true) }
                     }.disabled(model.exposure.locked)
                     Spacer()
-                    CameraTextButton(title: model.exposure.locked ? "解锁曝光" : "锁定曝光", prominent: true) {
+                    exposureFooterButton(title: model.exposure.locked ? "解锁曝光" : "锁定曝光", prominent: true) {
                         model.setExposure(\.locked, !model.exposure.locked)
                     }
                 }.padding(.bottom, landscape ? 4 : 12)
             }
-        }.padding(.horizontal, landscape ? 12 : 16).background(CameraUITheme.panel)
-            .disabled(!model.canAdjust).accessibilityIdentifier("panel.exposure")
+        }
+        .padding(.horizontal, landscape ? 12 : 16)
+        .padding(.top, landscape ? 8 : 4)
+        .background(CameraUITheme.panel)
+        .consoleMachined(cornerRadius: landscape ? 16 : 28)
+        .disabled(!model.canAdjust)
+        .accessibilityIdentifier("panel.exposure")
+    }
+
+    private var grabber: some View {
+        Capsule()
+            .fill(CameraUITheme.muted.opacity(0.4))
+            .frame(width: 36, height: 4)
+            .padding(.top, landscape ? 0 : 6)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+    }
+
+    private var header: some View {
+        HStack {
+            Text("曝光与白平衡")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(CameraUITheme.text)
+            Spacer()
+            Button { model.show(nil) } label: {
+                Text("完成")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(CameraUITheme.text)
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .background(CameraUITheme.elevated, in: Capsule())
+                    .tactileCap(cornerRadius: 14)
+            }
+            .buttonStyle(CameraPressStyle())
+        }
+        .padding(.top, 8)
+    }
+
+    private var exposureTabBar: some View {
+        HStack(spacing: 24) {
+            ForEach(ExposureTab.allCases) { tab in
+                Button { model.exposureTab = tab } label: {
+                    Text(tab.rawValue)
+                        .font(CameraUITheme.mono(12, weight: .semibold))
+                        .foregroundStyle(model.exposureTab == tab ? CameraUITheme.text : CameraUITheme.muted)
+                        .frame(minWidth: 44, minHeight: 36)
+                        .overlay(alignment: .bottom) {
+                            if model.exposureTab == tab {
+                                Rectangle().fill(CameraUITheme.text).frame(height: 1)
+                            }
+                        }
+                }
+                .buttonStyle(CameraPressStyle())
+                .accessibilityAddTraits(model.exposureTab == tab ? [.isSelected] : [])
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func exposureFooterButton(title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(CameraUITheme.mono(11, weight: .semibold))
+                .foregroundStyle(CameraUITheme.text)
+                .padding(.horizontal, prominent ? 14 : 10)
+                .frame(minHeight: 36)
+                .background(prominent ? CameraUITheme.elevated : CameraUITheme.recessed, in: Capsule())
+                .overlay {
+                    if prominent {
+                        Capsule().stroke(CameraUITheme.outline, lineWidth: 1)
+                    }
+                }
+                .modifier(FooterButtonStyle(prominent: prominent))
+        }
+        .buttonStyle(CameraPressStyle())
     }
 
     private var shutterControls: some View {
@@ -55,7 +129,7 @@ struct ExposurePanel: View {
                 Text("180° 为电影运动模糊参考")
                 Spacer(minLength: 0)
                 if model.exposure.locked { Image(systemName: "lock.fill") }
-            }.font(.system(size: 11)).foregroundStyle(CameraUITheme.muted)
+            }.font(CameraUITheme.mono(10)).foregroundStyle(CameraUITheme.muted)
             biasControl
         }
     }
@@ -77,5 +151,17 @@ struct ExposurePanel: View {
         DetentDial(title: "曝光补偿", value: model.exposureBinding(\.bias), range: -2...2, step: 1 / 3,
                    formatted: { String(format: "%+.1f EV", $0) }, haptics: model.preferences.haptics)
             .disabled(model.exposure.locked || (!model.exposure.autoISO && !model.exposure.autoShutter))
+    }
+}
+
+private struct FooterButtonStyle: ViewModifier {
+    var prominent: Bool
+
+    func body(content: Content) -> some View {
+        if prominent {
+            content.tactileCap(cornerRadius: 18)
+        } else {
+            content.recessedWell(cornerRadius: 18)
+        }
     }
 }

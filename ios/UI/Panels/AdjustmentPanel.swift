@@ -3,102 +3,461 @@ import SwiftUI
 struct AdjustmentPanel: View {
     @Bindable var model: CameraUIModel
     var landscape: Bool
-    @State private var choosingLUT: LUTSlot?
+    @Namespace private var tabNamespace
+    @State private var colorRowsVisible = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var tabAnimation: Animation? {
+        reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.3)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeader(title: model.adjustmentTab.rawValue, landscape: landscape) { model.show(nil) }
-            CameraTabBar(values: AdjustmentTab.allCases, selection: $model.adjustmentTab, title: { $0.rawValue })
-            ScrollView {
-                VStack(spacing: 16) {
-                    switch model.adjustmentTab {
-                    case .color: colorControls
-                    case .texture: textureControls
-                    case .whiteBalance: WhiteBalanceControls(model: model)
-                    }
-                }
-                .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: model.adjustmentTab)
-                .padding(.top, 14).padding(.bottom, landscape ? 24 : 32)
-            }.scrollIndicators(.hidden)
-                .accessibilityIdentifier("adjustments.scroll")
-            HStack {
-                CameraTextButton(title: "重置") { model.resetAdjustment() }
-                Spacer()
-                CameraTextButton(title: "保存预设", prominent: true) {
-                    model.recipeNamePrompt = .save
-                }
-            }.padding(.top, 8).padding(.bottom, landscape ? 4 : 12)
-                .background(CameraUITheme.panel)
-                .fixedSize(horizontal: false, vertical: true)
+            grabber
+            header
+            lutTabBar.padding(.top, 4)
+            tabBody
+                .padding(.top, 12)
+            homeIndicator
         }
         .padding(.horizontal, landscape ? 12 : 16)
+        .padding(.top, landscape ? 8 : 4)
         .background(CameraUITheme.panel)
+        .consoleMachined(cornerRadius: landscape ? 16 : 28)
         .disabled(!model.canAdjust)
-        .sheet(item: $choosingLUT) { slot in LUTSelectionSheet(model: model, slot: slot) }
         .accessibilityIdentifier("panel.adjustments")
+        .onAppear { revealColorRows() }
+        .onChange(of: model.adjustmentTab) { _, tab in
+            if tab == .color { revealColorRows() }
+        }
+    }
+
+    private var grabber: some View {
+        Capsule()
+            .fill(CameraUITheme.muted.opacity(0.4))
+            .frame(width: 36, height: 4)
+            .padding(.top, landscape ? 0 : 6)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+    }
+
+    private var header: some View {
+        HStack {
+            Text("双 LUT 调色")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(CameraUITheme.text)
+            Spacer()
+            HStack(spacing: 8) {
+                Button { model.resetAdjustment() } label: {
+                    Text("重置")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(CameraUITheme.muted)
+                        .padding(.horizontal, 12)
+                        .frame(height: 28)
+                        .background(CameraUITheme.recessed, in: Capsule())
+                        .recessedWell(cornerRadius: 14)
+                }
+                .buttonStyle(CameraPressStyle())
+                Button { model.show(nil) } label: {
+                    Text("完成")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(CameraUITheme.text)
+                        .padding(.horizontal, 12)
+                        .frame(height: 28)
+                        .background(CameraUITheme.elevated, in: Capsule())
+                        .tactileCap(cornerRadius: 14)
+                }
+                .buttonStyle(CameraPressStyle())
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private var lutTabBar: some View {
+        HStack(spacing: 24) {
+            ForEach(AdjustmentTab.allCases) { tab in
+                Button {
+                    withAnimation(tabAnimation) { model.adjustmentTab = tab }
+                } label: {
+                    Text(tab.rawValue)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(model.adjustmentTab == tab ? CameraUITheme.text : CameraUITheme.muted)
+                        .frame(minHeight: 40, alignment: .bottom)
+                        .padding(.bottom, 10)
+                        .overlay(alignment: .bottom) {
+                            if model.adjustmentTab == tab {
+                                Capsule()
+                                    .fill(Color.white)
+                                    .frame(height: 2)
+                                    .matchedGeometryEffect(id: "lut-tab-underline", in: tabNamespace)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(model.adjustmentTab == tab ? [.isSelected] : [])
+            }
+            Spacer(minLength: 0)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(CameraUITheme.outline).frame(height: 0.5)
+        }
+        .accessibilityIdentifier("adjustments.tabs")
+    }
+
+    @ViewBuilder private var tabBody: some View {
+        switch model.adjustmentTab {
+        case .color:
+            ScrollView {
+                colorControls
+                    .padding(.bottom, landscape ? 16 : 24)
+            }
+            .scrollIndicators(.hidden)
+            .accessibilityIdentifier("adjustments.scroll")
+        case .texture:
+            ScrollView {
+                textureControls
+                    .padding(.bottom, 8)
+            }
+            .scrollIndicators(.hidden)
+            .frame(maxHeight: landscape ? nil : 280)
+            .accessibilityIdentifier("adjustments.scroll")
+        case .whiteBalance:
+            ScrollView {
+                WhiteBalanceControls(model: model)
+                    .padding(.bottom, landscape ? 16 : 24)
+            }
+            .scrollIndicators(.hidden)
+            .accessibilityIdentifier("adjustments.scroll")
+        }
+    }
+
+    private var homeIndicator: some View {
+        Capsule()
+            .fill(CameraUITheme.text.opacity(0.9))
+            .frame(width: 134, height: 4)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
     }
 
     private var colorControls: some View {
         VStack(spacing: 20) {
-            lutControl(.base)
-            lutControl(.look)
+            lutColorRow(
+                title: "底色 · 相机",
+                slot: .base,
+                stagger: 0,
+                strength: model.gradeBinding(\.baseStrength),
+                selectedID: model.grade.baseID
+            )
+            lutColorRow(
+                title: "氛围 · 胶卷",
+                slot: .look,
+                stagger: 1,
+                strength: model.gradeBinding(\.lookStrength),
+                selectedID: model.grade.lookID
+            )
         }
     }
 
-    private func lutControl(_ slot: LUTSlot) -> some View {
-        let selectedID = slot == .base ? model.grade.baseID : model.grade.lookID
-        return VStack(alignment: .leading, spacing: 2) {
-            Button { choosingLUT = slot } label: {
-                HStack {
-                    Text(model.lutName(selectedID))
-                        .font(.system(size: 14)).lineLimit(1)
-                    Image(systemName: "chevron.right").font(.system(size: 10))
-                    Spacer()
-                }.foregroundStyle(CameraUITheme.text).frame(minHeight: 44)
-            }.accessibilityLabel("选择 \(slot.title) LUT")
-            Text(slot.subtitle).font(.system(size: 11)).foregroundStyle(CameraUITheme.muted)
-            DetentDial(title: slot.title,
-                       value: model.gradeBinding(slot == .base ? \.baseStrength : \.lookStrength),
-                       haptics: model.preferences.haptics)
-                .disabled(selectedID == LUTEntry.noneID)
+    private func lutColorRow(
+        title: String,
+        slot: LUTSlot,
+        stagger: Int,
+        strength: Binding<Double>,
+        selectedID: String
+    ) -> some View {
+        let delay = stagger == 0 ? 0.14 : 0.22
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(CameraUITheme.text)
+                    Text(monoLUTName(selectedID))
+                        .font(CameraUITheme.mono(11))
+                        .foregroundStyle(CameraUITheme.muted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Text("\(Int((strength.wrappedValue * 100).rounded()))%")
+                    .font(CameraUITheme.mono(11))
+                    .foregroundStyle(CameraUITheme.text)
+                    .monospacedDigit()
+            }
+            FilmLUTCarousel(model: model, slot: slot, selectedID: selectedID)
+            LUTStrengthSlider(
+                value: strength,
+                haptics: model.preferences.haptics,
+                label: slot == .base ? "底色 LUT 强度" : "氛围 LUT 强度"
+            )
+            .disabled(selectedID == LUTEntry.noneID)
         }
+        .opacity(colorRowsVisible ? 1 : 0)
+        .offset(y: colorRowsVisible ? 0 : 10)
+        .animation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1).delay(delay), value: colorRowsVisible)
     }
 
     private var textureControls: some View {
         VStack(spacing: 16) {
-            texture("细节柔化", \.deSharpen)
-            texture("局部反差", \.microContrast)
-            texture("暗角", \.vignette)
-            texture("光晕", \.halation)
-            texture("颗粒", \.grain)
+            textureRow("细节柔化", \.deSharpen)
+            textureRow("局部反差", \.microContrast)
+            textureRow("暗角", \.vignette)
+            textureRow("光晕", \.halation)
+            textureRow("颗粒", \.grain)
         }
     }
 
-    private func texture(_ title: String, _ path: WritableKeyPath<GradeSettings, Double>) -> some View {
-        DetentDial(title: title, value: model.gradeBinding(path), haptics: model.preferences.haptics)
+    private func textureRow(_ title: String, _ path: WritableKeyPath<GradeSettings, Double>) -> some View {
+        let binding = model.gradeBinding(path)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(CameraUITheme.text)
+                Spacer()
+                Text("\(Int((binding.wrappedValue * 100).rounded()))%")
+                    .font(CameraUITheme.mono(11))
+                    .foregroundStyle(CameraUITheme.text)
+                    .monospacedDigit()
+                    .frame(minWidth: 36, alignment: .trailing)
+            }
+            OpticalRulerSlider(value: binding, haptics: model.preferences.haptics)
+        }
+    }
+
+    private func revealColorRows() {
+        colorRowsVisible = false
+        guard !reduceMotion else {
+            colorRowsVisible = true
+            return
+        }
+        Task {
+            try? await Task.sleep(for: .milliseconds(30))
+            colorRowsVisible = true
+        }
+    }
+
+    private func monoLUTName(_ id: String) -> String {
+        id == LUTEntry.noneID ? "无" : model.lutName(id).uppercased()
+    }
+
+    fileprivate static func luts(for slot: LUTSlot, model: CameraUIModel) -> [LUTEntry] {
+        let imported = model.importedLUTs.filter { $0.slot == slot && (slot != .look || !$0.isTechnicalLogBase) }
+        let builtIn = LUTEntry.builtIns.filter { $0.slot == slot }
+        return builtIn + imported
+    }
+}
+
+private struct FilmLUTCarousel: View {
+    var model: CameraUIModel
+    var slot: LUTSlot
+    var selectedID: String
+
+    private let cardWidth: CGFloat = 76
+    private let cardHeight: CGFloat = 92
+
+    private var itemIDs: [String] {
+        [LUTEntry.noneID] + AdjustmentPanel.luts(for: slot, model: model).map(\.id)
+    }
+
+    var body: some View {
+        GeometryReader { outer in
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(itemIDs, id: \.self) { id in
+                            filmCard(id: id, viewportWidth: outer.size.width)
+                                .id(id)
+                        }
+                    }
+                    .padding(.horizontal, max(24, (outer.size.width - cardWidth) / 2))
+                    .scrollTargetLayout()
+                }
+                .coordinateSpace(name: "filmCarousel")
+                .scrollTargetBehavior(.viewAligned)
+                .onAppear {
+                    proxy.scrollTo(selectedID, anchor: .center)
+                }
+                .onChange(of: selectedID) { _, id in
+                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.26)) {
+                        proxy.scrollTo(id, anchor: .center)
+                    }
+                }
+            }
+        }
+        .frame(height: cardHeight + 12)
+    }
+
+    private func filmCard(id: String, viewportWidth: CGFloat) -> some View {
+        let selected = id == selectedID
+        return GeometryReader { geo in
+            let midX = geo.frame(in: .named("filmCarousel")).midX
+            let centerX = viewportWidth / 2
+            let delta = midX - centerX
+            let normalized = delta / max(cardWidth, 1)
+            let absNorm = min(1, abs(normalized))
+
+            Button { select(id) } label: {
+                VStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: selected
+                                    ? [Color(hex: 0x242429), Color(hex: 0x141418)]
+                                    : [Color(hex: 0x1C1C20), Color(hex: 0x101014)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(height: cardHeight - 22)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(Color.white.opacity(selected ? 0.36 : 0.08), lineWidth: 1)
+                        }
+                        .overlay {
+                            if selected {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color.white.opacity(0.12))
+                                    .frame(height: 1)
+                                    .padding(.horizontal, 1)
+                                    .frame(maxHeight: .infinity, alignment: .top)
+                            }
+                        }
+                        .shadow(color: .black.opacity(selected ? 0.65 : 0.35), radius: selected ? 8 : 4, y: selected ? 6 : 2)
+                    Text(label(for: id))
+                        .font(CameraUITheme.mono(9))
+                        .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .frame(height: 22)
+                }
+                .frame(width: cardWidth)
+            }
+            .buttonStyle(.plain)
+            .rotation3DEffect(.degrees(Double(normalized) * -38), axis: (x: 0, y: 1, z: 0), perspective: 0.55)
+            .scaleEffect(1 - absNorm * 0.14)
+            .opacity(1 - absNorm * 0.42)
+            .offset(y: absNorm * 4)
+            .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.26), value: selected)
+        }
+        .frame(width: cardWidth, height: cardHeight)
+    }
+
+    private func label(for id: String) -> String {
+        if id == LUTEntry.noneID { return "无" }
+        return model.lutName(id)
+    }
+
+    private func select(_ id: String) {
+        if id == LUTEntry.noneID {
+            model.clearLUT(for: slot)
+        } else if let entry = AdjustmentPanel.luts(for: slot, model: model).first(where: { $0.id == id }) {
+            model.selectLUT(entry, for: slot)
+        }
+    }
+}
+
+private struct LUTStrengthSlider: View {
+    @Binding var value: Double
+    var haptics: Bool
+    var label: String
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var fraction: Double { min(1, max(0, value)) }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let thumbX = 12 + max(0, geometry.size.width - 24) * CGFloat(fraction)
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(CameraUITheme.recessed)
+                    .recessedWell(cornerRadius: 8)
+                Canvas { context, size in
+                    for index in 0...20 {
+                        let x = 12 + (size.width - 24) * CGFloat(index) / 20
+                        let tickHeight: CGFloat = index.isMultiple(of: 5) ? 12 : 7
+                        var path = Path()
+                        path.move(to: CGPoint(x: x, y: (size.height - tickHeight) / 2))
+                        path.addLine(to: CGPoint(x: x, y: (size.height + tickHeight) / 2))
+                        context.stroke(
+                            path,
+                            with: .color(index.isMultiple(of: 5) ? CameraUITheme.muted.opacity(0.6) : CameraUITheme.outline),
+                            lineWidth: 1
+                        )
+                    }
+                }
+                Rectangle()
+                    .fill(Color.white)
+                    .frame(width: 2.5)
+                    .shadow(color: .black.opacity(0.85), radius: 3, y: 1)
+                    .offset(x: thumbX - 1.25)
+            }
+            .frame(height: 32)
+            .contentShape(Rectangle())
+            .gesture(SpatialTapGesture().onEnded { tap in
+                updateValue(at: tap.location.x, width: geometry.size.width)
+            })
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        updateValue(at: drag.location.x, width: geometry.size.width)
+                    }
+            )
+        }
+        .frame(height: 32)
+        .opacity(isEnabled ? 1 : 0.45)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(Int((fraction * 100).rounded()))%")
+        .sensoryFeedback(.selection, trigger: Int((value / 0.05).rounded())) { _, _ in haptics && isEnabled }
+    }
+
+    private func updateValue(at x: CGFloat, width: CGFloat) {
+        guard isEnabled else { return }
+        let progress = min(1, max(0, (x - 12) / max(1, width - 24)))
+        value = (progress * 20).rounded() / 20
     }
 }
 
 struct WhiteBalanceControls: View {
     var model: CameraUIModel
+
     var body: some View {
         VStack(spacing: 14) {
-            Toggle("自动白平衡", isOn: model.gradeBinding(\.autoWhiteBalance))
-                .font(.system(size: 13)).tint(CameraUITheme.accent).frame(minHeight: 44)
-            HStack(spacing: 6) {
+            HStack {
+                Text("自动白平衡")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(CameraUITheme.text)
+                Spacer()
+                Toggle("", isOn: model.gradeBinding(\.autoWhiteBalance))
+                    .labelsHidden()
+                    .toggleStyle(CinemaSwitchToggleStyle())
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(CameraUITheme.recessed, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .recessedWell(cornerRadius: 10)
+
+            HStack(spacing: 8) {
                 ForEach(AWBWarmMode.allCases) { mode in
                     let selected = model.preferences.awbWarmMode == mode
                     Button {
                         model.setPreference(\.awbWarmMode, mode)
                     } label: {
-                        Text(mode.rawValue).font(.system(size: 12, weight: selected ? .semibold : .regular))
-                            .frame(maxWidth: .infinity, minHeight: 36)
-                            .background(selected ? CameraUITheme.elevated : CameraUITheme.surface,
-                                        in: RoundedRectangle(cornerRadius: 6))
+                        Text(mode.rawValue)
+                            .font(CameraUITheme.mono(12, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(selected ? CameraUITheme.elevated : CameraUITheme.recessed,
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .recessedWell(cornerRadius: 10)
                     }
+                    .buttonStyle(CameraPressStyle())
+                    .disabled(model.grade.autoWhiteBalance)
+                    .opacity(model.grade.autoWhiteBalance ? 0.35 : 1)
                 }
             }
+
             WhiteBalancePad(temperature: model.gradeBinding(\.temperature), tint: model.gradeBinding(\.tint),
                             haptics: model.preferences.haptics)
                 .disabled(model.grade.autoWhiteBalance)
@@ -115,6 +474,7 @@ struct WhiteBalanceControls: View {
             }
         }
     }
+
     private func preset(_ label: String, temperature: Double) -> some View {
         Button {
             model.setGrade(\.autoWhiteBalance, false)
