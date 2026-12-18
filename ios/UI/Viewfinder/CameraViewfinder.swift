@@ -162,9 +162,17 @@ struct CameraViewfinder: View {
                         }.padding(.top, model.preferences.aspect == .xpan ? 0 : topOverlayInset)
                         Spacer()
                         if model.panel == nil, model.phase == .idle {
+                            let focalRailBottomPadding: CGFloat = {
+                                guard !landscape,
+                                      model.preferences.aspect != .xpan,
+                                      bottomOverlayInset > 0 else { return 8 }
+                                let deckTopY = geometry.size.height - bottomOverlayInset
+                                let previewBottomY = centerY + height / 2
+                                return 8 + max(0, previewBottomY - deckTopY + 12)
+                            }()
                             focalGlassRail
                                 .opacity(shootingChromeVisible ? 1 : 0)
-                                .padding(.bottom, 8)
+                                .padding(.bottom, focalRailBottomPadding)
                                 .zIndex(5)
                         }
                         if model.panel == .adjustments {
