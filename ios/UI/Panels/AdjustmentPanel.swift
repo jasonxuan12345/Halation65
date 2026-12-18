@@ -262,36 +262,66 @@ private struct FilmLUTCarousel: View {
     private let cardWidth: CGFloat = 76
     private let cardHeight: CGFloat = 92
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var scrollCenterID: String?
+    @State private var scrollDrivenSelectionEnabled = false
+    @State private var selectionHapticTick = 0
+
     private var itemIDs: [String] {
         [LUTEntry.noneID] + AdjustmentPanel.luts(for: slot, model: model).map(\.id)
     }
 
     var body: some View {
         GeometryReader { outer in
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(itemIDs, id: \.self) { id in
-                            filmCard(id: id, viewportWidth: outer.size.width)
-                                .id(id)
-                        }
+            let sideInset = max(24, (outer.size.width - cardWidth) / 2)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(itemIDs, id: \.self) { id in
+                        filmCard(id: id, viewportWidth: outer.size.width)
+                            .id(id)
                     }
-                    .padding(.horizontal, max(24, (outer.size.width - cardWidth) / 2))
-                    .scrollTargetLayout()
                 }
-                .coordinateSpace(name: "filmCarousel")
-                .scrollTargetBehavior(.viewAligned)
-                .onAppear {
-                    proxy.scrollTo(selectedID, anchor: .center)
-                }
-                .onChange(of: selectedID) { _, id in
-                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.26)) {
-                        proxy.scrollTo(id, anchor: .center)
-                    }
+                .scrollTargetLayout()
+            }
+            .coordinateSpace(name: "filmCarousel")
+            .scrollTargetBehavior(.viewAligned)
+            .safeAreaPadding(.horizontal, sideInset)
+            .scrollPosition(id: $scrollCenterID, anchor: .center)
+            .onAppear {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    scrollCenterID = selectedID
                 }
             }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        scrollDrivenSelectionEnabled = true
+                    }
+            )
+            .onChange(of: scrollCenterID) { _, newID in
+                guard scrollDrivenSelectionEnabled else { return }
+                guard let newID, newID != selectedID else { return }
+                select(newID)
+                if model.preferences.haptics { selectionHapticTick += 1 }
+            }
+            .onChange(of: selectedID) { _, newID in
+                guard scrollCenterID != newID else { return }
+                beginProgrammaticScroll(to: newID)
+            }
+            .sensoryFeedback(.selection, trigger: selectionHapticTick) { _, _ in model.preferences.haptics }
         }
         .frame(height: cardHeight + 12)
+    }
+
+    private func beginProgrammaticScroll(to id: String) {
+        scrollDrivenSelectionEnabled = false
+        withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.26)) {
+            scrollCenterID = id
+        }
     }
 
     private func filmCard(id: String, viewportWidth: CGFloat) -> some View {
@@ -303,7 +333,7 @@ private struct FilmLUTCarousel: View {
             let normalized = delta / max(cardWidth, 1)
             let absNorm = min(1, abs(normalized))
 
-            Button { select(id) } label: {
+            Button { tapSelect(id) } label: {
                 VStack(spacing: 6) {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(
@@ -363,6 +393,13 @@ private struct FilmLUTCarousel: View {
     private func label(for id: String) -> String {
         if id == LUTEntry.noneID { return "无" }
         return model.lutName(id)
+    }
+
+    private func tapSelect(_ id: String) {
+        let changed = id != selectedID
+        beginProgrammaticScroll(to: id)
+        select(id)
+        if changed, model.preferences.haptics { selectionHapticTick += 1 }
     }
 
     private func select(_ id: String) {
