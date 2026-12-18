@@ -284,6 +284,12 @@ struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
         .init(id: "fuji-astia", name: "Fuji Astia", slot: .look),
         .init(id: "fuji-eterna", name: "Fuji Eterna", slot: .look),
         .init(id: "fuji-pro-neg-std", name: "Fuji Pro Neg Std", slot: .look),
+        .init(id: "kodak-portra-400", name: "Kodak Portra 400", slot: .look),
+        .init(id: "kodak-portra-160", name: "Kodak Portra 160", slot: .look),
+        .init(id: "kodak-gold-200", name: "Kodak Gold 200", slot: .look),
+        .init(id: "kodak-ektar-100", name: "Kodak Ektar 100", slot: .look),
+        .init(id: "kodachrome-64", name: "Kodachrome 64", slot: .look),
+        .init(id: "kodak-trix-400", name: "Kodak Tri-X 400", slot: .look),
     ]
 }
 

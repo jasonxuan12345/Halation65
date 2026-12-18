@@ -121,7 +121,9 @@ final class CameraUIModelTests: XCTestCase {
         let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: try directory())
         XCTAssertEqual(model.dialLookOptionIDs, [
             LUTEntry.noneID, "fuji-classic-neg", "fuji-classic-chrome", "fuji-velvia",
-            "fuji-astia", "fuji-eterna", "fuji-pro-neg-std"
+            "fuji-astia", "fuji-eterna", "fuji-pro-neg-std",
+            "kodak-portra-400", "kodak-portra-160", "kodak-gold-200", "kodak-ektar-100",
+            "kodachrome-64", "kodak-trix-400"
         ])
         XCTAssertEqual(model.dialLookIndex(), 0)
         model.selectDialLook(optionID: LUTEntry.noneID)
