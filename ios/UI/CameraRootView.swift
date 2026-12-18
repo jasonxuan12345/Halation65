@@ -138,6 +138,7 @@ struct CameraRootView: View {
                     Spacer(minLength: 0).allowsHitTesting(false)
                 }
                 panel(landscape: false)
+                    .frame(maxHeight: min(460, size.height * 0.56))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         } else if model.panel == nil || model.panel == .settings {
@@ -306,8 +307,7 @@ private struct PortraitControlDeck: View {
                     ExposureReadout(model: model)
                 }
                 .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .frame(minHeight: 32)
+                .frame(height: 32)
                 .recessedWell(cornerRadius: 8)
             }
             HStack(spacing: 0) {
@@ -344,7 +344,9 @@ private struct PortraitControlDeck: View {
                 }
                 .frame(width: 108, alignment: .trailing)
             }
+            .frame(height: 64)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(12)
         .background(CameraUITheme.panel.opacity(0.94))
         .consoleMachined(cornerRadius: 28)
@@ -353,11 +355,11 @@ private struct PortraitControlDeck: View {
 
     private var lutDeckButton: some View {
         Button { model.show(.adjustments) } label: {
-            Image(systemName: "slider.horizontal.3")
-                .font(.system(size: 16, weight: .medium))
+            Text("LUT")
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundStyle(CameraUITheme.muted)
-                .frame(width: 44, height: 44)
-                .recessedWell(cornerRadius: 10)
+                .frame(width: 44, height: 40)
+                .recessedWell(cornerRadius: 20)
         }
         .buttonStyle(CameraPressStyle())
         .disabled(!model.canAdjust)
@@ -424,12 +426,14 @@ private struct CaptureModeSwitch: View {
                                 .fill(CameraUITheme.elevated)
                                 .tactileCap(cornerRadius: 8)
                                 .matchedGeometryEffect(id: "capture-cap", in: capNamespace)
+                                .frame(width: 46, height: 32)
                         }
                         Text(mode == .video ? "VID" : "PHO")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(model.captureMode == mode ? CameraUITheme.text : CameraUITheme.muted)
                             .frame(width: 46, height: 32)
                     }
+                    .frame(width: 46, height: 32)
                 }
                 .buttonStyle(.plain)
                 .disabled(!model.canAdjust)
@@ -451,6 +455,8 @@ private struct CaptureModeSwitch: View {
                     }
                 }
         )
+        .frame(height: 40)
+        .fixedSize(horizontal: true, vertical: true)
         .accessibilityIdentifier("camera.captureMode")
     }
 }
