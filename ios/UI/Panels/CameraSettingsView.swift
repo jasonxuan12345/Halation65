@@ -197,8 +197,7 @@ struct CameraSettingsView: View {
             toggleRow(icon: "chart.bar", title: "直方图", keywords: ["直方图"],
                       isOn: model.preferenceBinding(\.histogram))
             toggleRow(icon: "camera.metering.center.weighted", title: "取景曝光读数", keywords: ["曝光", "读数"],
-                      isOn: model.preferenceBinding(\.exposureOverlay))
-                .accessibilityIdentifier("settings.exposureOverlay")
+                      isOn: model.preferenceBinding(\.exposureOverlay), switchIdentifier: "settings.exposureOverlay")
             toggleRow(icon: "waveform", title: "录制声音", keywords: ["声音", "音频"],
                       isOn: Binding(get: { model.audioRecordingEnabled }, set: { model.setAudioRecording($0) }))
             toggleRow(icon: "iphone.radiowaves.left.and.right", title: "刻度触觉反馈", keywords: ["触觉", "haptic"],
@@ -367,11 +366,18 @@ struct CameraSettingsView: View {
         }
     }
 
-    private func toggleRow(icon: String, title: String, keywords: [String], isOn: Binding<Bool>) -> some View {
+    private func toggleRow(icon: String, title: String, keywords: [String], isOn: Binding<Bool>, switchIdentifier: String? = nil) -> some View {
         rowShell(icon: icon, title: title, keywords: keywords) {
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(CinemaSwitchToggleStyle())
+            if let switchIdentifier {
+                Toggle("", isOn: isOn)
+                    .labelsHidden()
+                    .toggleStyle(CinemaSwitchToggleStyle())
+                    .accessibilityIdentifier(switchIdentifier)
+            } else {
+                Toggle("", isOn: isOn)
+                    .labelsHidden()
+                    .toggleStyle(CinemaSwitchToggleStyle())
+            }
         }
     }
 

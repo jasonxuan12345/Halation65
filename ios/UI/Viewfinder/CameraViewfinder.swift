@@ -6,7 +6,7 @@ struct CameraViewfinder: View {
     var preview: AnyView
     var topOverlayInset: CGFloat = 0
     var bottomOverlayInset: CGFloat = 0
-    var lensesExpanded = false
+    @Binding var lensesExpanded: Bool
     var dismissLenses: () -> Void = {}
     @GestureState private var compareHeld = false
     @State private var shutterFlash = false
@@ -114,6 +114,9 @@ struct CameraViewfinder: View {
                     VStack {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 6) {
+                                if model.preferences.exposureOverlay, shootingChromeVisible, model.phase == .idle {
+                                    ViewfinderShutterOverlayButton(model: model)
+                                }
                                 if model.isDemo {
                                     Text("演示").font(.system(size: 10)).padding(.horizontal, 8).padding(.vertical, 5)
                                         .background(CameraUITheme.surface.opacity(0.85), in: Capsule())
@@ -147,6 +150,8 @@ struct CameraViewfinder: View {
                                         ) { model.toggleCameraPosition() }
                                         .disabled(!model.canAdjust)
                                         .accessibilityIdentifier("camera.switchCamera")
+                                        .accessibilityAddTraits(.isButton)
+                                        .zIndex(1)
                                         .cameraControlRotation(model: model, reduceMotion: reduceMotion)
                                     }
                                 }
@@ -289,7 +294,8 @@ struct CameraViewfinder: View {
                     Text("\(lens.focalLengthMM)")
                         .font(CameraUITheme.mono(12, weight: model.lens == lens ? .semibold : .medium))
                         .foregroundStyle(model.lens == lens ? CameraUITheme.text : CameraUITheme.muted)
-                        .frame(minWidth: 40, minHeight: 36)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                         .background {
                             if model.lens == lens {
                                 Capsule()

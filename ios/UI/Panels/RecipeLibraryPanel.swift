@@ -15,7 +15,7 @@ struct RecipeDocument: FileDocument {
 }
 
 struct RecipeLibraryPanel: View {
-    var model: CameraUIModel
+    @Bindable var model: CameraUIModel
     var landscape: Bool
     var onDismiss: (() -> Void)?
     @State private var deleting: CameraRecipe?
@@ -92,6 +92,9 @@ struct RecipeLibraryPanel: View {
         .onChange(of: importing) { _, _ in model.transport.submit(.setViewfinderActive(!importing && !exporting && !model.showingLUTManager, pauseCaptureStream: false)) }
         .onChange(of: exporting) { _, _ in model.transport.submit(.setViewfinderActive(!importing && !exporting && !model.showingLUTManager, pauseCaptureStream: false)) }
         .accessibilityIdentifier("panel.recipes")
+        .sheet(item: $model.recipeNamePrompt) { prompt in
+            RecipeNameSheet(model: model, prompt: prompt)
+        }
     }
 
     private func recipeSubtitle(for recipe: CameraRecipe) -> String {

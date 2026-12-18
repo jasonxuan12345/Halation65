@@ -68,7 +68,6 @@ struct CameraRootView: View {
             set: { if !$0 && !model.isLUTPickerPresented && !model.showingLUTManager && model.recipeNamePrompt == nil { model.errorMessage = nil } })) {
             Button("好", role: .cancel) { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
-        .sheet(item: $model.recipeNamePrompt) { prompt in RecipeNameSheet(model: model, prompt: prompt) }
         .sheet(isPresented: $model.showingRecentMovie) {
             if let url = model.lastMovieURL { RecentMovieSheet(url: url, model: model) }
         }
@@ -123,7 +122,7 @@ struct CameraRootView: View {
                 CameraViewfinder(model: model, landscape: false, preview: preview,
                                  topOverlayInset: topSafeArea + 56,
                                  bottomOverlayInset: min(420, max(300, size.height * 0.46)) + bottomSafeArea,
-                                 lensesExpanded: lensesExpanded, dismissLenses: { lensesExpanded = false })
+                                 lensesExpanded: $lensesExpanded, dismissLenses: { lensesExpanded = false })
                     .padding(.horizontal, 32)
                     .padding(.top, 12)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -146,7 +145,7 @@ struct CameraRootView: View {
                 CameraViewfinder(model: model, landscape: false, preview: preview,
                                  topOverlayInset: topSafeArea + portraitTopInset,
                                  bottomOverlayInset: portraitBottomInset + bottomSafeArea,
-                                 lensesExpanded: lensesExpanded, dismissLenses: { lensesExpanded = false })
+                                 lensesExpanded: $lensesExpanded, dismissLenses: { lensesExpanded = false })
                     // Extend only the preview; the chrome stays in the safe area.
                     .ignoresSafeArea(.container, edges: [.top, .bottom])
                 VStack(spacing: 0) {
@@ -185,7 +184,7 @@ struct CameraRootView: View {
         } else {
             VStack(spacing: 0) {
                 CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
-                CameraViewfinder(model: model, landscape: false, preview: preview)
+                CameraViewfinder(model: model, landscape: false, preview: preview, lensesExpanded: $lensesExpanded)
                 panel(landscape: false)
                     .frame(height: min(410, max(270, size.height * 0.48)))
                     .overlay(alignment: .top) { Rectangle().fill(CameraUITheme.outline).frame(height: 0.5) }
@@ -197,7 +196,7 @@ struct CameraRootView: View {
     private func landscape(size: CGSize) -> some View {
         HStack(spacing: 0) {
             CameraViewfinder(model: model, landscape: true, preview: preview,
-                             lensesExpanded: lensesExpanded, dismissLenses: { lensesExpanded = false })
+                             lensesExpanded: $lensesExpanded, dismissLenses: { lensesExpanded = false })
                 .overlay(alignment: .top) {
                     CameraTopBar(model: model, showsSettings: false).padding(.horizontal, 12).padding(.top, 2)
                         .contentShape(Rectangle())
@@ -464,7 +463,11 @@ private struct CinemaDimOverlay: View {
     var body: some View {
         ZStack {
             CameraUITheme.surface.opacity(0.8).ignoresSafeArea()
-            Button { model.wake() } label: { Color.clear.contentShape(Rectangle()) }
+            Button {
+                let wasRecording = model.isRecording
+                model.wake()
+                if wasRecording { model.triggerShutter() }
+            } label: { Color.clear.contentShape(Rectangle()) }
                 .accessibilityLabel("恢复亮屏")
             VStack {
                 Spacer()

@@ -225,7 +225,7 @@ final class CameraUIFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["停止录制"].waitForExistence(timeout: 3))
         XCTAssertFalse(focalLensRail(app: app).exists)
         XCTAssertFalse(app.buttons["camera.lens.demo-wide"].exists)
-        app.buttons["camera.record"].tap()
+        app.buttons["camera.record"].firstMatch.tap()
         XCTAssertTrue(lutDeckButton(app: app).waitForExistence(timeout: 3))
         XCTAssertTrue(focalLensRail(app: app).waitForExistence(timeout: 3))
     }
@@ -282,7 +282,7 @@ final class CameraUIFlowTests: XCTestCase {
             XCTAssertTrue(halation.isHittable)
             XCTAssertTrue(grain.isHittable)
             XCTAssertLessThanOrEqual(grain.frame.maxY, scroll.frame.maxY + 1)
-            XCTAssertLessThanOrEqual(grain.frame.maxY, app.buttons["完成"].frame.minY)
+            XCTAssertGreaterThanOrEqual(grain.frame.minY, app.buttons["完成"].frame.maxY)
             capture(landscape ? "15-landscape-texture-bottom" : "14-portrait-texture-bottom", app: app)
             closeAdjustments(app: app)
         }
@@ -350,7 +350,7 @@ final class CameraUIFlowTests: XCTestCase {
         capture("10-portrait-dimmed", app: app)
         app.buttons["恢复亮屏"].tap()
         XCTAssertTrue(app.buttons["停止录制"].exists)
-        record.tap()
+        app.buttons["camera.record"].tap()
         XCTAssertTrue(lutDeckButton(app: app).waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["演示结束 · 未生成视频"].exists)
     }

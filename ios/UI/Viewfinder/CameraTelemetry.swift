@@ -174,6 +174,34 @@ struct EVThumbwheel: View {
     }
 }
 
+struct ViewfinderShutterOverlayButton: View {
+    var model: CameraUIModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var shutterText: String {
+        "1/\(model.isDemo ? model.exposure.shutter : Int(model.telemetry.actualShutter.rounded()))"
+    }
+
+    var body: some View {
+        Button {
+            model.show(model.panel == .exposure ? nil : .exposure)
+        } label: {
+            Text(shutterText)
+                .font(CameraUITheme.mono(11))
+                .monospacedDigit()
+                .foregroundStyle(CameraUITheme.text)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Color.black.opacity(0.42), in: Capsule())
+                .overlay { Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1) }
+        }
+        .buttonStyle(CameraPressStyle())
+        .disabled(!model.canAdjust && model.panel != .exposure)
+        .accessibilityLabel(shutterText)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
 struct ExposureReadout: View {
     var model: CameraUIModel
 
@@ -229,7 +257,6 @@ struct ExposureReadout: View {
 struct RecordTrigger: View {
     var model: CameraUIModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var isPressed = false
 
     private var photo: Bool { model.captureMode == .photo }
     private var busy: Bool { model.phase == .starting || model.phase == .stopping }
@@ -250,7 +277,14 @@ struct RecordTrigger: View {
     }
 
     var body: some View {
-        Button { model.triggerShutter() } label: {
+        Button {
+            if model.isDimmed, model.isRecording {
+                model.wake()
+                model.triggerShutter()
+            } else {
+                model.triggerShutter()
+            }
+        } label: {
             ZStack {
                 Circle()
                     .stroke(CameraUITheme.outline.opacity(0.9), lineWidth: 1.5)
@@ -270,17 +304,13 @@ struct RecordTrigger: View {
             }
             .frame(width: 64, height: 64)
             .contentShape(Circle())
-            .scaleEffect(isPressed ? 0.94 : (model.isCapturingPhoto ? 0.92 : 1))
-            .animation(reduceMotion ? nil : CameraUITheme.shutterPressAnimation, value: isPressed)
+            .scaleEffect(model.isCapturingPhoto ? 0.92 : 1)
             .animation(reduceMotion ? nil : CameraUITheme.shutterMorphAnimation, value: model.captureMode)
             .animation(reduceMotion ? nil : CameraUITheme.shutterMorphAnimation, value: model.phase)
             .animation(reduceMotion ? nil : CameraUITheme.shutterMorphAnimation, value: model.isCapturingPhoto)
         }
-        .buttonStyle(.plain)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0).updating($isPressed) { _, state, _ in state = true }
-        )
-        .disabled((model.isCapturingPhoto && !model.isBurstCapturing) || model.phase == .stopping || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
+        .buttonStyle(CameraPressStyle())
+        .disabled((model.isCapturingPhoto && !model.isBurstCapturing) || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
         .onLongPressGesture(minimumDuration: 0.22, pressing: { pressing in
             if !pressing && model.isBurstCapturing { model.endBurstCapture() }
         }, perform: {
