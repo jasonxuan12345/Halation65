@@ -156,17 +156,14 @@ struct CameraRootView: View {
                     Spacer(minLength: 0).allowsHitTesting(false)
                     if !isAdjustments {
                         VStack(spacing: 0) {
-                            PortraitControlDeck(model: model) {
+                            PortraitControlDeck(model: model, bottomSafeArea: bottomSafeArea) {
                                 withAnimation(reduceMotion ? nil : CameraUITheme.overlayAnimation) {
                                     showingGallery = true
                                 }
                             }
-                            .padding(.top, 6).padding(.bottom, 12)
                             .contentShape(Rectangle())
                             .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
                         }
-                        .background(LinearGradient(colors: [.clear, .black.opacity(0.72)],
-                                                   startPoint: .top, endPoint: .bottom))
                         .background {
                             GeometryReader { geometry in
                                 Color.clear.preference(key: PortraitOverlayHeights.self, value: ["bottom": geometry.size.height])
@@ -299,8 +296,20 @@ private struct CameraTopBar: View {
 
 private struct PortraitControlDeck: View {
     var model: CameraUIModel
+    var bottomSafeArea: CGFloat = 0
     var onOpenGallery: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var deckShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 28,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: 28,
+            style: .continuous
+        )
+    }
+
     var body: some View {
         VStack(spacing: 12) {
             if model.phase == .idle {
@@ -349,10 +358,12 @@ private struct PortraitControlDeck: View {
             .frame(height: 64)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(12)
-        .background(CameraUITheme.panel.opacity(0.94))
-        .consoleMachined(cornerRadius: 28)
-        .padding(.horizontal, 8)
+        .padding(.top, 12)
+        .padding(.horizontal, 12)
+        .padding(.bottom, max(12, bottomSafeArea))
+        .frame(maxWidth: .infinity)
+        .background(CameraUITheme.panel.opacity(0.96), in: deckShape)
+        .overlay { deckShape.stroke(Color.white.opacity(0.08), lineWidth: 1) }
     }
 
     private var lutDeckButton: some View {
@@ -426,7 +437,7 @@ private struct CaptureModeSwitch: View {
                         if model.captureMode == mode {
                             Capsule()
                                 .fill(CameraUITheme.elevated)
-                                .tactileCap(cornerRadius: 8)
+                                .overlay { Capsule().stroke(Color.white.opacity(0.08), lineWidth: 0.75) }
                                 .matchedGeometryEffect(id: "capture-cap", in: capNamespace)
                                 .frame(width: 46, height: 32)
                         }

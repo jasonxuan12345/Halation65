@@ -120,8 +120,8 @@ enum CubeLUTImporter {
             case "LUT_1D_SIZE":
                 throw UIDataError.invalid("当前仅支持独立的 3D LUT，不支持 1D 或混合 LUT。")
             case "LUT_3D_SIZE":
-                guard tokens.count == 2, let value = Int(tokens[1]), [17, 33, 65].contains(value) else {
-                    throw UIDataError.invalid("支持的 3D LUT 尺寸为 17³、33³、65³。")
+                guard tokens.count == 2, let value = Int(tokens[1]), (2...65).contains(value) else {
+                    throw UIDataError.invalid("支持的 3D LUT 尺寸为 2³ 至 65³。")
                 }
                 size = value
                 grid.reserveCapacity(value * value * value)

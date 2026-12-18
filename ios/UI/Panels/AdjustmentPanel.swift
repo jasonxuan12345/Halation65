@@ -22,8 +22,16 @@ struct AdjustmentPanel: View {
         }
         .padding(.horizontal, landscape ? 12 : 16)
         .padding(.top, landscape ? 8 : 4)
-        .background(CameraUITheme.panel)
-        .consoleMachined(cornerRadius: landscape ? 16 : 28)
+        .background(
+            CameraUITheme.panel,
+            in: UnevenRoundedRectangle(
+                topLeadingRadius: landscape ? 16 : 28,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: landscape ? 16 : 28,
+                style: .continuous
+            )
+        )
         .disabled(!model.canAdjust)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("panel.adjustments")
@@ -350,7 +358,6 @@ private struct FilmLUTCarousel: View {
                     }
                     .scrollTargetLayout()
                 }
-                .coordinateSpace(name: "filmCarousel")
                 .scrollTargetBehavior(.viewAligned)
                 .safeAreaPadding(.horizontal, sideInset)
                 .scrollPosition(id: $scrollCenterID, anchor: .center)
@@ -362,6 +369,7 @@ private struct FilmLUTCarousel: View {
                     alignScrollToSelected(viewportWidth: width, proxy: proxy)
                 }
             }
+            .coordinateSpace(name: "filmCarousel")
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8)
                     .onChanged { value in
