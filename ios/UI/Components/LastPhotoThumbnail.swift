@@ -24,9 +24,11 @@ struct LastPhotoThumbnail: View {
                 if let libraryThumbnail {
                     Image(uiImage: libraryThumbnail)
                         .resizable().scaledToFill()
+                        .frame(width: 44, height: 44).clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 } else if let url = model.lastPhotoURL {
                     LastPhotoImage(url: url)
+                        .frame(width: 44, height: 44).clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 } else {
                     placeholderIcon

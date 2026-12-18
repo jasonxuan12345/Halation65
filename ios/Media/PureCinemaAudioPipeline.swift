@@ -105,6 +105,7 @@ final class PureCinemaAudioPipeline: @unchecked Sendable {
         if preparedFront == front, session.mode == sessionMode,
            session.currentRoute.inputs.contains(where: { $0.portType == .builtInMic }) { return }
         try session.setCategory(.playAndRecord, mode: sessionMode, options: [.allowBluetoothA2DP, .defaultToSpeaker])
+        try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
         try session.setPreferredSampleRate(48_000)
         try session.setPreferredIOBufferDuration(0.010)
         try session.setActive(true)

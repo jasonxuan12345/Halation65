@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct RecordingClock: View {
     var start: Date?
@@ -64,6 +67,10 @@ struct EVThumbwheel: View {
     @Bindable var model: CameraUIModel
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if canImport(UIKit)
+    @State private var selectionGenerator = UISelectionFeedbackGenerator()
+    @State private var lastHapticStep: Int?
+    #endif
 
     private let range: ClosedRange<Double> = -2...2
     private let step = 0.1
@@ -133,6 +140,9 @@ struct EVThumbwheel: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
+                        #if canImport(UIKit)
+                        if model.preferences.haptics && isEnabled { selectionGenerator.prepare() }
+                        #endif
                         updateBias(at: drag.location.x, width: width)
                     }
             )
@@ -170,6 +180,14 @@ struct EVThumbwheel: View {
 
     private func setBias(_ value: Double) {
         let clamped = min(range.upperBound, max(range.lowerBound, value))
+        #if canImport(UIKit)
+        let stepIndex = Int((clamped / step).rounded())
+        if model.preferences.haptics && isEnabled, lastHapticStep != stepIndex {
+            selectionGenerator.prepare()
+            selectionGenerator.selectionChanged()
+            lastHapticStep = stepIndex
+        }
+        #endif
         model.setExposure(\.bias, clamped)
     }
 }

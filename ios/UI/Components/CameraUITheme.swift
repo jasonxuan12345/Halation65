@@ -82,11 +82,16 @@ private struct ConsoleMachinedModifier: ViewModifier {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(Color.white.opacity(0.04), lineWidth: 1)
             }
-            .overlay(alignment: .top) {
+            .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color.white.opacity(0.12))
-                    .frame(height: 1)
-                    .padding(.horizontal, 1)
+                    .stroke(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.14), Color.white.opacity(0.02), .clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        ),
+                        lineWidth: 1
+                    )
             }
     }
 }
@@ -109,11 +114,16 @@ private struct TactileCapModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .top) {
+            .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color.white.opacity(0.14))
-                    .frame(height: 1)
-                    .padding(.horizontal, 1)
+                    .stroke(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.14), Color.white.opacity(0.02), .clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        ),
+                        lineWidth: 1
+                    )
             }
             .shadow(color: .black.opacity(0.55), radius: 3, x: 0, y: 1)
     }

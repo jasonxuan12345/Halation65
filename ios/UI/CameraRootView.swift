@@ -117,65 +117,67 @@ struct CameraRootView: View {
     }
 
     @ViewBuilder private func portrait(size: CGSize, topSafeArea: CGFloat, bottomSafeArea: CGFloat) -> some View {
-        if model.panel == .adjustments {
+        if model.panel == .adjustments || model.panel == nil || model.panel == .settings {
+            let isAdjustments = model.panel == .adjustments
             ZStack(alignment: .bottom) {
                 CameraViewfinder(model: model, landscape: false, preview: preview,
-                                 topOverlayInset: topSafeArea + 56,
-                                 bottomOverlayInset: min(420, max(300, size.height * 0.46)) + bottomSafeArea,
+                                 topOverlayInset: topSafeArea + (isAdjustments ? 56 : portraitTopInset),
+                                 bottomOverlayInset: (isAdjustments
+                                    ? min(420, max(300, size.height * 0.46))
+                                    : portraitBottomInset) + bottomSafeArea,
                                  lensesExpanded: $lensesExpanded, dismissLenses: { lensesExpanded = false })
-                    .padding(.horizontal, 32)
-                    .padding(.top, 12)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, isAdjustments ? 32 : 0)
+                    .padding(.top, isAdjustments ? 12 : 0)
+                    .clipShape(RoundedRectangle(cornerRadius: isAdjustments ? 14 : 0, style: .continuous))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                        if isAdjustments {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                        }
                     }
-                    .shadow(color: .black.opacity(0.8), radius: 16, y: 12)
+                    .shadow(color: isAdjustments ? .black.opacity(0.8) : .clear, radius: isAdjustments ? 16 : 0, y: isAdjustments ? 12 : 0)
                     .animation(reduceMotion ? nil : lutDrawerAnimation, value: model.panel)
                     .ignoresSafeArea(.container, edges: [.top, .bottom])
                 VStack(spacing: 0) {
-                    CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
-                    Spacer(minLength: 0).allowsHitTesting(false)
-                }
-                panel(landscape: false)
-                    .frame(maxHeight: min(460, size.height * 0.56))
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        } else if model.panel == nil || model.panel == .settings {
-            ZStack {
-                CameraViewfinder(model: model, landscape: false, preview: preview,
-                                 topOverlayInset: topSafeArea + portraitTopInset,
-                                 bottomOverlayInset: portraitBottomInset + bottomSafeArea,
-                                 lensesExpanded: $lensesExpanded, dismissLenses: { lensesExpanded = false })
-                    // Extend only the preview; the chrome stays in the safe area.
-                    .ignoresSafeArea(.container, edges: [.top, .bottom])
-                VStack(spacing: 0) {
-                    CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
-                        .background {
-                            GeometryReader { geometry in
-                                Color.clear.preference(key: PortraitOverlayHeights.self, value: ["top": geometry.size.height])
-                            }
+                    Group {
+                        if isAdjustments {
+                            CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
+                        } else {
+                            CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
+                                .contentShape(Rectangle())
+                                .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
+                                .background {
+                                    GeometryReader { geometry in
+                                        Color.clear.preference(key: PortraitOverlayHeights.self, value: ["top": geometry.size.height])
+                                    }
+                                }
                         }
+                    }
                     Spacer(minLength: 0).allowsHitTesting(false)
-                    VStack(spacing: 0) {
-                        PortraitControlDeck(model: model) {
-                            withAnimation(reduceMotion ? nil : CameraUITheme.overlayAnimation) {
-                                showingGallery = true
+                    if !isAdjustments {
+                        VStack(spacing: 0) {
+                            PortraitControlDeck(model: model) {
+                                withAnimation(reduceMotion ? nil : CameraUITheme.overlayAnimation) {
+                                    showingGallery = true
+                                }
                             }
-                        }
-                        .padding(.top, 6).padding(.bottom, 12)
+                            .padding(.top, 6).padding(.bottom, 12)
                             .contentShape(Rectangle())
                             .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
-                    }
-                    .background(LinearGradient(colors: [.clear, .black.opacity(0.72)],
-                                               startPoint: .top, endPoint: .bottom))
-                    .background {
-                        GeometryReader { geometry in
-                            Color.clear.preference(key: PortraitOverlayHeights.self, value: ["bottom": geometry.size.height])
+                        }
+                        .background(LinearGradient(colors: [.clear, .black.opacity(0.72)],
+                                                   startPoint: .top, endPoint: .bottom))
+                        .background {
+                            GeometryReader { geometry in
+                                Color.clear.preference(key: PortraitOverlayHeights.self, value: ["bottom": geometry.size.height])
+                            }
                         }
                     }
+                }
+                if isAdjustments {
+                    panel(landscape: false)
+                        .frame(maxHeight: min(460, size.height * 0.56))
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .onPreferenceChange(PortraitOverlayHeights.self) { heights in
