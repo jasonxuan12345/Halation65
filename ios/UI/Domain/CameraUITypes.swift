@@ -362,7 +362,7 @@ struct CartridgeAppearance: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
+struct LUTEntry: Codable, Equatable, Hashable, Identifiable, Sendable {
     var id: String
     var name: String
     var slot: LUTSlot
@@ -529,6 +529,7 @@ enum DevicePhysicalOrientation: String, Equatable, Sendable {
         }
     }
 
+    #if H65_LIVE_UI
     init(recording: RecordingOrientation) {
         switch recording {
         case .portrait: self = .portrait
@@ -537,6 +538,7 @@ enum DevicePhysicalOrientation: String, Equatable, Sendable {
         case .portraitUpsideDown: self = .portraitUpsideDown
         }
     }
+    #endif
 }
 
 enum CameraPosition: String, Codable, Sendable {
