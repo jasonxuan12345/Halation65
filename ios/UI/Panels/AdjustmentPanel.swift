@@ -330,9 +330,9 @@ private struct FilmLUTCarousel: View {
                             }
                         }
                         .overlay {
-                            if slot == .base, id != LUTEntry.noneID,
-                               LUTEntry.builtIns.contains(where: { $0.id == id }) {
-                                Image("camera-\(id)")
+                            if id != LUTEntry.noneID,
+                               LUTEntry.builtIns.contains(where: { $0.id == id && $0.slot == slot }) {
+                                Image("\(slot == .base ? "camera" : "film")-\(id)")
                                     .resizable()
                                     .scaledToFit()
                                     .padding(3)
