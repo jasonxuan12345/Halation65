@@ -119,10 +119,10 @@ final class LiveIntegrationTests: XCTestCase {
     }
 
     func testPureLutOnlyDisablesPostLutEffectsAndScalesLinearly() throws {
-        let base = try LiveBuiltinLUTs.cube(id: "fuji-classic-neg")
+        let base = try LiveBuiltinLUTs.cube(id: "fuji-standard")
         let look = try LiveBuiltinLUTs.cube(id: "fuji-classic-neg")
         let bridge = LutEngineBridge()
-        XCTAssertEqual(bridge.loadCubes(base: base, baseName: "Rec709_FujiClassicNeg", look: look, lookName: "Rec709_FujiClassicNeg"), 0)
+        XCTAssertEqual(bridge.loadCubes(base: base, baseName: "FujiStandard_VLog", look: look, lookName: "Rec709_FujiClassicNeg"), 0)
         let input = SIMD3<Double>(0.7, 0.4, 0.2)
         var outputs: [SIMD3<Double>] = []
         for opacity in [Float(0), 0.5, 1.0] {
@@ -572,8 +572,8 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertEqual(AEMeter.smoothStep(.nan, dt: 1 / 30), 0)
     }
 
-    func testFujiNegHeadroomAndComparison() throws {
-        let recipe = try XCTUnwrap(CameraRecipe.builtIns.first { $0.name == "富士负片" })
+    func testFujiStandardHeadroomAndComparison() throws {
+        let recipe = try XCTUnwrap(CameraRecipe.builtIns.first { $0.name == "富士标准" })
         let base = try XCTUnwrap(LUTEntry.builtIns.first { $0.id == recipe.grade.baseID })
         let directory = FileManager.default.temporaryDirectory
         let bias = LiveCapturePolicy.lutHeadroomBiasEV(base: base, look: nil, grade: recipe.grade,
@@ -700,7 +700,11 @@ final class LiveIntegrationTests: XCTestCase {
             let data = try LiveBuiltinLUTs.cube(id: entry.id)
             let parsed = try CubeLUTImporter.parse(String(decoding: data, as: UTF8.self))
             XCTAssertEqual(parsed.size, 33, "Expected 33^3 cube for \(entry.id)")
-            XCTAssertTrue(parsed.isTechnicalLogBase, "Built-in \(entry.id) is V-Log domain")
+            if entry.slot == .base {
+                XCTAssertTrue(parsed.isTechnicalLogBase, "Built-in base \(entry.id) is V-Log domain")
+            } else {
+                XCTAssertFalse(parsed.isTechnicalLogBase, "Built-in look \(entry.id) is Rec.709 domain")
+            }
         }
         let base = try LiveBuiltinLUTs.cube(id: "lumix-standard")
         let look = try LiveBuiltinLUTs.cube(id: "fuji-classic-neg")

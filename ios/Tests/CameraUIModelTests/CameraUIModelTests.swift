@@ -89,8 +89,8 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(model.recipeHUDTitle, "标准原色")
         model.setGrade(\.grain, 0.2)
         XCTAssertEqual(model.recipeHUDTitle, "标准原色")
-        model.applyRecipe(try XCTUnwrap(CameraRecipe.builtIns.first(where: { $0.name == "富士负片" })))
-        XCTAssertEqual(model.recipeHUDTitle, "Fuji Classic Neg")
+        model.applyRecipe(try XCTUnwrap(CameraRecipe.builtIns.first(where: { $0.name == "富士标准" })))
+        XCTAssertEqual(model.recipeHUDTitle, "Fuji Standard")
         await model.importLUT(kodak, slot: .look)
         let kodakID = try XCTUnwrap(model.importedLUTs.first { $0.name == "Kodak_2383" }?.id)
         model.setGrade(\.baseID, "arri-classic-709")
@@ -107,9 +107,22 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertTrue(model.recipeHUDShowsCompactCustom)
     }
 
-    @MainActor func testDialLookOptionsDefaultToOffWithoutStyles() throws {
+    func testLegacyFujiBaseMigratesWithoutReplacingLook() {
+        var grade = GradeSettings()
+        grade.baseID = "fuji-classic-neg"
+        grade.lookID = "fuji-astia"
+        XCTAssertEqual(grade.sanitized.baseID, "fuji-standard")
+        XCTAssertEqual(grade.sanitized.lookID, "fuji-astia")
+        grade.lookID = "fuji-classic-neg"
+        XCTAssertEqual(grade.sanitized.lookID, "fuji-classic-neg")
+    }
+
+    @MainActor func testDialLookIncludesFujiStylesAndDefaultsToOff() throws {
         let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: try directory())
-        XCTAssertEqual(model.dialLookOptionIDs, [LUTEntry.noneID])
+        XCTAssertEqual(model.dialLookOptionIDs, [
+            LUTEntry.noneID, "fuji-classic-neg", "fuji-classic-chrome", "fuji-velvia",
+            "fuji-astia", "fuji-eterna", "fuji-pro-neg-std"
+        ])
         XCTAssertEqual(model.dialLookIndex(), 0)
         model.selectDialLook(optionID: LUTEntry.noneID)
         XCTAssertEqual(model.grade.lookID, LUTEntry.noneID)
@@ -133,7 +146,8 @@ final class CameraUIModelTests: XCTestCase {
         let filmID = try XCTUnwrap(model.importedLUTs.first { $0.name == "Fuji_3513" }?.id)
         model.setGrade(\.lookID, warmID)
         model.setGrade(\.lookStrength, 0.42)
-        XCTAssertEqual(Set(model.dialLookOptionIDs), Set([LUTEntry.noneID, warmID, filmID]))
+        let builtInLooks = LUTEntry.builtIns.filter { $0.slot == .look }.map(\.id)
+        XCTAssertEqual(Set(model.dialLookOptionIDs), Set([LUTEntry.noneID, warmID, filmID] + builtInLooks))
         model.selectDialLook(optionID: filmID)
         XCTAssertEqual(model.grade.baseID, beforeBase)
         XCTAssertEqual(model.grade.baseStrength, beforeBaseStrength)
@@ -162,8 +176,8 @@ final class CameraUIModelTests: XCTestCase {
         model.setGrade(\.lookStrength, 0.55)
         model.setGrade(\.grain, 0.31)
         model.setGrade(\.baseStrength, 0)
-        model.selectDialBase(optionID: "fuji-classic-neg")
-        XCTAssertEqual(model.grade.baseID, "fuji-classic-neg")
+        model.selectDialBase(optionID: "fuji-standard")
+        XCTAssertEqual(model.grade.baseID, "fuji-standard")
         XCTAssertEqual(model.grade.lookID, warmID)
         XCTAssertEqual(model.grade.lookStrength, 0.55)
         XCTAssertEqual(model.grade.grain, 0.31)
@@ -219,22 +233,22 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(imported, 2)
         let warmID = try XCTUnwrap(model.importedLUTs.first { $0.name == "Kodak_Warm" }?.id)
         let filmID = try XCTUnwrap(model.importedLUTs.first { $0.name == "Fuji_3513" }?.id)
-        model.selectLUT(try XCTUnwrap(model.allLUTs.first { $0.id == "fuji-classic-neg" }), for: .base)
+        model.selectLUT(try XCTUnwrap(model.allLUTs.first { $0.id == "fuji-standard" }), for: .base)
         model.setGrade(\.baseStrength, 0)
         XCTAssertEqual(model.grade.baseStrength, 0)
-        XCTAssertEqual(model.recipeHUDTitle, model.lutName("fuji-classic-neg"))
+        XCTAssertEqual(model.recipeHUDTitle, model.lutName("fuji-standard"))
         model.selectLUT(try XCTUnwrap(model.importedLUTs.first { $0.id == warmID }), for: .look)
         model.setGrade(\.lookStrength, 0)
         XCTAssertEqual(model.grade.lookStrength, 0)
-        XCTAssertEqual(model.recipeHUDDetail, "Fuji Classic Neg × Kodak Warm")
+        XCTAssertEqual(model.recipeHUDDetail, "Fuji Standard × Kodak Warm")
         XCTAssertEqual(model.recipeHUDTitle, "CUSTOM Ⅱ")
         model.selectDialLook(optionID: filmID)
         model.setGrade(\.lookStrength, 0)
         XCTAssertEqual(model.grade.lookStrength, 0)
-        XCTAssertEqual(model.recipeHUDDetail, "Fuji Classic Neg × Fuji 3513")
+        XCTAssertEqual(model.recipeHUDDetail, "Fuji Standard × Fuji 3513")
         XCTAssertEqual(model.recipeHUDTitle, "CUSTOM Ⅱ")
         model.selectDialLook(optionID: LUTEntry.noneID)
-        XCTAssertEqual(model.recipeHUDTitle, model.lutName("fuji-classic-neg"))
+        XCTAssertEqual(model.recipeHUDTitle, model.lutName("fuji-standard"))
     }
 
     @MainActor func testExposureOverlayPreferenceDefaultsAndPersists() throws {
@@ -262,7 +276,7 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(standard.grade, GradeSettings())
         XCTAssertTrue(standard.isBuiltIn)
         XCTAssertEqual(CameraRecipe.builtIns.map(\.name),
-                       ["标准原色", "松下色彩", "富士负片", "阿莱影调", "哈苏色彩", "徕卡标准", "奥林巴斯"])
+                       ["标准原色", "松下色彩", "富士标准", "阿莱影调", "哈苏色彩", "徕卡标准", "奥林巴斯"])
         let lumix = CameraRecipe.builtIns[1]
         XCTAssertEqual(lumix.id, UUID(uuidString: "65000000-0000-0000-0000-000000000007"))
         XCTAssertEqual(lumix.name, "松下色彩")
@@ -279,7 +293,7 @@ final class CameraUIModelTests: XCTestCase {
         let fuji = CameraRecipe.builtIns[2]
         XCTAssertEqual(fuji.id, UUID(uuidString: "65000000-0000-0000-0000-000000000001"))
         XCTAssertTrue(fuji.isBuiltIn)
-        XCTAssertEqual(fuji.grade.baseID, "fuji-classic-neg")
+        XCTAssertEqual(fuji.grade.baseID, "fuji-standard")
         XCTAssertEqual(fuji.grade.lookID, LUTEntry.noneID)
         XCTAssertEqual(fuji.grade.baseStrength, 1)
         XCTAssertEqual(fuji.grade.lookStrength, 0)

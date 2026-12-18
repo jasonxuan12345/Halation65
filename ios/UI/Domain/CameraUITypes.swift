@@ -47,6 +47,7 @@ struct GradeSettings: Codable, Equatable, Sendable {
         }
         result.temperature = Self.clamp(temperature, to: 2000...10000, fallback: 5500)
         result.tint = Self.clamp(tint, to: -100...100, fallback: 0)
+        if result.baseID == "fuji-classic-neg" { result.baseID = "fuji-standard" }
         return result
     }
 
@@ -272,11 +273,17 @@ struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
 
     static let builtIns: [Self] = [
         .init(id: "lumix-standard", name: "Lumix Standard", slot: .base),
-        .init(id: "fuji-classic-neg", name: "Fuji Classic Neg", slot: .base),
+        .init(id: "fuji-standard", name: "Fuji Standard", slot: .base),
         .init(id: "arri-classic-709", name: "ARRI", slot: .base),
         .init(id: "hasselblad-standard", name: "Hasselblad Standard", slot: .base),
         .init(id: "leica-classic", name: "Leica Classic", slot: .base),
-        .init(id: "olympus-om", name: "Olympus OM", slot: .base)
+        .init(id: "olympus-om", name: "Olympus OM", slot: .base),
+        .init(id: "fuji-classic-neg", name: "Fuji Classic Neg", slot: .look),
+        .init(id: "fuji-classic-chrome", name: "Fuji Classic Chrome", slot: .look),
+        .init(id: "fuji-velvia", name: "Fuji Velvia", slot: .look),
+        .init(id: "fuji-astia", name: "Fuji Astia", slot: .look),
+        .init(id: "fuji-eterna", name: "Fuji Eterna", slot: .look),
+        .init(id: "fuji-pro-neg-std", name: "Fuji Pro Neg Std", slot: .look),
     ]
 }
 
@@ -292,7 +299,7 @@ struct CameraRecipe: Codable, Equatable, Identifiable, Sendable {
                                   deSharpen: 0.18, microContrast: 0.10,
                                   vignette: 0.0, halation: 0.0, grain: 0.0)
         var fuji = GradeSettings()
-        fuji.baseID = "fuji-classic-neg"; fuji.lookID = LUTEntry.noneID
+        fuji.baseID = "fuji-standard"; fuji.lookID = LUTEntry.noneID
         fuji.baseStrength = 1.0; fuji.lookStrength = 0.0
 
         var arri = GradeSettings()
@@ -317,7 +324,7 @@ struct CameraRecipe: Codable, Equatable, Identifiable, Sendable {
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000007")!,
                   name: "松下色彩", grade: lumix, isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000001")!,
-                  name: "富士负片", grade: fuji, isBuiltIn: true),
+                  name: "富士标准", grade: fuji, isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000002")!,
                   name: "阿莱影调", grade: arri, isBuiltIn: true),
             .init(id: UUID(uuidString: "65000000-0000-0000-0000-000000000003")!,
