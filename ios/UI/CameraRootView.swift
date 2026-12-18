@@ -171,7 +171,6 @@ struct CameraRootView: View {
                     }
                     .background(LinearGradient(colors: [.clear, .black.opacity(0.72)],
                                                startPoint: .top, endPoint: .bottom))
-                    .contentShape(Rectangle()).onTapGesture {}
                     .background {
                         GeometryReader { geometry in
                             Color.clear.preference(key: PortraitOverlayHeights.self, value: ["bottom": geometry.size.height])

@@ -69,33 +69,48 @@ struct CameraViewfinder: View {
             ZStack {
                 CameraUITheme.surface
                 ZStack {
-                    preview
-                        .saturation(!model.isDemo || model.isComparing || (model.grade.baseStrength <= 0 && model.grade.lookStrength <= 0) ? 1 : 0.85 + model.grade.lookStrength * 0.15)
-                        .contrast(!model.isDemo || model.isComparing ? 1 : 1 + model.grade.baseStrength * 0.06 + model.grade.microContrast * 0.1)
-                        .overlay {
-                            if !model.isComparing && model.isDemo {
-                                Color.orange.opacity(model.grade.lookStrength * 0.07).allowsHitTesting(false)
+                    ZStack {
+                        preview
+                            .saturation(!model.isDemo || model.isComparing || (model.grade.baseStrength <= 0 && model.grade.lookStrength <= 0) ? 1 : 0.85 + model.grade.lookStrength * 0.15)
+                            .contrast(!model.isDemo || model.isComparing ? 1 : 1 + model.grade.baseStrength * 0.06 + model.grade.microContrast * 0.1)
+                            .overlay {
+                                if !model.isComparing && model.isDemo {
+                                    Color.orange.opacity(model.grade.lookStrength * 0.07).allowsHitTesting(false)
+                                }
                             }
+                            .scaleEffect(model.isDemo ? min(2.5, max(0.75, CGFloat(model.lens.focalLengthMM) / 24.0)) : 1)
+                            .scaleEffect(x: (model.isDemo && model.isFrontPreviewMirrored) ? -1 : 1, y: 1)
+                        if model.preferences.grid { grid }
+                        if model.captureMode == .video && model.isDemo && model.preferences.zebra { zebra }
+                        if model.captureMode == .video && model.isDemo && model.preferences.focusPeaking { peaking }
+                        if let focus = model.focusPoint {
+                            RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.text, lineWidth: 1)
+                                .frame(width: 44, height: 44)
+                                .background(Color.black.opacity(0.001))
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityAddTraits(.isImage)
+                                .accessibilityLabel("对焦点")
+                                .accessibilityIdentifier("camera.focusPoint")
+                                .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
+                                .allowsHitTesting(false)
                         }
-                        .scaleEffect(model.isDemo ? min(2.5, max(0.75, CGFloat(model.lens.focalLengthMM) / 24.0)) : 1)
-                        .scaleEffect(x: (model.isDemo && model.isFrontPreviewMirrored) ? -1 : 1, y: 1)
-                    if model.preferences.grid { grid }
-                    if model.captureMode == .video && model.isDemo && model.preferences.zebra { zebra }
-                    if model.captureMode == .video && model.isDemo && model.preferences.focusPeaking { peaking }
-                    if let focus = model.focusPoint {
-                        RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.text, lineWidth: 1)
-                            .frame(width: 44, height: 44)
-                            .background(Color.black.opacity(0.001))
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityAddTraits(.isImage)
-                            .accessibilityLabel("对焦点")
-                            .accessibilityIdentifier("camera.focusPoint")
-                            .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
-                            .allowsHitTesting(false)
+                        cropCornerMarks
+                            .opacity(shootingChromeVisible ? 1 : 0)
+                            .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: shootingChromeVisible)
                     }
-                    cropCornerMarks
-                        .opacity(shootingChromeVisible ? 1 : 0)
-                        .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: shootingChromeVisible)
+                    .frame(width: width, height: height)
+                    .clipped()
+                    .contentShape(Rectangle())
+                    .gesture(SpatialTapGesture().onEnded { tap in
+                        guard !compareHeld, model.panel != .adjustments else { return }
+                        model.focus(at: FocusPoint(x: Double(tap.location.x / max(1, width)), y: Double(tap.location.y / max(1, height))))
+                    })
+                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.2)
+                        .updating($compareHeld) { value, state, _ in
+                            state = value && model.panel == .adjustments
+                        })
+                    .onChange(of: compareHeld) { _, value in model.setComparing(value) }
+
                     VStack {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 6) {
@@ -155,19 +170,11 @@ struct CameraViewfinder: View {
                                 compareControl
                             }
                         }
-                    }.padding(12)
+                    }
+                    .padding(12)
+                    .frame(width: width, height: height)
+                    .allowsHitTesting(true)
                 }
-                .frame(width: width, height: height).clipped()
-                .contentShape(Rectangle())
-                .gesture(SpatialTapGesture().onEnded { tap in
-                    guard !compareHeld, model.panel != .adjustments else { return }
-                    model.focus(at: FocusPoint(x: Double(tap.location.x / max(1, width)), y: Double(tap.location.y / max(1, height))))
-                })
-                .simultaneousGesture(LongPressGesture(minimumDuration: 0.2)
-                    .updating($compareHeld) { value, state, _ in
-                        state = value && model.panel == .adjustments
-                    })
-                .onChange(of: compareHeld) { _, value in model.setComparing(value) }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("camera.viewfinder")
                 .position(x: geometry.size.width / 2, y: centerY)

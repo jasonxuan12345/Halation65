@@ -25,6 +25,7 @@ struct AdjustmentPanel: View {
         .background(CameraUITheme.panel)
         .consoleMachined(cornerRadius: landscape ? 16 : 28)
         .disabled(!model.canAdjust)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("panel.adjustments")
         .onAppear { revealColorRows() }
         .onChange(of: model.adjustmentTab) { _, tab in
@@ -103,6 +104,7 @@ struct AdjustmentPanel: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(CameraUITheme.outline).frame(height: 0.5)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("adjustments.tabs")
     }
 
