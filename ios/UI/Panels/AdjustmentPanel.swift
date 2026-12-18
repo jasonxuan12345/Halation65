@@ -331,6 +331,7 @@ private struct FilmLUTCarousel: View {
     @State private var scrollDrivenSelectionEnabled = false
     @State private var selectionHapticTick = 0
     @State private var workshopEntry: LUTEntry?
+    @State private var initialCenterPending = true
 
     private var itemIDs: [String] {
         [LUTEntry.noneID] + AdjustmentPanel.luts(for: slot, model: model).map(\.id)
@@ -339,24 +340,26 @@ private struct FilmLUTCarousel: View {
     var body: some View {
         GeometryReader { outer in
             let sideInset = max(24, (outer.size.width - cardWidth) / 2)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(itemIDs, id: \.self) { id in
-                        filmCard(id: id, viewportWidth: outer.size.width)
-                            .id(id)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(itemIDs, id: \.self) { id in
+                            filmCard(id: id, viewportWidth: outer.size.width)
+                                .id(id)
+                        }
                     }
+                    .scrollTargetLayout()
                 }
-                .scrollTargetLayout()
-            }
-            .coordinateSpace(name: "filmCarousel")
-            .scrollTargetBehavior(.viewAligned)
-            .safeAreaPadding(.horizontal, sideInset)
-            .scrollPosition(id: $scrollCenterID, anchor: .center)
-            .onAppear {
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    scrollCenterID = selectedID
+                .coordinateSpace(name: "filmCarousel")
+                .scrollTargetBehavior(.viewAligned)
+                .safeAreaPadding(.horizontal, sideInset)
+                .scrollPosition(id: $scrollCenterID, anchor: .center)
+                .onAppear {
+                    alignScrollToSelected(viewportWidth: outer.size.width, proxy: proxy)
+                }
+                .onChange(of: outer.size.width) { _, width in
+                    guard initialCenterPending, width > 0 else { return }
+                    alignScrollToSelected(viewportWidth: width, proxy: proxy)
                 }
             }
             .simultaneousGesture(
@@ -391,6 +394,20 @@ private struct FilmLUTCarousel: View {
         }
     }
 
+    private func alignScrollToSelected(viewportWidth: CGFloat, proxy: ScrollViewProxy) {
+        guard viewportWidth > 0, initialCenterPending else { return }
+        DispatchQueue.main.async {
+            guard initialCenterPending else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                scrollCenterID = selectedID
+                proxy.scrollTo(selectedID, anchor: .center)
+                initialCenterPending = false
+            }
+        }
+    }
+
     private func filmCard(id: String, viewportWidth: CGFloat) -> some View {
         let selected = id == selectedID
         let recommendationReason = slot == .look
@@ -405,66 +422,47 @@ private struct FilmLUTCarousel: View {
 
             Button { tapSelect(id) } label: {
                 VStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: selected
-                                    ? [Color(hex: 0x242429), Color(hex: 0x141418)]
-                                    : [Color(hex: 0x1C1C20), Color(hex: 0x101014)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .frame(height: cardHeight - 22)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(Color.white.opacity(selected ? 0.36 : 0.08), lineWidth: 1)
-                        }
-                        .overlay {
-                            if selected {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.white.opacity(0.12))
-                                    .frame(height: 1)
-                                    .padding(.horizontal, 1)
-                                    .frame(maxHeight: .infinity, alignment: .top)
-                            }
-                        }
-                        .overlay {
-                            if id != LUTEntry.noneID, let entry = model.allLUTs.first(where: { $0.id == id }) {
-                                Group {
-                                    if slot == .base {
-                                        CameraBodyArtworkView(
-                                            entry: entry,
-                                            isSelected: false,
-                                            size: CGSize(width: 58, height: 50),
-                                            showBadges: false
-                                        )
-                                    } else {
-                                        FilmCartridgeArtworkView(
-                                            entry: entry,
-                                            isSelected: false,
-                                            size: CGSize(width: 56, height: 58),
-                                            coverDirectory: model.coverDirectory,
-                                            showBadges: false
-                                        )
-                                    }
+                    ZStack {
+                        if id == LUTEntry.noneID {
+                            Image(systemName: "slash.circle")
+                                .font(.system(size: 36, weight: .light))
+                                .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
+                        } else if let entry = model.allLUTs.first(where: { $0.id == id }) {
+                            Group {
+                                if slot == .base {
+                                    CameraBodyArtworkView(
+                                        entry: entry,
+                                        isSelected: false,
+                                        size: CGSize(width: 62, height: 56),
+                                        showBadges: false
+                                    )
+                                } else {
+                                    FilmCartridgeArtworkView(
+                                        entry: entry,
+                                        isSelected: false,
+                                        size: CGSize(width: 60, height: 62),
+                                        coverDirectory: model.coverDirectory,
+                                        showBadges: false
+                                    )
                                 }
+                            }
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(height: cardHeight - 22)
+                    .shadow(color: .black.opacity(0.45), radius: 6, y: 4)
+                    .overlay(alignment: .topTrailing) {
+                        if recommendationReason != nil {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(AdjustmentPanel.recommendationGold)
+                                .shadow(color: .black.opacity(0.55), radius: 1, y: 1)
+                                .padding(5)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
-                            }
                         }
-                        .overlay(alignment: .topTrailing) {
-                            if recommendationReason != nil {
-                                Image(systemName: "star.fill")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(AdjustmentPanel.recommendationGold)
-                                    .shadow(color: .black.opacity(0.55), radius: 1, y: 1)
-                                    .padding(5)
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .shadow(color: .black.opacity(selected ? 0.65 : 0.35), radius: selected ? 8 : 4, y: selected ? 6 : 2)
+                    }
                     Text(label(for: id))
                         .font(CameraUITheme.mono(9))
                         .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
@@ -483,11 +481,8 @@ private struct FilmLUTCarousel: View {
                     }
                 }
             }
-            .rotation3DEffect(.degrees(Double(normalized) * -38), axis: (x: 0, y: 1, z: 0), perspective: 0.55)
-            .scaleEffect(1 - absNorm * 0.14)
-            .opacity(1 - absNorm * 0.42)
-            .offset(y: absNorm * 4)
-            .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.26), value: selected)
+            .scaleEffect(1.16 - absNorm * 0.32)
+            .opacity(1.0 - absNorm * 0.42)
         }
         .frame(width: cardWidth, height: cardHeight)
     }

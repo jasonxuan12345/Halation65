@@ -295,52 +295,44 @@ struct CameraViewfinder: View {
     }
 
     private var focalGlassRail: some View {
-        HStack(spacing: 0) {
-            ForEach(model.capabilities.lenses) { lens in
-                Button { model.selectLens(lens) } label: {
-                    Text("\(lens.focalLengthMM)")
-                        .font(CameraUITheme.mono(12, weight: model.lens == lens ? .semibold : .medium))
-                        .foregroundStyle(model.lens == lens ? CameraUITheme.text : CameraUITheme.muted)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                        .background {
-                            if model.lens == lens {
-                                Capsule()
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [
-                                                Color.white.opacity(0.28),
-                                                Color.white.opacity(0.11),
-                                                Color.white.opacity(0.18),
-                                            ],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                    )
-                                    .overlay { Capsule().stroke(Color.white.opacity(0.38), lineWidth: 1) }
-                                    .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
-                                    .matchedGeometryEffect(id: "focal-droplet", in: focalNamespace)
+        Group {
+            let rail = HStack(spacing: 0) {
+                ForEach(model.capabilities.lenses) { lens in
+                    Button { model.selectLens(lens) } label: {
+                        Text("\(lens.focalLengthMM)")
+                            .font(CameraUITheme.mono(11, weight: model.lens == lens ? .semibold : .medium))
+                            .foregroundStyle(model.lens == lens ? CameraUITheme.text : CameraUITheme.muted)
+                            .frame(minWidth: 34, minHeight: 30)
+                            .contentShape(Capsule())
+                            .background {
+                                if model.lens == lens {
+                                    Capsule()
+                                        .fill(Color.white.opacity(0.24))
+                                        .overlay { Capsule().stroke(Color.white.opacity(0.32), lineWidth: 0.75) }
+                                        .matchedGeometryEffect(id: "focal-droplet", in: focalNamespace)
+                                }
                             }
-                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!model.canAdjust)
+                    .accessibilityLabel("\(lens.focalLengthMM) 毫米焦段")
+                    .accessibilityIdentifier("camera.lens.\(lens.id)")
+                    .accessibilityValue(model.lens == lens ? "selected" : "unselected")
+                    .accessibilityAddTraits(model.lens == lens ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityRemoveTraits(model.lens == lens ? [] : .isSelected)
                 }
-                .buttonStyle(.plain)
-                .disabled(!model.canAdjust)
-                .accessibilityLabel("\(lens.focalLengthMM) 毫米焦段")
-                .accessibilityIdentifier("camera.lens.\(lens.id)")
-                .accessibilityValue(model.lens == lens ? "selected" : "unselected")
-                .accessibilityAddTraits(model.lens == lens ? [.isButton, .isSelected] : .isButton)
-                .accessibilityRemoveTraits(model.lens == lens ? [] : .isSelected)
             }
-        }
-        .id(model.cameraPosition)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .background {
-            Capsule()
-                .fill(Color(hex: 0x121216).opacity(0.42))
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay { Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1) }
-                .shadow(color: .black.opacity(0.45), radius: 12, y: 8)
+            .id(model.cameraPosition)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 3)
+
+            if #available(iOS 26.0, *) {
+                rail.glassEffect(.regular.interactive(), in: .capsule)
+            } else {
+                rail
+                    .background(.ultraThinMaterial, in: .capsule)
+                    .overlay { Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.75) }
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("焦段")
