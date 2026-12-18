@@ -426,14 +426,27 @@ private struct FilmLUTCarousel: View {
                             }
                         }
                         .overlay {
-                            if id != LUTEntry.noneID,
-                               LUTEntry.builtIns.contains(where: { $0.id == id && $0.slot == slot }) {
-                                Image("\(slot == .base ? "camera" : "film")-\(id)")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .padding(3)
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
+                            if id != LUTEntry.noneID, let entry = model.allLUTs.first(where: { $0.id == id }) {
+                                Group {
+                                    if slot == .base {
+                                        CameraBodyArtworkView(
+                                            entry: entry,
+                                            isSelected: false,
+                                            size: CGSize(width: 58, height: 50),
+                                            showBadges: false
+                                        )
+                                    } else {
+                                        FilmCartridgeArtworkView(
+                                            entry: entry,
+                                            isSelected: false,
+                                            size: CGSize(width: 56, height: 58),
+                                            coverDirectory: model.coverDirectory,
+                                            showBadges: false
+                                        )
+                                    }
+                                }
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
                             }
                         }
                         .overlay(alignment: .topTrailing) {

@@ -227,6 +227,141 @@ struct CameraPreferences: Codable, Equatable, Sendable {
     }
 }
 
+struct CartridgeAppearance: Codable, Equatable, Hashable, Sendable {
+    enum CapStyle: String, Codable, CaseIterable, Sendable { case darkMetal, silver, brass }
+    enum TongueStyle: String, Codable, CaseIterable, Sendable { case amber, olive, clear }
+    enum TongueLength: String, Codable, CaseIterable, Sendable { case standard, short, none }
+    enum WrapStyle: String, Codable, CaseIterable, Sendable { case full, half, split }
+    enum MotifKind: String, Codable, CaseIterable, Sendable {
+        case none, skyline, mountain, sakura, wave, customImage
+    }
+    enum StripeStyle: String, Codable, CaseIterable, Sendable { case none, single, double, diagonal }
+    enum TextAlign: String, Codable, CaseIterable, Sendable { case center, left, vertical }
+    enum PaperFinish: String, Codable, CaseIterable, Sendable { case matte, satin, textured }
+    enum WearLevel: String, Codable, CaseIterable, Sendable { case mint, light, vintage }
+
+    var capStyle: CapStyle = .darkMetal
+    var tongueStyle: TongueStyle = .amber
+    var tongueLength: TongueLength = .standard
+    var labelBgHex: String = "#1C2A44"
+    var wrapStyle: WrapStyle = .full
+    var motif: MotifKind = .mountain
+    var customImageFileName: String?
+    var stripe: StripeStyle = .double
+    var accentHex: String = "#C8A85A"
+    var shortTitle: String?
+    var subtext: String = ""
+    var textAlign: TextAlign = .center
+    var paperFinish: PaperFinish = .matte
+    var wearLevel: WearLevel = .mint
+
+    func applyingStyle(from template: CartridgeAppearance) -> CartridgeAppearance {
+        var merged = template
+        merged.shortTitle = shortTitle
+        merged.customImageFileName = customImageFileName
+        return merged
+    }
+
+    static func automatic(for entry: LUTEntry) -> CartridgeAppearance {
+        if !entry.isImported {
+            switch entry.id {
+            case "fuji-astia":
+                return CartridgeAppearance(labelBgHex: "#E6DDD0", motif: .sakura, accentHex: "#D8A2AD",
+                                           shortTitle: "ASTIA", subtext: "100F")
+            case "fuji-classic-chrome":
+                return CartridgeAppearance(labelBgHex: "#3D5266", motif: .skyline, stripe: .double,
+                                           accentHex: "#D8DCE2", shortTitle: "CLASSIC", subtext: "CHROME")
+            case "fuji-classic-neg":
+                return CartridgeAppearance(labelBgHex: "#275947", motif: .skyline, stripe: .double,
+                                           accentHex: "#EAE4D2", shortTitle: "CLASSIC", subtext: "NEG.")
+            case "fuji-eterna":
+                return CartridgeAppearance(labelBgHex: "#3A2C23", motif: .wave, stripe: .single,
+                                           accentHex: "#B89B5E", shortTitle: "ETERNA", subtext: "250D")
+            case "fuji-pro-neg-std":
+                return CartridgeAppearance(labelBgHex: "#D6A15C", motif: .none, stripe: .double,
+                                           accentHex: "#1A1A1A", shortTitle: "PRO Neg", subtext: "Std")
+            case "fuji-velvia":
+                return CartridgeAppearance(labelBgHex: "#8E2454", motif: .skyline, stripe: .double,
+                                           accentHex: "#E8F0EA", shortTitle: "VELVIA", subtext: "100F")
+            case "kodak-portra-400":
+                return CartridgeAppearance(labelBgHex: "#E8DED0", motif: .wave, stripe: .single,
+                                           accentHex: "#5C4030", shortTitle: "PORTRA", subtext: "400")
+            case "kodak-portra-160":
+                return CartridgeAppearance(labelBgHex: "#EDE6DA", motif: .wave, stripe: .single,
+                                           accentHex: "#4A3828", shortTitle: "PORTRA", subtext: "160")
+            case "kodak-gold-200":
+                return CartridgeAppearance(labelBgHex: "#D9B84A", motif: .none, stripe: .double,
+                                           accentHex: "#2D2418", shortTitle: "GOLD", subtext: "200")
+            case "kodak-ektar-100":
+                return CartridgeAppearance(labelBgHex: "#C6283A", motif: .none, stripe: .double,
+                                           accentHex: "#F5E6D8", shortTitle: "EKTAR", subtext: "100")
+            case "kodachrome-64":
+                return CartridgeAppearance(labelBgHex: "#B83232", motif: .none, stripe: .double,
+                                           accentHex: "#F0E6C8", shortTitle: "KODA-", subtext: "CHROME")
+            case "kodak-trix-400":
+                return CartridgeAppearance(labelBgHex: "#2A2A2A", motif: .none, stripe: .double,
+                                           accentHex: "#E8E8E8", shortTitle: "TRI-X", subtext: "400")
+            default:
+                break
+            }
+        }
+        var hash: UInt32 = 2166136261
+        for byte in entry.id.utf8 {
+            hash ^= UInt32(byte)
+            hash = hash &* 16777619
+        }
+        let palettes: [(String, String, MotifKind, StripeStyle)] = [
+            ("#1C2A44", "#C6A45B", .skyline, .double),
+            ("#E6DDD0", "#D8A2AD", .sakura, .single),
+            ("#EAE6DC", "#9E3D52", .wave, .single),
+            ("#3D5266", "#B8BAB4", .mountain, .double),
+            ("#275947", "#EAE4D2", .mountain, .double),
+            ("#3A2C23", "#B89B5E", .mountain, .single),
+            ("#D6A15C", "#3B2D20", .none, .double),
+            ("#2F664A", "#C98F3A", .mountain, .double),
+        ]
+        let item = palettes[Int(hash % UInt32(palettes.count))]
+        let title = String(entry.name.prefix(10)).uppercased()
+        return CartridgeAppearance(labelBgHex: item.0, motif: item.2, stripe: item.3,
+                                   accentHex: item.1, shortTitle: title, subtext: entry.isImported ? "CUSTOM LUT" : "")
+    }
+
+    static func recommended(from cube: CubeLUTImporter.ParsedCube, entry: LUTEntry) -> CartridgeAppearance {
+        let warmProbe = cube.sample(SIMD3(0.92, 0.72, 0.52))
+        let coolProbe = cube.sample(SIMD3(0.52, 0.72, 0.94))
+        let grayProbe = cube.sample(SIMD3(0.55, 0.55, 0.55))
+        let warmBias = (warmProbe.x - coolProbe.x) + (warmProbe.y - coolProbe.y) * 0.35
+        let chroma = (grayProbe.x - grayProbe.y) * (grayProbe.x - grayProbe.y)
+            + (grayProbe.y - grayProbe.z) * (grayProbe.y - grayProbe.z)
+            + (grayProbe.z - grayProbe.x) * (grayProbe.z - grayProbe.x)
+        var appearance = automatic(for: entry)
+        appearance.subtext = "CUSTOM LUT"
+        if chroma < 0.0025 {
+            appearance.labelBgHex = "#2A2A2A"
+            appearance.accentHex = "#B8BAB4"
+            appearance.motif = .none
+            appearance.capStyle = .silver
+        } else if warmBias > 0.06 {
+            appearance.labelBgHex = "#D9B84A"
+            appearance.accentHex = "#5C4030"
+            appearance.tongueStyle = .amber
+            appearance.motif = .wave
+        } else if warmBias < -0.04 {
+            appearance.labelBgHex = "#1C2A44"
+            appearance.accentHex = "#6D8EA0"
+            appearance.tongueStyle = .clear
+            appearance.motif = .skyline
+        } else {
+            appearance.labelBgHex = "#3D5266"
+            appearance.accentHex = "#C8A85A"
+        }
+        if appearance.shortTitle == nil || appearance.shortTitle?.isEmpty == true {
+            appearance.shortTitle = String(entry.name.prefix(10)).uppercased()
+        }
+        return appearance
+    }
+}
+
 struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var name: String
@@ -234,19 +369,22 @@ struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
     var fileName: String?
     var cubeSize: Int?
     var isTechnicalLogBase: Bool = false
+    var cartridgeAppearance: CartridgeAppearance? = nil
     var isImported: Bool { fileName != nil }
 
-    init(id: String, name: String, slot: LUTSlot, fileName: String? = nil, cubeSize: Int? = nil, isTechnicalLogBase: Bool = false) {
+    init(id: String, name: String, slot: LUTSlot, fileName: String? = nil, cubeSize: Int? = nil,
+         isTechnicalLogBase: Bool = false, cartridgeAppearance: CartridgeAppearance? = nil) {
         self.id = id
         self.name = name
         self.slot = slot
         self.fileName = fileName
         self.cubeSize = cubeSize
         self.isTechnicalLogBase = isTechnicalLogBase
+        self.cartridgeAppearance = cartridgeAppearance
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, slot, fileName, cubeSize, isTechnicalLogBase
+        case id, name, slot, fileName, cubeSize, isTechnicalLogBase, cartridgeAppearance
     }
 
     init(from decoder: Decoder) throws {
@@ -257,6 +395,7 @@ struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
         fileName = try container.decodeIfPresent(String.self, forKey: .fileName)
         cubeSize = try container.decodeIfPresent(Int.self, forKey: .cubeSize)
         isTechnicalLogBase = try container.decodeIfPresent(Bool.self, forKey: .isTechnicalLogBase) ?? false
+        cartridgeAppearance = try container.decodeIfPresent(CartridgeAppearance.self, forKey: .cartridgeAppearance)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -267,6 +406,7 @@ struct LUTEntry: Codable, Equatable, Identifiable, Sendable {
         try container.encodeIfPresent(fileName, forKey: .fileName)
         try container.encodeIfPresent(cubeSize, forKey: .cubeSize)
         try container.encode(isTechnicalLogBase, forKey: .isTechnicalLogBase)
+        try container.encodeIfPresent(cartridgeAppearance, forKey: .cartridgeAppearance)
     }
 
     static let noneID = "none"

@@ -176,6 +176,8 @@ final class CameraUIModel {
         recipeHUDTitle == "CUSTOM Ⅱ"
     }
     var lutDirectory: URL { storageDirectory.appendingPathComponent("LUTs", isDirectory: true) }
+    var coverDirectory: URL { lutDirectory.appendingPathComponent("Covers", isDirectory: true) }
+    var copiedCartridgeAppearance: CartridgeAppearance?
     var availableQualityPresets: [VideoQualityPreset] {
         VideoQualityPreset.allCases.filter { capabilities.captureColors.contains($0.captureColor) }
     }
@@ -665,6 +667,7 @@ final class CameraUIModel {
                 try CubeLUTImporter.importFile(url, slot: slot, directory: directory)
             }.value
             entry.name = uniqueLUTName(entry.name, slot: entry.slot)
+            entry.cartridgeAppearance = await Self.suggestedCartridgeAppearance(for: entry, lutDirectory: directory)
             importedLUTs.append(entry)
             // Use direct mutation while the import guard still owns the operation.
             if entry.slot == .base { grade.baseID = entry.id } else { grade.lookID = entry.id }
@@ -689,6 +692,7 @@ final class CameraUIModel {
                     try CubeLUTImporter.importFile(url, slot: preferredSlot, directory: directory)
                 }.value
                 entry.name = uniqueLUTName(entry.name, slot: entry.slot)
+                entry.cartridgeAppearance = await Self.suggestedCartridgeAppearance(for: entry, lutDirectory: directory)
                 importedLUTs.append(entry)
                 importedCount += 1
             } catch { lastError = error.localizedDescription }
@@ -731,8 +735,52 @@ final class CameraUIModel {
         return (inCurrent, count)
     }
 
+    func updateLUTAppearance(_ entry: LUTEntry, to appearance: CartridgeAppearance?) {
+        guard canAdjust, entry.isImported, let index = importedLUTs.firstIndex(where: { $0.id == entry.id }) else { return }
+        importedLUTs[index].cartridgeAppearance = appearance
+        flushSave()
+    }
+
+    func applyAppearanceToAllImported(_ template: CartridgeAppearance) {
+        guard canAdjust else { return }
+        for index in importedLUTs.indices {
+            let entry = importedLUTs[index]
+            guard entry.slot == .look, !entry.isTechnicalLogBase else { continue }
+            let existing = importedLUTs[index].cartridgeAppearance ?? CartridgeAppearance.automatic(for: entry)
+            importedLUTs[index].cartridgeAppearance = existing.applyingStyle(from: template)
+        }
+        flushSave()
+    }
+
+    func saveCartridgeCoverImageData(_ data: Data, for entryID: String) throws -> String {
+        let sanitized = entryID.replacingOccurrences(of: "/", with: "_")
+        let coverName = "cover-\(sanitized)-\(UUID().uuidString).jpg"
+        guard coverName == URL(fileURLWithPath: coverName).lastPathComponent else {
+            throw UIDataError.invalid("封面文件名无效。")
+        }
+        try FileManager.default.createDirectory(at: coverDirectory, withIntermediateDirectories: true)
+        #if canImport(UIKit)
+        guard let image = UIImage(data: data),
+              let resized = Self.resizeCartridgeCoverImage(image),
+              let jpeg = resized.jpegData(compressionQuality: 0.88) else {
+            throw UIDataError.invalid("封面图片无法处理。")
+        }
+        try jpeg.write(to: coverDirectory.appendingPathComponent(coverName), options: .atomic)
+        #else
+        try data.write(to: coverDirectory.appendingPathComponent(coverName), options: .atomic)
+        #endif
+        return coverName
+    }
+
     func deleteLUT(_ entry: LUTEntry) {
         guard canAdjust, entry.isImported else { return }
+        if let coverName = entry.cartridgeAppearance?.customImageFileName,
+           coverName == URL(fileURLWithPath: coverName).lastPathComponent {
+            let coverURL = coverDirectory.appendingPathComponent(coverName)
+            if FileManager.default.fileExists(atPath: coverURL.path) {
+                try? FileManager.default.removeItem(at: coverURL)
+            }
+        }
         guard let name = entry.fileName, name == URL(fileURLWithPath: name).lastPathComponent else { return }
         let fileURL = lutDirectory.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: fileURL.path) {
@@ -885,4 +933,29 @@ final class CameraUIModel {
         }
         return value
     }
+
+    private static func suggestedCartridgeAppearance(for entry: LUTEntry, lutDirectory: URL) async -> CartridgeAppearance? {
+        guard entry.slot == .look, !entry.isTechnicalLogBase, let fileName = entry.fileName else { return nil }
+        return await Task.detached(priority: .utility) {
+            let fileURL = lutDirectory.appendingPathComponent(fileName)
+            guard let data = try? Data(contentsOf: fileURL),
+                  let text = String(data: data, encoding: .utf8),
+                  let cube = try? CubeLUTImporter.parseCube(text) else {
+                return CartridgeAppearance.automatic(for: entry)
+            }
+            return CartridgeAppearance.recommended(from: cube, entry: entry)
+        }.value
+    }
+
+    #if canImport(UIKit)
+    private static func resizeCartridgeCoverImage(_ image: UIImage) -> UIImage? {
+        let maxEdge: CGFloat = 640
+        let longest = max(image.size.width, image.size.height)
+        let scale = min(1, maxEdge / longest)
+        guard scale < 1 else { return image }
+        let target = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: target)
+        return renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: target)) }
+    }
+    #endif
 }

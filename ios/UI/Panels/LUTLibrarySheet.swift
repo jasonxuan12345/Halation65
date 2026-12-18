@@ -239,7 +239,11 @@ struct LUTLibrarySheet: View {
                     if isBase {
                         CameraBodyArtworkView(entry: entry, isSelected: selected)
                     } else {
-                        FilmCartridgeArtworkView(entry: entry, isSelected: selected)
+                        FilmCartridgeArtworkView(
+                            entry: entry,
+                            isSelected: selected,
+                            coverDirectory: model.coverDirectory
+                        )
                     }
                     instrumentShadow
                 }
