@@ -165,11 +165,14 @@ final class CameraUIFlowTests: XCTestCase {
 
             let lensID = landscape ? "demo-wide" : "demo-ultra"
             let lens = app.buttons["camera.lens.\(lensID)"]
-            XCTAssertTrue(lens.isHittable)
+            XCTAssertTrue(lens.waitForExistence(timeout: 3) && lens.isHittable)
             XCTAssertTrue(app.buttons["camera.lens.demo-ultra"].exists || landscape)
 
             lens.tap()
-            let selected = NSPredicate(format: "value == %@ OR selected == true", "selected")
+            let selected = NSPredicate { evaluatedObject, _ in
+                guard let lens = evaluatedObject as? XCUIElement else { return false }
+                return lens.isSelected || (lens.value as? String) == "selected"
+            }
             XCTAssertEqual(
                 XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: lens)], timeout: 3),
                 .completed)

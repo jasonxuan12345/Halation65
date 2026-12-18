@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct CameraViewfinder: View {
-    var model: CameraUIModel
+    @Bindable var model: CameraUIModel
     var landscape: Bool
     var preview: AnyView
     var topOverlayInset: CGFloat = 0
@@ -165,6 +165,7 @@ struct CameraViewfinder: View {
                             focalGlassRail
                                 .opacity(shootingChromeVisible ? 1 : 0)
                                 .padding(.bottom, 8)
+                                .zIndex(5)
                         }
                         if model.panel == .adjustments {
                             HStack {
@@ -314,12 +315,13 @@ struct CameraViewfinder: View {
                             }
                         }
                 }
-                .buttonStyle(CameraPressStyle())
+                .buttonStyle(.plain)
                 .disabled(!model.canAdjust)
                 .accessibilityLabel("\(lens.focalLengthMM) 毫米焦段")
                 .accessibilityIdentifier("camera.lens.\(lens.id)")
                 .accessibilityValue(model.lens == lens ? "selected" : "unselected")
                 .accessibilityAddTraits(model.lens == lens ? [.isButton, .isSelected] : .isButton)
+                .accessibilityRemoveTraits(model.lens == lens ? [] : .isSelected)
             }
         }
         .id(model.cameraPosition)
