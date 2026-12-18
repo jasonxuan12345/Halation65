@@ -15,9 +15,6 @@ struct LUTLibrarySheet: View {
     @State private var importSlot: LUTSlot = .base
     @State private var importName = ""
     @State private var fileImporterPresented = false
-    @State private var compareHeld = false
-    @State private var inspectorOriginal: UIImage?
-    @State private var inspectorGraded: UIImage?
     @State private var deleting: LUTEntry?
     @State private var renaming: LUTEntry?
     @State private var renameText = ""
@@ -244,9 +241,9 @@ struct LUTLibrarySheet: View {
         let rows = stride(from: 0, to: slots.count, by: 3).map { index in
             Array(slots[index..<min(index + 3, slots.count)])
         }
-        return VStack(spacing: 22) {
+        return VStack(spacing: 20) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                VStack(spacing: 8) {
+                VStack(spacing: 6) {
                     HStack(spacing: 12) {
                         ForEach(0..<3, id: \.self) { column in
                             if column < row.count {
@@ -256,7 +253,6 @@ struct LUTLibrarySheet: View {
                             }
                         }
                     }
-                    shelfPlank
                     HStack(spacing: 12) {
                         ForEach(0..<3, id: \.self) { column in
                             if column < row.count {
@@ -266,6 +262,7 @@ struct LUTLibrarySheet: View {
                             }
                         }
                     }
+                    shelfPlank
                 }
             }
         }
@@ -280,7 +277,6 @@ struct LUTLibrarySheet: View {
             let settleLift = settlingThis && !isSettling
             Button {
                 inspectorEntry = entry
-                loadInspectorImages(for: entry)
             } label: {
                 VStack(spacing: 0) {
                     if isBase {
@@ -403,15 +399,17 @@ struct LUTLibrarySheet: View {
                             Image(systemName: "xmark")
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(CameraUITheme.text)
-                                .frame(width: 36, height: 36)
+                                .frame(width: 40, height: 40)
+                                .contentShape(Circle())
                                 .background(CameraUITheme.elevated, in: Circle())
                         }
                         .buttonStyle(.plain)
                     }
+                    .zIndex(10)
                     .padding(.horizontal, 16)
                     .padding(.top, 16)
 
-                    comparePreview
+                    inspectorArtwork(for: entry)
                         .padding(.horizontal, 16)
                         .padding(.top, 12)
 
@@ -458,7 +456,7 @@ struct LUTLibrarySheet: View {
                                 HStack {
                                     Image(systemName: "paintbrush.pointed")
                                         .foregroundStyle(CameraUITheme.record)
-                                    Text("编辑涂装")
+                                    Text("胶卷工坊 · 外观涂装")
                                         .font(.system(size: 13, weight: .medium))
                                         .foregroundStyle(CameraUITheme.text)
                                     Spacer()
@@ -473,21 +471,6 @@ struct LUTLibrarySheet: View {
                             }
                             .buttonStyle(.plain)
                             .disabled(!model.canAdjust)
-                        } else {
-                            HStack {
-                                Image(systemName: "paintbrush.pointed")
-                                    .foregroundStyle(CameraUITheme.muted)
-                                Text("胶卷工坊 · 外观涂装")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(CameraUITheme.muted)
-                                Spacer()
-                                Text("敬请期待")
-                                    .font(CameraUITheme.mono(11))
-                                    .foregroundStyle(CameraUITheme.muted.opacity(0.8))
-                            }
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
                         }
                     }
                     .padding(16)
@@ -512,42 +495,55 @@ struct LUTLibrarySheet: View {
         .disabled(!model.canAdjust)
     }
 
-#if canImport(UIKit)
-    private var comparePreview: some View {
-        Group {
-            if let image = compareHeld ? inspectorOriginal : inspectorGraded {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                CameraUITheme.panel
+    private func inspectorArtwork(for entry: LUTEntry) -> some View {
+        VStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(CameraUITheme.panel)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(
+                        RadialGradient(
+                            colors: [CameraUITheme.elevated.opacity(0.4), Color.clear],
+                            center: .center,
+                            startRadius: 16,
+                            endRadius: 120
+                        )
+                    )
+                if entry.slot == .base {
+                    CameraBodyArtworkView(
+                        entry: entry,
+                        isSelected: false,
+                        size: CGSize(width: 140, height: 122),
+                        showBadges: false
+                    )
+                } else {
+                    FilmCartridgeArtworkView(
+                        entry: entry,
+                        isSelected: false,
+                        size: CGSize(width: 128, height: 136),
+                        coverDirectory: model.coverDirectory,
+                        showBadges: false
+                    )
+                }
             }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 220)
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(alignment: .bottom) {
-            Text(compareHeld ? "原图" : "LUT 效果")
+            .frame(maxWidth: .infinity)
+            .frame(height: 220)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            Text(inspectorSpecLine(for: entry))
                 .font(CameraUITheme.mono(11))
-                .foregroundStyle(CameraUITheme.text)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(.black.opacity(0.55), in: Capsule())
-                .padding(10)
+                .foregroundStyle(CameraUITheme.muted)
+                .multilineTextAlignment(.center)
         }
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in compareHeld = true }
-                .onEnded { _ in compareHeld = false }
-        )
-        .accessibilityLabel("按住对比原图与 LUT 效果")
     }
-#else
-    private var comparePreview: some View {
-        Color.clear.frame(height: 220)
+
+    private func inspectorSpecLine(for entry: LUTEntry) -> String {
+        let slotLabel = entry.slot == .base ? "BASE · 相机底色" : "LOOK · 胶卷氛围"
+        if let fileName = entry.fileName {
+            return "\(slotLabel) · \(fileName)"
+        }
+        return slotLabel
     }
-#endif
 
     // MARK: - Import sheet
 
@@ -640,30 +636,11 @@ struct LUTLibrarySheet: View {
 
     private func closeInspector() {
         inspectorEntry = nil
-        compareHeld = false
-        inspectorOriginal = nil
-        inspectorGraded = nil
     }
 
     private func openWorkshop(for entry: LUTEntry) {
         closeInspector()
         workshopEntry = entry
-    }
-
-    private func loadInspectorImages(for entry: LUTEntry) {
-#if canImport(UIKit)
-        inspectorOriginal = LUTPreviewRenderer.sampleImage()
-        inspectorGraded = inspectorOriginal
-        let directory = model.lutDirectory
-        Task {
-            let graded = await LUTPreviewRenderer.renderedImage(for: entry, lutDirectory: directory)
-            await MainActor.run {
-                if inspectorEntry?.id == entry.id {
-                    inspectorGraded = graded ?? inspectorOriginal
-                }
-            }
-        }
-#endif
     }
 
     private func performImport(_ urls: [URL]) async {
