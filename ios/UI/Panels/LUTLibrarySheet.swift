@@ -539,7 +539,8 @@ struct LUTLibrarySheet: View {
     }
 
     private var lookEntries: [LUTEntry] {
-        model.importedLUTs.filter { $0.slot == .look && !$0.isTechnicalLogBase }
+        LUTEntry.builtIns.filter { $0.slot == .look }
+            + model.importedLUTs.filter { $0.slot == .look && !$0.isTechnicalLogBase }
     }
 
     private var totalReadout: String {
