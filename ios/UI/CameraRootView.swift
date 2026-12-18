@@ -360,7 +360,7 @@ private struct PortraitControlDeck: View {
         .buttonStyle(CameraPressStyle())
         .disabled(!model.canAdjust)
         .accessibilityLabel("调节")
-        .accessibilityIdentifier("camera.recipeMenu")
+        .accessibilityIdentifier("camera.adjustments")
     }
 }
 

@@ -94,6 +94,7 @@ struct AdjustmentPanel: View {
                         }
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("adjustments.tab.\(tab.rawValue)")
                 .accessibilityAddTraits(model.adjustmentTab == tab ? [.isSelected] : [])
             }

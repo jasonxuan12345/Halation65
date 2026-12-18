@@ -17,6 +17,7 @@ struct RecipeDocument: FileDocument {
 struct RecipeLibraryPanel: View {
     var model: CameraUIModel
     var landscape: Bool
+    var onDismiss: (() -> Void)?
     @State private var deleting: CameraRecipe?
     @State private var importing = false
     @State private var exporting = false
@@ -25,7 +26,13 @@ struct RecipeLibraryPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeader(title: "我的预设", landscape: landscape) { model.show(nil) }
+            PanelHeader(title: "我的预设", landscape: landscape) {
+                if let onDismiss {
+                    onDismiss()
+                } else {
+                    model.show(nil)
+                }
+            }
             HStack {
                 Text("\(model.recipes.count) 份预设").font(CameraUITheme.mono(10)).foregroundStyle(CameraUITheme.muted)
                 Spacer()

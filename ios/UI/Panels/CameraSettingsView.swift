@@ -58,12 +58,8 @@ struct CameraSettingsView: View {
             CinemaSettingsOptionSheet(picker: picker, model: model)
         }
         .sheet(isPresented: $showingRecipeLibrary) {
-            RecipeLibraryPanel(model: model, landscape: false)
-        }
-        .onChange(of: model.panel) { _, panel in
-            if showingRecipeLibrary && panel == nil {
+            RecipeLibraryPanel(model: model, landscape: false) {
                 showingRecipeLibrary = false
-                model.show(.settings)
             }
         }
         .accessibilityIdentifier("panel.settings")
