@@ -329,6 +329,17 @@ private struct FilmLUTCarousel: View {
                                     .frame(maxHeight: .infinity, alignment: .top)
                             }
                         }
+                        .overlay {
+                            if slot == .base, id != LUTEntry.noneID,
+                               LUTEntry.builtIns.contains(where: { $0.id == id }) {
+                                Image("camera-\(id)")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .padding(3)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                         .shadow(color: .black.opacity(selected ? 0.65 : 0.35), radius: selected ? 8 : 4, y: selected ? 6 : 2)
                     Text(label(for: id))
                         .font(CameraUITheme.mono(9))
