@@ -171,24 +171,47 @@ struct AdjustmentPanel: View {
         selectedID: String
     ) -> some View {
         let delay = stagger == 0 ? 0.14 : 0.22
+        let selectedLookReason = slot == .look
+            ? Self.recommendedLookReason(baseID: model.grade.baseID, lookID: selectedID)
+            : nil
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center, spacing: 8) {
                 HStack(spacing: 6) {
                     Text(title)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CameraUITheme.text)
+                        .fixedSize()
+                    if let selectedLookReason {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(Self.recommendationGold)
+                            .accessibilityHidden(true)
+                        Text(selectedLookReason)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(CameraUITheme.muted)
+                            .fixedSize()
+                    }
                     Text(monoLUTName(selectedID))
                         .font(CameraUITheme.mono(11))
                         .foregroundStyle(CameraUITheme.muted)
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(-1)
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 Text("\(Int((strength.wrappedValue * 100).rounded()))%")
                     .font(CameraUITheme.mono(11))
                     .foregroundStyle(CameraUITheme.text)
                     .monospacedDigit()
+                    .fixedSize()
             }
-            FilmLUTCarousel(model: model, slot: slot, selectedID: selectedID)
+            .frame(minHeight: 18)
+            FilmLUTCarousel(
+                model: model,
+                slot: slot,
+                selectedID: selectedID,
+                baseID: model.grade.baseID
+            )
             LUTStrengthSlider(
                 value: strength,
                 haptics: model.preferences.haptics,
@@ -252,15 +275,61 @@ struct AdjustmentPanel: View {
         let builtIn = LUTEntry.builtIns.filter { $0.slot == slot }
         return builtIn + imported
     }
+
+    fileprivate static let recommendationGold = Color(hex: 0xD9A441)
+
+    fileprivate static let recommendedLooksByBase: [String: [String: String]] = [
+        "lumix-standard": [
+            "kodak-gold-200": "阳光旅行",
+            "fuji-classic-neg": "怀旧街景",
+            "fuji-astia": "清新人像",
+        ],
+        "fuji-standard": [
+            "fuji-classic-neg": "复古日常",
+            "fuji-classic-chrome": "纪实街拍",
+            "fuji-velvia": "鲜艳风光",
+        ],
+        "arri-classic-709": [
+            "fuji-eterna": "柔和电影",
+            "fuji-classic-chrome": "低饱和叙事",
+            "kodak-portra-400": "暖调人像",
+        ],
+        "hasselblad-standard": [
+            "kodak-portra-160": "细腻肤色",
+            "kodak-portra-400": "柔和人像",
+            "fuji-pro-neg-std": "棚拍人像",
+        ],
+        "leica-classic": [
+            "kodak-trix-400": "黑白街拍",
+            "kodachrome-64": "复古人文",
+            "fuji-classic-chrome": "冷静纪实",
+        ],
+        "olympus-om": [
+            "kodak-gold-200": "暖阳日常",
+            "kodak-ektar-100": "明快旅行",
+            "fuji-velvia": "浓郁风光",
+        ],
+    ]
+
+    fileprivate static func recommendedLookReason(baseID: String, lookID: String) -> String? {
+        recommendedLooksByBase[baseID]?[lookID]
+    }
 }
 
 private struct FilmLUTCarousel: View {
     var model: CameraUIModel
     var slot: LUTSlot
     var selectedID: String
+    var baseID: String
 
     private let cardWidth: CGFloat = 76
     private let cardHeight: CGFloat = 92
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var scrollCenterID: String?
+    @State private var scrollDrivenSelectionEnabled = false
+    @State private var selectionHapticTick = 0
 
     private var itemIDs: [String] {
         [LUTEntry.noneID] + AdjustmentPanel.luts(for: slot, model: model).map(\.id)
@@ -268,34 +337,61 @@ private struct FilmLUTCarousel: View {
 
     var body: some View {
         GeometryReader { outer in
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(itemIDs, id: \.self) { id in
-                            filmCard(id: id, viewportWidth: outer.size.width)
-                                .id(id)
-                        }
+            let sideInset = max(24, (outer.size.width - cardWidth) / 2)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(itemIDs, id: \.self) { id in
+                        filmCard(id: id, viewportWidth: outer.size.width)
+                            .id(id)
                     }
-                    .padding(.horizontal, max(24, (outer.size.width - cardWidth) / 2))
-                    .scrollTargetLayout()
                 }
-                .coordinateSpace(name: "filmCarousel")
-                .scrollTargetBehavior(.viewAligned)
-                .onAppear {
-                    proxy.scrollTo(selectedID, anchor: .center)
-                }
-                .onChange(of: selectedID) { _, id in
-                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.26)) {
-                        proxy.scrollTo(id, anchor: .center)
-                    }
+                .scrollTargetLayout()
+            }
+            .coordinateSpace(name: "filmCarousel")
+            .scrollTargetBehavior(.viewAligned)
+            .safeAreaPadding(.horizontal, sideInset)
+            .scrollPosition(id: $scrollCenterID, anchor: .center)
+            .onAppear {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    scrollCenterID = selectedID
                 }
             }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        scrollDrivenSelectionEnabled = true
+                    }
+            )
+            .onChange(of: scrollCenterID) { _, newID in
+                guard scrollDrivenSelectionEnabled else { return }
+                guard let newID, newID != selectedID else { return }
+                select(newID)
+                if model.preferences.haptics { selectionHapticTick += 1 }
+            }
+            .onChange(of: selectedID) { _, newID in
+                guard scrollCenterID != newID else { return }
+                beginProgrammaticScroll(to: newID)
+            }
+            .sensoryFeedback(.selection, trigger: selectionHapticTick) { _, _ in model.preferences.haptics }
         }
         .frame(height: cardHeight + 12)
     }
 
+    private func beginProgrammaticScroll(to id: String) {
+        scrollDrivenSelectionEnabled = false
+        withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.26)) {
+            scrollCenterID = id
+        }
+    }
+
     private func filmCard(id: String, viewportWidth: CGFloat) -> some View {
         let selected = id == selectedID
+        let recommendationReason = slot == .look
+            ? AdjustmentPanel.recommendedLookReason(baseID: baseID, lookID: id)
+            : nil
         return GeometryReader { geo in
             let midX = geo.frame(in: .named("filmCarousel")).midX
             let centerX = viewportWidth / 2
@@ -303,7 +399,7 @@ private struct FilmLUTCarousel: View {
             let normalized = delta / max(cardWidth, 1)
             let absNorm = min(1, abs(normalized))
 
-            Button { select(id) } label: {
+            Button { tapSelect(id) } label: {
                 VStack(spacing: 6) {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(
@@ -329,6 +425,28 @@ private struct FilmLUTCarousel: View {
                                     .frame(maxHeight: .infinity, alignment: .top)
                             }
                         }
+                        .overlay {
+                            if id != LUTEntry.noneID,
+                               LUTEntry.builtIns.contains(where: { $0.id == id && $0.slot == slot }) {
+                                Image("\(slot == .base ? "camera" : "film")-\(id)")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .padding(3)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .overlay(alignment: .topTrailing) {
+                            if recommendationReason != nil {
+                                Image(systemName: "star.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(AdjustmentPanel.recommendationGold)
+                                    .shadow(color: .black.opacity(0.55), radius: 1, y: 1)
+                                    .padding(5)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                         .shadow(color: .black.opacity(selected ? 0.65 : 0.35), radius: selected ? 8 : 4, y: selected ? 6 : 2)
                     Text(label(for: id))
                         .font(CameraUITheme.mono(9))
@@ -340,6 +458,7 @@ private struct FilmLUTCarousel: View {
                 .frame(width: cardWidth)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(cardAccessibilityLabel(id: id, recommendationReason: recommendationReason))
             .rotation3DEffect(.degrees(Double(normalized) * -38), axis: (x: 0, y: 1, z: 0), perspective: 0.55)
             .scaleEffect(1 - absNorm * 0.14)
             .opacity(1 - absNorm * 0.42)
@@ -352,6 +471,21 @@ private struct FilmLUTCarousel: View {
     private func label(for id: String) -> String {
         if id == LUTEntry.noneID { return "无" }
         return model.lutName(id)
+    }
+
+    private func cardAccessibilityLabel(id: String, recommendationReason: String?) -> String {
+        let name = label(for: id)
+        if let recommendationReason {
+            return "\(name)，推荐：\(recommendationReason)"
+        }
+        return name
+    }
+
+    private func tapSelect(_ id: String) {
+        let changed = id != selectedID
+        beginProgrammaticScroll(to: id)
+        select(id)
+        if changed, model.preferences.haptics { selectionHapticTick += 1 }
     }
 
     private func select(_ id: String) {
