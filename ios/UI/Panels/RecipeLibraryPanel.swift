@@ -50,7 +50,13 @@ struct RecipeLibraryPanel: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             HStack {
-                CameraTextButton(title: "新建预设") { model.newRecipe() }
+                CameraTextButton(title: "新建预设") {
+                    if model.isRecipeModified {
+                        model.recipeNamePrompt = .save
+                    } else {
+                        model.newRecipe()
+                    }
+                }
                 Spacer()
                 CameraTextButton(title: "调节当前", prominent: true) { model.show(.adjustments) }
             }.padding(.bottom, landscape ? 4 : 12)

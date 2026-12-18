@@ -131,6 +131,7 @@ struct CameraViewfinder: View {
                                             label: model.cameraPosition == .front ? "切换至后置摄像头" : "切换至前置摄像头"
                                         ) { model.toggleCameraPosition() }
                                         .disabled(!model.canAdjust)
+                                        .accessibilityIdentifier("camera.switchCamera")
                                         .cameraControlRotation(model: model, reduceMotion: reduceMotion)
                                     }
                                 }
@@ -246,7 +247,7 @@ struct CameraViewfinder: View {
         .buttonStyle(CameraPressStyle())
         .disabled(!model.canAdjust)
         .accessibilityLabel("当前预设，\(model.recipeHUDDetail)")
-        .accessibilityIdentifier("camera.adjustments")
+        .accessibilityIdentifier("camera.lut.capsule")
     }
 
     private var thermalCapsule: some View {

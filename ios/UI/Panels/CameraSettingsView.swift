@@ -155,7 +155,8 @@ struct CameraSettingsView: View {
                 model.showingLUTManager = true
             }
             navigationRow(icon: "slider.horizontal.3", title: "管理预设",
-                            detail: "\(model.recipes.count)", keywords: ["预设", "recipe"]) {
+                            detail: "\(model.recipes.count)", keywords: ["预设", "recipe"],
+                            accessibilityIdentifier: "settings.manageRecipes") {
                 showingRecipeLibrary = true
             }
         }
@@ -336,19 +337,37 @@ struct CameraSettingsView: View {
         }
     }
 
-    private func navigationRow(icon: String, title: String, detail: String, keywords: [String], action: @escaping () -> Void) -> some View {
+    @ViewBuilder private func navigationRow(
+        icon: String, title: String, detail: String, keywords: [String],
+        accessibilityIdentifier: String? = nil, action: @escaping () -> Void
+    ) -> some View {
         rowShell(icon: icon, title: title, keywords: keywords) {
-            Button(action: action) {
-                HStack(spacing: 8) {
-                    Text(detail)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(CameraUITheme.muted)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(CameraUITheme.muted.opacity(0.7))
+            if let accessibilityIdentifier {
+                Button(action: action) {
+                    HStack(spacing: 8) {
+                        Text(detail)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(CameraUITheme.muted)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(CameraUITheme.muted.opacity(0.7))
+                    }
                 }
+                .buttonStyle(CameraPressStyle())
+                .accessibilityIdentifier(accessibilityIdentifier)
+            } else {
+                Button(action: action) {
+                    HStack(spacing: 8) {
+                        Text(detail)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(CameraUITheme.muted)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(CameraUITheme.muted.opacity(0.7))
+                    }
+                }
+                .buttonStyle(CameraPressStyle())
             }
-            .buttonStyle(CameraPressStyle())
         }
     }
 

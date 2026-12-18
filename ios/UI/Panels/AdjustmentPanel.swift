@@ -94,6 +94,7 @@ struct AdjustmentPanel: View {
                         }
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("adjustments.tab.\(tab.rawValue)")
                 .accessibilityAddTraits(model.adjustmentTab == tab ? [.isSelected] : [])
             }
             Spacer(minLength: 0)
@@ -222,6 +223,8 @@ struct AdjustmentPanel: View {
                     .frame(minWidth: 36, alignment: .trailing)
             }
             OpticalRulerSlider(value: binding, haptics: model.preferences.haptics)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("dial.\(title)")
         }
     }
 
@@ -432,6 +435,7 @@ struct WhiteBalanceControls: View {
                 Toggle("", isOn: model.gradeBinding(\.autoWhiteBalance))
                     .labelsHidden()
                     .toggleStyle(CinemaSwitchToggleStyle())
+                    .accessibilityIdentifier("自动白平衡")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)

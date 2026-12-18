@@ -56,15 +56,60 @@ final class CameraUIFlowTests: XCTestCase {
     }
 
     private func capture(_ name: String, app: XCUIApplication) {
-        // XCTest's element queries can complete while the 220ms drawer animation
-        // is still compositing. Capture its settled appearance, not a transition.
         Thread.sleep(forTimeInterval: 0.35)
-        // Capture the display, not the application accessibility element. The
-        // latter can use a stale portrait crop after a landscape rotation.
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    private func lutDeckButton(app: XCUIApplication) -> XCUIElement {
+        app.buttons["camera.recipeMenu"].firstMatch
+    }
+
+    private func lutCapsule(app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "camera.lut.capsule").firstMatch
+    }
+
+    private func focalLensRail(app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "camera.lenses").firstMatch
+    }
+
+    private func openAdjustments(app: XCUIApplication) {
+        if lutDeckButton(app: app).isHittable {
+            lutDeckButton(app: app).tap()
+        } else if lutCapsule(app: app).isHittable {
+            lutCapsule(app: app).tap()
+        } else {
+            app.buttons["camera.adjustments"].tap()
+        }
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.adjustments").firstMatch
+            .waitForExistence(timeout: 3))
+    }
+
+    private func closeAdjustments(app: XCUIApplication) {
+        app.buttons["完成"].tap()
+        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
+    }
+
+    private func openTextureTab(app: XCUIApplication) {
+        let tab = app.buttons["adjustments.tab.质感"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 3))
+        tab.tap()
+    }
+
+    private func openRecipeLibraryFromSettings(app: XCUIApplication) {
+        app.buttons["设置"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["视频格式"].waitForExistence(timeout: 3))
+        app.buttons["settings.manageRecipes"].tap()
+        XCTAssertTrue(app.staticTexts["我的预设"].waitForExistence(timeout: 3))
+    }
+
+    private func dismissRecipeLibrarySheet(app: XCUIApplication) {
+        app.buttons["收起面板"].tap()
+        XCTAssertTrue(app.buttons["返回取景"].waitForExistence(timeout: 3))
+        app.buttons["返回取景"].tap()
+        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
     }
 
     func testPortraitPreviewFillsWidthAndControlsRemainHittable() {
@@ -84,9 +129,10 @@ final class CameraUIFlowTests: XCTestCase {
         XCTAssertLessThan(topBar.frame.maxY, viewfinder.frame.midY)
         XCTAssertGreaterThan(app.staticTexts["演示"].frame.minY, topBar.frame.maxY,
                              "The demo badge must sit below the safe-area top bar")
-        for identifier in ["camera.record", "camera.recipeMenu", "camera.recipeDial", "camera.lenses", "camera.captureMode", "camera.adjustments", "camera.lastPhoto"] {
+        for identifier in ["camera.record", "camera.recipeMenu", "camera.lenses", "camera.captureMode", "camera.lut.capsule", "camera.lastPhoto"] {
             XCTAssertTrue(app.descendants(matching: .any).matching(identifier: identifier).firstMatch.isHittable, identifier)
         }
+        XCTAssertTrue(app.buttons["设置"].firstMatch.isHittable)
         app.descendants(matching: .any).matching(identifier: "camera.lastPhoto").firstMatch.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "camera.gallery").firstMatch
             .waitForExistence(timeout: 3))
@@ -101,35 +147,19 @@ final class CameraUIFlowTests: XCTestCase {
             XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
             assertOrientation(landscape: landscape, app: app)
             if landscape { enableExposureOverlay(app: app) }
-            let adjustments = app.buttons["camera.adjustments"]
-            XCTAssertTrue(adjustments.isHittable)
-            let collapsed = assertLensControl(expanded: false, app: app)
-            let leadingEdge = collapsed.frame.minX
-            XCTAssertEqual(collapsed.frame.width, 44, accuracy: 1)
-            XCTAssertEqual(collapsed.frame.height, 44, accuracy: 1)
-            XCTAssertFalse(app.buttons["camera.lens.demo-ultra"].exists)
 
-            collapsed.tap()
-            let expanded = assertLensControl(expanded: true, app: app)
-            XCTAssertTrue(expanded.isHittable)
-            XCTAssertEqual(expanded.frame.height, 44, accuracy: 1)
-            XCTAssertEqual(expanded.frame.minX, leadingEdge, accuracy: 1)
-            XCTAssertLessThanOrEqual(expanded.frame.maxX, adjustments.frame.minX - 8)
-            XCTAssertFalse(expanded.frame.intersects(adjustments.frame))
-            if landscape {
-                let shutter = shutterReadoutButton(app: app)
-                XCTAssertTrue(shutter.waitForExistence(timeout: 2))
-                XCTAssertFalse(expanded.frame.intersects(shutter.frame))
-            }
+            let rail = focalLensRail(app: app)
+            XCTAssertTrue(rail.waitForExistence(timeout: 3))
+            XCTAssertTrue(rail.isHittable)
 
             let lensID = landscape ? "demo-wide" : "demo-ultra"
-            let focalLength = landscape ? "24mm" : "13mm"
             let lens = app.buttons["camera.lens.\(lensID)"]
             XCTAssertTrue(lens.isHittable)
+            XCTAssertTrue(app.buttons["camera.lens.demo-ultra"].exists || landscape)
+
             lens.tap()
             let selected = NSPredicate { _, _ in lens.isSelected }
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: nil)], timeout: 3), .completed)
-            XCTAssertEqual(assertLensControl(expanded: true, app: app).frame.minX, leadingEdge, accuracy: 1)
             capture(landscape ? "18-landscape-lenses-expanded" : "17-portrait-lenses-expanded", app: app)
 
             let viewfinder = app.descendants(matching: .any).matching(identifier: "camera.viewfinder").firstMatch
@@ -137,15 +167,8 @@ final class CameraUIFlowTests: XCTestCase {
             let previewCenter = viewfinder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
             XCTAssertFalse(focus.exists)
             previewCenter.tap()
-            let dismissed = assertLensControl(expanded: false, app: app)
-            XCTAssertTrue(dismissed.isHittable)
-            XCTAssertTrue(dismissed.label.contains(focalLength))
-            XCTAssertFalse(lens.exists)
-            XCTAssertFalse(focus.exists, "Dismissing the lens tray must consume the tap without focusing")
-
-            // The next tap still performs ordinary tap-to-focus.
-            previewCenter.tap()
-            XCTAssertTrue(focus.exists || focus.waitForExistence(timeout: 2))
+            XCTAssertTrue(lens.exists)
+            XCTAssertTrue(focus.exists || focus.waitForExistence(timeout: 2), "Viewfinder taps must focus without collapsing the focal rail")
             XCTAssertTrue(focus.waitForNonExistence(timeout: 4))
         }
     }
@@ -155,63 +178,39 @@ final class CameraUIFlowTests: XCTestCase {
         let switchControl = app.buttons["camera.switchCamera"]
         XCTAssertTrue(switchControl.waitForExistence(timeout: 5))
         switchControl.tap()
-        let lenses = app.buttons["camera.lenses"]
-        XCTAssertTrue(lenses.waitForExistence(timeout: 3))
-        let frontLabel = NSPredicate { _, _ in lenses.label.contains("23mm") }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: frontLabel, object: nil)], timeout: 3), .completed)
-        lenses.tap()
         XCTAssertTrue(app.buttons["camera.lens.demo-front"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["camera.lens.demo-wide"].exists)
         switchControl.tap()
-        XCTAssertTrue(lenses.waitForExistence(timeout: 3))
-        let backLabel = NSPredicate { _, _ in lenses.label.contains("24mm") }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: backLabel, object: nil)], timeout: 3), .completed)
+        XCTAssertTrue(app.buttons["camera.lens.demo-wide"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["camera.lens.demo-ultra"].exists)
     }
 
     func testLensControlCollapsesWhenOpeningPanelOrStartingRecording() {
         let app = launch()
-        app.buttons["camera.lenses"].tap()
-        _ = assertLensControl(expanded: true, app: app)
-        let topBar = app.descendants(matching: .any).matching(identifier: "camera.topBar").firstMatch
-        topBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        _ = assertLensControl(expanded: false, app: app)
+        XCTAssertTrue(focalLensRail(app: app).exists)
+        openAdjustments(app: app)
+        XCTAssertFalse(focalLensRail(app: app).exists)
+        closeAdjustments(app: app)
+        XCTAssertTrue(focalLensRail(app: app).waitForExistence(timeout: 3))
 
-        app.buttons["camera.lenses"].tap()
-        _ = assertLensControl(expanded: true, app: app)
-        app.buttons["camera.adjustments"].tap()
-        XCTAssertTrue(app.buttons["收起面板"].waitForExistence(timeout: 3))
-        app.buttons["收起面板"].tap()
-        _ = assertLensControl(expanded: false, app: app)
+        openAdjustments(app: app)
+        closeAdjustments(app: app)
 
-        app.buttons["camera.lenses"].tap()
-        _ = assertLensControl(expanded: true, app: app)
         app.buttons["camera.record"].tap()
         XCTAssertTrue(app.buttons["停止录制"].waitForExistence(timeout: 3))
-        let collapsed = assertLensControl(expanded: false, app: app)
-        XCTAssertFalse(collapsed.isEnabled)
+        XCTAssertFalse(focalLensRail(app: app).exists)
         XCTAssertFalse(app.buttons["camera.lens.demo-wide"].exists)
         app.buttons["camera.record"].tap()
-        XCTAssertTrue(app.buttons["camera.adjustments"].waitForExistence(timeout: 3))
-        XCTAssertTrue(assertLensControl(expanded: false, app: app).isEnabled)
-    }
-
-    @discardableResult
-    private func assertLensControl(expanded: Bool, app: XCUIApplication) -> XCUIElement {
-        let control = app.descendants(matching: .any).matching(identifier: "camera.lenses").firstMatch
-        let state = expanded ? "Expanded" : "Collapsed"
-        let settled = NSPredicate { _, _ in
-            control.exists && (control.value as? String) == state && abs(control.frame.height - 44) < 1
-                && (expanded || abs(control.frame.width - 44) < 1)
-        }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 8), .completed)
-        return control
+        XCTAssertTrue(lutDeckButton(app: app).waitForExistence(timeout: 3))
+        XCTAssertTrue(focalLensRail(app: app).waitForExistence(timeout: 3))
     }
 
     func testHomeRecipeMenuSelectsRecipeAndOpensLibrary() {
         let app = launch()
-        let title = app.buttons["camera.recipeMenu"]
         capture("13-portrait-recipe-menu", app: app)
-        title.tap()
-        XCTAssertTrue(app.staticTexts["我的预设"].waitForExistence(timeout: 3))
+        openRecipeLibraryFromSettings(app: app)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.recipes").firstMatch
+            .waitForExistence(timeout: 3))
         let arri = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "阿莱影调")).firstMatch
         let recipeList = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
         for _ in 0..<8 where !arri.isHittable {
@@ -220,14 +219,16 @@ final class CameraUIFlowTests: XCTestCase {
         }
         XCTAssertTrue(arri.waitForExistence(timeout: 3))
         arri.tap()
-        app.buttons["收起面板"].tap()
+        dismissRecipeLibrarySheet(app: app)
+        let hudCapsule = lutCapsule(app: app)
         let arriHUD = NSPredicate(format: "label CONTAINS %@", "ARRI")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: arriHUD, object: title)], timeout: 3), .completed)
-        title.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: arriHUD, object: hudCapsule)], timeout: 3), .completed)
+        openRecipeLibraryFromSettings(app: app)
         XCTAssertTrue(app.staticTexts["我的预设"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["管理 LUT"].exists)
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.recipes").firstMatch
             .waitForExistence(timeout: 3))
+        dismissRecipeLibrarySheet(app: app)
     }
 
     func testTextureScrollFromDialRevealsHalationAndGrainInBothOrientations() {
@@ -235,15 +236,12 @@ final class CameraUIFlowTests: XCTestCase {
         for landscape in [false, true] {
             XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
             assertOrientation(landscape: landscape, app: app)
-            app.buttons["camera.adjustments"].tap()
-            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.adjustments").firstMatch
-                .waitForExistence(timeout: 3))
-            app.buttons["质感"].tap()
+            openAdjustments(app: app)
+            openTextureTab(app: app)
             let namedScroll = app.scrollViews["adjustments.scroll"]
             let scroll = namedScroll.exists ? namedScroll : app.scrollViews.firstMatch
             XCTAssertTrue(scroll.waitForExistence(timeout: 3))
             let firstDial = app.descendants(matching: .any).matching(identifier: "dial.细节柔化").firstMatch
-            // Bring the top into view when reopening a panel in the other orientation.
             scroll.swipeDown()
             XCTAssertTrue(firstDial.isHittable)
             let previous = firstDial.value as? String
@@ -259,16 +257,16 @@ final class CameraUIFlowTests: XCTestCase {
             XCTAssertTrue(halation.isHittable)
             XCTAssertTrue(grain.isHittable)
             XCTAssertLessThanOrEqual(grain.frame.maxY, scroll.frame.maxY + 1)
-            XCTAssertLessThanOrEqual(grain.frame.maxY, app.buttons["保存预设"].frame.minY)
+            XCTAssertLessThanOrEqual(grain.frame.maxY, app.buttons["完成"].frame.minY)
             capture(landscape ? "15-landscape-texture-bottom" : "14-portrait-texture-bottom", app: app)
-            app.buttons["收起面板"].tap()
+            closeAdjustments(app: app)
         }
     }
 
     func testTextureDialTapAndHorizontalDragAdjustValue() {
         let app = launch()
-        app.buttons["camera.adjustments"].tap()
-        app.buttons["质感"].tap()
+        openAdjustments(app: app)
+        openTextureTab(app: app)
         let dial = app.descendants(matching: .any).matching(identifier: "dial.细节柔化").firstMatch
         XCTAssertTrue(dial.waitForExistence(timeout: 3))
         let left = dial.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
@@ -285,9 +283,15 @@ final class CameraUIFlowTests: XCTestCase {
     func testSaveRecipeAndFindItInLibrary() {
         let app = launch()
         capture("01-portrait-home", app: app)
-        app.buttons["camera.adjustments"].tap()
+        openAdjustments(app: app)
         capture("03-portrait-color", app: app)
-        app.buttons["保存预设"].tap()
+        openTextureTab(app: app)
+        let dial = app.descendants(matching: .any).matching(identifier: "dial.细节柔化").firstMatch
+        XCTAssertTrue(dial.waitForExistence(timeout: 3))
+        dial.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5)).tap()
+        closeAdjustments(app: app)
+        openRecipeLibraryFromSettings(app: app)
+        app.buttons["新建预设"].tap()
         let name = app.textFields["recipe.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
@@ -296,8 +300,8 @@ final class CameraUIFlowTests: XCTestCase {
         }
         name.typeText("UI Test Recipe")
         app.buttons["recipe.save"].tap()
-        app.buttons["收起面板"].tap()
-        app.buttons["camera.recipeMenu"].tap()
+        dismissRecipeLibrarySheet(app: app)
+        openRecipeLibraryFromSettings(app: app)
         let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
         let recipe = app.descendants(matching: .any)["UI Test Recipe"]
         for _ in 0..<5 where !recipe.exists {
@@ -306,6 +310,7 @@ final class CameraUIFlowTests: XCTestCase {
         XCTAssertTrue(recipe.waitForExistence(timeout: 5))
         if recipe.exists && !recipe.isHittable { app.swipeUp() }
         capture("04-portrait-library", app: app)
+        dismissRecipeLibrarySheet(app: app)
     }
 
     func testRecordDimWakeAndStop() {
@@ -314,14 +319,14 @@ final class CameraUIFlowTests: XCTestCase {
         record.tap()
         XCTAssertTrue(app.buttons["停止录制"].waitForExistence(timeout: 3))
         capture("06-portrait-recording", app: app)
-        XCTAssertFalse(app.buttons["camera.adjustments"].exists)
+        XCTAssertFalse(lutDeckButton(app: app).exists)
         app.buttons["camera.deck.节能"].tap()
         XCTAssertTrue(app.buttons["恢复亮屏"].waitForExistence(timeout: 3))
         capture("10-portrait-dimmed", app: app)
         app.buttons["恢复亮屏"].tap()
         XCTAssertTrue(app.buttons["停止录制"].exists)
         record.tap()
-        XCTAssertTrue(app.buttons["camera.adjustments"].waitForExistence(timeout: 3))
+        XCTAssertTrue(lutDeckButton(app: app).waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["演示结束 · 未生成视频"].exists)
     }
 
@@ -333,17 +338,16 @@ final class CameraUIFlowTests: XCTestCase {
         app.buttons["camera.adjustments"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.adjustments").firstMatch
             .waitForExistence(timeout: 3))
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "dial.底色（还原）").firstMatch
-            .waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["底色 · 相机"].waitForExistence(timeout: 3))
         capture("09-landscape-color", app: app)
-        app.buttons["质感"].tap()
+        openTextureTab(app: app)
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "dial.细节柔化").firstMatch
             .waitForExistence(timeout: 3))
         capture("11-landscape-texture", app: app)
-        app.buttons["白平衡"].tap()
+        app.buttons["adjustments.tab.白平衡"].tap()
         XCTAssertTrue(app.switches["自动白平衡"].waitForExistence(timeout: 3))
         capture("12-landscape-whitebalance", app: app)
-        app.buttons["收起面板"].tap()
+        closeAdjustments(app: app)
         app.buttons["camera.recipeMenu"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.recipes").firstMatch
             .waitForExistence(timeout: 3))
