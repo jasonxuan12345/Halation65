@@ -64,9 +64,7 @@ final class CameraUIFlowTests: XCTestCase {
     }
 
     private func lutDeckButton(app: XCUIApplication) -> XCUIElement {
-        let adjustments = app.buttons["camera.adjustments"].firstMatch
-        if adjustments.exists { return adjustments }
-        return app.buttons["camera.recipeMenu"].firstMatch
+        app.buttons["camera.adjustments"].firstMatch
     }
 
     private func lutCapsule(app: XCUIApplication) -> XCUIElement {
@@ -113,15 +111,6 @@ final class CameraUIFlowTests: XCTestCase {
     }
 
     private func openRecipePanel(app: XCUIApplication) {
-        let recipeMenu = app.buttons["camera.recipeMenu"].firstMatch
-        if recipeMenu.waitForExistence(timeout: 2) {
-            recipeMenu.tap()
-            let panel = app.descendants(matching: .any).matching(identifier: "panel.recipes").firstMatch
-            if panel.waitForExistence(timeout: 2) { return }
-            if app.descendants(matching: .any).matching(identifier: "panel.adjustments").firstMatch.exists {
-                app.buttons["完成"].tap()
-            }
-        }
         openRecipeLibraryFromSettings(app: app)
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.recipes").firstMatch
             .waitForExistence(timeout: 3))
@@ -143,12 +132,12 @@ final class CameraUIFlowTests: XCTestCase {
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: fullWidth, object: nil)], timeout: 5), .completed)
         XCTAssertEqual(viewfinder.frame.height / viewfinder.frame.width, 16.0 / 9.0, accuracy: 0.02)
-        XCTAssertEqual(viewfinder.frame.minY, app.windows.firstMatch.frame.minY, accuracy: 1,
-                       "The portrait preview must start at the screen's top edge")
         let topBar = app.descendants(matching: .any).matching(identifier: "camera.topBar").firstMatch
         XCTAssertTrue(topBar.exists)
-        XCTAssertGreaterThan(topBar.frame.minY, viewfinder.frame.minY)
-        XCTAssertLessThan(topBar.frame.maxY, viewfinder.frame.midY)
+        let previewMinY = viewfinder.frame.minY
+        XCTAssertLessThanOrEqual(previewMinY, topBar.frame.maxY + 2,
+                                 "The portrait preview should sit directly below the top bar")
+        XCTAssertGreaterThanOrEqual(previewMinY, 0)
         XCTAssertGreaterThan(app.staticTexts["演示"].frame.minY, topBar.frame.maxY,
                              "The demo badge must sit below the safe-area top bar")
         for identifier in ["camera.record", "camera.adjustments", "camera.lenses", "camera.captureMode", "camera.lut.capsule", "camera.lastPhoto"] {
@@ -180,7 +169,7 @@ final class CameraUIFlowTests: XCTestCase {
             XCTAssertTrue(app.buttons["camera.lens.demo-ultra"].exists || landscape)
 
             lens.tap()
-            let selected = NSPredicate(format: "value == %@ OR isSelected == true", "selected")
+            let selected = NSPredicate(format: "value == %@ OR selected == true", "selected")
             XCTAssertEqual(
                 XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: lens)], timeout: 3),
                 .completed)

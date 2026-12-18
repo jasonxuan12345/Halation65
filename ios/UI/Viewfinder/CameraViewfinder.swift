@@ -319,7 +319,7 @@ struct CameraViewfinder: View {
                 .accessibilityLabel("\(lens.focalLengthMM) 毫米焦段")
                 .accessibilityIdentifier("camera.lens.\(lens.id)")
                 .accessibilityValue(model.lens == lens ? "selected" : "unselected")
-                .accessibilityAddTraits(model.lens == lens ? [.isSelected] : [])
+                .accessibilityAddTraits(model.lens == lens ? [.isButton, .isSelected] : .isButton)
             }
         }
         .id(model.cameraPosition)
