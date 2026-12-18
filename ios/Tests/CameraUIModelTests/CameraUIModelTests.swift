@@ -1099,4 +1099,58 @@ final class CameraUIModelTests: XCTestCase {
         let decoded = try JSONDecoder().decode(CameraPreferences.self, from: Data(json.utf8))
         XCTAssertEqual(decoded.awbWarmMode, .standard)
     }
+
+    @MainActor func testCartridgeAppearanceLegacyDecodePersistenceAndApplyAll() async throws {
+        let legacyJSON = """
+        {"cubeSize":17,"fileName":"old.cube","id":"legacy","name":"Old Look","slot":"look"}
+        """
+        let legacyEntry = try JSONDecoder().decode(LUTEntry.self, from: Data(legacyJSON.utf8))
+        XCTAssertNil(legacyEntry.cartridgeAppearance)
+
+        let storage = try directory()
+        let cube = "TITLE \"Test\"\nLUT_3D_SIZE 17\n" + String(repeating: "0 0 0\n", count: 4913)
+        let warm = storage.appendingPathComponent("Warm.cube")
+        let film = storage.appendingPathComponent("Film.cube")
+        try cube.write(to: warm, atomically: true, encoding: .utf8)
+        try cube.write(to: film, atomically: true, encoding: .utf8)
+
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        await model.importLUT(warm, slot: .look)
+        await model.importLUT(film, slot: .look)
+        let first = try XCTUnwrap(model.importedLUTs.first)
+        let second = try XCTUnwrap(model.importedLUTs.last)
+        XCTAssertNotEqual(first.id, second.id)
+
+        var appearance = CartridgeAppearance.automatic(for: first)
+        appearance.shortTitle = "CUSTOM-A"
+        appearance.capStyle = .brass
+        appearance.motif = .wave
+        appearance.paperFinish = .textured
+        appearance.wearLevel = .vintage
+        model.updateLUTAppearance(first, to: appearance)
+        model.flushSave()
+
+        let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        let restoredFirst = try XCTUnwrap(restored.importedLUTs.first { $0.id == first.id })
+        XCTAssertEqual(restoredFirst.cartridgeAppearance?.shortTitle, "CUSTOM-A")
+        XCTAssertEqual(restoredFirst.cartridgeAppearance?.capStyle, .brass)
+        XCTAssertEqual(restoredFirst.cartridgeAppearance?.motif, .wave)
+        XCTAssertEqual(restoredFirst.cartridgeAppearance?.paperFinish, .textured)
+        XCTAssertEqual(restoredFirst.cartridgeAppearance?.wearLevel, .vintage)
+
+        var secondAppearance = CartridgeAppearance.automatic(for: second)
+        secondAppearance.shortTitle = "KEEP-ME"
+        model.updateLUTAppearance(second, to: secondAppearance)
+
+        var template = appearance
+        template.shortTitle = "TEMPLATE"
+        model.applyAppearanceToAllImported(template)
+
+        let updatedSecond = try XCTUnwrap(model.importedLUTs.first { $0.id == second.id })
+        XCTAssertEqual(updatedSecond.cartridgeAppearance?.shortTitle, "KEEP-ME")
+        XCTAssertEqual(updatedSecond.cartridgeAppearance?.capStyle, .brass)
+        XCTAssertEqual(updatedSecond.cartridgeAppearance?.motif, .wave)
+        XCTAssertEqual(updatedSecond.cartridgeAppearance?.paperFinish, .textured)
+        XCTAssertEqual(updatedSecond.cartridgeAppearance?.wearLevel, .vintage)
+    }
 }

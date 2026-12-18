@@ -21,6 +21,17 @@ struct LUTLibrarySheet: View {
     @State private var deleting: LUTEntry?
     @State private var renaming: LUTEntry?
     @State private var renameText = ""
+    @State private var workshopEntry: LUTEntry?
+    @State private var settledEntryID: String?
+    @State private var isSettling = false
+
+    private var shelfRecedeAnimation: Animation? {
+        reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.26)
+    }
+
+    private var cartridgeSettleAnimation: Animation? {
+        reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.42)
+    }
 
     var body: some View {
         ZStack {
@@ -40,6 +51,10 @@ struct LUTLibrarySheet: View {
                 }
                 .scrollIndicators(.hidden)
             }
+            .scaleEffect(workshopEntry != nil ? 0.95 : 1, anchor: UnitPoint(x: 0.5, y: 0.42))
+            .opacity(workshopEntry != nil ? 0.32 : 1)
+            .animation(shelfRecedeAnimation, value: workshopEntry?.id)
+            .allowsHitTesting(workshopEntry == nil)
             if inspectorEntry != nil {
                 inspectorOverlay
             }
@@ -97,6 +112,36 @@ struct LUTLibrarySheet: View {
         }
         .onChange(of: model.isImporting) { _, importing in
             model.transport.submit(.setViewfinderActive(!importing && model.panel != .settings && !model.showingLUTManager, pauseCaptureStream: false))
+        }
+        .onChange(of: workshopEntry?.id) { _, id in
+            if id != nil {
+                model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: false))
+            } else {
+                model.transport.submit(.setViewfinderActive(
+                    model.panel != .settings && !model.showingLUTManager,
+                    pauseCaptureStream: false
+                ))
+            }
+        }
+        .fullScreenCover(item: $workshopEntry) { entry in
+            FilmWorkshopView(model: model, entry: entry) { savedEntry in
+                workshopEntry = nil
+                settledEntryID = savedEntry.id
+                isSettling = false
+                if reduceMotion {
+                    isSettling = true
+                } else {
+                    withAnimation(cartridgeSettleAnimation) {
+                        isSettling = true
+                    }
+                }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(800))
+                    if settledEntryID == savedEntry.id {
+                        settledEntryID = nil
+                    }
+                }
+            }
         }
     }
 
@@ -231,6 +276,8 @@ struct LUTLibrarySheet: View {
         switch slot {
         case .item(let entry):
             let selected = isBase ? model.grade.baseID == entry.id : model.grade.lookID == entry.id
+            let settlingThis = !isBase && settledEntryID == entry.id
+            let settleLift = settlingThis && !isSettling
             Button {
                 inspectorEntry = entry
                 loadInspectorImages(for: entry)
@@ -247,10 +294,20 @@ struct LUTLibrarySheet: View {
                     }
                     instrumentShadow
                 }
+                .offset(y: settleLift ? -6 : 0)
+                .scaleEffect(settleLift ? 1.08 : 1)
+                .animation(cartridgeSettleAnimation, value: isSettling)
             }
             .buttonStyle(ShelfItemButtonStyle())
             .disabled(!model.canAdjust)
             .frame(maxWidth: .infinity)
+            .contextMenu {
+                if entry.isImported, entry.slot == .look, !entry.isTechnicalLogBase {
+                    Button("编辑外观", systemImage: "paintbrush.pointed") {
+                        openWorkshop(for: entry)
+                    }
+                }
+            }
         case .empty(let slot):
             Button {
                 importSlot = slot
@@ -394,20 +451,44 @@ struct LUTLibrarySheet: View {
                             }
                         }
 
-                        HStack {
-                            Image(systemName: "paintbrush.pointed")
-                                .foregroundStyle(CameraUITheme.muted)
-                            Text("胶卷工坊 · 外观涂装")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(CameraUITheme.muted)
-                            Spacer()
-                            Text("敬请期待")
-                                .font(CameraUITheme.mono(11))
-                                .foregroundStyle(CameraUITheme.muted.opacity(0.8))
+                        if entry.isImported, entry.slot == .look {
+                            Button {
+                                openWorkshop(for: entry)
+                            } label: {
+                                HStack {
+                                    Image(systemName: "paintbrush.pointed")
+                                        .foregroundStyle(CameraUITheme.record)
+                                    Text("编辑涂装")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(CameraUITheme.text)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(CameraUITheme.record)
+                                }
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(CameraUITheme.record.opacity(0.35), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!model.canAdjust)
+                        } else {
+                            HStack {
+                                Image(systemName: "paintbrush.pointed")
+                                    .foregroundStyle(CameraUITheme.muted)
+                                Text("胶卷工坊 · 外观涂装")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(CameraUITheme.muted)
+                                Spacer()
+                                Text("敬请期待")
+                                    .font(CameraUITheme.mono(11))
+                                    .foregroundStyle(CameraUITheme.muted.opacity(0.8))
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
                         }
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
                     }
                     .padding(16)
                 }
@@ -562,6 +643,11 @@ struct LUTLibrarySheet: View {
         compareHeld = false
         inspectorOriginal = nil
         inspectorGraded = nil
+    }
+
+    private func openWorkshop(for entry: LUTEntry) {
+        closeInspector()
+        workshopEntry = entry
     }
 
     private func loadInspectorImages(for entry: LUTEntry) {

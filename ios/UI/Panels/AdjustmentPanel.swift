@@ -330,6 +330,7 @@ private struct FilmLUTCarousel: View {
     @State private var scrollCenterID: String?
     @State private var scrollDrivenSelectionEnabled = false
     @State private var selectionHapticTick = 0
+    @State private var workshopEntry: LUTEntry?
 
     private var itemIDs: [String] {
         [LUTEntry.noneID] + AdjustmentPanel.luts(for: slot, model: model).map(\.id)
@@ -378,6 +379,9 @@ private struct FilmLUTCarousel: View {
             .sensoryFeedback(.selection, trigger: selectionHapticTick) { _, _ in model.preferences.haptics }
         }
         .frame(height: cardHeight + 12)
+        .fullScreenCover(item: $workshopEntry) { entry in
+            FilmWorkshopView(model: model, entry: entry)
+        }
     }
 
     private func beginProgrammaticScroll(to id: String) {
@@ -472,6 +476,13 @@ private struct FilmLUTCarousel: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(cardAccessibilityLabel(id: id, recommendationReason: recommendationReason))
+            .contextMenu {
+                if let entry = importedLookEntry(id: id) {
+                    Button("编辑胶卷外观", systemImage: "paintbrush.pointed") {
+                        workshopEntry = entry
+                    }
+                }
+            }
             .rotation3DEffect(.degrees(Double(normalized) * -38), axis: (x: 0, y: 1, z: 0), perspective: 0.55)
             .scaleEffect(1 - absNorm * 0.14)
             .opacity(1 - absNorm * 0.42)
@@ -507,6 +518,13 @@ private struct FilmLUTCarousel: View {
         } else if let entry = AdjustmentPanel.luts(for: slot, model: model).first(where: { $0.id == id }) {
             model.selectLUT(entry, for: slot)
         }
+    }
+
+    private func importedLookEntry(id: String) -> LUTEntry? {
+        guard id != LUTEntry.noneID else { return nil }
+        guard let entry = model.importedLUTs.first(where: { $0.id == id }) else { return nil }
+        guard entry.slot == .look, !entry.isTechnicalLogBase else { return nil }
+        return entry
     }
 }
 
