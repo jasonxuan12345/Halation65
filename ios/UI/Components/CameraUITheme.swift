@@ -81,6 +81,7 @@ private struct ConsoleMachinedModifier: ViewModifier {
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                    .allowsHitTesting(false)
             }
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -92,6 +93,7 @@ private struct ConsoleMachinedModifier: ViewModifier {
                         ),
                         lineWidth: 1
                     )
+                    .allowsHitTesting(false)
             }
     }
 }
@@ -104,6 +106,7 @@ private struct RecessedWellModifier: ViewModifier {
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(Color.white.opacity(0.06), lineWidth: 1)
+                    .allowsHitTesting(false)
             }
             .shadow(color: .black.opacity(0.65), radius: 2, x: 0, y: 1)
     }
@@ -124,6 +127,7 @@ private struct TactileCapModifier: ViewModifier {
                         ),
                         lineWidth: 1
                     )
+                    .allowsHitTesting(false)
             }
             .shadow(color: .black.opacity(0.55), radius: 3, x: 0, y: 1)
     }

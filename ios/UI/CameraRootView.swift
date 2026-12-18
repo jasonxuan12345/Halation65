@@ -161,12 +161,12 @@ struct CameraRootView: View {
                                     showingGallery = true
                                 }
                             }
-                            .contentShape(Rectangle())
                             .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
                         }
+                        .ignoresSafeArea(.container, edges: .bottom)
                         .background {
                             GeometryReader { geometry in
-                                Color.clear.preference(key: PortraitOverlayHeights.self, value: ["bottom": geometry.size.height])
+                                Color.clear.preference(key: PortraitOverlayHeights.self, value: ["bottom": max(0, geometry.size.height - bottomSafeArea)])
                             }
                         }
                     }
@@ -363,7 +363,7 @@ private struct PortraitControlDeck: View {
         .padding(.bottom, max(12, bottomSafeArea))
         .frame(maxWidth: .infinity)
         .background(CameraUITheme.panel.opacity(0.96), in: deckShape)
-        .overlay { deckShape.stroke(Color.white.opacity(0.08), lineWidth: 1) }
+        .overlay { deckShape.stroke(Color.white.opacity(0.08), lineWidth: 1).allowsHitTesting(false) }
     }
 
     private var lutDeckButton: some View {
