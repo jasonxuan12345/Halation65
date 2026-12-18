@@ -45,13 +45,10 @@ struct CameraViewfinder: View {
             return topOverlayInset + windowHeight / 2
         }
         if !landscape && model.preferences.aspect != .xpan {
-            if model.captureMode == .photo {
-                if windowHeight >= viewHeight {
-                    return topOverlayInset + windowHeight / 2
-                }
-                return max(viewHeight / 2, topOverlayInset + windowHeight / 2)
+            if windowHeight >= viewHeight {
+                return topOverlayInset + windowHeight / 2
             }
-            return viewHeight / 2
+            return max(viewHeight / 2, topOverlayInset + windowHeight / 2)
         }
         return containerHeight / 2
     }
@@ -179,6 +176,7 @@ struct CameraViewfinder: View {
                     .padding(12)
                     .frame(width: width, height: height)
                     .allowsHitTesting(true)
+                    .zIndex(2)
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("camera.viewfinder")

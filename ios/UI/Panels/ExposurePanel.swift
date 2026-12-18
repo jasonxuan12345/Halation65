@@ -37,6 +37,7 @@ struct ExposurePanel: View {
         .background(CameraUITheme.panel)
         .consoleMachined(cornerRadius: landscape ? 16 : 28)
         .disabled(!model.canAdjust)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("panel.exposure")
     }
 

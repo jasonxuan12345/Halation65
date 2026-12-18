@@ -255,7 +255,9 @@ private struct CameraTopBar: View {
                         Color.clear.frame(width: 1, height: 1)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .allowsHitTesting(false)
+
+                Spacer(minLength: 0).allowsHitTesting(false)
 
                 AudioLevelMeter(
                     frequency: model.thermal.meterFrequency,
@@ -263,7 +265,9 @@ private struct CameraTopBar: View {
                     demo: model.isDemo,
                     telemetry: model.telemetry
                 )
-                .frame(maxWidth: .infinity)
+                .allowsHitTesting(false)
+
+                Spacer(minLength: 0).allowsHitTesting(false)
 
                 Group {
                     if model.phase == .idle && showsSettings {
@@ -279,10 +283,10 @@ private struct CameraTopBar: View {
                         .accessibilityLabel("设置")
                         .cameraControlRotation(model: model, reduceMotion: reduceMotion)
                     } else {
-                        Color.clear.frame(width: 44, height: 44)
+                        Color.clear.frame(width: 44, height: 44).allowsHitTesting(false)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                .frame(width: 44, height: 44)
             }
         }.frame(height: 44)
             .accessibilityElement(children: .contain)
@@ -464,9 +468,7 @@ private struct CinemaDimOverlay: View {
         ZStack {
             CameraUITheme.surface.opacity(0.8).ignoresSafeArea()
             Button {
-                let wasRecording = model.isRecording
                 model.wake()
-                if wasRecording { model.triggerShutter() }
             } label: { Color.clear.contentShape(Rectangle()) }
                 .accessibilityLabel("恢复亮屏")
             VStack {

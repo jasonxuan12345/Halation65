@@ -280,7 +280,6 @@ struct RecordTrigger: View {
         Button {
             if model.isDimmed, model.isRecording {
                 model.wake()
-                model.triggerShutter()
             } else {
                 model.triggerShutter()
             }
@@ -311,12 +310,7 @@ struct RecordTrigger: View {
         }
         .buttonStyle(CameraPressStyle())
         .disabled((model.isCapturingPhoto && !model.isBurstCapturing) || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
-        .onLongPressGesture(minimumDuration: 0.22, pressing: { pressing in
-            if !pressing && model.isBurstCapturing { model.endBurstCapture() }
-        }, perform: {
-            guard photo else { return }
-            model.beginBurstCapture()
-        })
+        .modifier(RecordBurstLongPressModifier(photo: photo, model: model))
         .accessibilityLabel(model.captureMode == .photo ? "拍照" : (model.phase == .starting ? "取消开始录制" : (model.isRecording ? "停止录制" : "开始录制")))
         .accessibilityHint(model.isDemo ? "演示模式，不会生成视频文件" : "")
         .accessibilityIdentifier("camera.record")
@@ -338,5 +332,22 @@ struct RecordTrigger: View {
         }
         .frame(width: 64, height: 64)
         .allowsHitTesting(false)
+    }
+}
+
+private struct RecordBurstLongPressModifier: ViewModifier {
+    var photo: Bool
+    var model: CameraUIModel
+
+    func body(content: Content) -> some View {
+        if photo {
+            content.onLongPressGesture(minimumDuration: 0.22, pressing: { pressing in
+                if !pressing && model.isBurstCapturing { model.endBurstCapture() }
+            }, perform: {
+                model.beginBurstCapture()
+            })
+        } else {
+            content
+        }
     }
 }
