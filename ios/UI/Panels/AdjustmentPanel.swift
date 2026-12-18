@@ -171,24 +171,47 @@ struct AdjustmentPanel: View {
         selectedID: String
     ) -> some View {
         let delay = stagger == 0 ? 0.14 : 0.22
+        let selectedLookReason = slot == .look
+            ? Self.recommendedLookReason(baseID: model.grade.baseID, lookID: selectedID)
+            : nil
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center, spacing: 8) {
                 HStack(spacing: 6) {
                     Text(title)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CameraUITheme.text)
+                        .fixedSize()
+                    if let selectedLookReason {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(Self.recommendationGold)
+                            .accessibilityHidden(true)
+                        Text(selectedLookReason)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(CameraUITheme.muted)
+                            .fixedSize()
+                    }
                     Text(monoLUTName(selectedID))
                         .font(CameraUITheme.mono(11))
                         .foregroundStyle(CameraUITheme.muted)
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(-1)
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 Text("\(Int((strength.wrappedValue * 100).rounded()))%")
                     .font(CameraUITheme.mono(11))
                     .foregroundStyle(CameraUITheme.text)
                     .monospacedDigit()
+                    .fixedSize()
             }
-            FilmLUTCarousel(model: model, slot: slot, selectedID: selectedID)
+            .frame(minHeight: 18)
+            FilmLUTCarousel(
+                model: model,
+                slot: slot,
+                selectedID: selectedID,
+                baseID: model.grade.baseID
+            )
             LUTStrengthSlider(
                 value: strength,
                 haptics: model.preferences.haptics,
@@ -252,12 +275,52 @@ struct AdjustmentPanel: View {
         let builtIn = LUTEntry.builtIns.filter { $0.slot == slot }
         return builtIn + imported
     }
+
+    fileprivate static let recommendationGold = Color(hex: 0xD9A441)
+
+    fileprivate static let recommendedLooksByBase: [String: [String: String]] = [
+        "lumix-standard": [
+            "kodak-gold-200": "阳光旅行",
+            "fuji-classic-neg": "怀旧街景",
+            "fuji-astia": "清新人像",
+        ],
+        "fuji-standard": [
+            "fuji-classic-neg": "复古日常",
+            "fuji-classic-chrome": "纪实街拍",
+            "fuji-velvia": "鲜艳风光",
+        ],
+        "arri-classic-709": [
+            "fuji-eterna": "柔和电影",
+            "fuji-classic-chrome": "低饱和叙事",
+            "kodak-portra-400": "暖调人像",
+        ],
+        "hasselblad-standard": [
+            "kodak-portra-160": "细腻肤色",
+            "kodak-portra-400": "柔和人像",
+            "fuji-pro-neg-std": "棚拍人像",
+        ],
+        "leica-classic": [
+            "kodak-trix-400": "黑白街拍",
+            "kodachrome-64": "复古人文",
+            "fuji-classic-chrome": "冷静纪实",
+        ],
+        "olympus-om": [
+            "kodak-gold-200": "暖阳日常",
+            "kodak-ektar-100": "明快旅行",
+            "fuji-velvia": "浓郁风光",
+        ],
+    ]
+
+    fileprivate static func recommendedLookReason(baseID: String, lookID: String) -> String? {
+        recommendedLooksByBase[baseID]?[lookID]
+    }
 }
 
 private struct FilmLUTCarousel: View {
     var model: CameraUIModel
     var slot: LUTSlot
     var selectedID: String
+    var baseID: String
 
     private let cardWidth: CGFloat = 76
     private let cardHeight: CGFloat = 92
@@ -326,6 +389,9 @@ private struct FilmLUTCarousel: View {
 
     private func filmCard(id: String, viewportWidth: CGFloat) -> some View {
         let selected = id == selectedID
+        let recommendationReason = slot == .look
+            ? AdjustmentPanel.recommendedLookReason(baseID: baseID, lookID: id)
+            : nil
         return GeometryReader { geo in
             let midX = geo.frame(in: .named("filmCarousel")).midX
             let centerX = viewportWidth / 2
@@ -370,6 +436,17 @@ private struct FilmLUTCarousel: View {
                                     .accessibilityHidden(true)
                             }
                         }
+                        .overlay(alignment: .topTrailing) {
+                            if recommendationReason != nil {
+                                Image(systemName: "star.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(AdjustmentPanel.recommendationGold)
+                                    .shadow(color: .black.opacity(0.55), radius: 1, y: 1)
+                                    .padding(5)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                         .shadow(color: .black.opacity(selected ? 0.65 : 0.35), radius: selected ? 8 : 4, y: selected ? 6 : 2)
                     Text(label(for: id))
                         .font(CameraUITheme.mono(9))
@@ -381,6 +458,7 @@ private struct FilmLUTCarousel: View {
                 .frame(width: cardWidth)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(cardAccessibilityLabel(id: id, recommendationReason: recommendationReason))
             .rotation3DEffect(.degrees(Double(normalized) * -38), axis: (x: 0, y: 1, z: 0), perspective: 0.55)
             .scaleEffect(1 - absNorm * 0.14)
             .opacity(1 - absNorm * 0.42)
@@ -393,6 +471,14 @@ private struct FilmLUTCarousel: View {
     private func label(for id: String) -> String {
         if id == LUTEntry.noneID { return "无" }
         return model.lutName(id)
+    }
+
+    private func cardAccessibilityLabel(id: String, recommendationReason: String?) -> String {
+        let name = label(for: id)
+        if let recommendationReason {
+            return "\(name)，推荐：\(recommendationReason)"
+        }
+        return name
     }
 
     private func tapSelect(_ id: String) {
