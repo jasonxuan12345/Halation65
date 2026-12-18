@@ -269,13 +269,7 @@ final class LiveCameraTransport: CameraUITransport {
                 || previous.grain != value.grain)
             if ready && active && opticalOnly, let selection {
                 grade = value
-                var optical = OpticalControlParams.defaults(for: captureMode == .photo ? .s : selection.tier)
-                optical.desharpStrength = comparing ? 0 : Float(value.deSharpen)
-                optical.invLtmStrength = comparing ? 0 : Float(value.microContrast)
-                optical.vignetteStrength = comparing ? 0 : Float(value.vignette)
-                optical.halationStrength = comparing ? 0 : Float(value.halation)
-                optical.grainSigma = comparing ? 0 : Float(value.grain * 0.025)
-                optical.seriousThermal1Tap = currentPolicy.serious1Tap
+                let optical = opticalParams(for: value, tier: captureMode == .photo ? .s : selection.tier)
                 currentOptical = optical
                 renderer?.updateControlState(workMode: .idle1080p, debugViewMode: .normal,
                                              diagnosticAuditsEnabled: false, opticalParams: optical)
@@ -677,6 +671,18 @@ final class LiveCameraTransport: CameraUITransport {
         }
     }
 
+    private func opticalParams(for value: GradeSettings, tier: CaptureTier) -> OpticalControlParams {
+        var optical = OpticalControlParams.defaults(for: tier)
+        optical.desharpStrength = comparing ? 0 : Float(value.deSharpen)
+        optical.invLtmStrength = comparing ? 0 : Float(value.microContrast)
+        optical.vignetteStrength = comparing ? 0 : Float(value.vignette)
+        optical.halationStrength = comparing ? 0 : Float(value.halation)
+        optical.halationDampRate = 4.2
+        optical.grainSigma = comparing ? 0 : Float(value.grain * 0.060)
+        optical.seriousThermal1Tap = currentPolicy.serious1Tap
+        return optical
+    }
+
     private func applyGrade(revision: Int) async {
         guard let worker, let selection, let library = lutResolver?() else { return }
         if captureTierNeedsSessionUpdate() {
@@ -734,13 +740,7 @@ final class LiveCameraTransport: CameraUITransport {
             camera.colorController.setStaticReadOnlyLut(s9LutActive)
             camera.colorController.setControls(controls)
             camera.exposureAE.setLutMounted(s9LutActive && (wanted.baseStrength > 0 || wanted.lookStrength > 0))
-            var optical = OpticalControlParams.defaults(for: captureMode == .photo ? .s : selection.tier)
-            optical.desharpStrength = comparing ? 0 : Float(wanted.deSharpen)
-            optical.invLtmStrength = comparing ? 0 : Float(wanted.microContrast)
-            optical.vignetteStrength = comparing ? 0 : Float(wanted.vignette)
-            optical.halationStrength = comparing ? 0 : Float(wanted.halation)
-            optical.grainSigma = comparing ? 0 : Float(wanted.grain * 0.025)
-            optical.seriousThermal1Tap = currentPolicy.serious1Tap
+            let optical = opticalParams(for: wanted, tier: captureMode == .photo ? .s : selection.tier)
             currentOptical = optical
             renderer?.setS9RealtimeVLogLutEnabled(s9LutActive)
             renderer?.updateControlState(workMode: .idle1080p, debugViewMode: .normal,

@@ -151,12 +151,22 @@ static inline half applyInverseLTM(half yFull, half3 pyrB, constant FrameUniform
     half flatTop = 1.0h / (1.0h + er2 * er2);
     // Both detail and base are in sqrt(scene-linear / 16), never mix signal Y.
     half detail = yPerc - muBase;
-    half corrected = max(0.0h, yPerc - detail * half(clamp(uniforms.invLtmStrength, 0.0f, 1.0f) * 0.25f) * gateFloor * flatTop);
+    half corrected = max(0.0h, yPerc - detail * half(clamp(uniforms.invLtmStrength, 0.0f, 1.0f) * 0.48f) * gateFloor * flatTop);
     // Apply only the modulation delta: a flat field keeps its original code,
     // including clipped highlights where the perceptual mapping saturates.
     half originalSignal = approxLinearToSignal3(half3(yPerc * yPerc * 16.0h)).r;
     half correctedSignal = approxLinearToSignal3(half3(corrected * corrected * 16.0h)).r;
     return saturate(yFull + (correctedSignal - originalSignal));
+}
+
+static inline float vignetteFactor(float2 uvGate, float gateAspect, constant FrameUniforms& uniforms) {
+    float2 d = (uvGate - 0.5f) * float2(gateAspect, 1.0f) * 0.85f;
+    float cos2 = 1.0f / (1.0f + dot(d, d));
+    return mix(1.0f, cos2 * cos2, clamp(uniforms.vignetteStrength, 0.0f, 1.0f));
+}
+
+static inline half halationAmount(half hEnergy, half damp, constant FrameUniforms& uniforms) {
+    return hEnergy * half(uniforms.halationStrength) * damp * 0.62h;
 }
 
 static inline void writeRecordingValues(
@@ -286,7 +296,7 @@ kernel void pass1MainOptical(
                       decodeLumaFull(texCamY.sample(linearClamp, uvY + d2).r) +
                       decodeLumaFull(texCamY.sample(linearClamp, uvY - d2).r)) * 0.25h;
         half hp = yFull - yBlur;
-        yFull = saturate(yFull - hp * half(clamp(uniforms.desharpStrength, 0.0f, 1.0f) * 0.45f));
+        yFull = saturate(yFull - hp * half(clamp(uniforms.desharpStrength, 0.0f, 1.0f) * 0.75f));
     }
 
     half3 pyrB = texPyr0B.sample(linearClamp, uvNorm).rgb;
@@ -375,6 +385,10 @@ kernel void pass1MainOptical(
     const bool s9VLogRealtimeLut = is_function_constant_defined(kS9VLogRealtimeLut) && kS9VLogRealtimeLut;
     half3 rgbClean;
 
+    float2 gateSize = max(uniforms.cropGateMaxUV - uniforms.cropGateMinUV, float2(1e-6f));
+    float2 uvGate = (uvNorm - uniforms.cropGateMinUV) / gateSize;
+    float gateAspect = uniforms.vignetteAspect * (gateSize.x / gateSize.y);
+
     // 4. S9 realtime: decode once to scene-linear BT.2020, optical edits, then V-Log LUT.
     if (s9VLogRealtimeLut && !isPhotoPreviewP3()) {
         const int activeTier = (kBaseplateMode == 2u) ? TIER_S_APPLE_LOG_10BIT : TIER_A_HLG_10BIT;
@@ -382,14 +396,12 @@ kernel void pass1MainOptical(
             ? decode_tier_s_apple_log(float3(rgbCam))
             : decode_tier_a_hlg_to_aligned_linear_bt2020(float3(rgbCam));
         if (uniforms.vignetteStrength > 0.0f) {
-            float2 d = (uvNorm - 0.5f) * float2(uniforms.vignetteAspect, 1.0f) * 0.55f;
-            float cos2 = 1.0f / (1.0f + dot(d, d));
-            sceneLin *= mix(1.0f, cos2 * cos2, clamp(uniforms.vignetteStrength, 0.0f, 1.0f));
+            sceneLin *= vignetteFactor(uvGate, gateAspect, uniforms);
         }
         if (uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
             half damp = fast::exp2(-half(uniforms.halationDampRate) * yFull * yFull);
-            half hAmt = hEnergy * half(uniforms.halationStrength) * damp * 0.35h;
+            half hAmt = halationAmount(hEnergy, damp, uniforms);
             sceneLin += float3(float(hAmt), float(hAmt) * 0.28f, 0.0f);
         }
         rgbClean = half3(render_s9_vlog_lut_from_scene_linear_bt2020(
@@ -403,9 +415,7 @@ kernel void pass1MainOptical(
             srgbCode * (1.0f / 12.92f),
             srgbCode <= 0.04045f);
         if (uniforms.vignetteStrength > 0.0f) {
-            float2 d = (uvNorm - 0.5f) * float2(uniforms.vignetteAspect, 1.0f) * 0.55f;
-            float cos2 = 1.0f / (1.0f + dot(d, d));
-            rgbDispP3 *= mix(1.0f, cos2 * cos2, clamp(uniforms.vignetteStrength, 0.0f, 1.0f));
+            rgbDispP3 *= vignetteFactor(uvGate, gateAspect, uniforms);
         }
         float yDisp = dot(rgbDispP3, float3(0.2290f, 0.6917f, 0.0793f));
         float ySafe = max(yDisp, 0.002f);
@@ -414,7 +424,7 @@ kernel void pass1MainOptical(
         if (uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
             half damp = fast::exp2(-half(uniforms.halationDampRate) * yFull * yFull);
-            half hAmt = hEnergy * half(uniforms.halationStrength) * damp * 0.35h;
+            half hAmt = halationAmount(hEnergy, damp, uniforms);
             rgbFlatP3 += float3(float(hAmt), float(hAmt) * 0.28f, 0.0f);
         }
         float3 rgbScene2020 = float3(
@@ -433,15 +443,12 @@ kernel void pass1MainOptical(
     } else if (!isPhotoPreviewP3() && (uniforms.vignetteStrength > 0.0f || uniforms.halationStrength > 0.0f)) {
         half3 linCam = approxSignalToLinear3(rgbCam);
         if (uniforms.vignetteStrength > 0.0f) {
-            float2 d = (uvNorm - 0.5f) * float2(uniforms.vignetteAspect, 1.0f) * 0.55f;
-            float cos2 = 1.0f / (1.0f + dot(d, d));
-            half vig = half(mix(1.0f, cos2 * cos2, clamp(uniforms.vignetteStrength, 0.0f, 1.0f)));
-            linCam *= vig;
+            linCam *= half(vignetteFactor(uvGate, gateAspect, uniforms));
         }
         if (uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
             half damp = fast::exp2(-half(uniforms.halationDampRate) * yFull * yFull);
-            half hAmt = hEnergy * half(uniforms.halationStrength) * damp * 0.35h;
+            half hAmt = halationAmount(hEnergy, damp, uniforms);
             linCam += half3(hAmt, hAmt * 0.28h, 0.0h);
         }
         rgbCam = approxLinearToSignal3(linCam);
@@ -451,7 +458,6 @@ kernel void pass1MainOptical(
     }
 
     // 6. Film-grain aesthetic (256² cluster) decoupled from blue-noise quantizer TPDF
-    float2 uvGate = (uvNorm - uniforms.cropGateMinUV) / max(uniforms.cropGateMaxUV - uniforms.cropGateMinUV, float2(1e-6f));
     float2 grainRes = float2(float(outSize.x), float(outSize.y));
     float2 noiseUV = uvGate * (grainRes / 64.0f) + uniforms.grainPhaseOffset;
     half grainDelta = 0.0h;
