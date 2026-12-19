@@ -331,22 +331,15 @@ struct LUTLibrarySheet: View {
     private func shelfLabel(for slot: ShelfSlot) -> some View {
         switch slot {
         case .item(let entry):
-            VStack(spacing: 2) {
-                HStack(spacing: 5) {
-                    if entry.isImported {
-                        Circle().fill(CameraUITheme.record).frame(width: 5, height: 5)
-                    }
-                    Text(entry.name)
-                        .font(CameraUITheme.mono(12))
-                        .foregroundStyle(CameraUITheme.text)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                }
+            HStack(spacing: 5) {
                 if entry.isImported {
-                    Text(entry.slot == .base ? "自导入底色" : "自导入氛围")
-                        .font(.system(size: 11))
-                        .foregroundStyle(CameraUITheme.muted)
+                    Circle().fill(CameraUITheme.record).frame(width: 5, height: 5)
                 }
+                Text(entry.name)
+                    .font(CameraUITheme.mono(12))
+                    .foregroundStyle(CameraUITheme.text)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
             }
             .frame(maxWidth: .infinity)
         case .empty:

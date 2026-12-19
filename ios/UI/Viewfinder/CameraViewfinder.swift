@@ -14,8 +14,13 @@ struct CameraViewfinder: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var isLandscapeXPAN: Bool {
+        !landscape && model.preferences.aspect == .xpan &&
+        (model.deviceOrientation == .landscapeLeft || model.deviceOrientation == .landscapeRight)
+    }
+
     private var viewfinderAnimationKey: String {
-        "\(model.captureMode.rawValue)-\(model.preferences.aspect.rawValue)-\(landscape)"
+        "\(model.captureMode.rawValue)-\(model.preferences.aspect.rawValue)-\(landscape)-\(isLandscapeXPAN)"
     }
 
     private var isS9LutPhoto: Bool {
@@ -25,7 +30,7 @@ struct CameraViewfinder: View {
 
     private var viewfinderAspect: CGFloat {
         if model.preferences.aspect == .xpan {
-            return 2.39
+            return isLandscapeXPAN ? (1.0 / 2.39) : 2.39
         }
         if model.captureMode == .photo {
             if isS9LutPhoto {
@@ -56,9 +61,11 @@ struct CameraViewfinder: View {
     var body: some View {
         GeometryReader { geometry in
             let aspect = viewfinderAspect
-            let width = min(geometry.size.width, geometry.size.height * aspect)
-            let height = width / aspect
             let windowHeight = max(0, geometry.size.height - topOverlayInset - bottomOverlayInset)
+            let width: CGFloat = isLandscapeXPAN
+                ? min(geometry.size.width, windowHeight * aspect)
+                : min(geometry.size.width, geometry.size.height * aspect)
+            let height = width / aspect
             let centerY = resolvedCenterY(
                 viewHeight: height,
                 containerHeight: geometry.size.height,
@@ -161,20 +168,6 @@ struct CameraViewfinder: View {
                             }
                         }.padding(.top, model.preferences.aspect == .xpan ? 0 : topOverlayInset)
                         Spacer()
-                        if model.panel == nil, model.phase == .idle {
-                            let focalRailBottomPadding: CGFloat = {
-                                guard !landscape,
-                                      model.preferences.aspect != .xpan,
-                                      bottomOverlayInset > 0 else { return 8 }
-                                let deckTopY = geometry.size.height - bottomOverlayInset
-                                let previewBottomY = centerY + height / 2
-                                return 8 + max(0, previewBottomY - deckTopY + 12)
-                            }()
-                            focalGlassRail
-                                .opacity(shootingChromeVisible ? 1 : 0)
-                                .padding(.bottom, focalRailBottomPadding)
-                                .zIndex(5)
-                        }
                         if model.panel == .adjustments {
                             HStack {
                                 Spacer()
@@ -182,7 +175,7 @@ struct CameraViewfinder: View {
                             }
                         }
                     }
-                    .padding(12)
+                    .padding(isLandscapeXPAN ? 10 : 12)
                     .frame(width: width, height: height)
                     .allowsHitTesting(true)
                     .zIndex(2)
@@ -193,6 +186,32 @@ struct CameraViewfinder: View {
                 .animation(
                     reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86),
                     value: viewfinderAnimationKey)
+                if model.panel == nil, model.phase == .idle {
+                    let focalRailOuterBottom: CGFloat = {
+                        if !landscape, model.preferences.aspect == .xpan {
+                            return bottomOverlayInset + 12
+                        }
+                        guard !landscape, model.preferences.aspect != .xpan, bottomOverlayInset > 0 else {
+                            return max(8, geometry.size.height - centerY - height / 2 + 8)
+                        }
+                        let deckTopY = geometry.size.height - bottomOverlayInset
+                        let previewBottomY = centerY + height / 2
+                        let innerPadding = 8 + max(0, previewBottomY - deckTopY + 12)
+                        return geometry.size.height - previewBottomY + innerPadding
+                    }()
+                    VStack {
+                        Spacer()
+                        focalGlassRail
+                            .opacity(shootingChromeVisible ? 1 : 0)
+                            .padding(.bottom, focalRailOuterBottom)
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .allowsHitTesting(shootingChromeVisible)
+                    .zIndex(5)
+                    .animation(
+                        reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86),
+                        value: viewfinderAnimationKey)
+                }
             }.frame(width: geometry.size.width, height: geometry.size.height)
                 .overlay {
                     if lensesExpanded {

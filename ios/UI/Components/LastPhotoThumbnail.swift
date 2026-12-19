@@ -87,14 +87,14 @@ struct LastPhotoThumbnail: View {
             let thumb = await withCheckedContinuation { (continuation: CheckedContinuation<UIImage?, Never>) in
                 let imageOptions = PHImageRequestOptions()
                 imageOptions.deliveryMode = .highQualityFormat
-                imageOptions.resizeMode = .fast
+                imageOptions.resizeMode = .exact
                 imageOptions.isNetworkAccessAllowed = true
                 let continuationLock = OSAllocatedUnfairLock<CheckedContinuation<UIImage?, Never>?>(
                     initialState: continuation
                 )
                 manager.requestImage(
                     for: asset,
-                    targetSize: CGSize(width: 120, height: 120),
+                    targetSize: CGSize(width: 180, height: 180),
                     contentMode: .aspectFill,
                     options: imageOptions
                 ) { image, _ in
@@ -699,7 +699,7 @@ private struct GalleryTileThumbnail: View {
             return await Task.detached {
                 guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                       let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                        kCGImageSourceThumbnailMaxPixelSize: 280,
+                        kCGImageSourceThumbnailMaxPixelSize: 480,
                         kCGImageSourceCreateThumbnailFromImageAlways: true,
                         kCGImageSourceCreateThumbnailWithTransform: true
                       ] as CFDictionary) else { return nil as UIImage? }
@@ -709,13 +709,13 @@ private struct GalleryTileThumbnail: View {
         guard let asset = item.asset else { return nil }
         return await withCheckedContinuation { continuation in
             let options = PHImageRequestOptions()
-            options.deliveryMode = .opportunistic
-            options.resizeMode = .fast
+            options.deliveryMode = .highQualityFormat
+            options.resizeMode = .exact
             options.isNetworkAccessAllowed = true
             let lock = OSAllocatedUnfairLock<CheckedContinuation<UIImage?, Never>?>(initialState: continuation)
             PHImageManager.default().requestImage(
                 for: asset,
-                targetSize: CGSize(width: 280, height: 360),
+                targetSize: CGSize(width: 480, height: 640),
                 contentMode: .aspectFill,
                 options: options
             ) { image, _ in

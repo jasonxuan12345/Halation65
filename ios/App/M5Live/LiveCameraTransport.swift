@@ -313,8 +313,19 @@ final class LiveCameraTransport: CameraUITransport {
                     ? (isNativePhotoPreview ? 4.0 / 3 : 3.0 / 2)
                     : (isNativePhotoPreview ? 3.0 / 4 : 2.0 / 3))
                 : nil
-            let mapped = LiveCapturePolicy.focusPoint(point, orientation: effective, xpan: preferences.aspect == .xpan,
-                                                      mirrored: isFront, naturalAspect: naturalAspect)
+            let mapped: FocusPoint
+            if preferences.aspect == .xpan, !previewIsLandscape,
+               captureOrientation == .landscapeLeft || captureOrientation == .landscapeRight {
+                let crop = 2.39 * (naturalAspect ?? 9.0 / 16.0)
+                let adjusted = FocusPoint(x: 0.5 + (point.x - 0.5) / crop, y: point.y)
+                mapped = LiveCapturePolicy.focusPoint(
+                    adjusted, orientation: effective, xpan: false,
+                    mirrored: isFront, naturalAspect: naturalAspect)
+            } else {
+                mapped = LiveCapturePolicy.focusPoint(
+                    point, orientation: effective, xpan: preferences.aspect == .xpan,
+                    mirrored: isFront, naturalAspect: naturalAspect)
+            }
             Task { do { try await camera.focusUI(mapped) } catch { onEvent?(.failure(error.localizedDescription)) } }
         case .startRecording: start()
         case .stopRecording: stop(reason: "user")

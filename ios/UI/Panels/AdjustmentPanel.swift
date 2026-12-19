@@ -331,7 +331,7 @@ private struct FilmLUTCarousel: View {
     var baseID: String
 
     private let cardWidth: CGFloat = 76
-    private let cardHeight: CGFloat = 92
+    private let cardHeight: CGFloat = 98
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -389,7 +389,7 @@ private struct FilmLUTCarousel: View {
             }
             .sensoryFeedback(.selection, trigger: selectionHapticTick) { _, _ in model.preferences.haptics }
         }
-        .frame(height: cardHeight + 12)
+        .frame(height: cardHeight + 16)
         .fullScreenCover(item: $workshopEntry) { entry in
             FilmWorkshopView(model: model, entry: entry)
         }
@@ -459,6 +459,7 @@ private struct FilmLUTCarousel: View {
                         }
                     }
                     .frame(height: cardHeight - 22)
+                    .scaleEffect(1.16 - absNorm * 0.32)
                     .shadow(color: .black.opacity(0.45), radius: 6, y: 4)
                     .overlay(alignment: .topTrailing) {
                         if recommendationReason != nil {
@@ -489,7 +490,6 @@ private struct FilmLUTCarousel: View {
                     }
                 }
             }
-            .scaleEffect(1.16 - absNorm * 0.32)
             .opacity(1.0 - absNorm * 0.42)
         }
         .frame(width: cardWidth, height: cardHeight)
