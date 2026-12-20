@@ -310,54 +310,78 @@ struct CartridgeAppearance: Codable, Equatable, Hashable, Sendable {
             hash ^= UInt32(byte)
             hash = hash &* 16777619
         }
-        let palettes: [(String, String, MotifKind, StripeStyle)] = [
-            ("#1C2A44", "#C6A45B", .skyline, .double),
-            ("#E6DDD0", "#D8A2AD", .sakura, .single),
-            ("#EAE6DC", "#9E3D52", .wave, .single),
-            ("#3D5266", "#B8BAB4", .mountain, .double),
-            ("#275947", "#EAE4D2", .mountain, .double),
-            ("#3A2C23", "#B89B5E", .mountain, .single),
-            ("#D6A15C", "#3B2D20", .none, .double),
-            ("#2F664A", "#C98F3A", .mountain, .double),
+        let paperBases = ["#EFE7D8", "#D6BE9B", "#DDD9CF", "#262523"]
+        let accentPalette = [
+            "#5C4030", "#6D8EA0", "#9E3D52", "#2F664A", "#B89B5E",
+            "#8E2454", "#4A3828", "#1C2A44", "#C98F3A", "#7A6E5C",
         ]
-        let item = palettes[Int(hash % UInt32(palettes.count))]
         let title = String(entry.name.prefix(10)).uppercased()
-        return CartridgeAppearance(labelBgHex: item.0, motif: item.2, stripe: item.3,
-                                   accentHex: item.1, shortTitle: title, subtext: entry.isImported ? "CUSTOM LUT" : "")
+        var appearance = CartridgeAppearance(
+            labelBgHex: paperBases[Int(hash % UInt32(paperBases.count))],
+            motif: .none,
+            stripe: .diagonal,
+            accentHex: accentPalette[Int((hash / 4) % UInt32(accentPalette.count))],
+            shortTitle: title.isEmpty ? "CUSTOM" : title,
+            subtext: entry.isImported ? "35MM" : ""
+        )
+        appearance.capStyle = .darkMetal
+        appearance.tongueStyle = .amber
+        appearance.tongueLength = .standard
+        appearance.wrapStyle = .full
+        return appearance
     }
+
+    private static let cartridgePaperBases = ["#EFE7D8", "#D6BE9B", "#DDD9CF", "#262523"]
+    private static let cartridgeAccentPalette = [
+        "#5C4030", "#6D8EA0", "#9E3D52", "#2F664A", "#B89B5E",
+        "#8E2454", "#4A3828", "#1C2A44", "#C98F3A", "#7A6E5C",
+    ]
 
     static func recommended(from cube: CubeLUTImporter.ParsedCube, entry: LUTEntry) -> CartridgeAppearance {
         let warmProbe = cube.sample(SIMD3(0.92, 0.72, 0.52))
         let coolProbe = cube.sample(SIMD3(0.52, 0.72, 0.94))
         let grayProbe = cube.sample(SIMD3(0.55, 0.55, 0.55))
+        let shadowProbe = cube.sample(SIMD3(0.18, 0.18, 0.18))
         let warmBias = (warmProbe.x - coolProbe.x) + (warmProbe.y - coolProbe.y) * 0.35
         let chroma = (grayProbe.x - grayProbe.y) * (grayProbe.x - grayProbe.y)
             + (grayProbe.y - grayProbe.z) * (grayProbe.y - grayProbe.z)
             + (grayProbe.z - grayProbe.x) * (grayProbe.z - grayProbe.x)
+        let luma = grayProbe.x * 0.299 + grayProbe.y * 0.587 + grayProbe.z * 0.114
+        let shadowLift = shadowProbe.x + shadowProbe.y + shadowProbe.z
+
+        var hash: UInt32 = 2166136261
+        for byte in entry.id.utf8 {
+            hash ^= UInt32(byte)
+            hash = hash &* 16777619
+        }
+
         var appearance = automatic(for: entry)
-        appearance.subtext = "CUSTOM LUT"
-        if chroma < 0.0025 {
-            appearance.labelBgHex = "#2A2A2A"
-            appearance.accentHex = "#B8BAB4"
-            appearance.motif = .none
-            appearance.capStyle = .silver
+        appearance.capStyle = .darkMetal
+        appearance.tongueStyle = .amber
+        appearance.tongueLength = .standard
+        appearance.wrapStyle = .full
+        appearance.motif = .none
+        appearance.stripe = .diagonal
+        appearance.subtext = "35MM"
+
+        if chroma < 0.0025 || luma < 0.22 {
+            appearance.labelBgHex = "#262523"
+            appearance.accentHex = cartridgeAccentPalette[Int(hash % UInt32(cartridgeAccentPalette.count))]
         } else if warmBias > 0.06 {
-            appearance.labelBgHex = "#D9B84A"
-            appearance.accentHex = "#5C4030"
-            appearance.tongueStyle = .amber
-            appearance.motif = .wave
+            appearance.labelBgHex = luma > 0.55 ? "#EFE7D8" : "#D6BE9B"
+            appearance.accentHex = cartridgeAccentPalette[Int((hash + 2) % UInt32(cartridgeAccentPalette.count))]
         } else if warmBias < -0.04 {
-            appearance.labelBgHex = "#1C2A44"
-            appearance.accentHex = "#6D8EA0"
-            appearance.tongueStyle = .clear
-            appearance.motif = .skyline
+            appearance.labelBgHex = shadowLift < 0.55 ? "#DDD9CF" : "#262523"
+            appearance.accentHex = cartridgeAccentPalette[Int((hash + 5) % UInt32(cartridgeAccentPalette.count))]
         } else {
-            appearance.labelBgHex = "#3D5266"
-            appearance.accentHex = "#C8A85A"
+            let paperIndex = Int((hash + UInt32(luma * 1000)) % UInt32(cartridgePaperBases.count))
+            appearance.labelBgHex = cartridgePaperBases[paperIndex]
+            let accentSeed = Int((hash / 3) + UInt32(chroma * 10_000)) % cartridgeAccentPalette.count
+            appearance.accentHex = cartridgeAccentPalette[accentSeed]
         }
-        if appearance.shortTitle == nil || appearance.shortTitle?.isEmpty == true {
-            appearance.shortTitle = String(entry.name.prefix(10)).uppercased()
-        }
+
+        let trimmed = String(entry.name.prefix(10)).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        appearance.shortTitle = trimmed.isEmpty ? "CUSTOM" : trimmed
         return appearance
     }
 }

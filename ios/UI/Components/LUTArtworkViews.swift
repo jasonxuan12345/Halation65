@@ -323,387 +323,255 @@ struct FilmCartridgeArtworkView: View {
 
 }
 
-/// 135 暗盒拟物自绘（viewBox 116×144，随 `size` 等比缩放）
+/// 135 暗盒：512×512 黑盖素坯分层合成
 private struct Skeuomorphic135CartridgeView: View {
     let appearance: CartridgeAppearance
     let labelTitle: String
     let coverDirectory: URL?
     let size: CGSize
 
-    private var unit: CGFloat { size.width / 116 }
+    private static let labelMinX: CGFloat = 0.2695
+    private static let labelMaxX: CGFloat = 0.7422
+    private static let labelMinY: CGFloat = 0.2500
+    private static let labelMaxY: CGFloat = 0.8320
+
     private var labelBg: Color { cartridgeColor(appearance.labelBgHex) }
     private var accent: Color { cartridgeColor(appearance.accentHex) }
-    private var capFill: Color {
-        switch appearance.capStyle {
-        case .darkMetal: Color(hex: 0x262823)
-        case .silver: Color(hex: 0x7A7D75)
-        case .brass: Color(hex: 0x6E5E3E)
-        }
-    }
-    private var bodyText: Color {
-        appearance.labelBgHex.uppercased() == "#E6DDD0" ? Color(hex: 0x252724) : .white
+    private var ink: Color {
+        cartridgePaperIsDark(appearance.labelBgHex)
+            ? Color(hex: 0xF2EDE4)
+            : Color(hex: 0x252724)
     }
 
     var body: some View {
         ZStack {
-            cartridgeCanvas
-            labelStack
-                .offset(x: -10 * unit, y: 4 * unit)
+            squareStack
         }
         .frame(width: size.width, height: size.height)
     }
 
-    private var labelStack: some View {
-        ZStack {
-            wrapBackground
-                .frame(width: 30 * unit, height: 58 * unit)
-                .clipShape(RoundedRectangle(cornerRadius: 1.2 * unit, style: .continuous))
-                .overlay {
-                    paperFinishOverlay
-                        .clipShape(RoundedRectangle(cornerRadius: 1.2 * unit, style: .continuous))
-                }
-                .overlay {
-                    stripeOverlay
-                        .clipShape(RoundedRectangle(cornerRadius: 1.2 * unit, style: .continuous))
-                }
-            if !appearance.subtext.isEmpty, appearance.textAlign != .vertical {
-                Text(appearance.subtext)
-                    .font(.system(size: 4.6 * unit, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(bodyText.opacity(0.65))
-                    .offset(y: -22 * unit)
-            }
-            CartridgeMotifLayer(appearance: appearance, accent: accent, bodyText: bodyText, coverDirectory: coverDirectory)
-                .scaleEffect(unit)
-                .frame(width: 22 * unit, height: 18 * unit)
-                .offset(y: -4 * unit)
-            titleText
-                .offset(y: 12 * unit)
-            wearOverlay
-        }
-    }
-
     @ViewBuilder
-    private var wrapBackground: some View {
-        switch appearance.wrapStyle {
-        case .full:
-            labelPaperGradient
-        case .half:
+    private var squareStack: some View {
+#if canImport(UIKit)
+        let shell = LUTIconAssets.image(named: "film-custom-shell")
+        let labelMask = LUTIconAssets.image(named: "film-custom-label-mask")
+        let labelShading = LUTIconAssets.image(named: "film-custom-label-shading")
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height)
+            let offsetX = (geo.size.width - side) / 2
+            let offsetY = (geo.size.height - side) / 2
             ZStack {
-                Color(hex: 0x161618)
-                labelPaperGradient.frame(height: 42 * unit).offset(y: 8 * unit)
+                if let shell {
+                    Image(uiImage: shell)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: side, height: side)
+                        .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                }
+                labelComposite(side: side, offsetX: offsetX, offsetY: offsetY)
+                    .frame(width: side, height: side)
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                    .mask {
+                        if let labelMask {
+                            Image(uiImage: labelMask)
+                                .resizable()
+                                .scaledToFit()
+                        }
+                    }
+                if let labelShading {
+                    Image(uiImage: labelShading)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: side, height: side)
+                        .blendMode(.multiply)
+                        .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                }
+                if cartridgePaperIsDark(appearance.labelBgHex), labelMask != nil {
+                    LinearGradient(
+                        colors: [.white.opacity(0.10), .clear],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(width: side * 0.22, height: side)
+                    .offset(x: -side * 0.18)
+                    .frame(width: side, height: side)
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                    .mask {
+                        if let labelMask {
+                            Image(uiImage: labelMask)
+                                .resizable()
+                                .scaledToFit()
+                        }
+                    }
+                }
             }
-        case .split:
-            VStack(spacing: 0) {
-                labelPaperGradient.frame(height: 28 * unit)
-                Color(hex: 0x1C1C20).frame(height: 30 * unit)
+        }
+#else
+        Color.gray.opacity(0.35)
+#endif
+    }
+
+    private func labelComposite(side: CGFloat, offsetX: CGFloat, offsetY: CGFloat) -> some View {
+        let rect = labelFrame(side: side, offsetX: offsetX, offsetY: offsetY)
+        return ZStack(alignment: .topLeading) {
+#if canImport(UIKit)
+            if appearance.motif == .customImage, let cover = customCoverImage {
+                Image(uiImage: cover)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: rect.width, height: rect.height)
+                    .clipped()
+                    .overlay(alignment: .bottom) {
+                        LinearGradient(
+                            colors: [.clear, .black.opacity(0.45)],
+                            startPoint: .center,
+                            endPoint: .bottom
+                        )
+                        .frame(height: rect.height * 0.42)
+                    }
+            } else {
+                labelPaperStack(width: rect.width, height: rect.height)
             }
+#else
+            labelPaperStack(width: rect.width, height: rect.height)
+#endif
+            labelTypography(width: rect.width, height: rect.height)
+        }
+        .frame(width: side, height: side, alignment: .topLeading)
+        .offset(x: rect.minX - offsetX, y: rect.minY - offsetY)
+    }
+
+    private func labelPaperStack(width: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            labelBg.frame(width: width, height: height)
+            stripeLayer(width: width, height: height)
         }
     }
 
-    private var labelPaperGradient: some View {
-        LinearGradient(
-            colors: [labelBg.opacity(0.98), labelBg, labelBg.opacity(0.82)],
-            startPoint: .leading,
-            endPoint: .trailing
+    private func labelFrame(side: CGFloat, offsetX: CGFloat, offsetY: CGFloat) -> CGRect {
+        CGRect(
+            x: offsetX + side * Self.labelMinX,
+            y: offsetY + side * Self.labelMinY,
+            width: side * (Self.labelMaxX - Self.labelMinX),
+            height: side * (Self.labelMaxY - Self.labelMinY)
         )
-        .overlay {
-            LinearGradient(
-                colors: [.white.opacity(0.14), .clear, .black.opacity(0.16)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
     }
 
     @ViewBuilder
-    private var paperFinishOverlay: some View {
-        switch appearance.paperFinish {
-        case .matte:
-            EmptyView()
-        case .satin:
-            LinearGradient(
-                colors: [.white.opacity(0.09), .clear],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(width: 8 * unit)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        case .textured:
-            VStack {
-                Spacer()
-                Rectangle().fill(.black.opacity(0.14)).frame(height: 0.6 * unit)
-                Spacer()
-                Rectangle().fill(.black.opacity(0.14)).frame(height: 0.6 * unit)
-                Spacer()
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var stripeOverlay: some View {
+    private func stripeLayer(width: CGFloat, height: CGFloat) -> some View {
         switch appearance.stripe {
         case .none:
             EmptyView()
         case .single:
             VStack {
-                Rectangle().fill(accent).frame(height: 1.3 * unit).padding(.top, 7 * unit)
                 Spacer()
+                Rectangle()
+                    .fill(accent)
+                    .frame(height: max(2, height * 0.055))
             }
+            .frame(width: width, height: height)
         case .double:
             VStack {
-                VStack(spacing: 2.5 * unit) {
-                    Rectangle().fill(accent).frame(height: 1.1 * unit)
-                    Rectangle().fill(accent.opacity(0.85)).frame(height: 0.9 * unit)
-                }
-                .padding(.top, 6 * unit)
+                Rectangle()
+                    .fill(accent.opacity(0.92))
+                    .frame(height: max(2, height * 0.042))
                 Spacer()
-                VStack(spacing: 2.5 * unit) {
-                    Rectangle().fill(accent.opacity(0.85)).frame(height: 0.9 * unit)
-                    Rectangle().fill(accent).frame(height: 1.1 * unit)
-                }
-                .padding(.bottom, 6 * unit)
+                Rectangle()
+                    .fill(accent.opacity(0.88))
+                    .frame(height: max(2, height * 0.042))
             }
+            .frame(width: width, height: height)
+            .padding(.vertical, height * 0.08)
         case .diagonal:
             GeometryReader { geo in
-                Path { path in
-                    path.move(to: CGPoint(x: 0, y: geo.size.height * 0.28))
-                    path.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height * 0.18))
-                    path.move(to: CGPoint(x: 0, y: geo.size.height * 0.82))
-                    path.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height * 0.72))
+                ZStack {
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: geo.size.height * 0.62))
+                        path.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height * 0.18))
+                        path.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height * 0.26))
+                        path.addLine(to: CGPoint(x: 0, y: geo.size.height * 0.70))
+                        path.closeSubpath()
+                    }
+                    .fill(accent.opacity(0.92))
+                    Path { path in
+                        path.move(to: CGPoint(x: geo.size.width * 0.08, y: geo.size.height * 0.66))
+                        path.addLine(to: CGPoint(x: geo.size.width * 0.92, y: geo.size.height * 0.22))
+                    }
+                    .stroke(.white.opacity(0.35), lineWidth: max(0.6, geo.size.width * 0.012))
                 }
-                .stroke(accent, lineWidth: 1.2 * unit)
             }
+            .frame(width: width, height: height)
         }
     }
 
     @ViewBuilder
-    private var titleText: some View {
-        let font = Font.system(size: 6.2 * unit, weight: .heavy, design: .monospaced)
-        switch appearance.textAlign {
-        case .center:
-            VStack(spacing: 0.5 * unit) {
-                Text(labelTitle)
-                    .font(font)
-                    .foregroundStyle(accent)
-                    .minimumScaleFactor(0.55)
-                    .lineLimit(1)
+    private func labelTypography(width: CGFloat, height: CGFloat) -> some View {
+        let titleSize = max(7, width * 0.16)
+        let subSize = max(5, width * 0.09)
+        ZStack(alignment: .bottomLeading) {
+            VStack(spacing: height * 0.02) {
+                Spacer(minLength: height * 0.22)
+                switch appearance.textAlign {
+                case .center:
+                    Text(labelTitle)
+                        .font(.system(size: titleSize, weight: .heavy, design: .default))
+                        .foregroundStyle(ink)
+                        .minimumScaleFactor(0.5)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: width * 0.88)
+                case .left:
+                    Text(labelTitle)
+                        .font(.system(size: titleSize, weight: .heavy, design: .default))
+                        .foregroundStyle(ink)
+                        .minimumScaleFactor(0.5)
+                        .lineLimit(2)
+                        .frame(maxWidth: width * 0.88, alignment: .leading)
+                case .vertical:
+                    Text(String(labelTitle.prefix(12)))
+                        .font(.system(size: titleSize * 0.82, weight: .heavy, design: .default))
+                        .foregroundStyle(ink)
+                        .rotationEffect(.degrees(-90))
+                        .frame(width: height * 0.5, height: width * 0.7)
+                }
+                if !appearance.subtext.isEmpty {
+                    Text(appearance.subtext)
+                        .font(.system(size: subSize, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(ink.opacity(0.72))
+                }
+                Spacer(minLength: height * 0.08)
             }
-            .frame(width: 28 * unit)
-        case .left:
-            Text(labelTitle)
-                .font(.system(size: 6 * unit, weight: .heavy, design: .monospaced))
-                .foregroundStyle(accent)
-                .frame(width: 28 * unit, alignment: .leading)
-                .minimumScaleFactor(0.55)
-                .lineLimit(1)
-        case .vertical:
-            Text(String(labelTitle.prefix(11)))
-                .font(.system(size: 5.4 * unit, weight: .heavy, design: .monospaced))
-                .foregroundStyle(accent)
+            .frame(width: width, height: height)
+            Text("DX")
+                .font(.system(size: subSize * 0.95, weight: .bold, design: .monospaced))
+                .foregroundStyle(ink.opacity(0.55))
                 .rotationEffect(.degrees(-90))
-                .frame(width: 28 * unit, height: 40 * unit)
+                .padding(.leading, width * 0.06)
+                .padding(.bottom, height * 0.12)
         }
+        .frame(width: width, height: height, alignment: .bottomLeading)
     }
 
-    @ViewBuilder
-    private var wearOverlay: some View {
-        switch appearance.wearLevel {
-        case .mint:
-            EmptyView()
-        case .light:
-            Rectangle()
-                .fill(.white.opacity(0.15))
-                .frame(width: 5 * unit, height: 0.6 * unit)
-                .rotationEffect(.degrees(35))
-                .offset(x: -10 * unit, y: -24 * unit)
-        case .vintage:
-            ZStack {
-                Rectangle()
-                    .fill(.white.opacity(0.22))
-                    .frame(width: 7 * unit, height: 0.7 * unit)
-                    .rotationEffect(.degrees(38))
-                    .offset(x: -9 * unit, y: -24 * unit)
-                Rectangle()
-                    .fill(.black.opacity(0.25))
-                    .frame(width: 6 * unit, height: 9 * unit)
-                    .offset(x: 12 * unit, y: 22 * unit)
-            }
-        }
+#if canImport(UIKit)
+    private var customCoverImage: UIImage? {
+        guard let name = appearance.customImageFileName,
+              let directory = coverDirectory,
+              name == URL(fileURLWithPath: name).lastPathComponent,
+              let data = try? Data(contentsOf: directory.appendingPathComponent(name)) else { return nil }
+        return UIImage(data: data)
     }
-
-    private var cartridgeCanvas: some View {
-        Canvas { context, _ in
-            let u = unit
-            let tongueColors = tonguePaint()
-            func fill(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: Color, radius: CGFloat = 0) {
-                let rect = CGRect(x: x * u, y: y * u, width: w * u, height: h * u)
-                if radius > 0 {
-                    context.fill(Path(roundedRect: rect, cornerRadius: radius * u), with: .color(color))
-                } else {
-                    context.fill(Path(rect), with: .color(color))
-                }
-            }
-            func stroke(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: Color, width: CGFloat) {
-                let rect = CGRect(x: x * u, y: y * u, width: w * u, height: h * u)
-                context.stroke(Path(rect), with: .color(color), lineWidth: width * u)
-            }
-            func ellipse(_ cx: CGFloat, _ cy: CGFloat, _ rx: CGFloat, _ ry: CGFloat, _ color: Color) {
-                let rect = CGRect(x: (cx - rx) * u, y: (cy - ry) * u, width: rx * 2 * u, height: ry * 2 * u)
-                context.fill(Path(ellipseIn: rect), with: .color(color))
-            }
-
-            if appearance.tongueLength != .none {
-                let endX: CGFloat = appearance.tongueLength == .short ? 98 : 111
-                var tongue = Path()
-                tongue.move(to: CGPoint(x: 79 * u, y: 65 * u))
-                tongue.addLine(to: CGPoint(x: endX * u, y: 65 * u))
-                tongue.addLine(to: CGPoint(x: endX * u, y: 117 * u))
-                tongue.addLine(to: CGPoint(x: (appearance.tongueLength == .short ? 86 : 91) * u, y: 105 * u))
-                tongue.addLine(to: CGPoint(x: 79 * u, y: 117 * u))
-                tongue.closeSubpath()
-                context.fill(tongue, with: .color(tongueColors.fill.opacity(0.55)))
-                context.stroke(tongue, with: .color(tongueColors.stroke.opacity(0.8)), lineWidth: 1.2 * u)
-                let holeX: CGFloat = appearance.tongueLength == .short ? 89 : 97
-                for row in 0..<4 {
-                    let holeY: CGFloat = 72 + CGFloat(row) * 12
-                    let hole = CGRect(x: holeX * u, y: holeY * u, width: 5.5 * u, height: 5 * u)
-                    context.fill(Path(roundedRect: hole, cornerRadius: 0.8 * u), with: .color(.black.opacity(0.85)))
-                }
-            }
-
-            ellipse(38, 128, 17, 3.2, Color(hex: 0x1C1E1A))
-            fill(21, 124, 34, 3.2, Color(hex: 0x3A3D36), radius: 1)
-
-            fill(21, 32, 34, 92, Color(hex: 0x2E312C), radius: 2)
-            let shellRect = CGRect(x: 21 * u, y: 32 * u, width: 34 * u, height: 92 * u)
-            context.fill(
-                Path(roundedRect: shellRect, cornerRadius: 2 * u),
-                with: .linearGradient(
-                    Gradient(colors: [Color(hex: 0x5C6058), Color(hex: 0x2A2D28), Color(hex: 0x1E201C)]),
-                    startPoint: CGPoint(x: 22 * u, y: 34 * u),
-                    endPoint: CGPoint(x: 54 * u, y: 120 * u)
-                )
-            )
-            stroke(22, 34, 32, 88, Color(hex: 0x9A9E94).opacity(0.35), width: 0.6)
-
-            ellipse(38, 30, 18, 4.2, capFill)
-            fill(23, 30, 30, 2.4, Color(hex: 0x484B44))
-            ellipse(38, 28.5, 17.5, 3.6, capFill.opacity(0.88))
-            ellipse(38, 27, 12, 2.2, Color.white.opacity(0.12))
-
-            ellipse(38, 18, 11, 4.8, Color(hex: 0x080808))
-            ellipse(38, 16.2, 10, 3.6, Color(hex: 0x2A2A2A))
-            ellipse(38, 15, 7, 2.2, Color.white.opacity(0.18))
-            fill(32, 19, 12, 9, Color(hex: 0x141414), radius: 1)
-            fill(22, 125, 58, 6, capFill, radius: 2)
-        }
-        .frame(width: size.width, height: size.height)
-    }
-
-    private func tonguePaint() -> (fill: Color, stroke: Color) {
-        switch appearance.tongueStyle {
-        case .amber: (Color(hex: 0x7D4E23), Color(hex: 0x9E6A38))
-        case .olive: (Color(hex: 0x3B4A36), Color(hex: 0x5D6E55))
-        case .clear: (Color(hex: 0x3C3E3B), Color(hex: 0x62655F))
-        }
-    }
+#endif
 }
 
-private struct CartridgeMotifLayer: View {
-    let appearance: CartridgeAppearance
-    let accent: Color
-    let bodyText: Color
-    let coverDirectory: URL?
-
-    var body: some View {
-        switch appearance.motif {
-        case .none:
-            Color.clear.frame(width: 22, height: 18)
-        case .skyline:
-            Canvas { context, size in
-                var path = Path()
-                path.move(to: CGPoint(x: 0, y: size.height - 2))
-                path.addLine(to: CGPoint(x: 0, y: size.height * 0.45))
-                path.addLine(to: CGPoint(x: size.width * 0.28, y: size.height * 0.2))
-                path.addLine(to: CGPoint(x: size.width * 0.42, y: size.height * 0.55))
-                path.addLine(to: CGPoint(x: size.width * 0.55, y: size.height * 0.12))
-                path.addLine(to: CGPoint(x: size.width * 0.68, y: size.height * 0.48))
-                path.addLine(to: CGPoint(x: size.width, y: size.height * 0.35))
-                path.addLine(to: CGPoint(x: size.width, y: size.height - 2))
-                path.closeSubpath()
-                context.fill(path, with: .color(accent.opacity(0.88)))
-            }
-            .frame(width: 22, height: 18)
-        case .mountain:
-            Canvas { context, size in
-                var path = Path()
-                path.move(to: CGPoint(x: 0, y: size.height - 1))
-                path.addLine(to: CGPoint(x: size.width * 0.35, y: size.height * 0.35))
-                path.addLine(to: CGPoint(x: size.width * 0.5, y: size.height * 0.52))
-                path.addLine(to: CGPoint(x: size.width * 0.65, y: size.height * 0.28))
-                path.addLine(to: CGPoint(x: size.width, y: size.height - 1))
-                path.closeSubpath()
-                context.stroke(path, with: .color(bodyText), lineWidth: 1.2)
-                context.fill(path, with: .color(accent.opacity(0.16)))
-            }
-            .frame(width: 22, height: 18)
-        case .sakura:
-            VStack(spacing: 3) {
-                Rectangle().fill(accent).frame(width: 22, height: 0.9)
-                HStack(spacing: 4) {
-                    Circle().fill(accent).frame(width: 4.4, height: 4.4)
-                    Circle().fill(accent.opacity(0.85)).frame(width: 3.2, height: 3.2)
-                    Circle().fill(accent.opacity(0.75)).frame(width: 2.6, height: 2.6)
-                }
-                Rectangle().fill(accent).frame(width: 22, height: 0.7)
-            }
-        case .wave:
-            Canvas { context, size in
-                var upper = Path()
-                upper.move(to: CGPoint(x: 0, y: size.height * 0.45))
-                upper.addCurve(to: CGPoint(x: size.width, y: size.height * 0.45),
-                               control1: CGPoint(x: size.width * 0.25, y: size.height * 0.2),
-                               control2: CGPoint(x: size.width * 0.75, y: size.height * 0.7))
-                context.stroke(upper, with: .color(accent), lineWidth: 1.6)
-                var lower = Path()
-                lower.move(to: CGPoint(x: 0, y: size.height * 0.72))
-                lower.addCurve(to: CGPoint(x: size.width, y: size.height * 0.72),
-                               control1: CGPoint(x: size.width * 0.25, y: size.height * 0.5),
-                               control2: CGPoint(x: size.width * 0.75, y: size.height * 0.92))
-                context.stroke(lower, with: .color(bodyText.opacity(0.55)), lineWidth: 1.2)
-            }
-            .frame(width: 22, height: 18)
-        case .customImage:
-            customMotif
-        }
-    }
-
-    @ViewBuilder
-    private var customMotif: some View {
-#if canImport(UIKit)
-        if let name = appearance.customImageFileName,
-           let directory = coverDirectory,
-           name == URL(fileURLWithPath: name).lastPathComponent,
-           let data = try? Data(contentsOf: directory.appendingPathComponent(name)),
-           let uiImage = UIImage(data: data) {
-            Image(uiImage: uiImage)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 22, height: 14)
-                .clipShape(RoundedRectangle(cornerRadius: 1.5, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .stroke(accent, lineWidth: 0.9)
-                }
-        } else {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .stroke(accent, style: StrokeStyle(lineWidth: 1.2, dash: [2, 2]))
-                .frame(width: 22, height: 14)
-        }
-#else
-        Color.clear.frame(width: 22, height: 14)
-#endif
-    }
+private func cartridgePaperIsDark(_ hex: String) -> Bool {
+    var body = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+    if body.hasPrefix("#") { body.removeFirst() }
+    let value = UInt32(body, radix: 16) ?? 0x808080
+    let r = Double((value >> 16) & 0xFF) / 255
+    let g = Double((value >> 8) & 0xFF) / 255
+    let b = Double(value & 0xFF) / 255
+    let luma = r * 0.299 + g * 0.587 + b * 0.114
+    return luma < 0.38 || body.uppercased() == "262523"
 }
 
 private func cartridgeColor(_ hex: String) -> Color {

@@ -15,16 +15,10 @@ struct FilmWorkshopView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var draft: CartridgeAppearance
-    @State private var selectedTab: WorkshopTab = .body
+    @State private var selectedTab: WorkshopTab = .palette
     @State private var heroPreviewLarge = true
     @State private var undoStack: [CartridgeAppearance] = []
     @State private var redoStack: [CartridgeAppearance] = []
-    @State private var lockBody = false
-    @State private var lockWrap = false
-    @State private var lockMotif = false
-    @State private var lockStripe = false
-    @State private var lockText = false
-    @State private var lockTexture = false
     @State private var showCoverPicker = false
     @State private var toastMessage: String?
     @State private var toastToken = 0
@@ -32,8 +26,11 @@ struct FilmWorkshopView: View {
     @State private var photoPickerItem: PhotosPickerItem?
 #endif
 
-    private static let labelPalette = ["#1C2A44", "#E6DDD0", "#275947", "#3A2C23", "#3D5266", "#252724", "#5A333D"]
-    private static let accentPalette = ["#C8A85A", "#D8A2AD", "#EAE4D2", "#B89B5E", "#6D8EA0", "#B8BAB4", "#E53935"]
+    private static let paperPalette = ["#EFE7D8", "#D6BE9B", "#DDD9CF", "#262523"]
+    private static let accentPalette = [
+        "#5C4030", "#6D8EA0", "#9E3D52", "#2F664A", "#B89B5E",
+        "#8E2454", "#4A3828", "#1C2A44", "#C98F3A", "#7A6E5C",
+    ]
 
     init(model: CameraUIModel, entry: LUTEntry, onSaved: ((LUTEntry) -> Void)? = nil) {
         self.model = model
@@ -101,14 +98,6 @@ struct FilmWorkshopView: View {
                 Button("应用到全部自导入") {
                     model.applyAppearanceToAllImported(draft)
                     showToast("已应用到全部自导入")
-                }
-                Button("解锁全部锁定项") {
-                    lockBody = false
-                    lockWrap = false
-                    lockMotif = false
-                    lockStripe = false
-                    lockText = false
-                    lockTexture = false
                 }
                 Button("恢复默认") {
                     mutateDraft { $0 = CartridgeAppearance.automatic(for: entry) }
@@ -231,11 +220,9 @@ struct FilmWorkshopView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 switch selectedTab {
-                case .body: bodyEditor
-                case .wrap: wrapEditor
-                case .pattern: patternEditor
+                case .palette: paletteEditor
+                case .cover: coverEditor
                 case .text: textEditor
-                case .texture: textureEditor
                 }
             }
             .padding(.horizontal, 16)
@@ -247,107 +234,69 @@ struct FilmWorkshopView: View {
 
     // MARK: - Tab editors
 
-    private var bodyEditor: some View {
+    private var paletteEditor: some View {
         VStack(alignment: .leading, spacing: 16) {
-            sectionHeader("金属顶底盖", locked: lockBody) {
-                Toggle("锁定罐体", isOn: $lockBody).labelsHidden()
-            }
-            optionRow("深枪灰", selected: draft.capStyle == .darkMetal) {
-                mutateDraft { $0.capStyle = .darkMetal }
-            }
-            optionRow("磨砂银", selected: draft.capStyle == .silver) {
-                mutateDraft { $0.capStyle = .silver }
-            }
-            optionRow("旧黄铜", selected: draft.capStyle == .brass) {
-                mutateDraft { $0.capStyle = .brass }
-            }
-            sectionHeader("片头色泽")
-            optionRow("琥珀片头", selected: draft.tongueStyle == .amber) {
-                mutateDraft { $0.tongueStyle = .amber }
-            }
-            optionRow("暗绿片头", selected: draft.tongueStyle == .olive) {
-                mutateDraft { $0.tongueStyle = .olive }
-            }
-            optionRow("烟灰透明", selected: draft.tongueStyle == .clear) {
-                mutateDraft { $0.tongueStyle = .clear }
-            }
-            sectionHeader("片头长度")
-            optionRow("标准", selected: draft.tongueLength == .standard) {
-                mutateDraft { $0.tongueLength = .standard }
-            }
-            optionRow("短片头", selected: draft.tongueLength == .short) {
-                mutateDraft { $0.tongueLength = .short }
-            }
-            optionRow("无片头", selected: draft.tongueLength == .none) {
-                mutateDraft { $0.tongueLength = .none }
-            }
-        }
-        .padding(.top, 12)
-    }
-
-    private var wrapEditor: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            sectionHeader("底纸色彩", locked: lockWrap) {
-                Toggle("锁定包装", isOn: $lockWrap).labelsHidden()
-            }
-            colorSwatchRow(selection: draft.labelBgHex) { hex in
+            sectionHeader("基础纸色")
+            paperSwatchRow(selection: draft.labelBgHex) { hex in
                 mutateDraft { $0.labelBgHex = hex }
             }
-            sectionHeader("包装样式")
-            optionRow("全包", selected: draft.wrapStyle == .full) {
-                mutateDraft { $0.wrapStyle = .full }
+            sectionHeader("个性色带")
+            accentSwatchGrid(selection: draft.accentHex) { hex in
+                mutateDraft { $0.accentHex = hex }
             }
-            optionRow("半包", selected: draft.wrapStyle == .half) {
-                mutateDraft { $0.wrapStyle = .half }
+            sectionHeader("色带样式")
+            optionRow("斜切", selected: draft.stripe == .diagonal) {
+                mutateDraft { $0.stripe = .diagonal }
             }
-            optionRow("双拼", selected: draft.wrapStyle == .split) {
-                mutateDraft { $0.wrapStyle = .split }
-            }
-        }
-        .padding(.top, 12)
-    }
-
-    private var patternEditor: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            sectionHeader("主图", locked: lockMotif) {
-                Toggle("锁定主图", isOn: $lockMotif).labelsHidden()
-            }
-            motifRow(.none, title: "无")
-            motifRow(.skyline, title: "城市")
-            motifRow(.mountain, title: "山峰")
-            motifRow(.sakura, title: "樱花")
-            motifRow(.wave, title: "波浪")
-            optionRow("自选图", selected: draft.motif == .customImage) {
-                showCoverPicker = true
-            }
-            sectionHeader("装饰线", locked: lockStripe) {
-                Toggle("锁定装饰线", isOn: $lockStripe).labelsHidden()
-            }
-            optionRow("无", selected: draft.stripe == .none) {
-                mutateDraft { $0.stripe = .none }
-            }
-            optionRow("单线", selected: draft.stripe == .single) {
+            optionRow("横带", selected: draft.stripe == .single) {
                 mutateDraft { $0.stripe = .single }
             }
             optionRow("双线", selected: draft.stripe == .double) {
                 mutateDraft { $0.stripe = .double }
             }
-            optionRow("斜切", selected: draft.stripe == .diagonal) {
-                mutateDraft { $0.stripe = .diagonal }
+            optionRow("无色带", selected: draft.stripe == .none) {
+                mutateDraft { $0.stripe = .none }
             }
-            sectionHeader("线条配色")
-            colorSwatchRow(selection: draft.accentHex) { hex in
-                mutateDraft { $0.accentHex = hex }
+        }
+        .padding(.top, 12)
+    }
+
+    private var coverEditor: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            sectionHeader("卷标封面")
+            optionRow("分装卷版式（无色带图）", selected: draft.motif == .none) {
+                mutateDraft {
+                    $0.motif = .none
+                    $0.customImageFileName = nil
+                }
             }
+            optionRow("自定义封面图", selected: draft.motif == .customImage) {
+                showCoverPicker = true
+            }
+            sectionHeader("内置封面预设")
+            HStack(spacing: 12) {
+                ForEach(1...3, id: \.self) { index in
+                    Button { applyBuiltInCover(index) } label: {
+                        coverThumbnail(index: index)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+#if canImport(PhotosUI) && canImport(UIKit)
+            PhotosPicker(selection: $photoPickerItem, matching: .images, photoLibrary: .shared()) {
+                Label("从相册导入", systemImage: "photo.on.rectangle")
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
+            }
+#endif
         }
         .padding(.top, 12)
     }
 
     private var textEditor: some View {
         VStack(alignment: .leading, spacing: 16) {
-            sectionHeader("卷标文字", locked: lockText) {
-                Toggle("锁定文字", isOn: $lockText).labelsHidden()
-            }
+            sectionHeader("卷标文字")
             HStack(spacing: 8) {
                 TextField("短标题", text: shortTitleBinding)
                     .font(CameraUITheme.mono(14))
@@ -377,34 +326,6 @@ struct FilmWorkshopView: View {
             }
             optionRow("竖排", selected: draft.textAlign == .vertical) {
                 mutateDraft { $0.textAlign = .vertical }
-            }
-        }
-        .padding(.top, 12)
-    }
-
-    private var textureEditor: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            sectionHeader("纸面工艺", locked: lockTexture) {
-                Toggle("锁定质感", isOn: $lockTexture).labelsHidden()
-            }
-            optionRow("哑光棉纸", selected: draft.paperFinish == .matte) {
-                mutateDraft { $0.paperFinish = .matte }
-            }
-            optionRow("微绸金属", selected: draft.paperFinish == .satin) {
-                mutateDraft { $0.paperFinish = .satin }
-            }
-            optionRow("粗纹牛皮", selected: draft.paperFinish == .textured) {
-                mutateDraft { $0.paperFinish = .textured }
-            }
-            sectionHeader("做旧磨损")
-            optionRow("全新", selected: draft.wearLevel == .mint) {
-                mutateDraft { $0.wearLevel = .mint }
-            }
-            optionRow("轻微", selected: draft.wearLevel == .light) {
-                mutateDraft { $0.wearLevel = .light }
-            }
-            optionRow("复古", selected: draft.wearLevel == .vintage) {
-                mutateDraft { $0.wearLevel = .vintage }
             }
         }
         .padding(.top, 12)
@@ -483,25 +404,11 @@ struct FilmWorkshopView: View {
         )
     }
 
-    private func motifRow(_ kind: CartridgeAppearance.MotifKind, title: String) -> some View {
-        optionRow(title, selected: draft.motif == kind) {
-            mutateDraft { $0.motif = kind }
-        }
-    }
-
-    private func sectionHeader(_ title: String, locked: Bool = false, @ViewBuilder trailing: () -> some View = { EmptyView() }) -> some View {
-        HStack {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(CameraUITheme.text)
-            if locked {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 10))
-                    .foregroundStyle(CameraUITheme.record)
-            }
-            Spacer()
-            trailing()
-        }
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(CameraUITheme.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func optionRow(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -523,22 +430,34 @@ struct FilmWorkshopView: View {
         .buttonStyle(.plain)
     }
 
-    private func colorSwatchRow(selection: String, onPick: @escaping (String) -> Void) -> some View {
+    private func paperSwatchRow(selection: String, onPick: @escaping (String) -> Void) -> some View {
         HStack(spacing: 10) {
-            ForEach(Self.labelPalette, id: \.self) { hex in
-                Button { onPick(hex) } label: {
-                    Circle()
-                        .fill(workshopColor(hex))
-                        .frame(width: 28, height: 28)
-                        .overlay {
-                            if selection.uppercased() == hex.uppercased() {
-                                Circle().stroke(CameraUITheme.record, lineWidth: 2)
-                            }
-                        }
-                }
-                .buttonStyle(.plain)
+            ForEach(Self.paperPalette, id: \.self) { hex in
+                swatchButton(hex: hex, selected: selection.uppercased() == hex.uppercased(), onPick: onPick)
             }
         }
+    }
+
+    private func accentSwatchGrid(selection: String, onPick: @escaping (String) -> Void) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 32), spacing: 10)], spacing: 10) {
+            ForEach(Self.accentPalette, id: \.self) { hex in
+                swatchButton(hex: hex, selected: selection.uppercased() == hex.uppercased(), onPick: onPick)
+            }
+        }
+    }
+
+    private func swatchButton(hex: String, selected: Bool, onPick: @escaping (String) -> Void) -> some View {
+        Button { onPick(hex) } label: {
+            Circle()
+                .fill(workshopColor(hex))
+                .frame(width: 28, height: 28)
+                .overlay {
+                    if selected {
+                        Circle().stroke(CameraUITheme.record, lineWidth: 2)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
     }
 
     private func workshopToolButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
@@ -604,31 +523,17 @@ struct FilmWorkshopView: View {
 
     private func randomizeUnlocked() {
         mutateDraft { appearance in
-            if !lockBody {
-                appearance.capStyle = CartridgeAppearance.CapStyle.allCases.randomElement() ?? appearance.capStyle
-                appearance.tongueStyle = CartridgeAppearance.TongueStyle.allCases.randomElement() ?? appearance.tongueStyle
-                appearance.tongueLength = CartridgeAppearance.TongueLength.allCases.randomElement() ?? appearance.tongueLength
-            }
-            if !lockWrap {
-                appearance.labelBgHex = Self.labelPalette.randomElement() ?? appearance.labelBgHex
-                appearance.wrapStyle = CartridgeAppearance.WrapStyle.allCases.randomElement() ?? appearance.wrapStyle
-            }
-            if !lockMotif, appearance.motif != .customImage {
-                let choices = CartridgeAppearance.MotifKind.allCases.filter { $0 != .customImage }
-                appearance.motif = choices.randomElement() ?? appearance.motif
-            }
-            if !lockStripe {
-                appearance.stripe = CartridgeAppearance.StripeStyle.allCases.randomElement() ?? appearance.stripe
-                appearance.accentHex = Self.accentPalette.randomElement() ?? appearance.accentHex
-            }
-            if !lockText {
-                appearance.subtext = SubtextPreset.allCases.randomElement()?.value ?? appearance.subtext
-                appearance.textAlign = CartridgeAppearance.TextAlign.allCases.randomElement() ?? appearance.textAlign
-            }
-            if !lockTexture {
-                appearance.paperFinish = CartridgeAppearance.PaperFinish.allCases.randomElement() ?? appearance.paperFinish
-                appearance.wearLevel = CartridgeAppearance.WearLevel.allCases.randomElement() ?? appearance.wearLevel
-            }
+            appearance.labelBgHex = Self.paperPalette.randomElement() ?? appearance.labelBgHex
+            appearance.accentHex = Self.accentPalette.randomElement() ?? appearance.accentHex
+            appearance.stripe = CartridgeAppearance.StripeStyle.allCases.randomElement() ?? appearance.stripe
+            appearance.motif = .none
+            appearance.customImageFileName = nil
+            appearance.subtext = SubtextPreset.allCases.randomElement()?.value ?? appearance.subtext
+            appearance.textAlign = CartridgeAppearance.TextAlign.allCases.randomElement() ?? appearance.textAlign
+            appearance.capStyle = .darkMetal
+            appearance.tongueStyle = .amber
+            appearance.tongueLength = .standard
+            appearance.wrapStyle = .full
         }
     }
 
@@ -705,40 +610,38 @@ struct FilmWorkshopView: View {
 }
 
 private enum WorkshopTab: String, CaseIterable, Identifiable {
-    case body, wrap, pattern, text, texture
+    case palette, cover, text
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .body: return "罐体"
-        case .wrap: return "包装"
-        case .pattern: return "图案"
-        case .text: return "文字"
-        case .texture: return "质感"
+        case .palette: return "纸色色带"
+        case .cover: return "封面图片"
+        case .text: return "卷标文字"
         }
     }
 }
 
 private enum SubtextPreset: String, CaseIterable, Identifiable {
-    case iso400, iso800t, lut, none
+    case mm35, custom, iso400, none
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .mm35: return "35MM"
+        case .custom: return "CUSTOM"
         case .iso400: return "400"
-        case .iso800t: return "800T"
-        case .lut: return "LUT"
         case .none: return "无"
         }
     }
 
     var value: String {
         switch self {
+        case .mm35: return "35MM"
+        case .custom: return "CUSTOM"
         case .iso400: return "400"
-        case .iso800t: return "800T"
-        case .lut: return "LUT"
         case .none: return ""
         }
     }
