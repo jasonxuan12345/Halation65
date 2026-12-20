@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import simd
 
 final class S9UpscaleAndGrainPass4Pipeline: @unchecked Sendable {
     static let defaultGrainStrength: Float = 0.03
@@ -45,16 +46,22 @@ final class S9UpscaleAndGrainPass4Pipeline: @unchecked Sendable {
     func encode(
         gradedCroppedTex: MTLTexture,
         aspect: S9CameraAspect,
+        lutGrainTexture: MTLTexture,
         grainStrength: Float = 0.0,
-        randomSeed: UInt32 = 0,
+        grainPhaseOffset: SIMD2<Float> = .zero,
+        frameSeed: UInt32 = 0,
+        useLutBrightnessGrain: Bool = true,
         commandBuffer: MTLCommandBuffer
     ) throws -> MTLTexture {
         try encode(
             gradedCroppedTex: gradedCroppedTex,
             outputWidth: aspect.stillOutputWidth,
             outputHeight: aspect.stillOutputHeight,
+            lutGrainTexture: lutGrainTexture,
             grainStrength: grainStrength,
-            randomSeed: randomSeed,
+            grainPhaseOffset: grainPhaseOffset,
+            frameSeed: frameSeed,
+            useLutBrightnessGrain: useLutBrightnessGrain,
             commandBuffer: commandBuffer)
     }
 
@@ -63,8 +70,11 @@ final class S9UpscaleAndGrainPass4Pipeline: @unchecked Sendable {
         gradedCroppedTex: MTLTexture,
         outputWidth: Int,
         outputHeight: Int,
+        lutGrainTexture: MTLTexture,
         grainStrength: Float = 0.0,
-        randomSeed: UInt32 = 0,
+        grainPhaseOffset: SIMD2<Float> = .zero,
+        frameSeed: UInt32 = 0,
+        useLutBrightnessGrain: Bool = true,
         commandBuffer: MTLCommandBuffer
     ) throws -> MTLTexture {
         let dstTex = try acquireFinalTexture(width: outputWidth, height: outputHeight)
@@ -76,11 +86,16 @@ final class S9UpscaleAndGrainPass4Pipeline: @unchecked Sendable {
         encoder.setComputePipelineState(pipelineState)
         encoder.setTexture(gradedCroppedTex, index: 0)
         encoder.setTexture(dstTex, index: 1)
+        encoder.setTexture(lutGrainTexture, index: 2)
 
         var grain = grainStrength
-        var seed = randomSeed
+        var seed = frameSeed
+        var phase = grainPhaseOffset
         encoder.setBytes(&grain, length: MemoryLayout<Float>.stride, index: 0)
         encoder.setBytes(&seed, length: MemoryLayout<UInt32>.stride, index: 1)
+        encoder.setBytes(&phase, length: MemoryLayout<SIMD2<Float>>.stride, index: 2)
+        var lutGrainFlag: UInt32 = useLutBrightnessGrain ? 1 : 0
+        encoder.setBytes(&lutGrainFlag, length: MemoryLayout<UInt32>.stride, index: 3)
 
         let width = dstTex.width
         let height = dstTex.height

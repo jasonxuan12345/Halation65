@@ -15,7 +15,24 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
         let m = try String(contentsOfFile: "ios/Renderer/Shaders/S9UpscaleAndGrainPass4.metal", encoding: .utf8)
         XCTAssertTrue(m.contains("pass_final_isotropic_upscale_and_grain"))
         XCTAssertTrue(m.contains("lanczos2_weight"))
+        XCTAssertTrue(m.contains("h65_lut_brightness_grain_rgb"))
+        XCTAssertTrue(m.contains("LutBrightnessGrain.h"))
+        XCTAssertTrue(m.contains("texLutGrain"))
+        XCTAssertTrue(m.contains("useLutBrightnessGrain"))
         XCTAssertTrue(m.contains("apply_native_highres_film_grain"))
+    }
+
+    func testLutGrainLayerCorrelationPositive() {
+        let spread = MicroPyramidResources.lutGrainNeighborCorrelation(layerSeed: 42)
+        XCTAssertGreaterThan(spread, 0.001)
+    }
+
+    func testLutGrainLayerSeedsAreDistinct() {
+        var seeds = Set<UInt32>()
+        for layer in 0..<MicroPyramidResources.lutGrainLayerCount {
+            seeds.insert(MicroPyramidResources.lutGrainLayerSeed(layer))
+        }
+        XCTAssertEqual(seeds.count, MicroPyramidResources.lutGrainLayerCount)
     }
 
     func testOneToOnePassthroughWithoutGrain() throws {
@@ -24,6 +41,7 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
             throw XCTSkip("default metallib unavailable")
         }
         let pass4 = try S9UpscaleAndGrainPass4Pipeline(device: gpu, library: library)
+        let lutGrain = try makeLutGrainTexture(gpu)
         let queue = try XCTUnwrap(gpu.makeCommandQueue())
 
         let width = 128
@@ -34,6 +52,7 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
             gradedCroppedTex: graded,
             outputWidth: width,
             outputHeight: height,
+            lutGrainTexture: lutGrain,
             grainStrength: 0,
             commandBuffer: commandBuffer)
         commandBuffer.commit()
@@ -54,6 +73,7 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
             throw XCTSkip("default metallib unavailable")
         }
         let pass4 = try S9UpscaleAndGrainPass4Pipeline(device: gpu, library: library)
+        let lutGrain = try makeLutGrainTexture(gpu)
         let queue = try XCTUnwrap(gpu.makeCommandQueue())
 
         for aspect in [S9CameraAspect.xpan65x24, S9CameraAspect.sixteenNine] {
@@ -64,6 +84,7 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
             let final = try pass4.encode(
                 gradedCroppedTex: graded,
                 aspect: aspect,
+                lutGrainTexture: lutGrain,
                 grainStrength: 0,
                 commandBuffer: commandBuffer)
             commandBuffer.commit()
@@ -79,6 +100,7 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
             throw XCTSkip("default metallib unavailable")
         }
         let pass4 = try S9UpscaleAndGrainPass4Pipeline(device: gpu, library: library)
+        let lutGrain = try makeLutGrainTexture(gpu)
         let queue = try XCTUnwrap(gpu.makeCommandQueue())
 
         let srcW = S9CameraAspect.threeTwo.sourceCropWidth
@@ -96,6 +118,7 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
         let final = try pass4.encode(
             gradedCroppedTex: graded,
             aspect: .threeTwo,
+            lutGrainTexture: lutGrain,
             grainStrength: 0,
             commandBuffer: commandBuffer)
         commandBuffer.commit()
@@ -126,6 +149,7 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
             throw XCTSkip("default metallib unavailable")
         }
         let pass4 = try S9UpscaleAndGrainPass4Pipeline(device: gpu, library: library)
+        let lutGrain = try makeLutGrainTexture(gpu)
         let queue = try XCTUnwrap(gpu.makeCommandQueue())
 
         let width = 64
@@ -139,8 +163,9 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
                 gradedCroppedTex: graded,
                 outputWidth: width,
                 outputHeight: height,
+                lutGrainTexture: lutGrain,
                 grainStrength: strength,
-                randomSeed: seed,
+                frameSeed: seed,
                 commandBuffer: commandBuffer)
             commandBuffer.commit()
             commandBuffer.waitUntilCompleted()
@@ -169,8 +194,9 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
                 gradedCroppedTex: gradedTex,
                 outputWidth: width,
                 outputHeight: height,
+                lutGrainTexture: lutGrain,
                 grainStrength: strength,
-                randomSeed: seed,
+                frameSeed: seed,
                 commandBuffer: commandBuffer)
             commandBuffer.commit()
             commandBuffer.waitUntilCompleted()
@@ -195,6 +221,7 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
             throw XCTSkip("default metallib unavailable")
         }
         let pass4 = try S9UpscaleAndGrainPass4Pipeline(device: gpu, library: library)
+        let lutGrain = try makeLutGrainTexture(gpu)
         let queue = try XCTUnwrap(gpu.makeCommandQueue())
 
         let graded = try makeGradedTexture(gpu, width: 32, height: 24, fill: SIMD3(0.4, 0.45, 0.5))
@@ -203,6 +230,7 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
             gradedCroppedTex: graded,
             outputWidth: 32,
             outputHeight: 24,
+            lutGrainTexture: lutGrain,
             grainStrength: 0,
             commandBuffer: commandBuffer)
         commandBuffer.commit()
@@ -244,6 +272,35 @@ final class S9UpscaleAndGrainPass4Tests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory
         let url = try S9StillPhotoExporter.exportToFile(from: final, directory: dir, format: .heic, metadata: meta)
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    private func makeLutGrainTexture(_ gpu: MTLDevice) throws -> MTLTexture {
+        let side = MicroPyramidResources.lutGrainSide
+        let layers = MicroPyramidResources.lutGrainLayerCount
+        let desc = MTLTextureDescriptor()
+        desc.textureType = .type2DArray
+        desc.pixelFormat = .r8Unorm
+        desc.width = side
+        desc.height = side
+        desc.arrayLength = layers
+        desc.storageMode = .shared
+        desc.usage = [.shaderRead]
+        let tex = try XCTUnwrap(gpu.makeTexture(descriptor: desc))
+        let bytesPerImage = side * side
+        for layer in 0..<layers {
+            let grainBytes = MicroPyramidResources.generateLutGrainLayer512x512(
+                layerSeed: MicroPyramidResources.lutGrainLayerSeed(layer))
+            grainBytes.withUnsafeBytes { raw in
+                tex.replace(
+                    region: MTLRegionMake2D(0, 0, side, side),
+                    mipmapLevel: 0,
+                    slice: layer,
+                    withBytes: raw.baseAddress!,
+                    bytesPerRow: side,
+                    bytesPerImage: bytesPerImage)
+            }
+        }
+        return tex
     }
 
     private func makeGradedTexture(

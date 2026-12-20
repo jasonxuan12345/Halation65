@@ -1,4 +1,5 @@
 #include <metal_stdlib>
+#include "LutBrightnessGrain.h"
 using namespace metal;
 
 inline float lanczos2_weight(float x) {
@@ -22,8 +23,11 @@ inline float3 apply_native_highres_film_grain(float3 color, uint2 gid, float gra
 kernel void pass_final_isotropic_upscale_and_grain(
     texture2d<half, access::sample> gradedCroppedTex [[texture(0)]],
     texture2d<float, access::write> dstFinalTex [[texture(1)]],
+    texture2d_array<half, access::sample> texLutGrain [[texture(2)]],
     constant float &grainStrength [[buffer(0)]],
-    constant uint &randomSeed [[buffer(1)]],
+    constant uint &frameSeed [[buffer(1)]],
+    constant float2 &grainPhaseOffset [[buffer(2)]],
+    constant uint &useLutBrightnessGrain [[buffer(3)]],
     uint2 gid [[thread_position_in_grid]]
 ) {
     uint dstW = dstFinalTex.get_width();
@@ -32,11 +36,17 @@ kernel void pass_final_isotropic_upscale_and_grain(
 
     uint srcW = gradedCroppedTex.get_width();
     uint srcH = gradedCroppedTex.get_height();
+    constexpr sampler grainRepeatLinear(coord::normalized, address::repeat, filter::linear);
+    float gateAspect = float(dstW) / float(dstH);
+    float2 uvGate = (float2(gid) + 0.5f) / float2(dstW, dstH);
 
     if (srcW == dstW && srcH == dstH) {
         constexpr sampler sNearest(coord::pixel, address::clamp_to_edge, filter::nearest);
         float3 c = float3(gradedCroppedTex.sample(sNearest, float2(gid) + 0.5f).rgb);
-        float3 outC = apply_native_highres_film_grain(c, gid, grainStrength, randomSeed);
+        float3 outC = useLutBrightnessGrain != 0u
+            ? h65_lut_brightness_grain_rgb(
+                  c, uvGate, gateAspect, grainPhaseOffset, frameSeed, grainStrength, texLutGrain, grainRepeatLinear)
+            : apply_native_highres_film_grain(c, gid, grainStrength, frameSeed);
         dstFinalTex.write(float4(outC, 1.0f), gid);
         return;
     }
@@ -67,6 +77,10 @@ kernel void pass_final_isotropic_upscale_and_grain(
     }
 
     float3 upscaled = clamp(sumColor / max(sumW, 1e-5f), minC, maxC);
-    float3 finalOut = apply_native_highres_film_grain(upscaled, gid, grainStrength, randomSeed);
+    float3 finalOut = useLutBrightnessGrain != 0u
+        ? h65_lut_brightness_grain_rgb(
+              upscaled, uvGate, gateAspect, grainPhaseOffset, frameSeed, grainStrength,
+              texLutGrain, grainRepeatLinear)
+        : apply_native_highres_film_grain(upscaled, gid, grainStrength, frameSeed);
     dstFinalTex.write(float4(finalOut, 1.0f), gid);
 }

@@ -1,4 +1,5 @@
 #include "CommonUniforms.h"
+#include "LutBrightnessGrain.h"
 #include "M0QuadReduction.h"
 #include "SDRDisplayFinish.h"
 #include "S9PanasonicBackend.h"
@@ -230,6 +231,7 @@ kernel void pass1MainOptical(
     texture2d<half, access::sample>  texBlueNoise   [[texture(5)]],
     texture2d<half, access::write>   texPreview1080 [[texture(6)]],
     texture2d<half, access::sample>  texFilmGrain   [[texture(10)]],
+    texture2d_array<half, access::sample> texLutGrain [[texture(12)]],
     texture2d<float, access::write>  texOutY        [[texture(7)]],
     texture2d<float, access::write>  texOutUV       [[texture(8)]],
     texture2d<half, access::sample>  texChromaHistCurr [[texture(11)]],
@@ -457,16 +459,24 @@ kernel void pass1MainOptical(
         rgbClean = sampleTetrahedral33(texLut, rgbCam);
     }
 
-    // 6. Film-grain aesthetic (256² cluster) decoupled from blue-noise quantizer TPDF
+    // 6. LUT brightness grain (16×512² atlas) decoupled from blue-noise quantizer TPDF
     float2 grainRes = float2(float(outSize.x), float(outSize.y));
     float2 noiseUV = uvGate * (grainRes / 64.0f) + uniforms.grainPhaseOffset;
     half grainDelta = 0.0h;
     if (uniforms.grainSigma > 0.0f) {
         float yClean = saturate(dot(float3(rgbClean), float3(0.2126f, 0.7152f, 0.0722f)));
-        float env = 4.0f * yClean * (1.0f - yClean);
-        float2 grainUV = uvGate * (grainRes * (1.0f / 256.0f)) + uniforms.grainPhaseOffset;
-        float g = float(texFilmGrain.sample(grainRepeatLinear, grainUV).r) - 0.5f;
-        grainDelta = half(g * uniforms.grainSigma * env);
+        const bool lutGrainPath = is_function_constant_defined(kS9VLogRealtimeLut) && kS9VLogRealtimeLut && !isPhotoPreviewP3();
+        if (lutGrainPath) {
+            float delta = h65_lut_brightness_grain_delta(
+                texLutGrain, grainRepeatLinear, uvGate, uniforms.vignetteAspect,
+                float2(uniforms.grainPhaseOffset), uniforms.frameSequenceId, uniforms.grainSigma, yClean);
+            grainDelta = half(delta);
+        } else {
+            float env = 4.0f * yClean * (1.0f - yClean);
+            float2 grainUV = uvGate * (grainRes * (1.0f / 256.0f)) + float2(uniforms.grainPhaseOffset);
+            float g = float(texFilmGrain.sample(grainRepeatLinear, grainUV).r) - 0.5f;
+            grainDelta = half(g * uniforms.grainSigma * env);
+        }
     }
 
     half3 rgbMaster = saturate(rgbClean + grainDelta);

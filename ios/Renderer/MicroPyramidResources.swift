@@ -33,6 +33,8 @@ final class MicroPyramidResources {
     static let awbGridCount = 576
     static let chromaHistWidth = 480
     static let chromaHistHeight = 270
+    static let lutGrainSide = 512
+    static let lutGrainLayerCount = 16
 
     let texPyr0A: MTLTexture
     let texPyr0B: MTLTexture
@@ -41,6 +43,7 @@ final class MicroPyramidResources {
     let texPreviewPhoto4x3: MTLTexture
     let texBlueNoise: MTLTexture
     let texFilmGrain: MTLTexture
+    let texLutGrain: MTLTexture
     let histRingBuffers: [MTLBuffer]
     let spotHistRingBuffers: [MTLBuffer]
     let awbGridRingBuffers: [MTLBuffer]
@@ -122,24 +125,54 @@ final class MicroPyramidResources {
         }
         texBlueNoise = noiseTex
 
-        let grainDesc = MTLTextureDescriptor.texture2DDescriptor(
+        let legacyGrainDesc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .r8Unorm, width: 256, height: 256, mipmapped: false)
-        grainDesc.storageMode = .shared
-        grainDesc.usage = .shaderRead
-        guard let grainTex = device.makeTexture(descriptor: grainDesc) else {
+        legacyGrainDesc.storageMode = .shared
+        legacyGrainDesc.usage = .shaderRead
+        guard let legacyGrainTex = device.makeTexture(descriptor: legacyGrainDesc) else {
             throw NSError(domain: "Halation65.Pyramid", code: 5,
                           userInfo: [NSLocalizedDescriptionKey: "无法创建胶片颗粒纹理"])
         }
-        grainTex.label = "FilmGrain 256x256"
-        let grainBytes = Self.generateTileableFilmGrain256x256()
-        grainBytes.withUnsafeBytes { raw in
-            grainTex.replace(
+        legacyGrainTex.label = "FilmGrain 256x256"
+        let legacyGrainBytes = Self.generateTileableFilmGrain256x256()
+        legacyGrainBytes.withUnsafeBytes { raw in
+            legacyGrainTex.replace(
                 region: MTLRegionMake2D(0, 0, 256, 256),
                 mipmapLevel: 0,
                 withBytes: raw.baseAddress!,
                 bytesPerRow: 256)
         }
-        texFilmGrain = grainTex
+        texFilmGrain = legacyGrainTex
+
+        let lutGrainDesc = MTLTextureDescriptor()
+        lutGrainDesc.textureType = .type2DArray
+        lutGrainDesc.pixelFormat = .r8Unorm
+        lutGrainDesc.width = Self.lutGrainSide
+        lutGrainDesc.height = Self.lutGrainSide
+        lutGrainDesc.arrayLength = Self.lutGrainLayerCount
+        lutGrainDesc.mipmapLevelCount = 1
+        lutGrainDesc.storageMode = .shared
+        lutGrainDesc.usage = .shaderRead
+        guard let lutGrainTex = device.makeTexture(descriptor: lutGrainDesc) else {
+            throw NSError(domain: "Halation65.Pyramid", code: 5,
+                          userInfo: [NSLocalizedDescriptionKey: "无法创建 LUT 颗粒纹理"])
+        }
+        lutGrainTex.label = "LutGrain \(Self.lutGrainLayerCount)x\(Self.lutGrainSide)²"
+        let lutGrainBytesPerRow = Self.lutGrainSide
+        let lutGrainBytesPerImage = Self.lutGrainSide * Self.lutGrainSide
+        for layer in 0..<Self.lutGrainLayerCount {
+            let grainBytes = Self.generateLutGrainLayer512x512(layerSeed: Self.lutGrainLayerSeed(layer))
+            grainBytes.withUnsafeBytes { raw in
+                lutGrainTex.replace(
+                    region: MTLRegionMake2D(0, 0, Self.lutGrainSide, Self.lutGrainSide),
+                    mipmapLevel: 0,
+                    slice: layer,
+                    withBytes: raw.baseAddress!,
+                    bytesPerRow: lutGrainBytesPerRow,
+                    bytesPerImage: lutGrainBytesPerImage)
+            }
+        }
+        texLutGrain = lutGrainTex
 
         texChromaHistPrev = try makePrivateTexture(
             format: .rgba16Float, width: Self.chromaHistWidth, height: Self.chromaHistHeight,
@@ -260,6 +293,10 @@ final class MicroPyramidResources {
         return ranks.map { UInt8(($0 * 256) / count) }
     }
 
+    static func lutGrainLayerSeed(_ layer: Int) -> UInt32 {
+        UInt32(truncatingIfNeeded: layer) &* 0x9E37_79B9 &+ 0x51_2A_8F_12
+    }
+
     /// Deterministic 256×256 tileable band-limited cluster grain (~1.5–2 px correlation).
     static func generateTileableFilmGrain256x256() -> [UInt8] {
         let n = 256
@@ -296,5 +333,97 @@ final class MicroPyramidResources {
             let u = (v - mean) / std * scale + 128
             return UInt8(min(255, max(0, Int(round(u)))))
         }
+    }
+
+    private static func lutGrainXorShift32(_ seed: UInt32) -> UInt32 {
+        var x = seed
+        x ^= x << 13
+        x ^= x >> 17
+        x ^= x << 5
+        return x
+    }
+
+    /// Deterministic 512×512 tileable isotropic multi-scale grain for one atlas layer.
+    static func generateLutGrainLayer512x512(layerSeed: UInt32) -> [UInt8] {
+        let n = lutGrainSide
+        let count = n * n
+        var white = [Float](repeating: 0, count: count)
+        for y in 0..<n {
+            for x in 0..<n {
+                var s = layerSeed
+                s ^= UInt32(truncatingIfNeeded: x) &* 0x85EB_CA6B
+                s ^= UInt32(truncatingIfNeeded: y) &* 0xC2B2AE35
+                s &+= 0x9E37_79B9
+                let u = lutGrainXorShift32(s)
+                white[y * n + x] = Float(u) * (1.0 / Float(UInt32.max))
+            }
+        }
+        let fineW: [Float] = [1, 2, 1].map { $0 / 4 }
+        let midW: [Float] = [1, 4, 6, 4, 1].map { $0 / 16 }
+        func separableToroidal(_ src: [Float], weights: [Float]) -> [Float] {
+            let r = weights.count / 2
+            var horiz = [Float](repeating: 0, count: count)
+            for y in 0..<n {
+                for x in 0..<n {
+                    var sum: Float = 0
+                    for k in 0..<weights.count {
+                        let xx = (x + k - r + n) % n
+                        sum += src[y * n + xx] * weights[k]
+                    }
+                    horiz[y * n + x] = sum
+                }
+            }
+            var out = [Float](repeating: 0, count: count)
+            for y in 0..<n {
+                for x in 0..<n {
+                    var sum: Float = 0
+                    for k in 0..<weights.count {
+                        let yy = (y + k - r + n) % n
+                        sum += horiz[yy * n + x] * weights[k]
+                    }
+                    out[y * n + x] = sum
+                }
+            }
+            return out
+        }
+        let fine = separableToroidal(white, weights: fineW)
+        let mid = separableToroidal(fine, weights: midW)
+        let coarse = separableToroidal(mid, weights: fineW)
+        var combined = [Float](repeating: 0, count: count)
+        for i in 0..<count {
+            combined[i] = fine[i] * 0.45 + mid[i] * 0.35 + coarse[i] * 0.20
+        }
+        let mean = combined.reduce(0, +) / Float(count)
+        var varAcc: Float = 0
+        for v in combined { varAcc += (v - mean) * (v - mean) }
+        let std = sqrt(varAcc / Float(count))
+        let scale: Float = 42
+        return combined.map { v in
+            let u = (v - mean) / std * scale + 128
+            return UInt8(min(255, max(0, Int(round(u)))))
+        }
+    }
+
+    /// Neighbor vs distant sample correlation (wiring sanity for multi-scale grain).
+    static func lutGrainNeighborCorrelation(layerSeed: UInt32) -> Float {
+        let bytes = generateLutGrainLayer512x512(layerSeed: layerSeed)
+        let n = lutGrainSide
+        func centered(_ x: Int, _ y: Int) -> Float {
+            Float(bytes[(y & (n - 1)) * n + (x & (n - 1))]) / 255.0 - 0.5
+        }
+        var nearSum: Float = 0
+        var farSum: Float = 0
+        let count = 2048
+        var sx = layerSeed
+        var sy = layerSeed &+ 0x51_2A_8F_12
+        for _ in 0..<count {
+            sx &+= 0x9E37_79B9
+            sy &+= 0x85_EB_CA_6B
+            let x = Int(sx >> 16) & (n - 1)
+            let y = Int(sy >> 16) & (n - 1)
+            nearSum += centered(x, y) * centered(x + 1, y)
+            farSum += centered(x, y) * centered(x + 16, y + 16)
+        }
+        return nearSum / Float(count) - farSum / Float(count)
     }
 }

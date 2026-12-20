@@ -72,6 +72,7 @@ final class OpticalPipeline {
                 outputChromaLeft: Bool = false, isPhotoPreviewP3: Bool = false,
                 useS9VLogLut: Bool = false, vLogLut: MTLTexture? = nil,
                 filmGrainTexture: MTLTexture? = nil,
+                lutGrainTexture: MTLTexture? = nil,
                 chromaTnrTexture: MTLTexture? = nil) throws {
         var outW = 1920, outH = 1080
         if mode != .idle1080p {
@@ -101,6 +102,7 @@ final class OpticalPipeline {
         encoder.setTexture(s9VLog ? (vLogLut ?? textures[2]) : textures[2], index: 9)
         encoder.setTexture(filmGrainTexture ?? textures[5], index: 10)
         encoder.setTexture(chromaTnrTexture ?? textures[1], index: 11)
+        encoder.setTexture(lutGrainTexture ?? filmGrainTexture ?? textures[5], index: 12)
         encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         let dstW = textures.count > 6 ? (textures[6]?.width ?? 1920) : 1920
         let dstH = textures.count > 6 ? (textures[6]?.height ?? 1080) : 1080

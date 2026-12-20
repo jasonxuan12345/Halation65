@@ -902,8 +902,15 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         vignetteStrength: self.opticalParams.vignetteStrength,
                         vignetteAspect: Float(linear.width) / Float(linear.height),
                         commandBuffer: cmd)
+                    let grainPhase = self.modulator.nextGrainPhase()
                     finalTexture = try pass4.encode(
-                        gradedCroppedTex: graded, aspect: aspect, grainStrength: grainStrength,
+                        gradedCroppedTex: graded,
+                        aspect: aspect,
+                        lutGrainTexture: self.pyramid.texLutGrain,
+                        grainStrength: grainStrength,
+                        grainPhaseOffset: grainPhase,
+                        frameSeed: UInt32(truncatingIfNeeded: frozen.captureReferenceTimestamp.bitPattern),
+                        useLutBrightnessGrain: self.s9RealtimeVLogLutEnabled,
                         commandBuffer: cmd)
                     cmd.addCompletedHandler { _ in
                         self.queue.async {
@@ -1310,6 +1317,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 useS9VLogLut: s9RealtimeVLogLutEnabled && !currentDiagnostics,
                 vLogLut: lease.vlogTexture,
                 filmGrainTexture: pyramid.texFilmGrain,
+                lutGrainTexture: pyramid.texLutGrain,
                 chromaTnrTexture: chromaTnrStrength > 0 ? pyramid.texChromaHistCurr : nil)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
@@ -1339,6 +1347,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     useS9VLogLut: s9RealtimeVLogLutEnabled && !currentDiagnostics,
                     vLogLut: lease.vlogTexture,
                     filmGrainTexture: pyramid.texFilmGrain,
+                    lutGrainTexture: pyramid.texLutGrain,
                     chromaTnrTexture: chromaTnrStrength > 0 ? pyramid.texChromaHistCurr : nil)
                 try encodePhotoSDR(command: command, destination: stillTexture, source: stillSource,
                     mapped: mapped, uniforms: uniforms)
