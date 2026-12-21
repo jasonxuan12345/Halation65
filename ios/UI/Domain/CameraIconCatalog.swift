@@ -150,10 +150,15 @@ enum CameraIconCatalog {
     }
 
     static func matchByKeywords(fileName: String, title: String?) -> String? {
-        let haystack = [fileName, title ?? ""].joined(separator: " ").lowercased()
-        let rules = keywordRules.sorted { $0.keyword.count > $1.keyword.count }
-        for rule in rules where containsBoundedKeyword(haystack, keyword: rule.keyword) {
-            return rule.iconID
+        let haystack = normalizeTokens([fileName, title ?? ""].joined(separator: " ").lowercased())
+        let rules = keywordRules.sorted {
+            normalizeTokens($0.keyword).count > normalizeTokens($1.keyword).count
+        }
+        for rule in rules {
+            let keyword = normalizeTokens(rule.keyword)
+            if containsBoundedKeyword(haystack, keyword: keyword) {
+                return rule.iconID
+            }
         }
         return nil
     }
@@ -174,14 +179,14 @@ enum CameraIconCatalog {
         if chromaMid < 0.002, chromaMean < 0.0025 {
             return .monochrome
         }
-        if chromaMean > 0.012 || chromaMid > 0.015 {
-            return .vivid
-        }
         if warmBias > 0.05 {
             return .warmVintage
         }
         if coolBias > 0.04 {
             return .coolCinema
+        }
+        if chromaMean > 0.012 || chromaMid > 0.015 {
+            return .vivid
         }
         return .neutral
     }
@@ -262,5 +267,13 @@ enum CameraIconCatalog {
 
     private static func isSeparator(_ character: Character) -> Bool {
         character == "_" || character == "-" || character == " " || character == "."
+    }
+
+    private static func normalizeTokens(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
+            .replacingOccurrences(of: ".", with: " ")
+            .replacingOccurrences(of: "/", with: " ")
     }
 }
