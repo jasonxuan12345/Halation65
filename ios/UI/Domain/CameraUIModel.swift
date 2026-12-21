@@ -668,6 +668,9 @@ final class CameraUIModel {
             }.value
             entry.name = uniqueLUTName(entry.name, slot: entry.slot)
             entry.cartridgeAppearance = await Self.suggestedCartridgeAppearance(for: entry, lutDirectory: directory)
+            if entry.slot == .base {
+                entry.cameraIconID = await suggestCameraIconID(for: entry, existing: importedLUTs)
+            }
             importedLUTs.append(entry)
             // Use direct mutation while the import guard still owns the operation.
             if entry.slot == .base { grade.baseID = entry.id } else { grade.lookID = entry.id }
@@ -693,6 +696,9 @@ final class CameraUIModel {
                 }.value
                 entry.name = uniqueLUTName(entry.name, slot: entry.slot)
                 entry.cartridgeAppearance = await Self.suggestedCartridgeAppearance(for: entry, lutDirectory: directory)
+                if entry.slot == .base {
+                    entry.cameraIconID = await suggestCameraIconID(for: entry, existing: importedLUTs)
+                }
                 importedLUTs.append(entry)
                 importedCount += 1
             } catch { lastError = error.localizedDescription }
@@ -724,7 +730,35 @@ final class CameraUIModel {
             return
         }
         importedLUTs[index].slot = slot
+        if slot == .base, importedLUTs[index].cameraIconID == nil {
+            let snapshot = importedLUTs[index]
+            Task {
+                let iconID = await suggestCameraIconID(for: snapshot)
+                guard let idx = importedLUTs.firstIndex(where: { $0.id == snapshot.id }) else { return }
+                importedLUTs[idx].cameraIconID = iconID
+                flushSave()
+            }
+        }
         flushSave()
+    }
+
+    func updateLUTCameraIcon(_ entry: LUTEntry, to iconID: String?) {
+        guard canAdjust, entry.isImported,
+              let index = importedLUTs.firstIndex(where: { $0.id == entry.id }) else { return }
+        if let iconID, !CameraIconCatalog.isValid(id: iconID) { return }
+        importedLUTs[index].cameraIconID = iconID
+        flushSave()
+    }
+
+    func suggestCameraIconID(for entry: LUTEntry) async -> String {
+        await suggestCameraIconID(for: entry, existing: importedLUTs)
+    }
+
+    private func suggestCameraIconID(for entry: LUTEntry, existing: [LUTEntry]) async -> String {
+        let directory = lutDirectory
+        return await Task.detached(priority: .utility) {
+            CameraIconCatalog.suggestIconID(for: entry, lutDirectory: directory, existingEntries: existing)
+        }.value
     }
 
     func lutUsage(_ entry: LUTEntry) -> (inCurrentGrade: Bool, recipeCount: Int) {

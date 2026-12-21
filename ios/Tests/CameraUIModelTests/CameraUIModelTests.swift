@@ -1153,4 +1153,133 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(updatedSecond.cartridgeAppearance?.paperFinish, .textured)
         XCTAssertEqual(updatedSecond.cartridgeAppearance?.wearLevel, .vintage)
     }
+
+    func testCameraIconKeywordMatchingUsesBoundariesAndModels() {
+        XCTAssertEqual(CameraIconCatalog.matchByKeywords(fileName: "Sony_FX3_Grade.cube", title: nil), "sony-fx3")
+        XCTAssertEqual(CameraIconCatalog.matchByKeywords(fileName: "Panasonic_V-Log_Base.cube", title: nil), "lumix-standard")
+        XCTAssertNil(CameraIconCatalog.matchByKeywords(fileName: "MyGrade.cube", title: "Neutral Warm"))
+    }
+
+    func testCameraIconColorBucketsFromSyntheticCubes() throws {
+        let mono = try CubeLUTImporter.parseCube(identityCubeText())
+        XCTAssertEqual(CameraIconCatalog.classifyColorBucket(cube: mono), .monochrome)
+
+        let warm = try CubeLUTImporter.parseCube(shiftCubeText(red: 0.1, blue: -0.05))
+        XCTAssertEqual(CameraIconCatalog.classifyColorBucket(cube: warm), .warmVintage)
+
+        let cool = try CubeLUTImporter.parseCube(shiftCubeText(red: -0.05, blue: 0.1))
+        XCTAssertEqual(CameraIconCatalog.classifyColorBucket(cube: cool), .coolCinema)
+
+        let vivid = try CubeLUTImporter.parseCube(saturatedCubeText(saturation: 3.0))
+        XCTAssertEqual(CameraIconCatalog.classifyColorBucket(cube: vivid), .vivid)
+    }
+
+    func testCameraIconSelectLeastUsedAndFNVDeterminism() throws {
+        let neutralCube = try CubeLUTImporter.parseCube(identityCubeText())
+        let first = CameraIconCatalog.selectIconID(
+            fileName: "neutral_one.cube", title: nil, cube: neutralCube, existingCounts: [:]
+        )
+        let second = CameraIconCatalog.selectIconID(
+            fileName: "neutral_two.cube", title: nil, cube: neutralCube, existingCounts: [first: 1]
+        )
+        XCTAssertNotEqual(first, second)
+
+        let again = CameraIconCatalog.selectIconID(
+            fileName: "neutral_one.cube", title: nil, cube: neutralCube, existingCounts: [:]
+        )
+        XCTAssertEqual(first, again)
+        XCTAssertEqual(CameraIconCatalog.fnv1a("neutral_one.cube"), CameraIconCatalog.fnv1a("neutral_one.cube"))
+    }
+
+    func testLegacyLUTEntryDecodesWithoutCameraIconID() throws {
+        let json = """
+        {"cubeSize":17,"fileName":"old.cube","id":"legacy","name":"Old Base","slot":"base"}
+        """
+        let entry = try JSONDecoder().decode(LUTEntry.self, from: Data(json.utf8))
+        XCTAssertNil(entry.cameraIconID)
+    }
+
+    @MainActor func testUpdateLUTCameraIconPersistsAndRejectsInvalidID() async throws {
+        let storage = try directory()
+        let source = storage.appendingPathComponent("Sony_FX3_Base.cube")
+        try identityCubeText().write(to: source, atomically: true, encoding: .utf8)
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        await model.importLUT(source, slot: .base)
+        let entry = try XCTUnwrap(model.importedLUTs.first)
+        XCTAssertEqual(entry.cameraIconID, "sony-fx3")
+
+        model.updateLUTCameraIcon(entry, to: "canon-c70")
+        XCTAssertEqual(model.importedLUTs.first?.cameraIconID, "canon-c70")
+
+        let before = model.importedLUTs.first?.cameraIconID
+        model.updateLUTCameraIcon(entry, to: "not-a-real-camera-id")
+        XCTAssertEqual(model.importedLUTs.first?.cameraIconID, before)
+
+        model.flushSave()
+        let restored = CameraUIModel(transport: TestCameraTransport(), storageDirectory: storage)
+        XCTAssertEqual(restored.importedLUTs.first?.cameraIconID, "canon-c70")
+    }
+
+    private func identityCubeText(size: Int = 17) -> String {
+        var lines = ["LUT_3D_SIZE \(size)", "DOMAIN_MIN 0 0 0", "DOMAIN_MAX 1 1 1"]
+        let denom = Double(size - 1)
+        for blue in 0..<size {
+            for green in 0..<size {
+                for red in 0..<size {
+                    let r = Double(red) / denom
+                    let g = Double(green) / denom
+                    let b = Double(blue) / denom
+                    lines.append(String(
+                        format: "%.6f %.6f %.6f",
+                        locale: Locale(identifier: "en_US_POSIX"),
+                        r, g, b
+                    ))
+                }
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private func shiftCubeText(size: Int = 17, red: Double = 0, blue: Double = 0) -> String {
+        var lines = ["LUT_3D_SIZE \(size)", "DOMAIN_MIN 0 0 0", "DOMAIN_MAX 1 1 1"]
+        let denom = Double(size - 1)
+        for blueIndex in 0..<size {
+            for green in 0..<size {
+                for redIndex in 0..<size {
+                    let r = min(max(Double(redIndex) / denom + red, 0), 1)
+                    let g = Double(green) / denom
+                    let b = min(max(Double(blueIndex) / denom + blue, 0), 1)
+                    lines.append(String(
+                        format: "%.6f %.6f %.6f",
+                        locale: Locale(identifier: "en_US_POSIX"),
+                        r, g, b
+                    ))
+                }
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private func saturatedCubeText(size: Int = 17, saturation: Double) -> String {
+        var lines = ["LUT_3D_SIZE \(size)", "DOMAIN_MIN 0 0 0", "DOMAIN_MAX 1 1 1"]
+        let denom = Double(size - 1)
+        for blue in 0..<size {
+            for green in 0..<size {
+                for red in 0..<size {
+                    let r = Double(red) / denom
+                    let g = Double(green) / denom
+                    let b = Double(blue) / denom
+                    let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    lines.append(String(
+                        format: "%.6f %.6f %.6f",
+                        locale: Locale(identifier: "en_US_POSIX"),
+                        min(max(y + saturation * (r - y), 0), 1),
+                        min(max(y + saturation * (g - y), 0), 1),
+                        min(max(y + saturation * (b - y), 0), 1)
+                    ))
+                }
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
 }

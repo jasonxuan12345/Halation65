@@ -394,10 +394,12 @@ struct LUTEntry: Codable, Equatable, Hashable, Identifiable, Sendable {
     var cubeSize: Int?
     var isTechnicalLogBase: Bool = false
     var cartridgeAppearance: CartridgeAppearance? = nil
+    var cameraIconID: String? = nil
     var isImported: Bool { fileName != nil }
 
     init(id: String, name: String, slot: LUTSlot, fileName: String? = nil, cubeSize: Int? = nil,
-         isTechnicalLogBase: Bool = false, cartridgeAppearance: CartridgeAppearance? = nil) {
+         isTechnicalLogBase: Bool = false, cartridgeAppearance: CartridgeAppearance? = nil,
+         cameraIconID: String? = nil) {
         self.id = id
         self.name = name
         self.slot = slot
@@ -405,10 +407,11 @@ struct LUTEntry: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.cubeSize = cubeSize
         self.isTechnicalLogBase = isTechnicalLogBase
         self.cartridgeAppearance = cartridgeAppearance
+        self.cameraIconID = cameraIconID
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, slot, fileName, cubeSize, isTechnicalLogBase, cartridgeAppearance
+        case id, name, slot, fileName, cubeSize, isTechnicalLogBase, cartridgeAppearance, cameraIconID
     }
 
     init(from decoder: Decoder) throws {
@@ -420,6 +423,7 @@ struct LUTEntry: Codable, Equatable, Hashable, Identifiable, Sendable {
         cubeSize = try container.decodeIfPresent(Int.self, forKey: .cubeSize)
         isTechnicalLogBase = try container.decodeIfPresent(Bool.self, forKey: .isTechnicalLogBase) ?? false
         cartridgeAppearance = try container.decodeIfPresent(CartridgeAppearance.self, forKey: .cartridgeAppearance)
+        cameraIconID = try container.decodeIfPresent(String.self, forKey: .cameraIconID)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -431,6 +435,7 @@ struct LUTEntry: Codable, Equatable, Hashable, Identifiable, Sendable {
         try container.encodeIfPresent(cubeSize, forKey: .cubeSize)
         try container.encode(isTechnicalLogBase, forKey: .isTechnicalLogBase)
         try container.encodeIfPresent(cartridgeAppearance, forKey: .cartridgeAppearance)
+        try container.encodeIfPresent(cameraIconID, forKey: .cameraIconID)
     }
 
     static let noneID = "none"

@@ -19,6 +19,7 @@ struct LUTLibrarySheet: View {
     @State private var renaming: LUTEntry?
     @State private var renameText = ""
     @State private var workshopEntry: LUTEntry?
+    @State private var cameraPickerEntry: LUTEntry?
     @State private var settledEntryID: String?
     @State private var isSettling = false
 
@@ -118,6 +119,25 @@ struct LUTLibrarySheet: View {
                     model.panel != .settings && !model.showingLUTManager,
                     pauseCaptureStream: false
                 ))
+            }
+        }
+        .sheet(item: $cameraPickerEntry) { entry in
+            CameraIconPickerSheet(
+                entry: entry,
+                currentIconID: entry.cameraIconID ?? CameraIconCatalog.matchByKeywords(fileName: entry.fileName ?? entry.name, title: entry.name)
+            ) { iconID in
+                model.updateLUTCameraIcon(entry, to: iconID)
+                if let refreshed = model.importedLUTs.first(where: { $0.id == entry.id }) {
+                    inspectorEntry = refreshed
+                }
+            } onResetAuto: {
+                Task {
+                    let iconID = await model.suggestCameraIconID(for: entry)
+                    model.updateLUTCameraIcon(entry, to: iconID)
+                    if let refreshed = model.importedLUTs.first(where: { $0.id == entry.id }) {
+                        inspectorEntry = refreshed
+                    }
+                }
             }
         }
         .fullScreenCover(item: $workshopEntry) { entry in
@@ -298,6 +318,11 @@ struct LUTLibrarySheet: View {
             .disabled(!model.canAdjust)
             .frame(maxWidth: .infinity)
             .contextMenu {
+                if entry.isImported, entry.slot == .base {
+                    Button("更换相机图标", systemImage: "camera") {
+                        cameraPickerEntry = entry
+                    }
+                }
                 if entry.isImported, entry.slot == .look, !entry.isTechnicalLogBase {
                     Button("编辑外观", systemImage: "paintbrush.pointed") {
                         openWorkshop(for: entry)
@@ -440,6 +465,30 @@ struct LUTLibrarySheet: View {
                                     deleting = entry
                                 }
                             }
+                        }
+
+                        if entry.isImported, entry.slot == .base {
+                            Button {
+                                cameraPickerEntry = entry
+                            } label: {
+                                HStack {
+                                    Image(systemName: "camera")
+                                        .foregroundStyle(CameraUITheme.record)
+                                    Text("更换相机图标")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(CameraUITheme.text)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(CameraUITheme.record)
+                                }
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(CameraUITheme.record.opacity(0.35), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!model.canAdjust)
                         }
 
                         if entry.isImported, entry.slot == .look {

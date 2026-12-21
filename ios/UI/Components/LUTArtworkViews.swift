@@ -6,7 +6,13 @@ import UIKit
 #if canImport(UIKit)
 private enum LUTIconAssets {
     static func cameraName(for entry: LUTEntry) -> String? {
-        entry.isImported ? nil : "camera-\(entry.id)"
+        if entry.isImported {
+            if let iconID = entry.cameraIconID, CameraIconCatalog.isValid(id: iconID) {
+                return CameraIconCatalog.assetName(for: iconID)
+            }
+            return nil
+        }
+        return "camera-\(entry.id)"
     }
 
     static func filmName(for entry: LUTEntry) -> String? {
