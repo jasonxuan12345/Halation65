@@ -159,7 +159,6 @@ enum CameraIconCatalog {
     }
 
     static func classifyColorBucket(cube: CubeLUTImporter.ParsedCube) -> CameraIconColorBucket {
-        let low = cube.sample(SIMD3(repeating: 0.25))
         let mid = cube.sample(SIMD3(repeating: 0.423))
         let high = cube.sample(SIMD3(repeating: 0.62))
         let chromaMid = chroma(of: mid)
