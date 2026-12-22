@@ -128,9 +128,9 @@ inline float3 apply_s9_dual_illuminant_dark_wb(float3 lin2020, float muY, float 
         const float mWarm = -0.250268f * xTgt + 1.204414f * yTgt + 0.045854f * zTgt;
         const float sWarm = -0.002079f * xTgt + 0.048952f * yTgt + 0.953127f * zTgt;
 
-        constant float l65 = 0.97553556f;
-        constant float m65 = 1.01648295f;
-        constant float s65 = 1.08498635f;
+        const float l65 = 0.97553556f;
+        const float m65 = 1.01648295f;
+        const float s65 = 1.08498635f;
 
         const float3 coneGain = float3(l65 / lWarm, m65 / mWarm, s65 / sWarm);
 
