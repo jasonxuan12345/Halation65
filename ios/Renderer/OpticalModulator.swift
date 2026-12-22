@@ -68,23 +68,32 @@ final class OpticalModulator {
     func computeShadowLiftUniform(
         activePullDownEV: Float,
         currentISO: Float,
-        idtMode: Int
+        idtMode: Int,
+        nightContrastWeight: Float = 0
     ) -> Float {
         guard activePullDownEV > 0.04 else { return 0 }
         let isoT = Self.smoothstep(edge0: 160, edge1: 800, x: currentISO)
         let highIsoCap = 0.25 + 0.33 * Self.smoothstep(edge0: 0.50, edge1: 0.65, x: activePullDownEV)
         let maxAllowedLiftEV = isoT * highIsoCap + (1 - isoT) * 1.15
         let targetLiftEV = min(activePullDownEV * 0.75, maxAllowedLiftEV)
+        let baseLift: Float
         switch idtMode {
         case 2:
-            return 0.08550479 * targetLiftEV
+            baseLift = 0.08550479 * targetLiftEV
         case 0:
-            return powf(2, targetLiftEV / 2) - 1
+            baseLift = powf(2, targetLiftEV / 2) - 1
         case 3:
-            return 0.072702 * targetLiftEV
+            baseLift = 0.072702 * targetLiftEV
         default:
-            return powf(2, targetLiftEV / 2.4) - 1
+            baseLift = powf(2, targetLiftEV / 2.4) - 1
         }
+        let ncw = min(1.0, max(0.0, nightContrastWeight))
+        return baseLift * (1.0 - 0.90 * ncw)
+    }
+
+    static func computeEffectiveHalationStrength(base: Float, nightContrastWeight: Float) -> Float {
+        let ncw = min(1.0, max(0.0, nightContrastWeight))
+        return base * (1.0 - 0.60 * ncw)
     }
 
     static func scaledGrainSigma(_ baseSigma: Float, captureFPS: Int) -> Float {

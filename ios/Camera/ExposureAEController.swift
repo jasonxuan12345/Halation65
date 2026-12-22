@@ -94,12 +94,25 @@ struct AEMeter {
     private static func smoothMax(_ a: Double, _ b: Double, eps: Double) -> Double {
         0.5 * (a + b + hypot(a - b, eps))
     }
+    static func smoothstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {
+        guard edge1 != edge0 else { return x >= edge1 ? 1.0 : 0.0 }
+        let t = min(1.0, max(0.0, (x - edge0) / (edge1 - edge0)))
+        return t * t * (3.0 - 2.0 * t)
+    }
     static func evAdaptiveBiasEV(sceneEV100: Double?, faceWeight: Double = 0) -> Double {
         guard let ev = sceneEV100, ev.isFinite else { return 0 }
         let u = min(1.0, max(0.0, (7.5 - ev) / 5.5))
         let t = u * u * (3.0 - 2.0 * u)
         let fw = min(1.0, max(0.0, faceWeight))
         return -0.45 * t * (1.0 - 0.85 * fw)
+    }
+    static func nightContrastWeight(_ l: AELinearPercentiles, sceneEV100: Double?) -> Double {
+        guard let ev = sceneEV100, ev.isFinite else { return 0 }
+        let wLowEV = smoothstep(6.5, 3.5, ev)
+        let contrast = log2(max(l.p98, 1e-12) / max(l.p50, 1e-4))
+        let wContrast = smoothstep(3.5, 5.5, contrast)
+        let wPitchBlack = smoothstep(2.0, 0.5, ev)
+        return max(wLowEV * wContrast, wPitchBlack)
     }
 
     static func s9Error(_ l: AELinearPercentiles, mode: AEInputMode, biasEV: Double = 0,
@@ -135,7 +148,10 @@ struct AEMeter {
         let evProtect = smoothMin(evKey, evCeil, eps: 0.14)
         let pullDown = max(0.45, mode.maxPullDownEV * (1.0 - 0.65 * activeFaceWeight))
         let evGuarded = smoothMax(evProtect, evKey - pullDown, eps: 0.14)
-        let evFloor = log2(mode.darkFloorP50) - logLuma(l.p50)
+        let ncw = nightContrastWeight(l, sceneEV100: sceneEV100)
+        let effectiveDarkFloorP50 = (1.0 - ncw * (1.0 - 0.75 * activeFaceWeight)) * mode.darkFloorP50
+            + (ncw * (1.0 - 0.75 * activeFaceWeight)) * 0.008
+        let evFloor = log2(effectiveDarkFloorP50) - logLuma(l.p50)
         // p99 intentionally does not meter sub-1% point lights. Every branch
         // shifts by -log2(scale) above the log floor, giving slope -1 EV/EV.
         return smoothMax(evGuarded, evFloor, eps: 0.14)
@@ -342,6 +358,7 @@ struct AEControlAdmission {
     var settled = false
     var recordingToken: UInt64?
     var committedExposure: AEExposure?
+    var nightContrastWeight: Float = 0
     var context: AEControlContext? {
         active && !(recording && recordingLocksExposure) && !waking && !burstLocked
             ? AEControlContext(epoch: epoch, mode: mode, recording: recording, meteringPoint: meteringPoint) : nil
@@ -401,6 +418,7 @@ final class ExposureAEController: @unchecked Sendable {
     private var latestAperture: Double?
     private var facePriorityEnabled = true
     private var smoothedFaceWeight: Float = 0
+    private var smoothedNightContrastWeight: Float = 0
     private var pendingPullDownEV: Float = 0
     private var lastSceneLP50: Double = 0.18
     private var lastHwEV100: Double = 10
@@ -416,6 +434,7 @@ final class ExposureAEController: @unchecked Sendable {
     var currentControlEpoch: UInt64 { controlEpoch.withLock { $0.epoch } }
     var lastCommittedExposure: AEExposure? { controlEpoch.withLock { $0.committedExposure } }
     var recordingLocksExposure: Bool { controlEpoch.withLock { $0.recordingLocksExposure } }
+    var currentNightContrastWeight: Float { controlEpoch.withLock { $0.nightContrastWeight } }
     func setRecordingLocksExposure(_ locked: Bool) {
         controlEpoch.withLock {
             guard $0.recordingLocksExposure != locked else { return }
@@ -538,7 +557,8 @@ final class ExposureAEController: @unchecked Sendable {
             OpticalModulator().computeShadowLiftUniform(
                 activePullDownEV: self.pullDownEV(at: pts),
                 currentISO: Float(self.current.iso),
-                idtMode: idtMode)
+                idtMode: idtMode,
+                nightContrastWeight: self.smoothedNightContrastWeight)
         }
     }
     func currentExposureSnapshot() -> AEExposure {
@@ -573,6 +593,8 @@ final class ExposureAEController: @unchecked Sendable {
         dampedAppliedEV = ev
         lastDampedStepTime = nil
         hysteresis.reset(); faceTracker.reset()
+        smoothedFaceWeight = 0; smoothedNightContrastWeight = 0
+        controlEpoch.withLock { $0.nightContrastWeight = 0 }
         if ndRecommended { ndRecommended = false; onNDRecommendation?(false) }
     }
 
@@ -631,6 +653,12 @@ final class ExposureAEController: @unchecked Sendable {
             ? Self.fSmoothstep(0.020, 0.075, faceSkin.areaRatio) * faceSkin.confidence : 0
         let faceAlpha = dt / (0.35 + dt)
         smoothedFaceWeight += faceAlpha * (rawFaceConf - smoothedFaceWeight)
+
+        let sceneEV100 = hwEV100 + log2(max(l.p50, 1e-4) / 0.18)
+        let rawNCW = Float(AEMeter.nightContrastWeight(l, sceneEV100: sceneEV100))
+        let ncwAlpha = dt / (0.45 + dt)
+        smoothedNightContrastWeight += ncwAlpha * (rawNCW - smoothedNightContrastWeight)
+        controlEpoch.withLock { $0.nightContrastWeight = smoothedNightContrastWeight }
 
         if smoothedFaceWeight > 0.01, faceSkin.isValid, faceSkin.skinP75LinY > 1e-4 {
             let preFaceEffective = sceneEffective

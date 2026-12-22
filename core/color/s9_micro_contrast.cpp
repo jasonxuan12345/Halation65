@@ -14,6 +14,15 @@ inline float Bt2020Luma(const Vec3f& rgb) noexcept {
     return rgb.r * kBt2020LumaR + rgb.g * kBt2020LumaG + rgb.b * kBt2020LumaB;
 }
 
+inline float Clamp01(float v) noexcept {
+    return (std::min)((std::max)(v, 0.0f), 1.0f);
+}
+
+inline float Smoothstep(float edge0, float edge1, float x) noexcept {
+    const float t = Clamp01((x - edge0) / (edge1 - edge0));
+    return t * t * (3.0f - 2.0f * t);
+}
+
 } // namespace
 
 Vec3f LinearRgbToYCoCg(const Vec3f& rgb) noexcept {
@@ -40,7 +49,8 @@ Vec3f ApplyCameraOpticsMicroContrastAndChromaClean(
     float medium_neighborhood_y,
     float filtered_co,
     float filtered_cg,
-    float micro_contrast_amount) noexcept {
+    float micro_contrast_amount,
+    float iso_gate) noexcept {
     const float y = (std::max)(Bt2020Luma(center_linear_2020), 1.0e-5f);
 
     const float log_y = std::log2(y + 1.0e-4f);
@@ -50,7 +60,9 @@ Vec3f ApplyCameraOpticsMicroContrastAndChromaClean(
     const float detail_high = log_y - log_fine;
     const float detail_mid = log_fine - log_medium;
 
-    const float boosted_mid = micro_contrast_amount * std::tanh(detail_mid * 2.5f);
+    const float clamped_gate = Clamp01(iso_gate);
+    const float w_mc = (1.0f - clamped_gate) + clamped_gate * Smoothstep(0.004f, 0.024f, y);
+    const float boosted_mid = micro_contrast_amount * w_mc * std::tanh(detail_mid * 2.5f);
     const float new_log_y = log_medium + detail_mid + boosted_mid + 0.80f * detail_high;
     const float new_y = (std::max)(std::exp2(new_log_y) - 1.0e-4f, 0.0f);
 

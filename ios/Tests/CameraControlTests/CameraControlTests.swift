@@ -974,4 +974,68 @@ final class CameraControlTests: XCTestCase {
         }
     }
     #endif
+
+    // MARK: - Phase 3: Night Contrast Weight, Shadow Lift Damping & Halation Convergence
+
+    func testIndoorLowLightPreservesShadowLiftAndHalation() {
+        // 室内暗光 (EV100 = 4.0, log2(p98 / p50) = 2.5)
+        let p50 = 0.04
+        let p98 = p50 * pow(2.0, 2.5)
+        let indoor = AELinearPercentiles(p25: 0.02, p50: p50, p75: 0.08, p95: p98 * 0.85, p98: p98, p99: p98 * 1.1)
+        let ncw = AEMeter.nightContrastWeight(indoor, sceneEV100: 4.0)
+        XCTAssertEqual(ncw, 0.0, accuracy: 1e-6, "Indoor low light must have nightContrastWeight == 0")
+
+        let om = OpticalModulator()
+        let liftBaseline = om.computeShadowLiftUniform(activePullDownEV: 0.8, currentISO: 800, idtMode: 3)
+        let liftGated = om.computeShadowLiftUniform(activePullDownEV: 0.8, currentISO: 800, idtMode: 3, nightContrastWeight: Float(ncw))
+        XCTAssertEqual(liftGated, liftBaseline, accuracy: 1e-6, "Shadow lift must be unmodified when nightContrastWeight == 0")
+
+        let baseHalation: Float = 0.35
+        let effectiveHalation = OpticalModulator.computeEffectiveHalationStrength(base: baseHalation, nightContrastWeight: Float(ncw))
+        XCTAssertEqual(effectiveHalation, baseHalation, accuracy: 1e-6, "Halation strength must be unmodified when nightContrastWeight == 0")
+
+        // 验证 darkFloorP50 保持 0.032 不下探
+        let errIndoor = AEMeter.s9Error(indoor, mode: .bt1886, sceneEV100: 4.0)
+        let errDefault = AEMeter.s9Error(indoor, mode: .bt1886, sceneEV100: nil)
+        let adaptiveBias = AEMeter.evAdaptiveBiasEV(sceneEV100: 4.0)
+        XCTAssertEqual(errIndoor, errDefault + adaptiveBias, accuracy: 1e-6)
+    }
+
+    func testHighContrastNightSceneDampsShadowLiftAndProbesDarkFloor() {
+        // 高反差夜景 (EV100 = 4.0, log2(p98 / p50) = 5.8)
+        let p50 = 0.02
+        let p98 = p50 * pow(2.0, 5.8)
+        let night = AELinearPercentiles(p25: 0.01, p50: p50, p75: 0.05, p95: p98 * 0.88, p98: p98, p99: p98 * 1.15)
+        let ncw = AEMeter.nightContrastWeight(night, sceneEV100: 4.0)
+        XCTAssertGreaterThan(ncw, 0.8, "High-contrast night scene must have nightContrastWeight > 0.8")
+
+        let om = OpticalModulator()
+        let liftBaseline = om.computeShadowLiftUniform(activePullDownEV: 0.8, currentISO: 800, idtMode: 3, nightContrastWeight: 0)
+        let liftNight = om.computeShadowLiftUniform(activePullDownEV: 0.8, currentISO: 800, idtMode: 3, nightContrastWeight: Float(ncw))
+        XCTAssertLessThan(liftNight, liftBaseline * 0.30, "Shadow lift must be heavily damped by nightContrastWeight")
+
+        let baseHalation: Float = 0.35
+        let effectiveHalation = OpticalModulator.computeEffectiveHalationStrength(base: baseHalation, nightContrastWeight: Float(ncw))
+        XCTAssertLessThan(effectiveHalation, baseHalation * 0.60, "Halation strength must converge on high-contrast night scene")
+
+        // 验证 darkFloorP50 从 0.032 下探至接近 0.008
+        let veryDarkNight = AELinearPercentiles(p25: 0.001, p50: 0.003, p75: 0.01, p95: 0.50, p98: 0.003 * pow(2.0, 6.0), p99: 1.0)
+        let ncwVeryDark = AEMeter.nightContrastWeight(veryDarkNight, sceneEV100: 4.0)
+        XCTAssertGreaterThan(ncwVeryDark, 0.8)
+        let errWithGating = AEMeter.s9Error(veryDarkNight, mode: .bt1886, sceneEV100: 4.0)
+        let errLocked032 = AEMeter.s9Error(veryDarkNight, mode: .bt1886, sceneEV100: nil) + AEMeter.evAdaptiveBiasEV(sceneEV100: 4.0)
+        XCTAssertLessThan(errWithGating, errLocked032, "effectiveDarkFloorP50 down-probing must avoid over-exposing dark sky")
+
+        // 验证 ExposureAEController 暴露线程安全的 currentNightContrastWeight
+        let ae = ExposureAEController()
+        let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1 / 10000, maxSeconds: 1)
+        _ = ae.configure(mode: .bt1886, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 800))
+        ae.controlQueue.sync {
+            for i in 0..<30 {
+                _ = ae.proStepEV(l: night, pts: Double(i) * (1.0 / 30.0), recording: false, dt: 1.0 / 30.0,
+                                 faceSkin: FaceSkinTelemetry(), hwEV100: 4.0 - log2(p50 / 0.18))
+            }
+        }
+        XCTAssertGreaterThan(ae.currentNightContrastWeight, 0.7, "ExposureAEController smoothed nightContrastWeight must converge toward rawNCW")
+    }
 }

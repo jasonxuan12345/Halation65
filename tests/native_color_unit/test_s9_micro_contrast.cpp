@@ -111,6 +111,42 @@ int main() {
     Check(Near(Bt2020Luma(center_after), Bt2020Luma(center_before), 0.05f),
           "Bilateral keeps luma edge (Y unchanged in Co/Cg-only filter)");
 
+    // Phase 3: ISO gate dark floor micro-contrast checks
+    // 1. iso_gate == 0 yields bit-identical results to default
+    const Vec3f test_px{0.25f, 0.30f, 0.20f};
+    const Vec3f out_default = ApplyCameraOpticsMicroContrastAndChromaClean(
+        test_px, 0.22f, 0.18f, 0.01f, -0.01f, 0.22f);
+    const Vec3f out_gate0 = ApplyCameraOpticsMicroContrastAndChromaClean(
+        test_px, 0.22f, 0.18f, 0.01f, -0.01f, 0.22f, 0.0f);
+    Check(Near(out_gate0.r, out_default.r, 1e-6f) && Near(out_gate0.g, out_default.g, 1e-6f)
+              && Near(out_gate0.b, out_default.b, 1e-6f),
+          "Phase 3: iso_gate==0 is identity with default");
+
+    // 2. iso_gate == 1: extremely dark region (Y < 0.004) has w_mc == 0, mid-frequency micro-contrast not boosted
+    const Vec3f dark_px{0.002f, 0.002f, 0.002f};
+    const float dark_fine = 0.0025f;
+    const float dark_medium = 0.0015f;
+    const Vec3f dark_boosted_gate1 = ApplyCameraOpticsMicroContrastAndChromaClean(
+        dark_px, dark_fine, dark_medium, 0.0f, 0.0f, 0.22f, 1.0f);
+    const Vec3f dark_noband_gate1 = ApplyCameraOpticsMicroContrastAndChromaClean(
+        dark_px, dark_fine, dark_medium, 0.0f, 0.0f, 0.0f, 1.0f);
+    Check(Near(dark_boosted_gate1.r, dark_noband_gate1.r, 1e-6f)
+              && Near(dark_boosted_gate1.g, dark_noband_gate1.g, 1e-6f)
+              && Near(dark_boosted_gate1.b, dark_noband_gate1.b, 1e-6f),
+          "Phase 3: iso_gate==1 suppresses mid detail boost in extreme dark (Y < 0.004)");
+
+    // 3. iso_gate == 1: mid-gray and highlight (Y >= 0.024) has w_mc == 1.0, micro-contrast 100% retained
+    const Vec3f mid_px{0.18f, 0.18f, 0.18f};
+    const float mid_fine = 0.22f;
+    const float mid_medium = 0.14f;
+    const Vec3f mid_gate1 = ApplyCameraOpticsMicroContrastAndChromaClean(
+        mid_px, mid_fine, mid_medium, 0.0f, 0.0f, 0.22f, 1.0f);
+    const Vec3f mid_gate0 = ApplyCameraOpticsMicroContrastAndChromaClean(
+        mid_px, mid_fine, mid_medium, 0.0f, 0.0f, 0.22f, 0.0f);
+    Check(Near(mid_gate1.r, mid_gate0.r, 1e-6f) && Near(mid_gate1.g, mid_gate0.g, 1e-6f)
+              && Near(mid_gate1.b, mid_gate0.b, 1e-6f),
+          "Phase 3: iso_gate==1 fully retains micro-contrast for mid-gray / highlight (Y >= 0.024)");
+
     std::printf("Failed checks: %d\n", g_failed_checks);
     return g_failed_checks == 0 ? 0 : 1;
 }

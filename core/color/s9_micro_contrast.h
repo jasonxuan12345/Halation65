@@ -15,7 +15,8 @@ Vec3f ApplyCameraOpticsMicroContrastAndChromaClean(
     float medium_neighborhood_y,
     float filtered_co,
     float filtered_cg,
-    float micro_contrast_amount = 0.22f) noexcept;
+    float micro_contrast_amount = 0.22f,
+    float iso_gate = 0.0f) noexcept;
 
 void FilterYCoCgChromaBilateralPatch(
     const Vec3f* patch_5x5,

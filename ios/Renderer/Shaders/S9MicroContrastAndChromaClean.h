@@ -83,7 +83,8 @@ inline float3 apply_camera_optics_micro_contrast_and_chroma_clean(
     float fineNeighborhoodY,
     float mediumNeighborhoodY,
     float2 filteredCoCg,
-    float microContrastAmount = 0.22f) {
+    float microContrastAmount = 0.22f,
+    float isoGate = 0.0f) {
     const float Y = max(dot(centerLinear2020, kBt2020LumaMicro), 1e-5f);
 
     const float logY = log2(Y + 1e-4f);
@@ -93,7 +94,8 @@ inline float3 apply_camera_optics_micro_contrast_and_chroma_clean(
     const float detailHigh = logY - logFine;
     const float detailMid = logFine - logMedium;
 
-    const float boostedMid = microContrastAmount * tanh(detailMid * 2.5f);
+    const float w_mc = mix(1.0f, smoothstep(0.004f, 0.024f, Y), clamp(isoGate, 0.0f, 1.0f));
+    const float boostedMid = microContrastAmount * w_mc * tanh(detailMid * 2.5f);
     const float newLogY = logMedium + detailMid + boostedMid + 0.80f * detailHigh;
     const float newY = max(exp2(newLogY) - 1e-4f, 0.0f);
 

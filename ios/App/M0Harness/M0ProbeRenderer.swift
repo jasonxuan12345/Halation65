@@ -898,12 +898,15 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     let tIso = min(max((currentISO - 200.0) / (800.0 - 200.0), 0.0), 1.0)
                     let isoGate = tIso * tIso * (3.0 - 2.0 * tIso)
                     let retainedWarmMired = Float(self.retainedWarmMiredProvider?() ?? Double(self.currentRetainedWarmMired))
+                    let ncw = self.exposureAE?.currentNightContrastWeight ?? 0
+                    let effectiveHalation = OpticalModulator.computeEffectiveHalationStrength(
+                        base: halationStrength, nightContrastWeight: ncw)
                     let graded = try pass3.encode(
                         croppedLinearTex: linear,
                         pyramidOutputs: pyramidOut,
                         nativeLumixCubeLUT: lease.vlogTexture,
                         microContrastAmount: microContrastAmount,
-                        halationStrength: halationStrength,
+                        halationStrength: effectiveHalation,
                         shadowLiftParam: frozen.shadowLiftParam(from: self.exposureAE),
                         vignetteStrength: self.opticalParams.vignetteStrength,
                         vignetteAspect: Float(linear.width) / Float(linear.height),
@@ -1227,10 +1230,15 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let softToeF = OpticalModulator.computeSoftBlackToeFactor(currentISO: currentISO, tier: tier)
         let retainedWarmMired = Float(retainedWarmMiredProvider?() ?? Double(currentRetainedWarmMired))
         let nightOpticsPacked = OpticalModulator.packNightOptics(retainedWarmMired: retainedWarmMired, softToeF: softToeF)
+        var previewOpticalParams = opticalParams
+        let ncw = exposureAE?.currentNightContrastWeight ?? 0
+        previewOpticalParams.halationStrength = OpticalModulator.computeEffectiveHalationStrength(
+            base: opticalParams.halationStrength,
+            nightContrastWeight: ncw)
         var uniforms = modulator.makeUniforms(
             tier: tier,
             topLeftChroma: topLeft,
-            params: opticalParams,
+            params: previewOpticalParams,
             rotationQuadrants: rotationQuadrants,
             histSlot: UInt32(histSlot),
             frameSeq: seq,

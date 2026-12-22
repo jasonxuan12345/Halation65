@@ -62,7 +62,8 @@ kernel void s9MergedPass3ColorFinish(
         fineY,
         mediumY,
         filteredCoCg,
-        params.microContrastAmount);
+        params.microContrastAmount,
+        params.isoGate);
 
     cleanRGB = apply_s9_dual_illuminant_dark_wb(
         cleanRGB, mediumY, params.retainedWarmMired, params.isoGate);
