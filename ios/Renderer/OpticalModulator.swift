@@ -97,6 +97,21 @@ final class OpticalModulator {
         return 0.65 * (currentISO - 400) / (1600 - 400)
     }
 
+    static func computeSoftBlackToeFactor(currentISO: Float, tier: CaptureTier) -> Float {
+        let wISO = smoothstep(edge0: 200.0, edge1: 800.0, x: currentISO)
+        let fMax: Float = (tier == .s) ? 0.0008 : 0.0025
+        return fMax * wISO
+    }
+
+    static func packNightOptics(retainedWarmMired: Float, softToeF: Float) -> Float {
+        let normWarm = min(max(retainedWarmMired / 150.0, 0.0), 1.0)
+        let normToe = min(max(softToeF / 0.01, 0.0), 1.0)
+        let uLow = UInt32(UInt16(clamping: Int((normWarm * 65535.0).rounded())))
+        let uHigh = UInt32(UInt16(clamping: Int((normToe * 65535.0).rounded())))
+        let packed = uLow | (uHigh << 16)
+        return Float(bitPattern: packed)
+    }
+
     func makeUniforms(
         tier: CaptureTier,
         topLeftChroma: Bool,
@@ -112,7 +127,8 @@ final class OpticalModulator {
         captureFPS: Int = 30,
         chromaTnrStrength: Float = 0,
         chromaTnrMotionThresh: Float = 0.035,
-        chromaTnrReset: UInt32 = 0
+        chromaTnrReset: UInt32 = 0,
+        nightOpticsPacked: Float = 0
     ) -> FrameUniforms {
         let chromaW = Float(sourceWidth) / 2.0
         let chromaH = Float(sourceHeight) / 2.0
@@ -146,6 +162,6 @@ final class OpticalModulator {
             chromaTnrStrength: chromaTnrStrength,
             chromaTnrMotionThresh: chromaTnrMotionThresh,
             chromaTnrReset: chromaTnrReset,
-            m6Reserved0: 0)
+            m6Reserved0: nightOpticsPacked)
     }
 }

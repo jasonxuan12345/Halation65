@@ -1216,6 +1216,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
         chromaTnrLastISO = currentISO
         chromaTnrLastSourceSize = (mapped.luma.width, mapped.luma.height)
         chromaTnrLastTier = tier
+        let softToeF = OpticalModulator.computeSoftBlackToeFactor(currentISO: currentISO, tier: tier)
+        let nightOpticsPacked = OpticalModulator.packNightOptics(retainedWarmMired: 0.0, softToeF: softToeF)
         var uniforms = modulator.makeUniforms(
             tier: tier,
             topLeftChroma: topLeft,
@@ -1231,7 +1233,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
             captureFPS: captureFPS,
             chromaTnrStrength: chromaTnrStrength,
             chromaTnrMotionThresh: 0.035,
-            chromaTnrReset: chromaTnrReset)
+            chromaTnrReset: chromaTnrReset,
+            nightOpticsPacked: nightOpticsPacked)
 
         let displayValues = displayPower.values(at: now)
         let resolvedValues = powerRamp.values(at: now)

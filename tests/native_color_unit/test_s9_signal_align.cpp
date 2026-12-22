@@ -9,7 +9,9 @@
 
 namespace {
 
+using lut_engine::color::ApplyS9SoftBlackToe;
 using lut_engine::color::ApplyTierALumaDesharp;
+using lut_engine::color::ComputeS9SoftBlackToeFactor;
 using lut_engine::color::DecodeFrontendSignalToLinearBt2020;
 using lut_engine::color::DecodeTierAHlgToAlignedLinearBt2020;
 using lut_engine::color::DecodeTierSAppleLogToLinearBt2020;
@@ -139,6 +141,73 @@ int main() {
     const Vec3f frontend_hlg = DecodeFrontendSignalToLinearBt2020(
         y_white * 0.5f + y_black * 0.5f, c_neutral, c_neutral, y_white * 0.5f, S9CaptureTier::kTierA_Hlg, 0.25f);
     Check(Bt2020Luma(frontend_hlg) > 0.0f, "Full frontend HLG path produces positive luma");
+
+    // Phase 1 verification: Y_s >= 0.015 matches legacy formula (< 1e-6 error)
+    bool legacy_match = true;
+    const float test_hlg_codes[] = {0.212132f, 0.30f, 0.45f, 0.50f, 0.65f, 0.80f};
+    for (float code : test_hlg_codes) {
+        const float e = S9HlgInverseOetf1D(code);
+        const float old_inv = std::pow(e, -0.1666667f);
+        const float old_lin = e * old_inv * 1.427546f;
+        const Vec3f new_out = DecodeTierAHlgToAlignedLinearBt2020(Vec3f{code, code, code});
+        if (!Near(new_out.r, old_lin, 1e-6f)) {
+            legacy_match = false;
+        }
+    }
+    Check(legacy_match, "Tier-A HLG Y_s >= 0.015 bit-exact match with legacy invOOTF (< 1e-6)");
+
+    // Monotonicity check across [0, 1]
+    bool strictly_monotonic = true;
+    float prev_linear = -1.0f;
+    constexpr int k_mono_steps = 1000;
+    for (int i = 0; i <= k_mono_steps; ++i) {
+        const float code = static_cast<float>(i) / static_cast<float>(k_mono_steps);
+        const Vec3f out = DecodeTierAHlgToAlignedLinearBt2020(Vec3f{code, code, code});
+        if (out.r <= prev_linear && i > 0) {
+            strictly_monotonic = false;
+        }
+        prev_linear = out.r;
+    }
+    Check(strictly_monotonic, "Tier-A HLG [0, 1] decode strictly monotonic increasing");
+
+    // Dark singularity reduction at hlgRGB = 0.02
+    const Vec3f hlg_dark{0.02f, 0.02f, 0.02f};
+    const Vec3f tier_a_dark = DecodeTierAHlgToAlignedLinearBt2020(hlg_dark);
+    const float dark_e = S9HlgInverseOetf1D(0.02f);
+    const float dark_gain = tier_a_dark.r / dark_e;
+    Check(dark_gain < 1.50f && Near(dark_gain, 1.428f, 0.02f),
+          "Tier-A HLG hlg=0.02 dark gain rolled off to ~1.43x (legacy 6.31x singularity eliminated)");
+
+    // Soft black toe: ISO <= 200 is identity
+    const float toe_iso100_a = ComputeS9SoftBlackToeFactor(100.0f, S9CaptureTier::kTierA_Hlg);
+    const float toe_iso200_a = ComputeS9SoftBlackToeFactor(200.0f, S9CaptureTier::kTierA_Hlg);
+    const float toe_iso100_s = ComputeS9SoftBlackToeFactor(100.0f, S9CaptureTier::kTierS_AppleLog);
+    const float toe_iso200_s = ComputeS9SoftBlackToeFactor(200.0f, S9CaptureTier::kTierS_AppleLog);
+    Check(Near(toe_iso100_a, 0.0f, 1e-7f) && Near(toe_iso200_a, 0.0f, 1e-7f) &&
+          Near(toe_iso100_s, 0.0f, 1e-7f) && Near(toe_iso200_s, 0.0f, 1e-7f),
+          "Soft black toe factor == 0.0 at ISO <= 200");
+    const Vec3f test_pix{0.01f, 0.02f, 0.03f};
+    const Vec3f toe_ident = ApplyS9SoftBlackToe(test_pix, 0.0f);
+    Check(Near(toe_ident.r, test_pix.r, 1e-7f) && Near(toe_ident.g, test_pix.g, 1e-7f) &&
+          Near(toe_ident.b, test_pix.b, 1e-7f),
+          "Soft black toe factor == 0 preserves input identically");
+
+    // Soft black toe: ISO = 800 compresses dark floor and strictly preserves hue
+    const float toe_iso800_a = ComputeS9SoftBlackToeFactor(800.0f, S9CaptureTier::kTierA_Hlg);
+    const float toe_iso800_s = ComputeS9SoftBlackToeFactor(800.0f, S9CaptureTier::kTierS_AppleLog);
+    Check(Near(toe_iso800_a, 0.0025f, 1e-6f) && Near(toe_iso800_s, 0.0008f, 1e-6f),
+          "Soft black toe factor at ISO 800 matches tier maximums (0.0025 HLG, 0.0008 Apple Log)");
+    const Vec3f dark_floor{0.0015f, 0.0015f, 0.0015f};
+    const Vec3f toed_dark = ApplyS9SoftBlackToe(dark_floor, toe_iso800_a);
+    Check(toed_dark.r < dark_floor.r * 0.65f && toed_dark.r > 0.0f,
+          "Soft black toe smoothly suppresses high ISO residual dark floor without clipping");
+    const Vec3f dark_color{0.0030f, 0.0015f, 0.0005f};
+    const Vec3f toed_color = ApplyS9SoftBlackToe(dark_color, toe_iso800_a);
+    const float scale_r = toed_color.r / dark_color.r;
+    const float scale_g = toed_color.g / dark_color.g;
+    const float scale_b = toed_color.b / dark_color.b;
+    Check(Near(scale_r, scale_g, 1e-6f) && Near(scale_r, scale_b, 1e-6f),
+          "Soft black toe scales all channels equally (strict hue preservation)");
 
   std::printf("Failed checks: %d\n", g_failed_checks);
   return g_failed_checks == 0 ? 0 : 1;

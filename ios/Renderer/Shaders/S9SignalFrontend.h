@@ -70,12 +70,36 @@ inline float3 decode_tier_a_hlg_to_aligned_linear_bt2020(float3 hlgRGB) {
     const float midGrayGain = 1.427546f;
 
     const float Y_s = max(dot(E, float3(0.2627f, 0.6780f, 0.0593f)), 1e-6f);
-    const float invOOTF = pow(Y_s, invGammaExp);
+    const float w_ootf = smoothstep(0.0f, 0.015f, Y_s);
+    const float alpha = invGammaExp * w_ootf;
+    const float invOOTF = pow(Y_s, alpha);
     float3 sceneLinear = E * invOOTF * midGrayGain;
 
     const float Y_lin = max(dot(sceneLinear, float3(0.2627f, 0.6780f, 0.0593f)), 1e-5f);
     const float hiGate = smoothstep(1.0f, 4.5f, Y_lin);
     return max(mix(sceneLinear, float3(Y_lin), hiGate * 0.28f), 0.0f);
+}
+
+inline float s9_soft_black_toe_factor(float currentISO, int activeTier) {
+    const float w_iso = smoothstep(200.0f, 800.0f, currentISO);
+    const float f_max = (activeTier == TIER_A_HLG_10BIT) ? 0.0025f : 0.0008f;
+    return f_max * w_iso;
+}
+
+inline float3 apply_s9_soft_black_toe(float3 sceneLinear, float softToeF) {
+    if (softToeF <= 1e-7f) {
+        return sceneLinear;
+    }
+    const float Y = max(dot(sceneLinear, float3(0.2627f, 0.6780f, 0.0593f)), 0.0f);
+    const float g_toe = Y / (Y + softToeF + 1e-6f);
+    return sceneLinear * g_toe;
+}
+
+inline float2 unpack_s9_night_optics(float m6Reserved0) {
+    const uint packed = as_type<uint>(m6Reserved0);
+    const float retainedWarmMired = (float(packed & 0xFFFFu) / 65535.0f) * 150.0f;
+    const float softToeF = (float((packed >> 16) & 0xFFFFu) / 65535.0f) * 0.01f;
+    return float2(retainedWarmMired, softToeF);
 }
 
 inline float apply_tier_desharp_luma(float yCenter, float yNeighborAvg, int activeTier,

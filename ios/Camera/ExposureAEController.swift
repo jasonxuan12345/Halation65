@@ -16,7 +16,10 @@ enum AEInputMode: Int, Sendable, CaseIterable {
             if p <= 0 { return 0 }
             let a = 0.17883277, b = 0.28466892, c = 0.55991073
             let e = p <= 0.5 ? p * p / 3 : (exp((p - c) / a) + b) / 12
-            let invOOTF = pow(max(e, 1e-6), -0.1666667)
+            let t = min(max(e / 0.015, 0.0), 1.0)
+            let wOOTF = t * t * (3.0 - 2.0 * t)
+            let alpha = -0.1666667 * wOOTF
+            let invOOTF = pow(max(e, 1e-6), alpha)
             var yLin = e * invOOTF * 1.427546
             if yLin > 1.20 {
                 let excess = yLin - 1.20

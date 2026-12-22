@@ -138,5 +138,8 @@ kernel void s9MergedPass12BurstFusion(
         merged = merge_burst_frames_adaptive(f0, f1, f2, f3, w1, w2, w3, validCount);
     }
 
+    const float softToeF = s9_soft_black_toe_factor(uniforms.currentISO, uniforms.activeTier);
+    merged = apply_s9_soft_black_toe(merged, softToeF);
+
     dstLinearCroppedTex.write(float4(merged, 1.0f), gid);
 }

@@ -397,6 +397,8 @@ kernel void pass1MainOptical(
         float3 sceneLin = (activeTier == TIER_S_APPLE_LOG_10BIT)
             ? decode_tier_s_apple_log(float3(rgbCam))
             : decode_tier_a_hlg_to_aligned_linear_bt2020(float3(rgbCam));
+        const float2 nightOptics = unpack_s9_night_optics(uniforms.m6Reserved0);
+        sceneLin = apply_s9_soft_black_toe(sceneLin, nightOptics.y);
         if (uniforms.vignetteStrength > 0.0f) {
             sceneLin *= vignetteFactor(uvGate, gateAspect, uniforms);
         }
