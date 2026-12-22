@@ -22,6 +22,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
     #endif
     var livePhotoSink: LivePhotoRecorder?
     var exposureAE: ExposureAEController?
+    var retainedWarmMiredProvider: (@Sendable () -> Double)?
+    var currentRetainedWarmMired: Float = 0.0
     var onAwbGridSample: (([SIMD4<Float>], CMTime) -> Void)?
     var opticalSync: StabilizationOpticalSync?
     weak var m4Telemetry: M4TelemetryRecorder?
@@ -892,6 +894,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     let linear = try pass12.encode(snapshot: frozen, uniforms: uniforms, commandBuffer: cmd)
                     let pyramidOut = try pass25.encode(
                         croppedLinearTex: linear, halationThreshold: 0.85, commandBuffer: cmd)
+                    let currentISO = Float(exposure.iso)
+                    let tIso = min(max((currentISO - 200.0) / (800.0 - 200.0), 0.0), 1.0)
+                    let isoGate = tIso * tIso * (3.0 - 2.0 * tIso)
+                    let retainedWarmMired = Float(self.retainedWarmMiredProvider?() ?? Double(self.currentRetainedWarmMired))
                     let graded = try pass3.encode(
                         croppedLinearTex: linear,
                         pyramidOutputs: pyramidOut,
@@ -901,6 +907,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         shadowLiftParam: frozen.shadowLiftParam(from: self.exposureAE),
                         vignetteStrength: self.opticalParams.vignetteStrength,
                         vignetteAspect: Float(linear.width) / Float(linear.height),
+                        retainedWarmMired: retainedWarmMired,
+                        isoGate: isoGate,
                         commandBuffer: cmd)
                     let grainPhase = self.modulator.nextGrainPhase()
                     finalTexture = try pass4.encode(
@@ -1217,7 +1225,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
         chromaTnrLastSourceSize = (mapped.luma.width, mapped.luma.height)
         chromaTnrLastTier = tier
         let softToeF = OpticalModulator.computeSoftBlackToeFactor(currentISO: currentISO, tier: tier)
-        let nightOpticsPacked = OpticalModulator.packNightOptics(retainedWarmMired: 0.0, softToeF: softToeF)
+        let retainedWarmMired = Float(retainedWarmMiredProvider?() ?? Double(currentRetainedWarmMired))
+        let nightOpticsPacked = OpticalModulator.packNightOptics(retainedWarmMired: retainedWarmMired, softToeF: softToeF)
         var uniforms = modulator.makeUniforms(
             tier: tier,
             topLeftChroma: topLeft,

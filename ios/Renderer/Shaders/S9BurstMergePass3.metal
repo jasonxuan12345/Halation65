@@ -10,6 +10,8 @@ struct S9MergedPass3Params {
     float shadowLiftParam;
     float vignetteStrength;
     float vignetteAspect;
+    float retainedWarmMired;
+    float isoGate;
 };
 
 kernel void s9MergedPass3ColorFinish(
@@ -61,6 +63,9 @@ kernel void s9MergedPass3ColorFinish(
         mediumY,
         filteredCoCg,
         params.microContrastAmount);
+
+    cleanRGB = apply_s9_dual_illuminant_dark_wb(
+        cleanRGB, mediumY, params.retainedWarmMired, params.isoGate);
 
     const float yClean = max(dot(cleanRGB, kBt2020LumaMicro), 1.0e-5f);
     const float hEnergy = 0.45f * hMid + 0.55f * hWide;

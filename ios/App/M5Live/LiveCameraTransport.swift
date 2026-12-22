@@ -128,6 +128,10 @@ final class LiveCameraTransport: CameraUITransport {
             render.exposureAE = camera.exposureAE
             render.opticalSync = camera.opticalSync
             render.m4Telemetry = camera.m4Telemetry
+            render.retainedWarmMiredProvider = { [weak camera] in camera?.retainedWarmMired ?? 0.0 }
+            camera.onRetainedWarmMiredChanged = { [weak render] warm in
+                render?.currentRetainedWarmMired = Float(warm)
+            }
             render.onFirstFrameRendered = { [weak self] in
                 Task { @MainActor in
                     guard let self else { return }

@@ -202,6 +202,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     var onModalityTransitionMask: ((Bool) -> Void)?
     var onChromaTnrResetRequested: ((String) -> Void)?
     var onActiveStabilizationModeChanged: ((AVCaptureVideoStabilizationMode) -> Void)?
+    var onRetainedWarmMiredChanged: ((Double) -> Void)?
+    var retainedWarmMired: Double {
+        queue.sync { cinemaAWBState.smoothedRetainedWarmMired }
+    }
     private var stabilizationTier: S9StabilizationTier = .standard
 
     override init() {
@@ -839,6 +843,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             #endif
             whiteBalanceSanitizer = CameraWhiteBalanceSanitizer()
             cinemaAWBState = CinemaAWBEstimator.CinemaAWBState()
+            onRetainedWarmMiredChanged?(0.0)
             dampedAWBSynced = false
             lastAwbGridPTS = nil
             exposureAE.updateDetectedFaces([])
@@ -1082,6 +1087,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 currentTint: Double(wb.tint), sceneEV100: sceneEV, awbTemporalAlpha: 0.15,
                 profile: self.cinemaAWBWarmProfile, state: &state) else { return }
             self.cinemaAWBState = state
+            let warmMired = state.smoothedRetainedWarmMired
+            self.onRetainedWarmMiredChanged?(warmMired)
             guard stepped.applied else { return }
             let targetGains = d.deviceWhiteBalanceGains(for: .init(temperature: Float(stepped.temperature), tint: Float(stepped.tint)))
             guard let damped = self.dampedAWB.step(targetGains: targetGains, device: d, dt: dt) else { return }

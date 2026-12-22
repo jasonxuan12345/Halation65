@@ -142,4 +142,70 @@ Vec3f ApplyS9SoftBlackToe(const Vec3f& scene_linear, float soft_toe_f) noexcept 
     return scene_linear * g_toe;
 }
 
+Vec3f ApplyS9DualIlluminantDarkWb(const Vec3f& lin2020, float mu_y, float retained_warm_mired,
+                                  float iso_gate) noexcept {
+    const float y_pix = (std::max)(Bt2020Luma(lin2020), 0.0f);
+    const float e_stop = Smoothstep(0.008f, 0.040f, std::fabs(y_pix - mu_y));
+    const float i_guided = (1.0f - e_stop) * (std::max)(mu_y, y_pix) + e_stop * y_pix;
+    const float w_dark = 1.0f - Smoothstep(0.003f, 0.022f, i_guided);
+
+    Vec3f c_wb = lin2020;
+    if (retained_warm_mired > 0.5f && w_dark > 1e-4f) {
+        const float t_warm = 1e6f / (153.75f + retained_warm_mired);
+        const float t = (std::max)(t_warm, 1.0f);
+        const float t2 = t * t;
+        const float u0 = (0.860117757f + 1.54118254e-4f * t + 1.28641212e-7f * t2)
+                       / (1.0f + 8.42420235e-4f * t + 7.08145163e-7f * t2);
+        const float v0 = (0.317398726f + 4.22806245e-5f * t + 4.20481691e-8f * t2)
+                       / (1.0f - 2.89741816e-5f * t + 1.61456053e-7f * t2);
+        const float denom = 2.0f * u0 - 8.0f * v0 + 4.0f;
+        const float x_warm = 3.0f * u0 / denom;
+        const float y_warm = 2.0f * v0 / denom;
+        const float x_tgt = x_warm / y_warm;
+        const float y_tgt = 1.0f;
+        const float z_tgt = (1.0f - x_warm - y_warm) / y_warm;
+
+        const float l_warm = 0.401288f * x_tgt + 0.650173f * y_tgt - 0.051461f * z_tgt;
+        const float m_warm = -0.250268f * x_tgt + 1.204414f * y_tgt + 0.045854f * z_tgt;
+        const float s_warm = -0.002079f * x_tgt + 0.048952f * y_tgt + 0.953127f * z_tgt;
+
+        constexpr float l_65 = 0.97553556f;
+        constexpr float m_65 = 1.01648295f;
+        constexpr float s_65 = 1.08498635f;
+
+        const float gain_l = l_65 / l_warm;
+        const float gain_m = m_65 / m_warm;
+        const float gain_s = s_65 / s_warm;
+
+        const float l = 0.42640421f * lin2020.r + 0.49740442f * lin2020.g + 0.05172693f * lin2020.b;
+        const float m = 0.15698960f * lin2020.r + 0.78168463f * lin2020.g + 0.07780872f * lin2020.b;
+        const float s = 0.01153546f * lin2020.r + 0.05964554f * lin2020.g + 1.01380534f * lin2020.b;
+
+        const float l_adapt = l * gain_l;
+        const float m_adapt = m * gain_m;
+        const float s_adapt = s * gain_s;
+
+        const Vec3f c_adapt{
+            3.06270283f * l_adapt - 1.94835656f * m_adapt - 0.00673215f * s_adapt,
+            -0.61523191f * l_adapt + 1.67820770f * m_adapt - 0.09741036f * s_adapt,
+            0.00134754f * l_adapt - 0.07656540f * m_adapt + 0.99219023f * s_adapt
+        };
+
+        const float l_w_adapt = l_65 * gain_l;
+        const float m_w_adapt = m_65 * gain_m;
+        const float s_w_adapt = s_65 * gain_s;
+        const float w_r = 3.06270283f * l_w_adapt - 1.94835656f * m_w_adapt - 0.00673215f * s_w_adapt;
+        const float w_g = -0.61523191f * l_w_adapt + 1.67820770f * m_w_adapt - 0.09741036f * s_w_adapt;
+        const float w_b = 0.00134754f * l_w_adapt - 0.07656540f * m_w_adapt + 0.99219023f * s_w_adapt;
+        const float y_out = kBt2020LumaR * w_r + kBt2020LumaG * w_g + kBt2020LumaB * w_b;
+        const float norm_scale = (y_out > 1e-6f) ? (1.0f / y_out) : 1.0f;
+
+        const Vec3f c_neutral = c_adapt * norm_scale;
+        c_wb = lin2020 * (1.0f - w_dark) + c_neutral * w_dark;
+    }
+
+    const float w_desat = 0.55f * Clamp01(iso_gate) * (1.0f - Smoothstep(0.0008f, 0.0060f, y_pix));
+    return c_wb * (1.0f - w_desat) + Vec3f{y_pix, y_pix, y_pix} * w_desat;
+}
+
 } // namespace lut_engine::color

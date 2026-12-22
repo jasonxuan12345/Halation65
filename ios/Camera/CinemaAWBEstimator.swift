@@ -20,6 +20,7 @@ struct CinemaAWBEstimator: Sendable {
     struct CinemaAWBState: Sendable {
         var smoothedTargetMired: Double = d65Mired
         var smoothedTargetTint: Double = 0
+        var smoothedRetainedWarmMired: Double = 0.0
         var initialized: Bool = false
     }
 
@@ -264,21 +265,25 @@ struct CinemaAWBEstimator: Sendable {
         let estimatedRawCCT = 1_000_000.0 / sceneRawMired
         let keepWarmRatio = Self.keepWarmRatio(estimatedRawCCT: estimatedRawCCT, sceneEV100: sceneEV100 ?? 0,
                                                profile: profile)
-        let warmRetainedMired = sceneRawMired - max(0.0, sceneRawMired - d65Mired) * keepWarmRatio
+        let rawRetainedWarmMired = max(0.0, sceneRawMired - d65Mired) * keepWarmRatio
+        let warmRetainedMired = sceneRawMired - rawRetainedWarmMired
         let freshTargetMired = totalConf > 1e-4
             ? min(1_000_000.0 / 2300.0, max(1_000_000.0 / 9000.0, warmRetainedMired))
             : baseMired
         let freshTargetTint = min(24.0, max(-20.0, baseTint + fusedDeltaDuv * kDuvToTintScale))
+        let targetRetainedWarmMired = totalConf > 1e-4 ? rawRetainedWarmMired : 0.0
 
         if !state.initialized {
             state.smoothedTargetMired = baseMired
             state.smoothedTargetTint = min(24.0, max(-20.0, baseTint))
+            state.smoothedRetainedWarmMired = targetRetainedWarmMired
             state.initialized = true
         }
         let effectiveStepAlpha = min(1.0, totalConf) * awbTemporalAlpha
         let effectiveTintAlpha = max(effectiveStepAlpha, min(1.0, confTint) * awbTemporalAlpha)
         state.smoothedTargetMired += (freshTargetMired - state.smoothedTargetMired) * effectiveStepAlpha
         state.smoothedTargetTint += (freshTargetTint - state.smoothedTargetTint) * effectiveTintAlpha
+        state.smoothedRetainedWarmMired += (targetRetainedWarmMired - state.smoothedRetainedWarmMired) * effectiveStepAlpha
 
         let nextTemp = min(9000.0, max(2300.0, 1_000_000.0 / state.smoothedTargetMired))
         let nextTint = min(24.0, max(-20.0, state.smoothedTargetTint))

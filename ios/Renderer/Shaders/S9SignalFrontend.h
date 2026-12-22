@@ -102,6 +102,69 @@ inline float2 unpack_s9_night_optics(float m6Reserved0) {
     return float2(retainedWarmMired, softToeF);
 }
 
+inline float3 apply_s9_dual_illuminant_dark_wb(float3 lin2020, float muY, float retainedWarmMired, float isoGate = 0.0f) {
+    const float yPix = max(dot(lin2020, float3(0.2627f, 0.6780f, 0.0593f)), 0.0f);
+    const float eStop = smoothstep(0.008f, 0.040f, abs(yPix - muY));
+    const float iGuided = mix(max(muY, yPix), yPix, eStop);
+    const float wDark = 1.0f - smoothstep(0.003f, 0.022f, iGuided);
+
+    float3 cWb = lin2020;
+    if (retainedWarmMired > 0.5f && wDark > 1e-4f) {
+        const float tWarm = 1e6f / (153.75f + retainedWarmMired);
+        const float t = max(tWarm, 1.0f);
+        const float t2 = t * t;
+        const float u0 = (0.860117757f + 1.54118254e-4f * t + 1.28641212e-7f * t2)
+                       / (1.0f + 8.42420235e-4f * t + 7.08145163e-7f * t2);
+        const float v0 = (0.317398726f + 4.22806245e-5f * t + 4.20481691e-8f * t2)
+                       / (1.0f - 2.89741816e-5f * t + 1.61456053e-7f * t2);
+        const float denom = 2.0f * u0 - 8.0f * v0 + 4.0f;
+        const float xWarm = 3.0f * u0 / denom;
+        const float yWarm = 2.0f * v0 / denom;
+        const float xTgt = xWarm / yWarm;
+        const float yTgt = 1.0f;
+        const float zTgt = (1.0f - xWarm - yWarm) / yWarm;
+
+        const float lWarm = 0.401288f * xTgt + 0.650173f * yTgt - 0.051461f * zTgt;
+        const float mWarm = -0.250268f * xTgt + 1.204414f * yTgt + 0.045854f * zTgt;
+        const float sWarm = -0.002079f * xTgt + 0.048952f * yTgt + 0.953127f * zTgt;
+
+        constant float l65 = 0.97553556f;
+        constant float m65 = 1.01648295f;
+        constant float s65 = 1.08498635f;
+
+        const float3 coneGain = float3(l65 / lWarm, m65 / mWarm, s65 / sWarm);
+
+        const float3 lms = float3(
+            dot(float3(0.42640421f, 0.49740442f, 0.05172693f), lin2020),
+            dot(float3(0.15698960f, 0.78168463f, 0.07780872f), lin2020),
+            dot(float3(0.01153546f, 0.05964554f, 1.01380534f), lin2020)
+        );
+
+        const float3 lmsAdapt = lms * coneGain;
+
+        const float3 cAdapt = float3(
+            dot(float3(3.06270283f, -1.94835656f, -0.00673215f), lmsAdapt),
+            dot(float3(-0.61523191f, 1.67820770f, -0.09741036f), lmsAdapt),
+            dot(float3(0.00134754f, -0.07656540f, 0.99219023f), lmsAdapt)
+        );
+
+        const float3 lmsWAdapt = float3(l65, m65, s65) * coneGain;
+        const float3 wRgb = float3(
+            dot(float3(3.06270283f, -1.94835656f, -0.00673215f), lmsWAdapt),
+            dot(float3(-0.61523191f, 1.67820770f, -0.09741036f), lmsWAdapt),
+            dot(float3(0.00134754f, -0.07656540f, 0.99219023f), lmsWAdapt)
+        );
+        const float yOut = dot(float3(0.2627f, 0.6780f, 0.0593f), wRgb);
+        const float normScale = (yOut > 1e-6f) ? (1.0f / yOut) : 1.0f;
+
+        const float3 cNeutral = cAdapt * normScale;
+        cWb = mix(lin2020, cNeutral, wDark);
+    }
+
+    const float wDesat = 0.55f * clamp(isoGate, 0.0f, 1.0f) * (1.0f - smoothstep(0.0008f, 0.0060f, yPix));
+    return mix(cWb, float3(yPix), wDesat);
+}
+
 inline float apply_tier_desharp_luma(float yCenter, float yNeighborAvg, int activeTier,
                                        float desharpStrength) {
     if (activeTier == TIER_S_APPLE_LOG_10BIT) {

@@ -20,6 +20,8 @@ Vec3f DecodeFrontendSignalToLinearBt2020(float y_raw, float cb_raw, float cr_raw
                                          S9CaptureTier tier, float desharp_strength = 0.25f) noexcept;
 float ComputeS9SoftBlackToeFactor(float current_iso, S9CaptureTier tier) noexcept;
 Vec3f ApplyS9SoftBlackToe(const Vec3f& scene_linear, float soft_toe_f) noexcept;
+Vec3f ApplyS9DualIlluminantDarkWb(const Vec3f& lin2020, float mu_y, float retained_warm_mired,
+                                  float iso_gate = 0.0f) noexcept;
 
 } // namespace lut_engine::color
 
