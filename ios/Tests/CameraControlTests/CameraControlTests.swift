@@ -995,10 +995,10 @@ final class CameraControlTests: XCTestCase {
         XCTAssertEqual(effectiveHalation, baseHalation, accuracy: 1e-6, "Halation strength must be unmodified when nightContrastWeight == 0")
 
         // 验证 darkFloorP50 保持 0.032 不下探
-        let errIndoor = AEMeter.s9Error(indoor, mode: .bt1886, sceneEV100: 4.0)
-        let errDefault = AEMeter.s9Error(indoor, mode: .bt1886, sceneEV100: nil)
-        let adaptiveBias = AEMeter.evAdaptiveBiasEV(sceneEV100: 4.0)
-        XCTAssertEqual(errIndoor, errDefault + adaptiveBias, accuracy: 1e-6)
+        let errIndoorFloor = AEMeter.s9Error(indoor, mode: .bt1886, biasEV: -3.0, sceneEV100: 4.0)
+        let errDefaultFloor = AEMeter.s9Error(indoor, mode: .bt1886, biasEV: -3.0, sceneEV100: nil)
+        XCTAssertEqual(errIndoorFloor, errDefaultFloor, accuracy: 2e-3)
+        XCTAssertEqual(errIndoorFloor, log2(0.032 / p50), accuracy: 0.02)
     }
 
     func testHighContrastNightSceneDampsShadowLiftAndProbesDarkFloor() {

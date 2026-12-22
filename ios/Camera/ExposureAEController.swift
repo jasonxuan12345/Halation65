@@ -593,7 +593,7 @@ final class ExposureAEController: @unchecked Sendable {
         dampedAppliedEV = ev
         lastDampedStepTime = nil
         hysteresis.reset(); faceTracker.reset()
-        smoothedFaceWeight = 0; smoothedNightContrastWeight = 0
+        smoothedNightContrastWeight = 0
         controlEpoch.withLock { $0.nightContrastWeight = 0 }
         if ndRecommended { ndRecommended = false; onNDRecommendation?(false) }
     }
