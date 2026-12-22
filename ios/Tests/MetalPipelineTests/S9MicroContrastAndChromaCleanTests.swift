@@ -132,7 +132,7 @@ final class S9MicroContrastAndChromaCleanTests: XCTestCase {
         let tgWidth = min(pso.threadExecutionWidth, dst.width)
         let tgHeight = max(1, pso.maxTotalThreadsPerThreadgroup / tgWidth)
         let threadgroup = MTLSize(width: tgWidth, height: tgHeight, depth: 1)
-        if gpu.supportsNonUniformThreadgroups {
+        if h65SupportsNonUniformThreadgroups(gpu) {
             encoder.dispatchThreads(threads, threadsPerThreadgroup: threadgroup)
         } else {
             encoder.dispatchThreadgroups(
