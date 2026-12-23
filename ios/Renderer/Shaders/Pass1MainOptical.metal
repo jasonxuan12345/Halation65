@@ -399,7 +399,7 @@ kernel void pass1MainOptical(
             : decode_tier_a_hlg_to_aligned_linear_bt2020(float3(rgbCam));
         const float2 nightOptics = unpack_s9_night_optics(uniforms.m6Reserved0);
         sceneLin = apply_s9_soft_black_toe(sceneLin, nightOptics.y);
-        const float fMax = (activeTier == TIER_A_HLG_10BIT) ? 0.0025f : 0.0008f;
+        const float fMax = (activeTier == TIER_A_HLG_10BIT) ? 0.00015f : 0.00005f;
         const float isoGate = clamp(nightOptics.y / fMax, 0.0f, 1.0f);
         const float linearMuY = float(pyrB.r * pyrB.r * 16.0h);
         sceneLin = apply_s9_dual_illuminant_dark_wb(sceneLin, linearMuY, nightOptics.x, isoGate);

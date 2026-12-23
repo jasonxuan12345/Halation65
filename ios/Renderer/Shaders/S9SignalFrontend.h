@@ -70,9 +70,7 @@ inline float3 decode_tier_a_hlg_to_aligned_linear_bt2020(float3 hlgRGB) {
     const float midGrayGain = 1.427546f;
 
     const float Y_s = max(dot(E, float3(0.2627f, 0.6780f, 0.0593f)), 1e-6f);
-    const float w_ootf = smoothstep(0.0f, 0.015f, Y_s);
-    const float alpha = invGammaExp * w_ootf;
-    const float invOOTF = pow(Y_s, alpha);
+    const float invOOTF = pow(max(Y_s, 0.0003f), invGammaExp);
     float3 sceneLinear = E * invOOTF * midGrayGain;
 
     const float Y_lin = max(dot(sceneLinear, float3(0.2627f, 0.6780f, 0.0593f)), 1e-5f);
@@ -82,7 +80,7 @@ inline float3 decode_tier_a_hlg_to_aligned_linear_bt2020(float3 hlgRGB) {
 
 inline float s9_soft_black_toe_factor(float currentISO, int activeTier) {
     const float w_iso = smoothstep(200.0f, 800.0f, currentISO);
-    const float f_max = (activeTier == TIER_A_HLG_10BIT) ? 0.0025f : 0.0008f;
+    const float f_max = (activeTier == TIER_A_HLG_10BIT) ? 0.00015f : 0.00005f;
     return f_max * w_iso;
 }
 

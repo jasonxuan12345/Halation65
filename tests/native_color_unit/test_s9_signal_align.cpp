@@ -176,8 +176,8 @@ int main() {
     const Vec3f tier_a_dark = DecodeTierAHlgToAlignedLinearBt2020(hlg_dark);
     const float dark_e = S9HlgInverseOetf1D(0.02f);
     const float dark_gain = tier_a_dark.r / dark_e;
-    Check(dark_gain < 1.50f && Near(dark_gain, 1.428f, 0.02f),
-          "Tier-A HLG hlg=0.02 dark gain rolled off to ~1.43x (legacy 6.31x singularity eliminated)");
+    Check(Near(dark_gain, 5.512f, 0.02f) && dark_gain < 6.0f,
+          "Tier-A HLG hlg=0.02 dark gain uses full invOOTF (~5.51x, capped below 6x singularity)");
 
     // Soft black toe: ISO <= 200 is identity
     const float toe_iso100_a = ComputeS9SoftBlackToeFactor(100.0f, S9CaptureTier::kTierA_Hlg);
@@ -196,12 +196,16 @@ int main() {
     // Soft black toe: ISO = 800 compresses dark floor and strictly preserves hue
     const float toe_iso800_a = ComputeS9SoftBlackToeFactor(800.0f, S9CaptureTier::kTierA_Hlg);
     const float toe_iso800_s = ComputeS9SoftBlackToeFactor(800.0f, S9CaptureTier::kTierS_AppleLog);
-    Check(Near(toe_iso800_a, 0.0025f, 1e-6f) && Near(toe_iso800_s, 0.0008f, 1e-6f),
-          "Soft black toe factor at ISO 800 matches tier maximums (0.0025 HLG, 0.0008 Apple Log)");
-    const Vec3f dark_floor{0.0015f, 0.0015f, 0.0015f};
+    Check(Near(toe_iso800_a, 0.00015f, 1e-7f) && Near(toe_iso800_s, 0.00005f, 1e-7f),
+          "Soft black toe factor at ISO 800 matches tier maximums (0.00015 HLG, 0.00005 Apple Log)");
+    const Vec3f dark_floor{0.0001f, 0.0001f, 0.0001f};
     const Vec3f toed_dark = ApplyS9SoftBlackToe(dark_floor, toe_iso800_a);
     Check(toed_dark.r < dark_floor.r * 0.65f && toed_dark.r > 0.0f,
           "Soft black toe smoothly suppresses high ISO residual dark floor without clipping");
+    const Vec3f indoor_dark{0.002f, 0.002f, 0.002f};
+    const Vec3f toed_indoor = ApplyS9SoftBlackToe(indoor_dark, toe_iso800_a);
+    Check(toed_indoor.r >= indoor_dark.r * 0.90f,
+          "Soft black toe at indoor dark floor 0.002 retains >= 90% luma at ISO 800");
     const Vec3f dark_color{0.0030f, 0.0015f, 0.0005f};
     const Vec3f toed_color = ApplyS9SoftBlackToe(dark_color, toe_iso800_a);
     const float scale_r = toed_color.r / dark_color.r;

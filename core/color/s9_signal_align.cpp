@@ -88,9 +88,7 @@ Vec3f DecodeTierAHlgToAlignedLinearBt2020(const Vec3f& hlg_rgb) noexcept {
     constexpr float k_mid_gray_gain = 1.427546f;
 
     const float y_s = (std::max)(Bt2020Luma(e), 1e-6f);
-    const float w_ootf = Smoothstep(0.0f, 0.015f, y_s);
-    const float alpha = k_inv_gamma_exp * w_ootf;
-    const float inv_ootf = std::pow(y_s, alpha);
+    const float inv_ootf = std::pow((std::max)(y_s, 0.0003f), k_inv_gamma_exp);
     Vec3f scene_linear = e * (inv_ootf * k_mid_gray_gain);
 
     const float y_lin = (std::max)(Bt2020Luma(scene_linear), 1e-5f);
@@ -129,7 +127,7 @@ Vec3f DecodeFrontendSignalToLinearBt2020(float y_raw, float cb_raw, float cr_raw
 
 float ComputeS9SoftBlackToeFactor(float current_iso, S9CaptureTier tier) noexcept {
     const float w_iso = Smoothstep(200.0f, 800.0f, current_iso);
-    const float f_max = (tier == S9CaptureTier::kTierA_Hlg) ? 0.0025f : 0.0008f;
+    const float f_max = (tier == S9CaptureTier::kTierA_Hlg) ? 0.00015f : 0.00005f;
     return f_max * w_iso;
 }
 

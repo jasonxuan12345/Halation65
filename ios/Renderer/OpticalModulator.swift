@@ -87,8 +87,7 @@ final class OpticalModulator {
         default:
             baseLift = powf(2, targetLiftEV / 2.4) - 1
         }
-        let ncw = min(1.0, max(0.0, nightContrastWeight))
-        return baseLift * (1.0 - 0.90 * ncw)
+        return baseLift
     }
 
     static func computeEffectiveHalationStrength(base: Float, nightContrastWeight: Float) -> Float {
@@ -108,7 +107,7 @@ final class OpticalModulator {
 
     static func computeSoftBlackToeFactor(currentISO: Float, tier: CaptureTier) -> Float {
         let wISO = smoothstep(edge0: 200.0, edge1: 800.0, x: currentISO)
-        let fMax: Float = (tier == .s) ? 0.0008 : 0.0025
+        let fMax: Float = (tier == .s) ? 0.00005 : 0.00015
         return fMax * wISO
     }
 

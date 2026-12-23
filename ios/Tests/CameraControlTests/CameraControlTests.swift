@@ -1012,7 +1012,7 @@ final class CameraControlTests: XCTestCase {
         let om = OpticalModulator()
         let liftBaseline = om.computeShadowLiftUniform(activePullDownEV: 0.8, currentISO: 800, idtMode: 3, nightContrastWeight: 0)
         let liftNight = om.computeShadowLiftUniform(activePullDownEV: 0.8, currentISO: 800, idtMode: 3, nightContrastWeight: Float(ncw))
-        XCTAssertLessThan(liftNight, liftBaseline * 0.30, "Shadow lift must be heavily damped by nightContrastWeight")
+        XCTAssertEqual(liftNight, liftBaseline, accuracy: 1e-6, "Shadow lift is not damped by nightContrastWeight")
 
         let baseHalation: Float = 0.35
         let effectiveHalation = OpticalModulator.computeEffectiveHalationStrength(base: baseHalation, nightContrastWeight: Float(ncw))
@@ -1037,5 +1037,39 @@ final class CameraControlTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(ae.currentNightContrastWeight, 0.7, "ExposureAEController smoothed nightContrastWeight must converge toward rawNCW")
+
+        // 高反差台灯：sceneEffective 受 maxPullDownEV 下拉封顶
+        let deskLamp = AELinearPercentiles(p25: 0.002, p50: 0.008, p75: 0.02, p95: 1.8, p98: 2.2, p99: 2.8)
+        let aeCap = ExposureAEController()
+        _ = aeCap.configure(mode: .bt1886, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 800))
+        aeCap.controlQueue.sync {}
+        let proLamp: (step: Float, pullDown: Float, effective: Float) = aeCap.controlQueue.sync {
+            aeCap.proStepEV(l: deskLamp, pts: 1.0, recording: false, dt: 1 / 30,
+                            faceSkin: FaceSkinTelemetry(), hwEV100: 8.0)
+        }
+        let logLamp: (Double) -> Double = { log2(max($0, 1e-12)) }
+        let keyLogLamp = 0.65 * logLamp(deskLamp.p50) + 0.35 * logLamp(deskLamp.p75)
+        let rawKeyLamp = Float(log2(AEInputMode.bt1886.keyTarget) - keyLogLamp)
+        let floorEV = rawKeyLamp - Float(AEInputMode.bt1886.maxPullDownEV)
+        XCTAssertGreaterThanOrEqual(proLamp.effective, floorEV - 1e-4, "proStepEV effective respects maxPullDownEV floor")
+
+        // lutMounted 时不重复扣减 headroomBiasEV
+        let aeLut = ExposureAEController()
+        _ = aeLut.configure(mode: .bt1886, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 800))
+        aeLut.setLutHeadroomBiasEV(0.35)
+        aeLut.controlQueue.sync {}
+        let sceneFlat = AELinearPercentiles(p25: 0.10, p50: 0.18, p75: 0.22, p95: 0.40, p98: 0.48, p99: 0.55)
+        let proUnmounted: (step: Float, pullDown: Float, effective: Float) = aeLut.controlQueue.sync {
+            aeLut.proStepEV(l: sceneFlat, pts: 1.0, recording: false, dt: 1 / 30,
+                            faceSkin: FaceSkinTelemetry(), hwEV100: 8.0)
+        }
+        aeLut.setLutMounted(true)
+        aeLut.controlQueue.sync {}
+        let proMounted: (step: Float, pullDown: Float, effective: Float) = aeLut.controlQueue.sync {
+            aeLut.proStepEV(l: sceneFlat, pts: 2.0, recording: false, dt: 1 / 30,
+                            faceSkin: FaceSkinTelemetry(), hwEV100: 8.0)
+        }
+        XCTAssertEqual(proMounted.effective - proUnmounted.effective, 0.35, accuracy: 1e-4,
+                       "lutMounted skips headroomBiasEV subtraction in totalBias")
     }
 }

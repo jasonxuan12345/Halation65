@@ -648,6 +648,7 @@ final class ExposureAEController: @unchecked Sendable {
         } else {
             sceneEffective = Float(rawKey)
         }
+        sceneEffective = max(sceneEffective, Float(rawKey - meter.mode.maxPullDownEV))
 
         let rawFaceConf: Float = (facePriorityEnabled && faceSkin.isValid)
             ? Self.fSmoothstep(0.020, 0.075, faceSkin.areaRatio) * faceSkin.confidence : 0
@@ -676,7 +677,8 @@ final class ExposureAEController: @unchecked Sendable {
             if lutMounted { sceneEffective = min(sceneEffective, preFaceEffective + 0.45) }
         }
 
-        let totalBias = Float(bias) - lutMeta.headroomBiasEV
+        let effectiveLutBiasEV = lutMounted ? Float(0) : lutMeta.headroomBiasEV
+        let totalBias = Float(bias) - effectiveLutBiasEV
         let biasedEffective = sceneEffective + totalBias
 
         let absErr = abs(biasedEffective)
