@@ -17,20 +17,25 @@ struct ExposurePanel: View {
                     case .iso: isoControls
                     case .whiteBalance: WhiteBalanceControls(model: model)
                     }
-                }.padding(.vertical, 16)
-            }.scrollIndicators(.hidden)
-            if model.exposureTab != .whiteBalance {
-                HStack {
-                    exposureFooterButton(title: model.exposureTab == .shutter ? "快门自动" : "ISO 自动") {
-                        if model.exposureTab == .shutter { model.setExposure(\.autoShutter, true) }
-                        else { model.setExposure(\.autoISO, true) }
-                    }.disabled(model.exposure.locked)
-                    Spacer()
-                    exposureFooterButton(title: model.exposure.locked ? "解锁曝光" : "锁定曝光", prominent: true) {
-                        model.setExposure(\.locked, !model.exposure.locked)
+                    if model.exposureTab != .whiteBalance {
+                        HStack {
+                            exposureFooterButton(title: model.exposureTab == .shutter ? "快门自动" : "ISO 自动") {
+                                if model.exposureTab == .shutter { model.setExposure(\.autoShutter, true) }
+                                else { model.setExposure(\.autoISO, true) }
+                            }.disabled(model.exposure.locked)
+                            Spacer()
+                            exposureFooterButton(title: model.exposure.locked ? "解锁曝光" : "锁定曝光", prominent: true) {
+                                model.setExposure(\.locked, !model.exposure.locked)
+                            }
+                        }
+                        .padding(.top, 4)
                     }
-                }.padding(.bottom, landscape ? 4 : 12)
+                }
+                .padding(.vertical, 16)
+                .padding(.bottom, landscape ? 20 : 28)
             }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .padding(.horizontal, landscape ? 12 : 16)
         .padding(.top, landscape ? 8 : 4)
@@ -77,7 +82,7 @@ struct ExposurePanel: View {
             ForEach(ExposureTab.allCases) { tab in
                 Button { model.exposureTab = tab } label: {
                     Text(tab.rawValue)
-                        .font(CameraUITheme.mono(12, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(model.exposureTab == tab ? CameraUITheme.text : CameraUITheme.muted)
                         .frame(minWidth: 44, minHeight: 36)
                         .overlay(alignment: .bottom) {
@@ -96,7 +101,7 @@ struct ExposurePanel: View {
     private func exposureFooterButton(title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(CameraUITheme.mono(11, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(CameraUITheme.text)
                 .padding(.horizontal, prominent ? 14 : 10)
                 .frame(minHeight: 36)
@@ -116,8 +121,9 @@ struct ExposurePanel: View {
             HStack {
                 Text("SHUTTER · \(Int(Double(model.preferences.frameRate) / Double(model.exposure.shutter) * 360))°")
                 Spacer()
-                Text(model.exposure.autoShutter ? "AUTO" : "MANUAL").foregroundStyle(CameraUITheme.text)
-            }.font(CameraUITheme.mono(11)).foregroundStyle(CameraUITheme.muted)
+                Text(model.exposure.autoShutter ? "AUTO" : "MANUAL")
+            }
+            .cameraMicroLabelStyle(10.5)
             DetentDial(title: "快门速度", value: Binding(
                 get: { Double(shutters.firstIndex(of: model.exposure.shutter) ?? 0) },
                 set: { value in
@@ -132,7 +138,9 @@ struct ExposurePanel: View {
                 Text("180° 为电影运动模糊参考")
                 Spacer(minLength: 0)
                 if model.exposure.locked { Image(systemName: "lock.fill") }
-            }.font(CameraUITheme.mono(10)).foregroundStyle(CameraUITheme.muted)
+            }
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(CameraUITheme.muted)
             biasControl
         }
     }

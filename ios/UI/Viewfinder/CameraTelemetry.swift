@@ -10,7 +10,7 @@ struct RecordingClock: View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
             HStack(spacing: 8) {
                 Circle().fill(CameraUITheme.record).frame(width: 6, height: 6)
-                Text(label(at: timeline.date)).font(CameraUITheme.mono(12)).monospacedDigit()
+                Text(label(at: timeline.date)).cameraNumericFont(12)
             }
         }.accessibilityLabel("录制时间")
     }
@@ -56,8 +56,7 @@ struct FormatReadout: View {
     var model: CameraUIModel
     var body: some View {
         Text("\(model.preferences.resolution.lowercased()) · \(model.preferences.frameRate)")
-            .font(CameraUITheme.mono(12))
-            .monospacedDigit()
+            .cameraNumericFont(12)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
     }
@@ -205,8 +204,7 @@ struct ViewfinderShutterOverlayButton: View {
             model.show(model.panel == .exposure ? nil : .exposure)
         } label: {
             Text(shutterText)
-                .font(CameraUITheme.mono(11))
-                .monospacedDigit()
+                .cameraNumericFont(11)
                 .foregroundStyle(CameraUITheme.text)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
@@ -247,7 +245,6 @@ struct ExposureReadout: View {
                 divider
                 readoutCell(kelvinText)
             }
-            .font(CameraUITheme.mono(11))
             .foregroundStyle(CameraUITheme.text)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 32)
@@ -265,7 +262,7 @@ struct ExposureReadout: View {
 
     private func readoutCell(_ title: String) -> some View {
         Text(title)
-            .monospacedDigit()
+            .cameraNumericFont(11)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity)
@@ -280,7 +277,9 @@ struct RecordTrigger: View {
     private var busy: Bool { model.phase == .starting || model.phase == .stopping }
     private var recording: Bool { model.isRecording }
 
-    private var coreSize: CGFloat { 44 }
+    private var coreSize: CGFloat { 60 }
+    private var outerSize: CGFloat { 74 }
+    private var ringSize: CGFloat { 68 }
     private var coreCorner: CGFloat {
         if photo { return coreSize / 2 }
         if recording { return 5 }
@@ -305,12 +304,12 @@ struct RecordTrigger: View {
             ZStack {
                 Circle()
                     .stroke(CameraUITheme.outline.opacity(0.9), lineWidth: 1.5)
-                    .frame(width: 64, height: 64)
+                    .frame(width: outerSize, height: outerSize)
                 shutterTicks
                 if !photo, model.phase == .idle {
                     Circle()
                         .stroke(CameraUITheme.record.opacity(0.35), lineWidth: 4)
-                        .frame(width: 58, height: 58)
+                        .frame(width: ringSize, height: ringSize)
                 }
                 RoundedRectangle(cornerRadius: coreCorner, style: .continuous)
                     .fill(photo ? Color.white : CameraUITheme.record)
@@ -319,14 +318,14 @@ struct RecordTrigger: View {
                     .opacity(busy ? 0 : 1)
                 ProgressView().tint(CameraUITheme.record).opacity(busy ? 1 : 0)
             }
-            .frame(width: 64, height: 64)
+            .frame(width: outerSize, height: outerSize)
             .contentShape(Circle())
             .scaleEffect(model.isCapturingPhoto ? 0.92 : 1)
             .animation(reduceMotion ? nil : CameraUITheme.shutterMorphAnimation, value: model.captureMode)
             .animation(reduceMotion ? nil : CameraUITheme.shutterMorphAnimation, value: model.phase)
             .animation(reduceMotion ? nil : CameraUITheme.shutterMorphAnimation, value: model.isCapturingPhoto)
         }
-        .buttonStyle(CameraPressStyle())
+        .buttonStyle(RecordShutterPressStyle())
         .disabled((model.isCapturingPhoto && !model.isBurstCapturing) || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
         .modifier(RecordBurstLongPressModifier(photo: photo, model: model))
         .accessibilityLabel(model.captureMode == .photo ? "拍照" : (model.phase == .starting ? "取消开始录制" : (model.isRecording ? "停止录制" : "开始录制")))
@@ -344,12 +343,22 @@ struct RecordTrigger: View {
                 Rectangle()
                     .fill(Color.white.opacity(0.35))
                     .frame(width: 1, height: 5)
-                    .offset(y: -28)
+                    .offset(y: -(outerSize / 2 - 2))
                     .rotationEffect(.degrees(Double(index) * 45))
             }
         }
-        .frame(width: 64, height: 64)
+        .frame(width: outerSize, height: outerSize)
         .allowsHitTesting(false)
+    }
+}
+
+private struct RecordShutterPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.88 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.62), value: configuration.isPressed)
     }
 }
 

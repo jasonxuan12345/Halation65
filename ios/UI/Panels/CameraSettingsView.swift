@@ -159,7 +159,7 @@ struct CameraSettingsView: View {
     }
 
     private var captureCard: some View {
-        settingsCard(title: "拍摄与影像") {
+        settingsCard(title: "拍摄与影像", footer: captureMirrorFooter) {
             toggleRow(icon: "arrow.left.and.right.righttriangle.left.righttriangle.right",
                       title: "前置成片镜像", keywords: ["镜像", "前置"],
                       isOn: Binding(
@@ -190,8 +190,12 @@ struct CameraSettingsView: View {
         }
     }
 
+    private var captureMirrorFooter: some View {
+        Text("前置预览始终水平镜像；开启「前置成片镜像」后，拍下的照片、实况照片和视频也会水平镜像。")
+    }
+
     private var assistCard: some View {
-        settingsCard(title: "辅助与声音", footer: assistFooter) {
+        settingsCard(title: "辅助与声音") {
             toggleRow(icon: "grid", title: "构图网格", keywords: ["网格"],
                       isOn: model.preferenceBinding(\.grid))
             toggleRow(icon: "chart.bar", title: "直方图", keywords: ["直方图"],
@@ -207,16 +211,12 @@ struct CameraSettingsView: View {
                 activePicker = .appIcon
             }
             if model.capabilities.advancedMonitoring {
-                toggleRow(icon: "zebra", title: "斑马纹", keywords: ["斑马"],
+                toggleRow(icon: "lines.measurement.horizontal", title: "斑马纹", keywords: ["斑马"],
                           isOn: model.preferenceBinding(\.zebra))
                 toggleRow(icon: "scope", title: "峰值对焦", keywords: ["对焦", "峰值"],
                           isOn: model.preferenceBinding(\.focusPeaking))
             }
         }
-    }
-
-    private var assistFooter: some View {
-        Text("前置预览始终水平镜像；开启「前置成片镜像」后，拍下的照片、实况照片和视频也会水平镜像。")
     }
 
     private var powerCard: some View {

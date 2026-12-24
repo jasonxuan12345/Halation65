@@ -1,5 +1,4 @@
 import SwiftUI
-import CoreText
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -23,44 +22,16 @@ enum CameraUITheme {
     static let overlayAnimation = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.44)
     static let sheetAnimation = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)
 
-    private static var bundledFontsRegistered = false
-
-    static func registerBundledFonts() {
-        guard !bundledFontsRegistered else { return }
-        bundledFontsRegistered = true
-        for base in ["GeistMono-Regular", "GeistMono-Medium", "GeistMono-SemiBold"] {
-            guard let url = bundledFontURL(baseName: base) else { continue }
-            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-        }
+    static func numeric(_ size: CGFloat = 12, weight: Font.Weight = .medium) -> Font {
+        .system(size: size, weight: weight)
     }
 
-    static func mono(_ size: CGFloat = 12, weight: Font.Weight = .medium) -> Font {
-        registerBundledFonts()
-        let name: String
-        switch weight {
-        case .regular, .light, .thin, .ultraLight:
-            name = "GeistMono-Regular"
-        case .semibold, .bold, .heavy, .black:
-            name = "GeistMono-SemiBold"
-        default:
-            name = "GeistMono-Medium"
-        }
-        #if canImport(UIKit)
-        if UIFont(name: name, size: size) != nil {
-            return .custom(name, size: size)
-        }
-        #endif
-        return .system(size: size, weight: weight, design: .monospaced)
+    static func filmName(_ size: CGFloat = 13, weight: Font.Weight = .medium) -> Font {
+        .system(size: size, weight: weight)
     }
 
-    private static func bundledFontURL(baseName: String) -> URL? {
-        let subdirectories: [String?] = [nil, "Fonts", "Resources/Fonts", "UI/Resources/Fonts"]
-        for subdirectory in subdirectories {
-            if let url = Bundle.main.url(forResource: baseName, withExtension: "ttf", subdirectory: subdirectory) {
-                return url
-            }
-        }
-        return nil
+    static func microLabel(_ size: CGFloat = 10.5, weight: Font.Weight = .semibold) -> Font {
+        .system(size: size, weight: weight)
     }
 }
 
@@ -142,6 +113,17 @@ private struct IOSGlassButtonModifier: ViewModifier {
 }
 
 extension View {
+    func cameraNumericFont(_ size: CGFloat = 12, weight: Font.Weight = .medium) -> some View {
+        font(CameraUITheme.numeric(size, weight: weight))
+            .monospacedDigit()
+    }
+
+    func cameraMicroLabelStyle(_ size: CGFloat = 10.5, weight: Font.Weight = .semibold) -> some View {
+        font(CameraUITheme.microLabel(size, weight: weight))
+            .tracking(1.3)
+            .foregroundStyle(Color.white.opacity(0.6))
+    }
+
     func consoleMachined(cornerRadius: CGFloat = 0) -> some View {
         modifier(ConsoleMachinedModifier(cornerRadius: cornerRadius))
     }
@@ -513,10 +495,14 @@ struct DetentDial: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(title).foregroundStyle(CameraUITheme.muted)
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(CameraUITheme.muted)
                 Spacer()
-                Text(formatted(value)).foregroundStyle(CameraUITheme.text).monospacedDigit()
-            }.font(CameraUITheme.mono(12))
+                Text(formatted(value))
+                    .cameraNumericFont(12)
+                    .foregroundStyle(CameraUITheme.text)
+            }
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 7).fill(CameraUITheme.recessed)
@@ -662,7 +648,7 @@ struct WhiteBalancePad: View {
                     HStack { Text("冷"); Spacer(); Text("暖") }.foregroundStyle(CameraUITheme.muted)
                     Spacer()
                     Text("G").foregroundStyle(CameraUITheme.muted)
-                }.font(CameraUITheme.mono(10)).padding(8)
+                }.font(.system(size: 10, weight: .medium)).padding(8)
                 Circle().stroke(CameraUITheme.text, lineWidth: 1.5).frame(width: 20, height: 20)
                     .overlay { Circle().fill(CameraUITheme.text).frame(width: 3, height: 3) }
                     .position(x: 14 + (geometry.size.width - 28) * CGFloat((temperature - 2000) / 8000),

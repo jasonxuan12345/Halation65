@@ -139,7 +139,7 @@ struct FilmWorkshopView: View {
                             .lineLimit(1)
                         if let fileName = entry.fileName {
                             Text(fileName)
-                                .font(CameraUITheme.mono(11))
+                                .font(CameraUITheme.filmName(11, weight: .medium))
                                 .foregroundStyle(CameraUITheme.muted)
                                 .lineLimit(1)
                         }
@@ -158,7 +158,7 @@ struct FilmWorkshopView: View {
                             showBadges: false
                         )
                         Text(heroPreviewLarge ? "64px" : "48px")
-                            .font(CameraUITheme.mono(10))
+                            .cameraNumericFont(10)
                             .foregroundStyle(CameraUITheme.muted)
                     }
                     .padding(8)
@@ -299,7 +299,7 @@ struct FilmWorkshopView: View {
             sectionHeader("卷标文字")
             HStack(spacing: 8) {
                 TextField("短标题", text: shortTitleBinding)
-                    .font(CameraUITheme.mono(14))
+                    .font(CameraUITheme.filmName(14, weight: .medium))
                     .padding(12)
                     .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
                 Button {
@@ -473,7 +473,7 @@ struct FilmWorkshopView: View {
 
     private func toastBanner(_ message: String) -> some View {
         Text(message)
-            .font(CameraUITheme.mono(12))
+            .font(.system(size: 12, weight: .medium))
             .foregroundStyle(CameraUITheme.text)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)

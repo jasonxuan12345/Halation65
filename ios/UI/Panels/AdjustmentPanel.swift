@@ -121,24 +121,27 @@ struct AdjustmentPanel: View {
         case .color:
             ScrollView {
                 colorControls
-                    .padding(.bottom, landscape ? 16 : 24)
+                    .padding(.bottom, landscape ? 20 : 28)
             }
             .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
             .accessibilityIdentifier("adjustments.scroll")
         case .texture:
             ScrollView {
                 textureControls
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 20)
             }
             .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: landscape ? nil : 280)
             .accessibilityIdentifier("adjustments.scroll")
         case .whiteBalance:
             ScrollView {
                 WhiteBalanceControls(model: model)
-                    .padding(.bottom, landscape ? 16 : 24)
+                    .padding(.bottom, landscape ? 20 : 28)
             }
             .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
             .accessibilityIdentifier("adjustments.scroll")
         }
     }
@@ -200,7 +203,7 @@ struct AdjustmentPanel: View {
                             .fixedSize()
                     }
                     Text(monoLUTName(selectedID))
-                        .font(CameraUITheme.mono(11))
+                        .font(CameraUITheme.filmName(11, weight: .medium))
                         .foregroundStyle(CameraUITheme.muted)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -208,9 +211,8 @@ struct AdjustmentPanel: View {
                 }
                 Spacer(minLength: 4)
                 Text("\(Int((strength.wrappedValue * 100).rounded()))%")
-                    .font(CameraUITheme.mono(11))
+                    .cameraNumericFont(11)
                     .foregroundStyle(CameraUITheme.text)
-                    .monospacedDigit()
                     .fixedSize()
             }
             .frame(minHeight: 18)
@@ -251,9 +253,8 @@ struct AdjustmentPanel: View {
                     .foregroundStyle(CameraUITheme.text)
                 Spacer()
                 Text("\(Int((binding.wrappedValue * 100).rounded()))%")
-                    .font(CameraUITheme.mono(11))
+                    .cameraNumericFont(11)
                     .foregroundStyle(CameraUITheme.text)
-                    .monospacedDigit()
                     .frame(minWidth: 36, alignment: .trailing)
             }
             OpticalRulerSlider(value: binding, haptics: model.preferences.haptics)
@@ -330,7 +331,7 @@ private struct FilmLUTCarousel: View {
     var selectedID: String
     var baseID: String
 
-    private let cardWidth: CGFloat = 76
+    private let cardWidth: CGFloat = 100
     private let cardHeight: CGFloat = 98
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -350,7 +351,7 @@ private struct FilmLUTCarousel: View {
             let sideInset = max(24, (outer.size.width - cardWidth) / 2)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 10) {
                         ForEach(itemIDs, id: \.self) { id in
                             filmCard(id: id, viewportWidth: outer.size.width)
                                 .id(id)
@@ -473,11 +474,12 @@ private struct FilmLUTCarousel: View {
                         }
                     }
                     Text(label(for: id))
-                        .font(CameraUITheme.mono(9))
+                        .font(CameraUITheme.filmName(13, weight: .medium))
                         .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
-                        .lineLimit(2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .multilineTextAlignment(.center)
-                        .frame(height: 22)
+                        .frame(height: 20)
                 }
                 .frame(width: cardWidth)
             }
@@ -620,7 +622,7 @@ struct WhiteBalanceControls: View {
                         model.setPreference(\.awbWarmMode, mode)
                     } label: {
                         Text(mode.rawValue)
-                            .font(CameraUITheme.mono(12, weight: selected ? .semibold : .medium))
+                            .font(.system(size: 12, weight: selected ? .semibold : .medium))
                             .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(selected ? CameraUITheme.elevated : CameraUITheme.recessed,

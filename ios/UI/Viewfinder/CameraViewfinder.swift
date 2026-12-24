@@ -42,7 +42,7 @@ struct CameraViewfinder: View {
     }
 
     private var shootingChromeVisible: Bool {
-        model.panel != .adjustments
+        model.panel == nil || model.panel == .settings
     }
 
     private func resolvedCenterY(viewHeight: CGFloat, containerHeight: CGFloat, windowHeight: CGFloat) -> CGFloat {
@@ -117,7 +117,7 @@ struct CameraViewfinder: View {
 
                     VStack {
                         HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 10) {
                                 if model.preferences.exposureOverlay, shootingChromeVisible, model.phase == .idle {
                                     ViewfinderShutterOverlayButton(model: model)
                                 }
@@ -245,12 +245,17 @@ struct CameraViewfinder: View {
             CornerMarkShape(corner: .topLeading)
                 .stroke(Color.white.opacity(0.75), lineWidth: 1)
                 .frame(width: 14, height: 14)
-                .padding(12)
+                .padding(.top, 14)
+                .padding(.leading, 12)
+                .padding(.bottom, 12)
+                .padding(.trailing, 12)
             CornerMarkShape(corner: .topTrailing)
                 .stroke(Color.white.opacity(0.75), lineWidth: 1)
                 .frame(width: 14, height: 14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .padding(12)
+                .padding(.top, 14)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
             CornerMarkShape(corner: .bottomLeading)
                 .stroke(Color.white.opacity(0.75), lineWidth: 1)
                 .frame(width: 14, height: 14)
@@ -273,7 +278,7 @@ struct CameraViewfinder: View {
             HStack(spacing: 6) {
                 Circle().fill(CameraUITheme.record).frame(width: 4, height: 4)
                 Text(model.recipeHUDTitle.uppercased())
-                    .font(CameraUITheme.mono(11))
+                    .font(CameraUITheme.filmName(11, weight: .medium))
                     .lineLimit(1)
             }
             .foregroundStyle(CameraUITheme.text)
@@ -290,7 +295,7 @@ struct CameraViewfinder: View {
 
     private var thermalCapsule: some View {
         Text(model.thermal == .fair ? "VF 30p ECO" : model.thermal == .serious ? "高温 · 节能监看" : "过热保护")
-            .font(CameraUITheme.mono(9))
+            .font(.system(size: 9, weight: .medium))
             .foregroundStyle(CameraUITheme.record)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
@@ -319,9 +324,9 @@ struct CameraViewfinder: View {
                 ForEach(model.capabilities.lenses) { lens in
                     Button { model.selectLens(lens) } label: {
                         Text("\(lens.focalLengthMM)")
-                            .font(CameraUITheme.mono(11, weight: model.lens == lens ? .semibold : .medium))
-                            .foregroundStyle(model.lens == lens ? CameraUITheme.text : CameraUITheme.muted)
-                            .frame(minWidth: 34, minHeight: 30)
+                            .cameraNumericFont(11, weight: model.lens == lens ? .semibold : .medium)
+                            .foregroundStyle(model.lens == lens ? CameraUITheme.text : Color.white.opacity(0.75))
+                            .frame(minWidth: 34, minHeight: 34)
                             .contentShape(Capsule())
                             .background {
                                 if model.lens == lens {
@@ -343,7 +348,8 @@ struct CameraViewfinder: View {
             }
             .id(model.cameraPosition)
             .padding(.horizontal, 4)
-            .padding(.vertical, 3)
+            .padding(.vertical, 2)
+            .frame(height: 38)
 
             if #available(iOS 26.0, *) {
                 rail.glassEffect(.regular.interactive(), in: .capsule)

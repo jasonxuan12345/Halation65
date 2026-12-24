@@ -45,6 +45,7 @@ struct LastPhotoThumbnail: View {
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             .recessedWell(cornerRadius: 10)
+            .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.75), lineWidth: 1) }
         }
         .buttonStyle(CameraPressStyle())
         .accessibilityLabel("打开相册")
@@ -801,7 +802,7 @@ private struct CinemaGalleryPreviewModal: View {
 
     private func metaCapsule(_ text: String) -> some View {
         Text(text)
-            .font(CameraUITheme.mono(11))
+            .cameraNumericFont(11)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
             .background(CameraUITheme.panel, in: Capsule())

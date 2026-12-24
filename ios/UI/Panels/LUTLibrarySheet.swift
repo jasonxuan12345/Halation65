@@ -220,7 +220,7 @@ struct LUTLibrarySheet: View {
     private var readoutLine: some View {
         HStack {
             Text(totalReadout)
-                .font(CameraUITheme.mono(12))
+                .cameraNumericFont(12)
                 .foregroundStyle(CameraUITheme.muted)
             Spacer()
             if model.isImporting {
@@ -250,7 +250,7 @@ struct LUTLibrarySheet: View {
             HStack {
                 Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(CameraUITheme.text)
                 Spacer()
-                Text(tag).font(CameraUITheme.mono(11)).foregroundStyle(CameraUITheme.muted)
+                Text(tag.uppercased()).cameraMicroLabelStyle(10.5)
             }
             content()
         }
@@ -361,10 +361,12 @@ struct LUTLibrarySheet: View {
                     Circle().fill(CameraUITheme.record).frame(width: 5, height: 5)
                 }
                 Text(entry.name)
-                    .font(CameraUITheme.mono(12))
+                    .font(CameraUITheme.filmName(13, weight: .medium))
                     .foregroundStyle(CameraUITheme.text)
                     .multilineTextAlignment(.center)
-                    .lineLimit(2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .frame(height: 20)
             }
             .frame(maxWidth: .infinity)
         case .empty:
@@ -409,8 +411,7 @@ struct LUTLibrarySheet: View {
                                     .foregroundStyle(CameraUITheme.text)
                             }
                             Text(entry.slot == .base ? "BASE" : "LOOK")
-                                .font(CameraUITheme.mono(11))
-                                .foregroundStyle(CameraUITheme.muted)
+                                .cameraMicroLabelStyle(10.5)
                         }
                         Spacer()
                         Button(action: closeInspector) {
@@ -573,7 +574,7 @@ struct LUTLibrarySheet: View {
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             Text(inspectorSpecLine(for: entry))
-                .font(CameraUITheme.mono(11))
+                .font(CameraUITheme.filmName(11, weight: .medium))
                 .foregroundStyle(CameraUITheme.muted)
                 .multilineTextAlignment(.center)
         }
@@ -605,7 +606,7 @@ struct LUTLibrarySheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("自定义名称（可选）").font(.system(size: 12)).foregroundStyle(CameraUITheme.muted)
                     TextField("KODAK VISION3", text: $importName)
-                        .font(CameraUITheme.mono(13))
+                        .font(CameraUITheme.filmName(13, weight: .medium))
                         .padding(.horizontal, 12)
                         .frame(height: 40)
                         .background(Color.black, in: RoundedRectangle(cornerRadius: 6))

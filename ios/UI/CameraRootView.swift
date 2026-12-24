@@ -78,7 +78,6 @@ struct CameraRootView: View {
         }
         .onChange(of: scenePhase) { _, phase in model.sceneActive(phase != .background) }
         .onAppear {
-            CameraUITheme.registerBundledFonts()
             model.sceneActive(scenePhase != .background)
         }
         .onDisappear { model.sceneActive(false) }
@@ -116,6 +115,10 @@ struct CameraRootView: View {
         .timingCurve(0.16, 1, 0.3, 1, duration: 0.70)
     }
 
+    private var showsViewfinderTopBar: Bool {
+        model.panel == nil || model.panel == .settings
+    }
+
     @ViewBuilder private func portrait(size: CGSize, topSafeArea: CGFloat, bottomSafeArea: CGFloat) -> some View {
         if model.panel == .adjustments || model.panel == nil || model.panel == .settings {
             let isAdjustments = model.panel == .adjustments
@@ -140,17 +143,19 @@ struct CameraRootView: View {
                     .ignoresSafeArea(.container, edges: [.top, .bottom])
                 VStack(spacing: 0) {
                     Group {
-                        if isAdjustments {
-                            CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
-                        } else {
-                            CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
-                                .contentShape(Rectangle())
-                                .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
-                                .background {
-                                    GeometryReader { geometry in
-                                        Color.clear.preference(key: PortraitOverlayHeights.self, value: ["top": geometry.size.height])
+                        if showsViewfinderTopBar {
+                            if isAdjustments {
+                                CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
+                            } else {
+                                CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
+                                    .contentShape(Rectangle())
+                                    .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
+                                    .background {
+                                        GeometryReader { geometry in
+                                            Color.clear.preference(key: PortraitOverlayHeights.self, value: ["top": geometry.size.height])
+                                        }
                                     }
-                                }
+                            }
                         }
                     }
                     Spacer(minLength: 0).allowsHitTesting(false)
@@ -183,7 +188,9 @@ struct CameraRootView: View {
             }
         } else {
             VStack(spacing: 0) {
-                CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
+                if showsViewfinderTopBar {
+                    CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
+                }
                 CameraViewfinder(model: model, landscape: false, preview: preview, lensesExpanded: $lensesExpanded)
                 panel(landscape: false)
                     .frame(height: min(410, max(270, size.height * 0.48)))
@@ -198,9 +205,11 @@ struct CameraRootView: View {
             CameraViewfinder(model: model, landscape: true, preview: preview,
                              lensesExpanded: $lensesExpanded, dismissLenses: { lensesExpanded = false })
                 .overlay(alignment: .top) {
-                    CameraTopBar(model: model, showsSettings: false).padding(.horizontal, 12).padding(.top, 2)
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
+                    if showsViewfinderTopBar {
+                        CameraTopBar(model: model, showsSettings: false).padding(.horizontal, 12).padding(.top, 2)
+                            .contentShape(Rectangle())
+                            .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
+                    }
                 }
             Group {
                 if model.panel != nil && model.panel != .settings {
@@ -340,22 +349,22 @@ private struct PortraitControlDeck: View {
                         Color.clear.frame(width: 88, height: 44)
                     }
                 }
-                .frame(width: 108, alignment: .leading)
+                .frame(width: 112, alignment: .leading)
 
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
                 RecordTrigger(model: model)
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
 
                 Group {
                     if model.phase == .idle {
                         CaptureModeSwitch(model: model)
                     } else {
-                        Color.clear.frame(width: 108, height: 44)
+                        Color.clear.frame(width: 112, height: 44)
                     }
                 }
-                .frame(width: 108, alignment: .trailing)
+                .frame(width: 112, alignment: .trailing)
             }
-            .frame(height: 64)
+            .frame(height: 74)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.top, 12)
@@ -369,10 +378,11 @@ private struct PortraitControlDeck: View {
     private var lutDeckButton: some View {
         Button { model.show(.adjustments) } label: {
             Text("LUT")
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(CameraUITheme.muted)
-                .frame(width: 44, height: 40)
-                .recessedWell(cornerRadius: 20)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.75))
+                .frame(width: 44, height: 44)
+                .recessedWell(cornerRadius: 22)
+                .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.75), lineWidth: 1) }
         }
         .buttonStyle(CameraPressStyle())
         .disabled(!model.canAdjust)
@@ -443,7 +453,7 @@ private struct CaptureModeSwitch: View {
                         }
                         Text(mode == .video ? "VID" : "PHO")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(model.captureMode == mode ? CameraUITheme.text : CameraUITheme.muted)
+                            .foregroundStyle(model.captureMode == mode ? CameraUITheme.text : Color.white.opacity(0.75))
                             .frame(width: 46, height: 32)
                     }
                     .frame(width: 46, height: 32)
@@ -456,7 +466,7 @@ private struct CaptureModeSwitch: View {
         }
         .padding(3)
         .background(CameraUITheme.recessed, in: Capsule())
-        .overlay { Capsule().stroke(CameraUITheme.outline.opacity(0.6), lineWidth: 1) }
+        .overlay { Capsule().stroke(Color.white.opacity(0.75), lineWidth: 1) }
         .gesture(
             DragGesture(minimumDistance: 24)
                 .onEnded { value in
@@ -468,7 +478,7 @@ private struct CaptureModeSwitch: View {
                     }
                 }
         )
-        .frame(height: 40)
+        .frame(minHeight: 44)
         .fixedSize(horizontal: true, vertical: true)
         .accessibilityIdentifier("camera.captureMode")
     }

@@ -542,14 +542,14 @@ private struct Skeuomorphic135CartridgeView: View {
                 }
                 if !appearance.subtext.isEmpty {
                     Text(appearance.subtext)
-                        .font(.system(size: subSize, weight: .semibold, design: .monospaced))
+                        .font(.system(size: subSize, weight: .semibold))
                         .foregroundStyle(ink.opacity(0.72))
                 }
                 Spacer(minLength: height * 0.08)
             }
             .frame(width: width, height: height)
             Text("DX")
-                .font(.system(size: subSize * 0.95, weight: .bold, design: .monospaced))
+                .font(.system(size: subSize * 0.95, weight: .bold))
                 .foregroundStyle(ink.opacity(0.55))
                 .rotationEffect(.degrees(-90))
                 .padding(.leading, width * 0.06)

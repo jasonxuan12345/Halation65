@@ -87,7 +87,7 @@ struct LUTSelectionSheet: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(entry.name).font(.system(size: 14))
                     if let size = entry.cubeSize {
-                        Text("\(size)³ · .cube").font(CameraUITheme.mono(11)).foregroundStyle(CameraUITheme.muted)
+                        Text("\(size)³ · .cube").cameraNumericFont(11).foregroundStyle(CameraUITheme.muted)
                     }
                 }
                 Spacer()

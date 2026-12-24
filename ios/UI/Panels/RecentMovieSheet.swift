@@ -15,7 +15,7 @@ struct RecentMovieSheet: View {
         NavigationStack {
             VStack(spacing: 16) {
                 VideoPlayer(player: player)
-                Text(url.lastPathComponent).font(CameraUITheme.mono(11)).foregroundStyle(CameraUITheme.muted)
+                Text(url.lastPathComponent).font(CameraUITheme.filmName(11, weight: .medium)).foregroundStyle(CameraUITheme.muted)
                 ShareLink(item: url) { Label("导出录像", systemImage: "square.and.arrow.up") }
                     .padding(.bottom, 20)
             }.background(CameraUITheme.surface)
