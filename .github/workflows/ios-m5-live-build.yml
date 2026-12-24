@@ -166,9 +166,11 @@ jobs:
               raise SystemExit('No regular iPhone simulator available')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
               f.write('id=' + selected['udid'] + '\n')
+          with open(os.path.join(os.environ['RUNNER_TEMP'], 'h65-sim-id'), 'w') as f:
+              f.write(selected['udid'])
           print(selected['name'])
           PY
-          xcrun simctl bootstatus "${{ steps.simulator.outputs.id }}" -b
+          xcrun simctl bootstatus "$(cat "$RUNNER_TEMP/h65-sim-id")" -b
 
       - name: Build once for testing (Compile App & Test Targets)
         run: |
