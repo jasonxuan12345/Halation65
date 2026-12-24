@@ -8,7 +8,7 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    var nativeDisplayName: String {
+    @MainActor var nativeDisplayName: String {
         switch self {
         case .system: L10n.tr("lang.follow_system")
         case .zhHans: "简体中文"
@@ -53,7 +53,7 @@ final class AppLanguageManager {
 
     var effectiveBundle: Bundle {
         switch language {
-        case .system: .main
+        case .system: return Bundle.main
         case .zhHans, .en:
             let code = language.rawValue
             if let path = Bundle.main.path(forResource: code, ofType: "lproj"),

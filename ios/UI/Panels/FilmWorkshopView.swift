@@ -614,7 +614,7 @@ private enum WorkshopTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
+    @MainActor var title: String {
         switch self {
         case .palette: return L10n.tr("纸色色带")
         case .cover: return L10n.tr("封面图片")
@@ -628,7 +628,7 @@ private enum SubtextPreset: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
+    @MainActor var title: String {
         switch self {
         case .mm35: return "35MM"
         case .custom: return "CUSTOM"

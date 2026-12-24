@@ -703,7 +703,7 @@ struct LUTLibrarySheet: View {
 private enum ShelfFilter: String, CaseIterable, Identifiable {
     case all, base, look
     var id: String { rawValue }
-    var title: String {
+    @MainActor var title: String {
         switch self {
         case .all: return L10n.tr("全部")
         case .base: return L10n.tr("底色 · 相机")

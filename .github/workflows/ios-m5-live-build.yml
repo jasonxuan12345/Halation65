@@ -93,7 +93,6 @@ jobs:
         if: failure()
         run: |
           grep -E 'error:|fatal error:' "$RUNNER_TEMP/h65-live-device.log" 2>/dev/null \
-
             | head -40 | while IFS= read -r line; do echo "::error::$line"; done
           exit 0
 
@@ -148,7 +147,7 @@ jobs:
           command -v xcodegen || brew install xcodegen
           xcodegen generate --spec ios/project-live.yml
 
-      - name: Select and boot regular iPhone simulator
+      - name: Boot simulator and wait until ready
         id: simulator
         run: |
           set -euo pipefail
@@ -180,7 +179,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build-for-testing \
             2>&1 | tee "$RUNNER_TEMP/h65-live-build-test.log"
 
-      - name: Run all Model & Gate unit tests in one pass
+      - name: Run v3.1 Pro camera gate tests
         run: |
           set -euo pipefail
           # 合并了原来的两次 CameraUIModelTests，避免重复启动测试环境
@@ -191,7 +190,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO test-without-building \
             2>&1 | tee "$RUNNER_TEMP/h65-live-tests.log"
 
-      - name: Run UI Flow tests
+      - name: Test production bridge and UI flows
         run: |
           set -euo pipefail
           xcrun simctl terminate "${{ steps.simulator.outputs.id }}" com.halation65.ui 2>/dev/null || true
@@ -208,7 +207,6 @@ jobs:
         if: failure()
         run: |
           grep -E 'error:|fatal error:|Test Case.*failed' "$RUNNER_TEMP/h65-live-tests.log" 2>/dev/null \
-
             | head -40 | while IFS= read -r line; do echo "::error::$line"; done
           exit 0
 
