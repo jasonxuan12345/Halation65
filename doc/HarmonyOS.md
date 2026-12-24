@@ -2,7 +2,7 @@
 
 > **文档角色**：Builder 交付物；指导 ArkTS + NDK 真机工程落地，不替代已冻结的 iOS V2.1 规范。  
 > **方案 B 铁律**：相机**仅**请求 **P010 + HLG 单源**；色彩科学走 **FP16 双 LUT（IDT-LMT-ODT 折叠为 `33³` 烘焙）**；拍照 **常驻四帧环缓** 防鬼影；录像 **关闭四帧长驻与跨会话纹理池**（对标 iOS `CVMetalTextureCacheFlush`）。  
-> **成片目标（拟定，待 H2 PoC）**：录像 **HEVC Main10 + BT.2020 HLG**；**禁止**把 8-bit SDR 标成默认交付偷换「高采低出」。备选 SDR 仅作 D5 门禁失败时的显式降级开关。  
+> **成片目标（拟定，待 H2 PoC）**：录像 **HEVC Main10 + BT.2020 HLG**；**禁止**把 8-bit SDR 标成默认交付偷换「高采低出」；**不提供 SDR 备选或降级开关**，D5 未过则 **停该档**，不静默改 8-bit。  
 > **明确不做**：RAW 采集、向系统索要 8-bit 相机输入、无真机依据的性能/画质数字。  
 > **SDK 基线**：与 `tools/CameraProbe/build-profile.json5` 一致——`targetSdkVersion: 26.0.0`，`compatibleSdkVersion: 6.0.0(20)`（HarmonyOS 6+ 可安装；能力叙述以 **API 26 / HarmonyOS 7** 为准）。  
 > **官方色彩管理**：[Camera Kit ColorManagement](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-references/arkts-apis-camera-colormanagement/)。  
@@ -10,7 +10,7 @@
 
 ---
 
-## 1. 与 iOS「松下 S9」对齐映射（reference_pattern: S9）
+## 1. 与 iOS「松下 S9」对齐映射
 
 | 维度 | iOS 锚点（只读） | 鸿蒙方案 B |
 |:---|:---|:---|
@@ -18,7 +18,7 @@
 | 前端解码 / 中灰 | `core/color/s9_signal_align.*`（`k_mid_gray_gain = 1.427546f`） | NDK 直链 `core/color`；GPU 仅 Limited→Full 与采样 |
 | 同源拍照 | `doc/improve/20261210/Halation65_视频流同源拍照与相机质感算法规范_V2.1.md` 四帧环缓 + 陀螺仪 $H_{i\to0}$ | **快门路径常驻 4 槽**；录像模式 **不分配/不保留** 四帧池 |
 | 录像预览 | `Pass1MainOptical.metal` + `MicroPyramidResources` | 未来 `harmony/` GPU Pass 1；LUT 输出变换与编码帧 **同一时钟域**（音画同步 PoC 在 H2） |
-| 静态高像素 | M5.5 系统 HEIC + GainMap（iOS） | **24MP 仅实验开关**；默认可交付分辨率 **4K 原生约 829 万像素**（`3840×2160`） |
+| 静态高像素 | M5.5 系统 HEIC + GainMap（iOS） | 默认可交付 **4K 原生约 829 万像素**（`3840×2160`）；**24MP 仅 D4 实验**：在 **同一 4K P010 输入** 下用 **四帧融合重建** 出图，与 **单帧放大** 做画质对比，**不要求** 向相机索要更大矩形 |
 | 能力摸底 | iOS `M0Harness` | `tools/CameraProbe`（静态枚举 P010/HEIC 字符串）；**本计划不扩 Probe** |
 
 色彩内核以 `tests/native_color_unit/test_s9_signal_align.cpp` 与 `core/color/lut_baker.*` 为 PC 侧唯一回归源；鸿蒙层禁止复制 HLG / LUT 烘焙数学。
@@ -75,7 +75,7 @@ Probe 实现锚点：`tools/CameraProbe/entry/src/main/ets/service/CameraCapabil
 | 通道 | 拟定目标 | 输入 vs 输出 | 验收前置 |
 |:---|:---|:---|:---|
 | **录像** | **HEVC Main10，BT.2020 HLG**（`OH_AVCodec`） | **入**：P010 HLG 场景线；**出**：10-bit HLG 比特流 + 元数据（具体原子 **H2 PoC 后** 列举） | 文件可被系统播放器识别为 HDR/HLG 或文档化例外；**默认交付不得为 8-bit SDR** |
-| **拍照** | **HEIC** 主图与预览 **同 LUT / 同 crop** | **入**：≤ 协商 P010 最大矩形；**出**：位深 **待 H3 PoC**（禁止假设 8-bit）；Ultra HDR / GainMap **不做 iOS 对标** | 连拍 5 张无 OOM；24MP 仅 D4 实验 |
+| **拍照** | **HEIC** 主图与预览 **同 LUT / 同 crop** | **入**：协商 P010 矩形（默认 **4K 16:9**，与预览同源）；**出**：位深 **待 H3 PoC**（禁止假设 8-bit）；Ultra HDR / GainMap **不做 iOS 对标** | 连拍 5 张无 OOM；D4 开启时 **四帧重建高像素**，非更大采集 |
 
 ---
 
@@ -118,10 +118,10 @@ Probe 实现锚点：`tools/CameraProbe/entry/src/main/ets/service/CameraCapabil
 | **D1** | HLG 能否绑 P010 | Sprint 0 结束 | 继续方案 B | 暂停 H2，提华为工单 | **无 HLG → 不启 H2** |
 | **D2** | 4K 16:9 vs VOL 方幅 | 本机 VOL 或协商非 16:9 | 坚持 `3840×2160`，接受裁切 | per-device 最大 16:9 表 | **4K30 16:9 优先** |
 | **G3** | 默认 4K60 | 本机 5 min 4K60 预览+录温热 | 设置 **关** | 营销开 | **未过 G3 → 隐藏 60fps** |
-| **D4** | 24MP 实验 | P010 最大面积 >829万 且 HEIC PoC 过 | 实验室开关；融合分辨率 **≤** 协商 P010 矩形 | 维持 ~4K 出图 | **不阻断 H4** |
-| **D5** | HEVC Main10 HLG vs SDR 备选 | H2 编码 PoC 失败 | **主路径：Main10 HLG** | 显式「SDR 兼容」开关（非默认） | **拟定 Main10 HLG** |
+| **D4** | 24MP 实验（四帧重建 vs 单帧放大） | H3 四帧融合 + HEIC PoC 过 | 实验室开关：4K 源 **四帧重建** 到目标像素，并保留 **单帧放大** 对照 | 仅维持 4K 单帧 HEIC | **不阻断 H4** |
+| **D5** | 录像成片 Main10 HLG | H2 编码 PoC | **唯一交付：HEVC Main10 + BT.2020 HLG** | — | **PoC 失败则停 H2，无 SDR 备选** |
 
-**829 万 vs 24MP**：默认可交付成片像素量对标 **4K 原生**（`3840×2160`）；更大面积（如 VOL `3072×3072` 或未来 24MP 档）**仅 D4 实验**，不与默认 4K 混称。
+**829 万 vs 24MP**：默认可交付成片对标 **4K 原生**（`3840×2160`）；**24MP 不是更大 P010 输入**，而是 D4 下 **同一 4K 四帧重建** 的实验出图，不与默认 4K 混称。
 
 ---
 
@@ -133,7 +133,7 @@ Probe 实现锚点：`tools/CameraProbe/entry/src/main/ets/service/CameraCapabil
 | 单机四机型静态表 | 新机型只增 Probe 导入 CSV/JSON，不写「已验证」 |
 | VOL 4K 未知 | UI 展示协商结果，D2 |
 | 4K60 热控 | G3 关断；先 4K30 |
-| Main10 编码器不支持 HLG | D5 记录 PoC；禁止静默 8-bit |
+| Main10 编码器不支持 HLG | D5：**停 H2**，记录 PoC；禁止静默 8-bit 或 SDR 偷换 |
 | HEIC 出图位深不明 | H3 分轨测 **输入矩形** vs **HEIC 编码配置** |
 | 色彩双重 OOTF | 回归 `test_s9_signal_align.cpp` |
 
@@ -161,8 +161,8 @@ Halation65/
 
 - [ ] **输入**：仅 P010；ColorManagement 为 HLG Limited；无 8-bit 相机回退。
 - [ ] **处理**：`core/color` 单源；Node-API 无 JNI；拍照四帧 **常驻**，录像 **关** 四帧池。
-- [ ] **录像**：默认 **4K30**；成片 **Main10 HLG**（或 D5 已记录的显式备选）；60fps 受 G3。
-- [ ] **拍照**：HEIC；**输入/输出位深** 在发布说明中写清；24MP 标「实验」。
+- [ ] **录像**：默认 **4K30**；成片 **Main10 HLG**（D5 未过则该档不交付）；60fps 受 G3。
+- [ ] **拍照**：HEIC；**输入/输出位深** 在发布说明中写清；D4 24MP 为 **四帧重建实验**，非更大采集。
 - [ ] **LUT**：切换 `input/*.cube` 中灰不跳变；H2 音画同步 PoC 通过。
 - [ ] **机型**：新设备一条 Probe CSV 或 JSON 行（`sdkApiVersion` / `displayVersion`）。
 
