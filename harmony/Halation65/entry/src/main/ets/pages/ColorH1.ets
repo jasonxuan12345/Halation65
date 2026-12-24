@@ -14,21 +14,24 @@ import nativeBridge from 'libhalation65_native.so'
 
 const IDT_HLG: number = 0
 const ODT_HDR_HLG: number = 1
+const ODT_SDR_REC709: number = 0
 
 @Entry
 @Component
 struct ColorH1 {
-  @State statusText: string = 'H1 离线：选 cube 后点烘焙（不依赖 H0 预览）'
+  @State statusText: string = 'H1 离线分轨验收（不依赖 H0 预览）'
   @State reportText: string = ''
   @State baking: boolean = false
   @State pingLinked: boolean = false
   @State sampleHlg: string = ''
   @State regression: ColorRegressionResult | undefined = undefined
-  @State lastBake: H1BakeSummary | undefined = undefined
+  @State lastHlgBake: H1BakeSummary | undefined = undefined
+  @State lastRec709Bake: H1BakeSummary | undefined = undefined
   @State baseName: string = ''
   @State lookName: string = ''
   @State baseCubeText: string = ''
   @State lookCubeText: string = ''
+  @State useBuiltinReference: boolean = true
   @State baseOpacity: number = 1.0
   @State lookOpacity: number = 1.0
   @State skinProtect: number = 0.75
@@ -40,10 +43,6 @@ struct ColorH1 {
     this.runSelfCheck()
   }
 
-  private invalidateBake(): void {
-    this.lastBake = undefined
-  }
-
   private refreshReport(extra: string = ''): void {
     this.reportText = ColorH1Report.build(
       deviceInfo.productModel,
@@ -52,9 +51,11 @@ struct ColorH1 {
       this.pingLinked,
       this.sampleHlg,
       this.regression,
-      this.lastBake,
+      this.lastHlgBake,
+      this.lastRec709Bake,
       this.baseName,
       this.lookName,
+      this.useBuiltinReference,
       this.baseOpacity,
       this.lookOpacity,
       extra
@@ -66,8 +67,8 @@ struct ColorH1 {
     this.pingLinked = ping.linked === true
     this.sampleHlg = ping.sampleHlg
     this.regression = nativeBridge.runColorRegression() as ColorRegressionResult
-    this.statusText = this.regression.ok ? '自检通过，可导入 cube 烘焙' :
-      `自检失败，见报告（${this.regression.failures.length} 条）`
+    this.statusText = this.regression.ok ? '中性 HLG 回归通过，可运行分轨测试' :
+      `中性回归失败（${this.regression.failures.length} 条）`
     this.refreshReport()
   }
 
@@ -101,6 +102,7 @@ struct ColorH1 {
     }
     const text = this.readUriText(uris[0])
     const name = this.baseNameFromUri(uris[0])
+    this.useBuiltinReference = false
     if (slot === 'base') {
       this.baseCubeText = text
       this.baseName = name
@@ -108,12 +110,23 @@ struct ColorH1 {
       this.lookCubeText = text
       this.lookName = name
     }
-    this.invalidateBake()
-    this.statusText = `已选 ${slot}：${name}`
+    this.lastRec709Bake = undefined
+    this.statusText = `已选 ${slot}：${name}（测试 B 专用）`
     this.refreshReport()
   }
 
-  private buildOptions(): BakeDualLutOptions {
+  private useBuiltinLuts(): void {
+    this.useBuiltinReference = true
+    this.baseCubeText = ''
+    this.lookCubeText = ''
+    this.baseName = 'h1_builtin_lumix_ref'
+    this.lookName = 'h1_builtin_fuji_ref'
+    this.lastRec709Bake = undefined
+    this.statusText = '已切换内置参考 LUT（测试 B）'
+    this.refreshReport()
+  }
+
+  private sharedRecipeFields(): BakeDualLutOptions {
     return {
       idtMode: IDT_HLG,
       odtMode: ODT_HDR_HLG,
@@ -126,15 +139,18 @@ struct ColorH1 {
       density: this.density,
       highlightKnee: 0.82,
       highlightDesat: 0.65,
-      baseCubeText: this.baseCubeText,
-      lookCubeText: this.lookCubeText,
-      baseFileName: this.baseName,
-      lookFileName: this.lookName
+      baseCubeText: '',
+      lookCubeText: '',
+      baseFileName: '',
+      lookFileName: '',
+      useBuiltinReference: false
     }
   }
 
-  private summaryFromResult(result: BakeDualLutResult): H1BakeSummary {
+  private summaryFromResult(result: BakeDualLutResult, kind: string, odtMode: number,
+    baseOp: number, lookOp: number): H1BakeSummary {
     return {
+      testKind: kind,
       status: result.status,
       bakeMs: result.bakeMs,
       baseParseStatus: result.baseParseStatus,
@@ -143,27 +159,62 @@ struct ColorH1 {
       lookParseDetail: result.lookParseDetail,
       byteLength: result.byteLength,
       midSample: result.midSample,
-      baseOpacity: this.baseOpacity,
-      lookOpacity: this.lookOpacity
+      baseOpacity: baseOp,
+      lookOpacity: lookOp,
+      odtMode: odtMode
     }
   }
 
-  private async runBake(): Promise<void> {
+  private async runNeutralHlgBake(): Promise<void> {
     if (this.baking) {
       return
     }
     this.baking = true
-    this.statusText = '烘焙中（原生线程）…'
+    this.statusText = '测试 A：HLG 中性烘焙…'
+    const opts = this.sharedRecipeFields()
+    opts.odtMode = ODT_HDR_HLG
+    opts.baseOpacity = 0
+    opts.lookOpacity = 0
     try {
-      const result = await nativeBridge.bakeDualLutAsync(this.buildOptions()) as BakeDualLutResult
-      this.lastBake = this.summaryFromResult(result)
-      if (result.status === 0) {
-        this.statusText = `烘焙完成 · ${result.bakeMs.toFixed(3)} ms · ${result.byteLength} 字节 RGBA16F`
-      } else {
-        this.statusText = `烘焙失败 status=${result.status}`
-      }
+      const result = await nativeBridge.bakeDualLutAsync(opts) as BakeDualLutResult
+      this.lastHlgBake = this.summaryFromResult(result, 'HLG 中性出片', ODT_HDR_HLG, 0, 0)
+      this.statusText = result.status === 0 ?
+        `测试 A 完成 · ${result.bakeMs.toFixed(3)} ms` : `测试 A 失败 status=${result.status}`
     } catch (err) {
-      this.statusText = `烘焙异常: ${JSON.stringify(err)}`
+      this.statusText = `测试 A 异常: ${JSON.stringify(err)}`
+      this.refreshReport(String(err))
+      this.baking = false
+      return
+    }
+    this.baking = false
+    this.refreshReport()
+  }
+
+  private async runRec709DiagnosticBake(): Promise<void> {
+    if (this.baking) {
+      return
+    }
+    this.baking = true
+    this.statusText = '测试 B：Rec709 双 LUT 诊断烘焙…'
+    const opts = this.sharedRecipeFields()
+    opts.odtMode = ODT_SDR_REC709
+    opts.baseOpacity = this.baseOpacity
+    opts.lookOpacity = this.lookOpacity
+    opts.useBuiltinReference = this.useBuiltinReference
+    if (!this.useBuiltinReference) {
+      opts.baseCubeText = this.baseCubeText
+      opts.lookCubeText = this.lookCubeText
+      opts.baseFileName = this.baseName
+      opts.lookFileName = this.lookName
+    }
+    try {
+      const result = await nativeBridge.bakeDualLutAsync(opts) as BakeDualLutResult
+      this.lastRec709Bake = this.summaryFromResult(result, 'Rec709 双 LUT 诊断', ODT_SDR_REC709,
+        this.baseOpacity, this.lookOpacity)
+      this.statusText = result.status === 0 ?
+        `测试 B 完成 · ${result.bakeMs.toFixed(3)} ms` : `测试 B 失败 status=${result.status}`
+    } catch (err) {
+      this.statusText = `测试 B 异常: ${JSON.stringify(err)}`
       this.refreshReport(String(err))
       this.baking = false
       return
@@ -194,7 +245,24 @@ struct ColorH1 {
       .width('100%')
       .padding({ left: 12, right: 12, top: 8 })
 
+      Text('测试 A · HLG 中性出片（无 Base/Look 创意 LUT，强度 0）')
+        .fontSize(12)
+        .fontColor('#A8D4FF')
+        .padding({ left: 12, right: 12 })
       Row({ space: 8 }) {
+        Button(this.baking ? '…' : '运行测试 A')
+          .enabled(!this.baking)
+          .onClick(() => { this.runNeutralHlgBake() })
+      }
+      .padding({ left: 12, right: 12 })
+
+      Text('测试 B · Rec709 域 RGBA16F 双 LUT 诊断（非 HLG 成片 / 非 HEVC 退路）')
+        .fontSize(12)
+        .fontColor('#FFD4A8')
+        .padding({ left: 12, right: 12 })
+      Row({ space: 8 }) {
+        Button('内置参考 LUT')
+          .onClick(() => { this.useBuiltinLuts() })
         Button('选 Base .cube')
           .onClick(() => { this.pickCube('base') })
         Button('选 Look .cube')
@@ -207,41 +275,36 @@ struct ColorH1 {
         .fontColor('#BBBBBB')
         .padding({ left: 12, right: 12 })
 
-      Text('采集与输出：固定 BT.2020 HLG（无 Apple Log / SDR 开关）')
-        .fontSize(11)
-        .fontColor('#888888')
-        .padding({ left: 12, right: 12 })
-
-      Text(`Base 强度 ${this.baseOpacity.toFixed(2)}`)
+      Text(`Base 强度 ${this.baseOpacity.toFixed(2)}（仅测试 B）`)
         .fontSize(12)
         .fontColor('#CCC')
         .padding({ left: 12 })
       Slider({ value: this.baseOpacity, min: 0, max: 1, step: 0.01 })
         .onChange((v: number) => {
           this.baseOpacity = v
-          this.invalidateBake()
+          this.lastRec709Bake = undefined
           this.refreshReport()
         })
         .padding({ left: 12, right: 12 })
 
-      Text(`Look 强度 ${this.lookOpacity.toFixed(2)}`)
+      Text(`Look 强度 ${this.lookOpacity.toFixed(2)}（仅测试 B）`)
         .fontSize(12)
         .fontColor('#CCC')
         .padding({ left: 12 })
       Slider({ value: this.lookOpacity, min: 0, max: 1, step: 0.01 })
         .onChange((v: number) => {
           this.lookOpacity = v
-          this.invalidateBake()
+          this.lastRec709Bake = undefined
           this.refreshReport()
         })
         .padding({ left: 12, right: 12 })
 
       Row({ space: 12 }) {
-        Button('重新自检')
+        Button('重新中性回归')
           .onClick(() => { this.runSelfCheck() })
-        Button(this.baking ? '烘焙中…' : '烘焙 LUT')
+        Button(this.baking ? '烘焙中…' : '运行测试 B')
           .enabled(!this.baking)
-          .onClick(() => { this.runBake() })
+          .onClick(() => { this.runRec709DiagnosticBake() })
         Button('复制报告')
           .onClick(() => { this.copyReport() })
       }

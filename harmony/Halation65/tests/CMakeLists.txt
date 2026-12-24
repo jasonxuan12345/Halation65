@@ -14,6 +14,7 @@ add_subdirectory("${COLOR_ENGINE_SOURCE_DIR}" color_engine_build EXCLUDE_FROM_AL
 add_executable(test_h1_host
     test_h1_host.cpp
     ../entry/src/main/cpp/napi/color_h1_regression.cpp
+    ../entry/src/main/cpp/napi/h1_builtin_reference.cpp
 )
 target_include_directories(test_h1_host PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../entry/src/main/cpp/napi"

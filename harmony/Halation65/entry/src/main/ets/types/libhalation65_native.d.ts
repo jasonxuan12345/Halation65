@@ -54,6 +54,7 @@ export interface BakeDualLutOptions {
   lookCubeText: string
   baseFileName: string
   lookFileName: string
+  useBuiltinReference?: boolean
 }
 
 declare namespace halation65Native {

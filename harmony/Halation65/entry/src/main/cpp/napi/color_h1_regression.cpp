@@ -37,11 +37,45 @@ bool Near(float a, float b) {
 }
 }  // namespace
 
-H1RegressionResult RunH1NeutralHlgRegression() {
-    H1RegressionResult out{};
+DualLutRecipeParams H1NeutralHlgRecipe() {
     DualLutRecipeParams recipe{};
     recipe.idt_mode = IdtBaseplateMode::kMaster10BitHlg;
     recipe.odt_mode = OdtOutputMode::kHdrRec2020Hlg;
+    recipe.base_opacity = 0.0f;
+    recipe.look_opacity = 0.0f;
+    recipe.base_lut = nullptr;
+    recipe.look_lut = nullptr;
+    return recipe;
+}
+
+DualLutRecipeParams H1Rec709DiagnosticRecipe(const ParsedCubeLut* base, const ParsedCubeLut* look,
+    float baseOpacity, float lookOpacity) {
+    DualLutRecipeParams recipe{};
+    recipe.idt_mode = IdtBaseplateMode::kMaster10BitHlg;
+    recipe.odt_mode = OdtOutputMode::kSdrRec709Filmic;
+    recipe.base_opacity = baseOpacity;
+    recipe.look_opacity = lookOpacity;
+    recipe.base_lut = base;
+    recipe.look_lut = look;
+    return recipe;
+}
+
+H1BakeMidResult H1BakeMidSample(const DualLutRecipeParams& recipe) {
+    H1BakeMidResult out{};
+    BakedLut33 baked{};
+    const auto t0 = std::chrono::steady_clock::now();
+    out.status = LutBaker33::Bake(recipe, baked);
+    const auto t1 = std::chrono::steady_clock::now();
+    out.bakeMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    if (out.status == BakeStatus::kOk) {
+        out.mid = SampleBakedLut33Tetrahedral(baked, {0.5f, 0.5f, 0.5f});
+    }
+    return out;
+}
+
+H1RegressionResult RunH1NeutralHlgRegression() {
+    H1RegressionResult out{};
+    const DualLutRecipeParams recipe = H1NeutralHlgRecipe();
 
     BakedLut33 baked{};
     const auto t0 = std::chrono::steady_clock::now();

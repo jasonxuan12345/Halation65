@@ -11,6 +11,7 @@ add_library(halation65_native SHARED
     napi/napi_init.cpp
     napi/color_bake_napi.cpp
     napi/color_h1_regression.cpp
+    napi/h1_builtin_reference.cpp
     gradient/gradient_probe.cpp
 )
 

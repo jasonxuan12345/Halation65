@@ -1,5 +1,6 @@
 #include "color_bake_napi.h"
 #include "color_h1_regression.h"
+#include "h1_builtin_reference.h"
 
 #include "cube_parser.h"
 #include "lut_baker.h"
@@ -75,10 +76,23 @@ bool GetStringProp(napi_env env, napi_value obj, const char* key, std::string& o
     return true;
 }
 
+bool GetBoolProp(napi_env env, napi_value obj, const char* key, bool& out) {
+    napi_value v = nullptr;
+    if (napi_get_named_property(env, obj, key, &v) != napi_ok) {
+        return false;
+    }
+    return napi_get_value_bool(env, v, &out) == napi_ok;
+}
+
 DualLutRecipeParams RecipeFromNapi(napi_env env, napi_value opts) {
-    DualLutRecipeParams recipe{};
-    recipe.idt_mode = IdtBaseplateMode::kMaster10BitHlg;
-    recipe.odt_mode = OdtOutputMode::kHdrRec2020Hlg;
+    DualLutRecipeParams recipe = H1NeutralHlgRecipe();
+    int32_t iv = 0;
+    if (GetIntProp(env, opts, "idtMode", iv)) {
+        recipe.idt_mode = static_cast<IdtBaseplateMode>(iv);
+    }
+    if (GetIntProp(env, opts, "odtMode", iv)) {
+        recipe.odt_mode = static_cast<OdtOutputMode>(iv);
+    }
     double dv = 0.0;
     if (GetDoubleProp(env, opts, "baseOpacity", dv)) {
         recipe.base_opacity = static_cast<float>(dv);
@@ -115,6 +129,7 @@ struct BakeWork {
     napi_async_work work = nullptr;
     napi_deferred deferred = nullptr;
     DualLutRecipeParams recipe{};
+    bool useBuiltinReference = false;
     std::string baseCube;
     std::string lookCube;
     std::string baseNameHint;
@@ -185,21 +200,30 @@ static napi_value RunColorRegression(napi_env env, napi_callback_info info) {
 void BakeExecute(napi_env env, void* data) {
     (void)env;
     auto* ctx = static_cast<BakeWork*>(data);
-    if (!ctx->baseCube.empty()) {
-        ctx->baseParse = ParseCubeFromBuffer(ctx->baseCube, ctx->baseNameHint, ctx->baseLut);
-        if (ctx->baseParse == CubeParseStatus::kOk) {
-            ctx->recipe.base_lut = &ctx->baseLut;
+    if (ctx->useBuiltinReference) {
+        h1_builtin::FillReferenceBase(ctx->baseLut);
+        h1_builtin::FillReferenceLook(ctx->lookLut);
+        ctx->baseParse = CubeParseStatus::kOk;
+        ctx->lookParse = CubeParseStatus::kOk;
+        ctx->recipe.base_lut = &ctx->baseLut;
+        ctx->recipe.look_lut = &ctx->lookLut;
+    } else {
+        if (!ctx->baseCube.empty()) {
+            ctx->baseParse = ParseCubeFromBuffer(ctx->baseCube, ctx->baseNameHint, ctx->baseLut);
+            if (ctx->baseParse == CubeParseStatus::kOk) {
+                ctx->recipe.base_lut = &ctx->baseLut;
+            }
         }
-    }
-    if (!ctx->lookCube.empty()) {
-        ctx->lookParse = ParseCubeFromBuffer(ctx->lookCube, ctx->lookNameHint, ctx->lookLut);
-        if (ctx->lookParse == CubeParseStatus::kOk) {
-            ctx->recipe.look_lut = &ctx->lookLut;
+        if (!ctx->lookCube.empty()) {
+            ctx->lookParse = ParseCubeFromBuffer(ctx->lookCube, ctx->lookNameHint, ctx->lookLut);
+            if (ctx->lookParse == CubeParseStatus::kOk) {
+                ctx->recipe.look_lut = &ctx->lookLut;
+            }
         }
-    }
-    if (ctx->baseParse != CubeParseStatus::kOk || ctx->lookParse != CubeParseStatus::kOk) {
-        ctx->bakeStatus = BakeStatus::kErrInvalidLut;
-        return;
+        if (ctx->baseParse != CubeParseStatus::kOk || ctx->lookParse != CubeParseStatus::kOk) {
+            ctx->bakeStatus = BakeStatus::kErrInvalidLut;
+            return;
+        }
     }
     const auto t0 = std::chrono::steady_clock::now();
     ctx->bakeStatus = LutBaker33::Bake(ctx->recipe, ctx->baked);
@@ -240,6 +264,7 @@ static napi_value BakeDualLutAsync(napi_env env, napi_callback_info info) {
     GetStringProp(env, args[0], "lookCubeText", ctx->lookCube);
     GetStringProp(env, args[0], "baseFileName", ctx->baseNameHint);
     GetStringProp(env, args[0], "lookFileName", ctx->lookNameHint);
+    GetBoolProp(env, args[0], "useBuiltinReference", ctx->useBuiltinReference);
 
     napi_value promise = nullptr;
     napi_create_promise(env, &ctx->deferred, &promise);
