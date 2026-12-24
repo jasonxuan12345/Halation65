@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "鸿蒙镜头静态能力探测"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "镜头检测"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "镜头检测"
+    }
+  ]
+}

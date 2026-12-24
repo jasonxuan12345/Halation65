@@ -1,0 +1,15 @@
+{
+  "name": "cameraprobe",
+  "version": "1.0.0",
+  "ohos": {
+    "org": "huawei",
+    "buildTool": "hvigor",
+    "directoryLevel": "project"
+  },
+  "description": "HarmonyOS camera static capability probe",
+  "license": "ISC",
+  "dependencies": {
+    "@ohos/hvigor": "6.26.9",
+    "@ohos/hvigor-ohos-plugin": "6.26.9"
+  }
+}

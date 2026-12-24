@@ -1,0 +1,8 @@
+{
+  "name": "empty-ability",
+  "displayName": "Empty Ability",
+  "description": "This template implements the basic Hello World functions.",
+  "deviceTypes": ["phone"],
+  "minApiLevel": 17,
+  "bundleType": "app"
+}
