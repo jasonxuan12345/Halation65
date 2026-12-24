@@ -9,6 +9,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/color_engine_ohos.cmake)
 
 add_library(halation65_native SHARED
     napi/napi_init.cpp
+    napi/color_bake_napi.cpp
+    napi/color_h1_regression.cpp
     gradient/gradient_probe.cpp
 )
 

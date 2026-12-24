@@ -1,4 +1,5 @@
 import { common, abilityAccessCtrl, Permissions } from '@kit.AbilityKit'
+import { router } from '@kit.ArkUI'
 import { window } from '@kit.ArkUI'
 import { pasteboard } from '@kit.BasicServicesKit'
 import { deviceInfo } from '@kit.BasicServicesKit'
@@ -328,6 +329,8 @@ struct Index {
           })
         Button('复制报告')
           .onClick(() => this.copyReport())
+        Button('H1 色彩')
+          .onClick(() => router.pushUrl({ url: 'pages/ColorH1' }))
       }
       .width('100%')
       .padding(12)

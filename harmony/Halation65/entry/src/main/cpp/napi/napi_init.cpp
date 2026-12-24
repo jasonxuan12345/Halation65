@@ -1,3 +1,4 @@
+#include "color_bake_napi.h"
 #include "gradient/gradient_probe.h"
 
 #include "s9_signal_align.h"
@@ -76,6 +77,7 @@ static napi_value Init(napi_env env, napi_value exports) {
         { "runGradientReadback", nullptr, RunGradientReadback, nullptr, nullptr, nullptr, napi_default, nullptr },
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
+    RegisterColorBakeExports(env, exports);
     return exports;
 }
 EXTERN_C_END
