@@ -54,15 +54,18 @@ static napi_value RunGradientReadback(napi_env env, napi_callback_info info) {
     if (argc >= 2) {
         napi_get_value_int32(env, args[1], &height);
     }
-    GradientProbeNativeResult probe = RunGradientProbe(width, height);
-    OH_LOG_INFO(LOG_APP, "gradient probe %{public}s", probe.detail.c_str());
+    GradientProbeFullResult suite = RunGradientProbeSuite(width, height);
+    OH_LOG_INFO(LOG_APP, "gradient egl8 %{public}s p010 %{public}s", suite.egl8.detail.c_str(),
+        suite.p010Pack1024.detail.c_str());
     napi_value obj = nullptr;
     napi_create_object(env, &obj);
-    napi_set_named_property(env, obj, "ok", MakeBool(env, probe.ok));
-    napi_set_named_property(env, obj, "uniqueSteps", MakeInt32(env, probe.uniqueSteps));
-    napi_set_named_property(env, obj, "minValue", MakeInt32(env, probe.minValue));
-    napi_set_named_property(env, obj, "maxValue", MakeInt32(env, probe.maxValue));
-    napi_set_named_property(env, obj, "detail", MakeString(env, probe.detail.c_str()));
+    napi_set_named_property(env, obj, "ok", MakeBool(env, suite.p010Pack1024.ok));
+    napi_set_named_property(env, obj, "uniqueSteps", MakeInt32(env, suite.p010Pack1024.uniqueSteps));
+    napi_set_named_property(env, obj, "minValue", MakeInt32(env, suite.p010Pack1024.minValue));
+    napi_set_named_property(env, obj, "maxValue", MakeInt32(env, suite.p010Pack1024.maxValue));
+    napi_set_named_property(env, obj, "detail", MakeString(env, suite.p010Pack1024.detail.c_str()));
+    napi_set_named_property(env, obj, "egl8UniqueSteps", MakeInt32(env, suite.egl8.uniqueSteps));
+    napi_set_named_property(env, obj, "egl8Detail", MakeString(env, suite.egl8.detail.c_str()));
     return obj;
 }
 

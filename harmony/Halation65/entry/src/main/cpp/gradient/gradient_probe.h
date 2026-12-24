@@ -11,4 +11,10 @@ struct GradientProbeNativeResult {
     std::string detail;
 };
 
+struct GradientProbeFullResult {
+    GradientProbeNativeResult egl8;
+    GradientProbeNativeResult p010Pack1024;
+};
+
 GradientProbeNativeResult RunGradientProbe(int width, int height);
+GradientProbeFullResult RunGradientProbeSuite(int width, int height);

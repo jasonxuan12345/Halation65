@@ -4,6 +4,7 @@ import { colorSpaceManager } from '@kit.ArkGraphics2D'
 import { deviceInfo } from '@kit.BasicServicesKit'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { PreviewProfilePick, PreviewSessionSnapshot } from './PreviewTypes'
+import { PhotoModeProbeResult } from './PhotoModeProbe'
 
 const P010_FORMATS: camera.CameraFormat[] = [
   camera.CameraFormat.CAMERA_FORMAT_YCBCR_P010,
@@ -19,14 +20,18 @@ export class PreviewSession {
   private warnings: string[] = []
   private cameraManager: camera.CameraManager
   private cameraDevice: camera.CameraDevice | undefined = undefined
-  private captureSession: camera.PhotoSession | undefined = undefined
+  private captureSession: camera.VideoSession | undefined = undefined
   private previewOutput: camera.PreviewOutput | undefined = undefined
   private inputHandle: camera.CameraInput | undefined = undefined
   private hlgSetOk: boolean = false
+  private hlgAfterStartOk: boolean = false
   private negotiatedFormat: string = ''
   private negotiatedWidth: number = 0
   private negotiatedHeight: number = 0
   private activeColorSpace: string = ''
+  private activeColorSpaceAfterStart: string = ''
+  private activeFrameRateMin: number = 0
+  private activeFrameRateMax: number = 0
   private profilePickReason: string = ''
   private sceneModeLabel: string = ''
   private lastError: string = ''
@@ -35,32 +40,52 @@ export class PreviewSession {
   private lastFrameWallMs: number = 0
   private observedFps: number = 0
   private running: boolean = false
+  private photoProbe: PhotoModeProbeResult
 
-  constructor(context: common.UIAbilityContext) {
+  constructor(context: common.UIAbilityContext, photoProbe: PhotoModeProbeResult) {
     this.context = context
     this.cameraManager = camera.getCameraManager(context)
+    this.photoProbe = photoProbe
   }
 
-  getSnapshot(gradient10bitOk: boolean, gradientUniqueSteps: number, colorEngineLinked: boolean): PreviewSessionSnapshot {
+  getSnapshot(gradient10bitOk: boolean, gradientUniqueSteps: number, gradientEgl8Steps: number,
+    gradientEgl8Detail: string, colorEngineLinked: boolean, nativeLoadError: string): PreviewSessionSnapshot {
     const now = Date.now()
     const previewSeconds = this.previewStartedAt > 0 ? Math.floor((now - this.previewStartedAt) / 1000) : 0
+    let previewFramesOk = true
+    if (this.running) {
+      if (previewSeconds >= 2 && this.frameCount === 0) {
+        previewFramesOk = false
+      } else if (previewSeconds >= 5 && this.observedFps > 0 && this.observedFps < 1.0) {
+        previewFramesOk = false
+      }
+    }
     return {
       running: this.running,
       hlgSetOk: this.hlgSetOk,
+      hlgAfterStartOk: this.hlgAfterStartOk,
       negotiatedWidth: this.negotiatedWidth,
       negotiatedHeight: this.negotiatedHeight,
       negotiatedFormat: this.negotiatedFormat,
       activeColorSpace: this.activeColorSpace,
+      activeColorSpaceAfterStart: this.activeColorSpaceAfterStart,
+      activeFrameRateMin: this.activeFrameRateMin,
+      activeFrameRateMax: this.activeFrameRateMax,
       targetFps: TARGET_FPS,
       observedFps: this.observedFps,
       previewSeconds,
       frameCount: this.frameCount,
+      previewFramesOk,
       sceneMode: this.sceneModeLabel,
       cameraId: this.cameraDevice !== undefined ? this.cameraDevice.cameraId : '',
       profilePickReason: this.profilePickReason,
       gradient10bitOk,
       gradientUniqueSteps,
+      gradientEgl8Steps,
+      gradientEgl8Detail,
       colorEngineLinked,
+      nativeLoadError,
+      photoProbe: this.photoProbe,
       warnings: [...this.warnings],
       lastError: this.lastError,
       productModel: deviceInfo.productModel,
@@ -78,25 +103,29 @@ export class PreviewSession {
     this.frameCount = 0
     this.observedFps = 0
     this.previewStartedAt = 0
+    this.hlgAfterStartOk = false
+    this.activeColorSpaceAfterStart = ''
+    this.activeFrameRateMin = 0
+    this.activeFrameRateMax = 0
     const device = PreviewSession.pickBackCamera(this.cameraManager)
     this.cameraDevice = device
-    const mode = camera.SceneMode.NORMAL_PHOTO
-    this.sceneModeLabel = '普通拍照预览'
+    const mode = camera.SceneMode.NORMAL_VIDEO
+    this.sceneModeLabel = '普通录像预览（H0 仅开预览、不录制）'
     const capability = PreviewSession.loadCapability(this.cameraManager, device, mode, this.warnings)
     const profile = PreviewSession.pickPreviewProfile(capability.previewProfiles)
     if (profile === undefined) {
-      throw new Error('本机无 16:9 P010 预览规格')
+      throw new Error('本机普通录像模式无 16:9 P010 预览规格')
     }
     this.negotiatedWidth = profile.profile.size.width
     this.negotiatedHeight = profile.profile.size.height
     this.negotiatedFormat = PreviewSession.formatLabel(profile.profile.format)
     this.profilePickReason = profile.pickReason
 
-    const session = this.cameraManager.createSession(mode) as camera.PhotoSession
+    const session = this.cameraManager.createSession(mode) as camera.VideoSession
     this.captureSession = session
     session.on('error', (err: BusinessError) => {
       this.warnings.push(`会话 onError code=${err.code} msg=${err.message}`)
-      this.lastError = `${err.code}: ${err.message}`
+      this.lastError = `会话错误 ${err.code}: ${err.message}`
     })
 
     session.beginConfig()
@@ -123,6 +152,7 @@ export class PreviewSession {
     })
     previewOutput.on('error', (err: BusinessError) => {
       this.warnings.push(`预览 onError code=${err.code} msg=${err.message}`)
+      this.lastError = `预览错误 ${err.code}: ${err.message}`
     })
     session.addOutput(previewOutput)
 
@@ -133,8 +163,28 @@ export class PreviewSession {
     this.hlgSetOk = PreviewSession.applyHlg(session, hlgSpaces, this.warnings)
     this.activeColorSpace = `${session.getActiveColorSpace()}`
 
+    const fpsRanges = previewOutput.getSupportedFrameRates()
+    if (fpsRanges.length === 0) {
+      this.warnings.push('预览输出未返回帧率档')
+    }
+    previewOutput.setFrameRate(TARGET_FPS, TARGET_FPS)
+    const activeFps = previewOutput.getActiveFrameRate()
+    this.activeFrameRateMin = activeFps.min
+    this.activeFrameRateMax = activeFps.max
+
     await session.commitConfig()
     await session.start()
+
+    this.activeColorSpaceAfterStart = `${session.getActiveColorSpace()}`
+    this.hlgAfterStartOk =
+      session.getActiveColorSpace() === colorSpaceManager.ColorSpace.BT2020_HLG_LIMIT ||
+      session.getActiveColorSpace() === colorSpaceManager.ColorSpace.BT2020_HLG
+    const fpsAfter = previewOutput.getActiveFrameRate()
+    this.activeFrameRateMin = fpsAfter.min
+    this.activeFrameRateMax = fpsAfter.max
+    if (!this.hlgAfterStartOk) {
+      this.warnings.push(`开流后色彩回读非 HLG：${this.activeColorSpaceAfterStart}`)
+    }
     this.running = true
   }
 
@@ -215,7 +265,7 @@ export class PreviewSession {
     }
   }
 
-  private static applyHlg(session: camera.PhotoSession, candidates: colorSpaceManager.ColorSpace[],
+  private static applyHlg(session: camera.VideoSession, candidates: colorSpaceManager.ColorSpace[],
     warnings: string[]): boolean {
     const supported = session.getSupportedColorSpaces()
     for (let i = 0; i < candidates.length; i++) {
@@ -231,7 +281,7 @@ export class PreviewSession {
       }
       warnings.push(`setColorSpace 未生效: 期望 ${cs} 实际 ${active}`)
     }
-  return false
+    return false
   }
 
   private static formatLabel(fmt: camera.CameraFormat): string {
