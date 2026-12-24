@@ -77,13 +77,8 @@ bool GetStringProp(napi_env env, napi_value obj, const char* key, std::string& o
 
 DualLutRecipeParams RecipeFromNapi(napi_env env, napi_value opts) {
     DualLutRecipeParams recipe{};
-    int32_t iv = 0;
-    if (GetIntProp(env, opts, "idtMode", iv)) {
-        recipe.idt_mode = static_cast<IdtBaseplateMode>(iv);
-    }
-    if (GetIntProp(env, opts, "odtMode", iv)) {
-        recipe.odt_mode = static_cast<OdtOutputMode>(iv);
-    }
+    recipe.idt_mode = IdtBaseplateMode::kMaster10BitHlg;
+    recipe.odt_mode = OdtOutputMode::kHdrRec2020Hlg;
     double dv = 0.0;
     if (GetDoubleProp(env, opts, "baseOpacity", dv)) {
         recipe.base_opacity = static_cast<float>(dv);

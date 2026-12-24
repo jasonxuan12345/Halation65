@@ -1,9 +1,9 @@
 import { common } from '@kit.AbilityKit'
-import { pasteboard } from '@kit.BasicServicesKit'
+import { pasteboard, deviceInfo } from '@kit.BasicServicesKit'
 import { fileIo, picker } from '@kit.CoreFileKit'
 import { router } from '@kit.ArkUI'
 import { util } from '@kit.ArkTS'
-import { ColorH1Report } from '../color/ColorH1Report'
+import { ColorH1Report, H1BakeSummary } from '../color/ColorH1Report'
 import {
   BakeDualLutOptions,
   BakeDualLutResult,
@@ -13,9 +13,7 @@ import {
 import nativeBridge from 'libhalation65_native.so'
 
 const IDT_HLG: number = 0
-const IDT_APPLE: number = 2
 const ODT_HDR_HLG: number = 1
-const ODT_SDR_709: number = 0
 
 @Entry
 @Component
@@ -26,13 +24,11 @@ struct ColorH1 {
   @State pingLinked: boolean = false
   @State sampleHlg: string = ''
   @State regression: ColorRegressionResult | undefined = undefined
-  @State lastBake: BakeDualLutResult | undefined = undefined
+  @State lastBake: H1BakeSummary | undefined = undefined
   @State baseName: string = ''
   @State lookName: string = ''
   @State baseCubeText: string = ''
   @State lookCubeText: string = ''
-  @State idtMode: number = IDT_HLG
-  @State odtMode: number = ODT_HDR_HLG
   @State baseOpacity: number = 1.0
   @State lookOpacity: number = 1.0
   @State skinProtect: number = 0.75
@@ -44,9 +40,25 @@ struct ColorH1 {
     this.runSelfCheck()
   }
 
+  private invalidateBake(): void {
+    this.lastBake = undefined
+  }
+
   private refreshReport(extra: string = ''): void {
-    this.reportText = ColorH1Report.build(this.pingLinked, this.sampleHlg, this.regression, this.lastBake,
-      this.baseName, this.lookName, extra)
+    this.reportText = ColorH1Report.build(
+      deviceInfo.productModel,
+      deviceInfo.sdkApiVersion,
+      deviceInfo.displayVersion,
+      this.pingLinked,
+      this.sampleHlg,
+      this.regression,
+      this.lastBake,
+      this.baseName,
+      this.lookName,
+      this.baseOpacity,
+      this.lookOpacity,
+      extra
+    )
   }
 
   private runSelfCheck(): void {
@@ -96,14 +108,15 @@ struct ColorH1 {
       this.lookCubeText = text
       this.lookName = name
     }
+    this.invalidateBake()
     this.statusText = `已选 ${slot}：${name}`
     this.refreshReport()
   }
 
   private buildOptions(): BakeDualLutOptions {
     return {
-      idtMode: this.idtMode,
-      odtMode: this.odtMode,
+      idtMode: IDT_HLG,
+      odtMode: ODT_HDR_HLG,
       baseOpacity: this.baseOpacity,
       lookOpacity: this.lookOpacity,
       wbAb: 0,
@@ -120,6 +133,21 @@ struct ColorH1 {
     }
   }
 
+  private summaryFromResult(result: BakeDualLutResult): H1BakeSummary {
+    return {
+      status: result.status,
+      bakeMs: result.bakeMs,
+      baseParseStatus: result.baseParseStatus,
+      lookParseStatus: result.lookParseStatus,
+      baseParseDetail: result.baseParseDetail,
+      lookParseDetail: result.lookParseDetail,
+      byteLength: result.byteLength,
+      midSample: result.midSample,
+      baseOpacity: this.baseOpacity,
+      lookOpacity: this.lookOpacity
+    }
+  }
+
   private async runBake(): Promise<void> {
     if (this.baking) {
       return
@@ -128,7 +156,7 @@ struct ColorH1 {
     this.statusText = '烘焙中（原生线程）…'
     try {
       const result = await nativeBridge.bakeDualLutAsync(this.buildOptions()) as BakeDualLutResult
-      this.lastBake = result
+      this.lastBake = this.summaryFromResult(result)
       if (result.status === 0) {
         this.statusText = `烘焙完成 · ${result.bakeMs.toFixed(3)} ms · ${result.byteLength} 字节 RGBA16F`
       } else {
@@ -179,30 +207,21 @@ struct ColorH1 {
         .fontColor('#BBBBBB')
         .padding({ left: 12, right: 12 })
 
-      Row({ space: 8 }) {
-        Text('IDT').fontSize(12).fontColor('#AAA')
-        Button(this.idtMode === IDT_HLG ? 'HLG ✓' : 'HLG')
-          .onClick(() => { this.idtMode = IDT_HLG })
-        Button(this.idtMode === IDT_APPLE ? 'AppleLog ✓' : 'AppleLog')
-          .onClick(() => { this.idtMode = IDT_APPLE })
-      }
-      .padding({ left: 12 })
-
-      Row({ space: 8 }) {
-        Text('ODT').fontSize(12).fontColor('#AAA')
-        Button(this.odtMode === ODT_HDR_HLG ? 'HDR HLG ✓' : 'HDR HLG')
-          .onClick(() => { this.odtMode = ODT_HDR_HLG })
-        Button(this.odtMode === ODT_SDR_709 ? 'SDR 709 ✓' : 'SDR 709')
-          .onClick(() => { this.odtMode = ODT_SDR_709 })
-      }
-      .padding({ left: 12 })
+      Text('采集与输出：固定 BT.2020 HLG（无 Apple Log / SDR 开关）')
+        .fontSize(11)
+        .fontColor('#888888')
+        .padding({ left: 12, right: 12 })
 
       Text(`Base 强度 ${this.baseOpacity.toFixed(2)}`)
         .fontSize(12)
         .fontColor('#CCC')
         .padding({ left: 12 })
       Slider({ value: this.baseOpacity, min: 0, max: 1, step: 0.01 })
-        .onChange((v: number) => { this.baseOpacity = v })
+        .onChange((v: number) => {
+          this.baseOpacity = v
+          this.invalidateBake()
+          this.refreshReport()
+        })
         .padding({ left: 12, right: 12 })
 
       Text(`Look 强度 ${this.lookOpacity.toFixed(2)}`)
@@ -210,7 +229,11 @@ struct ColorH1 {
         .fontColor('#CCC')
         .padding({ left: 12 })
       Slider({ value: this.lookOpacity, min: 0, max: 1, step: 0.01 })
-        .onChange((v: number) => { this.lookOpacity = v })
+        .onChange((v: number) => {
+          this.lookOpacity = v
+          this.invalidateBake()
+          this.refreshReport()
+        })
         .padding({ left: 12, right: 12 })
 
       Row({ space: 12 }) {
