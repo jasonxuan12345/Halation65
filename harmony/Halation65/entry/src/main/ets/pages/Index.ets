@@ -1,6 +1,7 @@
 import { common, abilityAccessCtrl, Permissions } from '@kit.AbilityKit'
 import { pasteboard } from '@kit.BasicServicesKit'
 import { deviceInfo } from '@kit.BasicServicesKit'
+import { bundleManager } from '@kit.AbilityKit'
 import { camera } from '@kit.CameraKit'
 import { PreviewSession } from '../camera/PreviewSession'
 import { DiagnosticReport } from '../camera/DiagnosticReport'
@@ -9,6 +10,7 @@ import { ColorEnginePingResult, GradientProbeResult, PreviewSessionSnapshot } fr
 import nativeBridge from 'libhalation65_native.so'
 
 const FOREGROUND_KEY: string = 'halation65ForegroundTick'
+const APP_VERSION_NAME: string = '1.0.0'
 
 @Entry
 @Component
@@ -23,6 +25,7 @@ struct Index {
   @State gradientEgl8Detail: string = ''
   @State colorLinked: boolean = false
   @State nativeLoadError: string = ''
+  @State permissionError: string = ''
   @State photoProbe: PhotoModeProbeResult = {
     p010ProfileSummary: '未探测',
     hlgListed: false,
@@ -37,6 +40,7 @@ struct Index {
 
   aboutToAppear(): void {
     this.hostContext = this.getUIContext().getHostContext() as common.UIAbilityContext
+    this.resolveAppVersion()
     this.bootstrapNative()
     this.runPhotoProbe()
     this.startUiRefresh()
@@ -55,11 +59,29 @@ struct Index {
     this.refreshReport()
   }
 
+  private resolveAppVersion(): void {
+    const ctx = this.hostContext
+    if (ctx === undefined) {
+      return
+    }
+    bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION)
+      .then((info: bundleManager.BundleInfo) => {
+        if (info.versionName.length > 0) {
+          AppStorage.setOrCreate('halation65VersionName', info.versionName)
+        }
+      })
+  }
+
+  private appVersionLabel(): string {
+    const v = AppStorage.get<string>('halation65VersionName')
+    return v !== undefined && v.length > 0 ? v : APP_VERSION_NAME
+  }
+
   private bootstrapNative(): void {
     try {
       const ping = nativeBridge.colorEnginePing() as ColorEnginePingResult
       this.colorLinked = ping.linked === true
-      const gradient = nativeBridge.runGradientReadback(320, 180) as GradientProbeResult
+      const gradient = nativeBridge.runGradientReadback(1024, 1) as GradientProbeResult
       this.gradientOk = gradient.ok === true
       this.gradientSteps = gradient.uniqueSteps
       this.gradientEgl8Steps = gradient.egl8UniqueSteps
@@ -118,9 +140,16 @@ struct Index {
       activeFrameRateMax: 0,
       targetFps: 30,
       observedFps: 0,
+      meanFpsSinceFirstFrame: 0,
       previewSeconds: 0,
+      elapsedSinceFirstFrameSec: 0,
       frameCount: 0,
       previewFramesOk: true,
+      stallLatched: false,
+      g1bTenMinGateOk: false,
+      sessionStartError: '',
+      permissionError: this.permissionError,
+      appVersionName: this.appVersionLabel(),
       sceneMode: '',
       cameraId: '',
       profilePickReason: '',
@@ -140,16 +169,18 @@ struct Index {
   }
 
   private refreshReport(): void {
-    if (this.previewSession === undefined) {
+    const session = this.previewSession
+    if (session === undefined) {
       this.reportText = DiagnosticReport.build(this.emptySnapshot())
       return
     }
-    const snap = this.previewSession.getSnapshot(this.gradientOk, this.gradientSteps, this.gradientEgl8Steps,
-      this.gradientEgl8Detail, this.colorLinked, this.nativeLoadError)
+    const snap = session.getSnapshot(this.gradientOk, this.gradientSteps, this.gradientEgl8Steps,
+      this.gradientEgl8Detail, this.colorLinked, this.nativeLoadError, this.permissionError, this.appVersionLabel())
     this.reportText = DiagnosticReport.build(snap)
   }
 
   private async ensureCameraPermission(): Promise<boolean> {
+    this.permissionError = ''
     const ctx = this.hostContext as common.UIAbilityContext
     const atManager = abilityAccessCtrl.createAtManager()
     const grant = await atManager.requestPermissionsFromUser(ctx, ['ohos.permission.CAMERA' as Permissions])
@@ -158,8 +189,10 @@ struct Index {
       return true
     }
     if (grant.authResults[0] === abilityAccessCtrl.GrantStatus.PERMISSION_DENIED) {
+      this.permissionError = '用户拒绝 CAMERA'
       this.statusText = '用户拒绝相机权限，无法开 P010 预览'
     } else {
+      this.permissionError = 'CAMERA 未授予（可能永久拒绝）'
       this.statusText = '相机权限未授予（可能永久拒绝，请到系统设置开启）'
     }
     return false
@@ -184,14 +217,22 @@ struct Index {
       return
     }
     const ctx = this.hostContext as common.UIAbilityContext
+    if (this.previewSession !== undefined && this.previewSession.isStoppedWithSnapshot()) {
+      this.previewSession = undefined
+    }
     this.previewSession = new PreviewSession(ctx, this.photoProbe)
     try {
       await this.previewSession.start(this.surfaceId)
       this.previewOn = true
       this.statusText = '预览运行中（NORMAL_VIDEO / P010+HLG / 30fps，无录像）'
     } catch (err) {
+      const msg = JSON.stringify(err)
       this.previewSession = undefined
-      this.statusText = `开流失败: ${JSON.stringify(err)}`
+      this.statusText = `开流失败: ${msg}`
+      const failSnap = this.emptySnapshot()
+      failSnap.sessionStartError = msg
+      failSnap.previewFramesOk = false
+      this.reportText = DiagnosticReport.build(failSnap)
     }
     this.refreshReport()
   }
@@ -201,18 +242,24 @@ struct Index {
       return
     }
     await this.previewSession.stop()
-    this.previewSession = undefined
     this.previewOn = false
     this.wantResumeHint = true
-    this.statusText = '预览已停止'
+    this.statusText = '预览已停止（报告保留上次计帧结果）'
     this.refreshReport()
   }
 
   private copyReport(): void {
     const pasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.reportText)
     const systemBoard = pasteboard.getSystemPasteboard()
-    systemBoard.setData(pasteData)
-    this.statusText = '诊断报告已复制到剪贴板'
+    systemBoard.setData(pasteData).then(() => {
+      this.statusText = '诊断报告已复制到剪贴板'
+    }).catch((err: Object) => {
+      const msg = JSON.stringify(err)
+      this.statusText = `剪贴板写入失败: ${msg}`
+      this.permissionError = this.permissionError.length > 0 ?
+        `${this.permissionError}; 剪贴板:${msg}` : `剪贴板:${msg}`
+      this.refreshReport()
+    })
   }
 
   build() {

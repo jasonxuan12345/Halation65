@@ -14,6 +14,9 @@ const P010_FORMATS: camera.CameraFormat[] = [
 const TARGET_WIDTH: number = 3840
 const TARGET_HEIGHT: number = 2160
 const TARGET_FPS: number = 30
+const G1B_GATE_SEC: number = 600
+const NO_FRAME_LATCH_MS: number = 5000
+const STALL_LATCH_MS: number = 3000
 
 export class PreviewSession {
   private context: common.UIAbilityContext
@@ -35,12 +38,19 @@ export class PreviewSession {
   private profilePickReason: string = ''
   private sceneModeLabel: string = ''
   private lastError: string = ''
+  private sessionStartError: string = ''
   private frameCount: number = 0
-  private previewStartedAt: number = 0
+  private sessionStartedAt: number = 0
+  private firstFrameAt: number = 0
   private lastFrameWallMs: number = 0
   private observedFps: number = 0
+  private meanFpsSinceFirstFrame: number = 0
+  private stallLatched: boolean = false
   private running: boolean = false
+  private stopped: boolean = false
   private photoProbe: PhotoModeProbeResult
+  private watchdogTimerId: number = -1
+  private stoppedAt: number = 0
 
   constructor(context: common.UIAbilityContext, photoProbe: PhotoModeProbeResult) {
     this.context = context
@@ -48,18 +58,35 @@ export class PreviewSession {
     this.photoProbe = photoProbe
   }
 
+  isStoppedWithSnapshot(): boolean {
+    return this.stopped
+  }
+
   getSnapshot(gradient10bitOk: boolean, gradientUniqueSteps: number, gradientEgl8Steps: number,
-    gradientEgl8Detail: string, colorEngineLinked: boolean, nativeLoadError: string): PreviewSessionSnapshot {
-    const now = Date.now()
-    const previewSeconds = this.previewStartedAt > 0 ? Math.floor((now - this.previewStartedAt) / 1000) : 0
+    gradientEgl8Detail: string, colorEngineLinked: boolean, nativeLoadError: string, permissionError: string,
+    appVersionName: string): PreviewSessionSnapshot {
+    const now = this.stopped ? this.stoppedAt : Date.now()
+    const previewSeconds = this.sessionStartedAt > 0 ? Math.floor((now - this.sessionStartedAt) / 1000) : 0
+    const elapsedSinceFirstFrameSec =
+      this.firstFrameAt > 0 ? Math.floor((now - this.firstFrameAt) / 1000) : 0
+    if (this.firstFrameAt > 0 && elapsedSinceFirstFrameSec > 0) {
+      this.meanFpsSinceFirstFrame = this.frameCount / elapsedSinceFirstFrameSec
+    }
     let previewFramesOk = true
-    if (this.running) {
-      if (previewSeconds >= 2 && this.frameCount === 0) {
+    if (this.running || this.stopped) {
+      if (!this.stallLatched && previewSeconds >= 2 && this.frameCount === 0) {
         previewFramesOk = false
-      } else if (previewSeconds >= 5 && this.observedFps > 0 && this.observedFps < 1.0) {
+      }
+      if (!this.stallLatched && this.firstFrameAt > 0 && this.meanFpsSinceFirstFrame < 1.0 &&
+        elapsedSinceFirstFrameSec >= 5) {
+        previewFramesOk = false
+      }
+      if (this.stallLatched) {
         previewFramesOk = false
       }
     }
+    const g1bTenMinGateOk = !this.stallLatched && this.frameCount > 0 && elapsedSinceFirstFrameSec >= G1B_GATE_SEC &&
+      this.meanFpsSinceFirstFrame >= 1.0
     return {
       running: this.running,
       hlgSetOk: this.hlgSetOk,
@@ -73,9 +100,16 @@ export class PreviewSession {
       activeFrameRateMax: this.activeFrameRateMax,
       targetFps: TARGET_FPS,
       observedFps: this.observedFps,
+      meanFpsSinceFirstFrame: this.meanFpsSinceFirstFrame,
       previewSeconds,
+      elapsedSinceFirstFrameSec,
       frameCount: this.frameCount,
       previewFramesOk,
+      stallLatched: this.stallLatched,
+      g1bTenMinGateOk,
+      sessionStartError: this.sessionStartError,
+      permissionError,
+      appVersionName,
       sceneMode: this.sceneModeLabel,
       cameraId: this.cameraDevice !== undefined ? this.cameraDevice.cameraId : '',
       profilePickReason: this.profilePickReason,
@@ -98,11 +132,18 @@ export class PreviewSession {
     if (this.running) {
       return
     }
+    this.stopped = false
+    this.stoppedAt = 0
     this.warnings = []
     this.lastError = ''
+    this.sessionStartError = ''
     this.frameCount = 0
     this.observedFps = 0
-    this.previewStartedAt = 0
+    this.meanFpsSinceFirstFrame = 0
+    this.sessionStartedAt = Date.now()
+    this.firstFrameAt = 0
+    this.lastFrameWallMs = 0
+    this.stallLatched = false
     this.hlgAfterStartOk = false
     this.activeColorSpaceAfterStart = ''
     this.activeFrameRateMin = 0
@@ -139,8 +180,8 @@ export class PreviewSession {
     previewOutput.on('frameStart', () => {
       const now = Date.now()
       this.frameCount++
-      if (this.previewStartedAt === 0) {
-        this.previewStartedAt = now
+      if (this.firstFrameAt === 0) {
+        this.firstFrameAt = now
       }
       if (this.lastFrameWallMs > 0) {
         const delta = now - this.lastFrameWallMs
@@ -149,6 +190,10 @@ export class PreviewSession {
         }
       }
       this.lastFrameWallMs = now
+      const elapsedMs = now - this.firstFrameAt
+      if (elapsedMs > 0) {
+        this.meanFpsSinceFirstFrame = this.frameCount / (elapsedMs / 1000)
+      }
     })
     previewOutput.on('error', (err: BusinessError) => {
       this.warnings.push(`预览 onError code=${err.code} msg=${err.message}`)
@@ -163,36 +208,40 @@ export class PreviewSession {
     this.hlgSetOk = PreviewSession.applyHlg(session, hlgSpaces, this.warnings)
     this.activeColorSpace = `${session.getActiveColorSpace()}`
 
+    await session.commitConfig()
+
     const fpsRanges = previewOutput.getSupportedFrameRates()
     if (fpsRanges.length === 0) {
-      this.warnings.push('预览输出未返回帧率档')
+      this.warnings.push('预览输出未返回帧率档（commit 后查询）')
     }
     previewOutput.setFrameRate(TARGET_FPS, TARGET_FPS)
+
+    await session.start()
+
     const activeFps = previewOutput.getActiveFrameRate()
     this.activeFrameRateMin = activeFps.min
     this.activeFrameRateMax = activeFps.max
-
-    await session.commitConfig()
-    await session.start()
-
     this.activeColorSpaceAfterStart = `${session.getActiveColorSpace()}`
     this.hlgAfterStartOk =
       session.getActiveColorSpace() === colorSpaceManager.ColorSpace.BT2020_HLG_LIMIT ||
       session.getActiveColorSpace() === colorSpaceManager.ColorSpace.BT2020_HLG
-    const fpsAfter = previewOutput.getActiveFrameRate()
-    this.activeFrameRateMin = fpsAfter.min
-    this.activeFrameRateMax = fpsAfter.max
     if (!this.hlgAfterStartOk) {
       this.warnings.push(`开流后色彩回读非 HLG：${this.activeColorSpaceAfterStart}`)
     }
+    if (this.activeFrameRateMin !== TARGET_FPS || this.activeFrameRateMax !== TARGET_FPS) {
+      this.warnings.push(
+        `开流后帧率档 ${this.activeFrameRateMin}..${this.activeFrameRateMax} 与目标 ${TARGET_FPS} 不一致`)
+    }
     this.running = true
+    this.armNoFrameWatchdog()
   }
 
   async stop(): Promise<void> {
-    if (!this.running) {
+    this.disarmNoFrameWatchdog()
+    if (!this.running && !this.stopped) {
       return
     }
-    if (this.captureSession !== undefined) {
+    if (this.captureSession !== undefined && this.running) {
       await this.captureSession.stop()
     }
     if (this.previewOutput !== undefined) {
@@ -207,7 +256,39 @@ export class PreviewSession {
       await this.captureSession.release()
       this.captureSession = undefined
     }
+    this.stoppedAt = Date.now()
     this.running = false
+    this.stopped = true
+  }
+
+  private armNoFrameWatchdog(): void {
+    this.disarmNoFrameWatchdog()
+    this.watchdogTimerId = setInterval(() => {
+      if (!this.running) {
+        return
+      }
+      const now = Date.now()
+      if (this.frameCount === 0) {
+        if (now - this.sessionStartedAt >= NO_FRAME_LATCH_MS) {
+          this.stallLatched = true
+          this.warnings.push(`G1b 看门狗：开流后 ${NO_FRAME_LATCH_MS / 1000}s 仍无首帧`)
+        }
+        return
+      }
+      if (this.lastFrameWallMs > 0 && now - this.lastFrameWallMs >= STALL_LATCH_MS) {
+        if (!this.stallLatched) {
+          this.stallLatched = true
+          this.warnings.push(`G1b 看门狗：${STALL_LATCH_MS / 1000}s 无新帧，停滞锁存`)
+        }
+      }
+    }, 1000)
+  }
+
+  private disarmNoFrameWatchdog(): void {
+    if (this.watchdogTimerId >= 0) {
+      clearInterval(this.watchdogTimerId)
+      this.watchdogTimerId = -1
+    }
   }
 
   private static pickBackCamera(manager: camera.CameraManager): camera.CameraDevice {

@@ -1,0 +1,15 @@
+{
+  "name": "halation65",
+  "version": "1.0.0",
+  "ohos": {
+    "org": "halation65",
+    "buildTool": "hvigor",
+    "directoryLevel": "project"
+  },
+  "description": "Halation65 HarmonyOS H0 preview capability",
+  "license": "ISC",
+  "dependencies": {
+    "@ohos/hvigor": "6.26.9",
+    "@ohos/hvigor-ohos-plugin": "6.26.9"
+  }
+}

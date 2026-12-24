@@ -14,9 +14,16 @@ export interface PreviewSessionSnapshot {
   activeFrameRateMax: number
   targetFps: number
   observedFps: number
+  meanFpsSinceFirstFrame: number
   previewSeconds: number
+  elapsedSinceFirstFrameSec: number
   frameCount: number
   previewFramesOk: boolean
+  stallLatched: boolean
+  g1bTenMinGateOk: boolean
+  sessionStartError: string
+  permissionError: string
+  appVersionName: string
   sceneMode: string
   cameraId: string
   profilePickReason: string
