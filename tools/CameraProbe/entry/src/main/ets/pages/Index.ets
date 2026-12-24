@@ -1,5 +1,5 @@
 import { common } from '@kit.AbilityKit'
-import { fileIo } from '@kit.CoreFileKit'
+import { fileIo, picker } from '@kit.CoreFileKit'
 import { image } from '@kit.ImageKit'
 import { CameraCapabilityProbe } from '../service/CameraCapabilityProbe'
 import { ScreenshotPager } from '../service/ScreenshotPager'
@@ -126,6 +126,24 @@ struct Index {
     this.statusText = 'JSON 已导出'
   }
 
+  private async saveJsonViaPicker(): Promise<void> {
+    const ctx = this.hostContext as common.UIAbilityContext
+    const model = this.report !== undefined ? this.report.productModel : 'report'
+    const saveOpts = new picker.DocumentSaveOptions()
+    saveOpts.newFileNames = [`camera_probe_${model}.json`]
+    const docPicker = new picker.DocumentViewPicker(ctx)
+    const uris = await docPicker.save(saveOpts)
+    if (uris.length === 0) {
+      this.statusText = '已取消另存'
+      return
+    }
+    const out = fileIo.openSync(uris[0], fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC)
+    fileIo.writeSync(out.fd, this.reportJson)
+    fileIo.closeSync(out.fd)
+    this.exportPath = uris[0]
+    this.statusText = 'JSON 已另存到系统'
+  }
+
   private async saveCurrentShotPage(): Promise<void> {
     if (this.shotPlans.length === 0) {
       this.shotStatus = '无截图页'
@@ -241,6 +259,10 @@ struct Index {
             Button('导出 JSON')
               .onClick(() => {
                 this.exportJson()
+              })
+            Button('另存 JSON')
+              .onClick(() => {
+                this.saveJsonViaPicker()
               })
             Button('全屏翻页')
               .onClick(() => {
