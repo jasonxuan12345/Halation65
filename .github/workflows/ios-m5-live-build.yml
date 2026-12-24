@@ -17,16 +17,29 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: 1 # 禁止 brew 自动更新索引，提速 2~3 分钟
 
 jobs:
-  # ==========================================
-  # 阶段 1：极速数学与合约验证（约 30 秒出结果）
-  # ==========================================
-  math-verify:
+  live-build:
     runs-on: xcode-27
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+
+      - name: Restore DerivedData Cache (Device)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/h65-live-device
+          key: device-dd-${{ runner.os }}-${{ hashFiles('ios/project-live.yml', 'ios/**/*.swift', 'ios/**/*.metal') }}
+          restore-keys: |
+            device-dd-${{ runner.os }}-
+
+      - name: Restore DerivedData Cache (Simulator)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/h65-live-simulator
+          key: sim-dd-${{ runner.os }}-${{ hashFiles('ios/project-live.yml', 'ios/**/*.swift', 'ios/**/*.metal') }}
+          restore-keys: |
+            sim-dd-${{ runner.os }}-
 
       - name: Verify S9 AE contracts and standalone production math
         run: |
@@ -53,25 +66,6 @@ jobs:
             ios/Tests/CameraUILiveTests/S9AEFixtures.swift \
             tests/ios_s9_ae/main.swift -o "$RUNNER_TEMP/h65-s9-recipe-tests"
           "$RUNNER_TEMP/h65-s9-recipe-tests" ios/UI/Resources/LUTs
-
-  # ==========================================
-  # 阶段 2A：并行构建真机 Release IPA（带增量缓存）
-  # ==========================================
-  build-ipa:
-    runs-on: xcode-27
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - name: Restore DerivedData Cache (Device)
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/h65-live-device
-          key: device-dd-${{ runner.os }}-${{ hashFiles('ios/project-live.yml', 'ios/**/*.swift', 'ios/**/*.metal') }}
-          restore-keys: |
-            device-dd-${{ runner.os }}-
 
       - name: Generate live integration project
         run: |
@@ -121,31 +115,6 @@ jobs:
         with:
           name: Halation65-M5Live-unsigned.ipa
           path: ${{ runner.temp }}/Halation65-M5Live-unsigned.ipa
-
-  # ==========================================
-  # 阶段 2B：并行运行模拟器与 UI 测试（带增量缓存）
-  # ==========================================
-  simulator-tests:
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - name: Restore DerivedData Cache (Simulator)
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/h65-live-simulator
-          key: sim-dd-${{ runner.os }}-${{ hashFiles('ios/project-live.yml', 'ios/**/*.swift', 'ios/**/*.metal') }}
-          restore-keys: |
-            sim-dd-${{ runner.os }}-
-
-      - name: Generate live integration project
-        run: |
-          set -euo pipefail
-          command -v xcodegen || brew install xcodegen
-          xcodegen generate --spec ios/project-live.yml
 
       - name: Boot simulator and wait until ready
         id: simulator
