@@ -1,45 +1,84 @@
 name: iOS M5 Live
+
 on:
   push:
     branches: [codex/ios-m5-live, feat/native-1080p-4k, main, camera]
   workflow_dispatch:
+
 permissions:
   contents: read
+
+# 同分支有新提交时，自动取消还在排队的旧构建，省时省额度
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1 # 禁止 brew 自动更新索引，提速 2~3 分钟
+
 jobs:
-  live-build:
+  # ==========================================
+  # 阶段 1：极速数学与合约验证（约 30 秒出结果）
+  # ==========================================
+  math-verify:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+
       - name: Verify S9 AE contracts and standalone production math
         run: |
           set -euo pipefail
           python3 tests/ios_m4_step1/verify_contracts.py
           python3 tests/ios_m4_build_b/verify_contracts.py
           python3 tests/ios_s9_ae/verify_contracts.py
+
           swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/ExposureAEController.swift \
             tests/ios_m4_step1/main.swift -o "$RUNNER_TEMP/h65-s9-meter-tests"
-          "$RUNNER_TEMP/h65-s9-meter-tests" | tee "$RUNNER_TEMP/h65-live-s9-meter.log"
+          "$RUNNER_TEMP/h65-s9-meter-tests"
+
           swiftc -swift-version 5 -warnings-as-errors -O \
             ios/Camera/PreviewPowerPolicyResolver.swift ios/Camera/ThermalPowerGovernor.swift \
             ios/Camera/ExposureAEController.swift ios/Camera/IlluminanceCCTGate.swift ios/Camera/CameraWhiteBalanceSanitizer.swift \
             ios/Camera/TripodCinemaDimController.swift ios/Camera/StreamPowerState.swift \
             ios/Renderer/MetalRenderer.swift tests/ios_m4_build_b/main.swift -o "$RUNNER_TEMP/h65-s9-build-b-tests"
-          "$RUNNER_TEMP/h65-s9-build-b-tests" | tee "$RUNNER_TEMP/h65-live-s9-build-b.log"
+          "$RUNNER_TEMP/h65-s9-build-b-tests"
+
           swiftc -swift-version 5 -warnings-as-errors -O ios/Camera/ExposureAEController.swift \
             ios/UI/Domain/CameraUITypes.swift ios/UI/Domain/CubeLUTImporter.swift \
             ios/Media/RecordingGeometry.swift ios/Camera/DeviceTierPolicy.swift \
             ios/App/M5Live/LiveCapturePolicy.swift \
             ios/Tests/CameraUILiveTests/S9AEFixtures.swift \
             tests/ios_s9_ae/main.swift -o "$RUNNER_TEMP/h65-s9-recipe-tests"
-          "$RUNNER_TEMP/h65-s9-recipe-tests" ios/UI/Resources/LUTs | tee "$RUNNER_TEMP/h65-live-s9-scenes.log"
+          "$RUNNER_TEMP/h65-s9-recipe-tests" ios/UI/Resources/LUTs
+
+  # ==========================================
+  # 阶段 2A：并行构建真机 Release IPA（带增量缓存）
+  # ==========================================
+  build-ipa:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Restore DerivedData Cache (Device)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/h65-live-device
+          key: device-dd-${{ runner.os }}-${{ hashFiles('ios/project-live.yml', 'ios/**/*.swift', 'ios/**/*.metal') }}
+          restore-keys: |
+            device-dd-${{ runner.os }}-
+
       - name: Generate live integration project
         run: |
           set -euo pipefail
           command -v xcodegen || brew install xcodegen
           xcodegen generate --spec ios/project-live.yml
+
       - name: Build actual camera and recording application
         run: |
           set -euo pipefail
@@ -49,12 +88,15 @@ jobs:
             GIT_COMMIT_HASH="$(git rev-parse HEAD)" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build \
             2>&1 | tee "$RUNNER_TEMP/h65-live-device.log"
+
       - name: Surface compiler errors
         if: failure()
         run: |
-          grep -E 'error:|fatal error:' "$RUNNER_TEMP/h65-live-device.log" "$RUNNER_TEMP/h65-live-tests.log" 2>/dev/null \
+          grep -E 'error:|fatal error:' "$RUNNER_TEMP/h65-live-device.log" 2>/dev/null \
+
             | head -40 | while IFS= read -r line; do echo "::error::$line"; done
           exit 0
+
       - name: Package live test IPA
         run: |
           set -euo pipefail
@@ -68,17 +110,45 @@ jobs:
           zip -qry "$RUNNER_TEMP/Halation65-v3.1-pro-unsigned.ipa" Payload
           unzip -tq "$RUNNER_TEMP/Halation65-v3.1-pro-unsigned.ipa"
           cp "$RUNNER_TEMP/Halation65-v3.1-pro-unsigned.ipa" "$RUNNER_TEMP/Halation65-M5Live-unsigned.ipa"
+
       - name: Upload device test package
         uses: actions/upload-artifact@v6
         with:
           name: Halation65-v3.1-pro-unsigned.ipa
           path: ${{ runner.temp }}/Halation65-v3.1-pro-unsigned.ipa
+
       - name: Upload legacy M5 Live package alias
         uses: actions/upload-artifact@v6
         with:
           name: Halation65-M5Live-unsigned.ipa
           path: ${{ runner.temp }}/Halation65-M5Live-unsigned.ipa
-      - name: Select regular iPhone simulator
+
+  # ==========================================
+  # 阶段 2B：并行运行模拟器与 UI 测试（带增量缓存）
+  # ==========================================
+  simulator-tests:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Restore DerivedData Cache (Simulator)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/h65-live-simulator
+          key: sim-dd-${{ runner.os }}-${{ hashFiles('ios/project-live.yml', 'ios/**/*.swift', 'ios/**/*.metal') }}
+          restore-keys: |
+            sim-dd-${{ runner.os }}-
+
+      - name: Generate live integration project
+        run: |
+          set -euo pipefail
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate --spec ios/project-live.yml
+
+      - name: Select and boot regular iPhone simulator
         id: simulator
         run: |
           set -euo pipefail
@@ -99,43 +169,49 @@ jobs:
               f.write('id=' + selected['udid'] + '\n')
           print(selected['name'])
           PY
-      - name: Boot simulator and wait until ready
-        run: |
-          set -euo pipefail
-          UDID="${{ steps.simulator.outputs.id }}"
-          xcrun simctl bootstatus "$UDID" -b
-      - name: Run v3.1 Pro camera gate tests (7/7)
+          xcrun simctl bootstatus "${{ steps.simulator.outputs.id }}" -b
+
+      - name: Build once for testing (Compile App & Test Targets)
         run: |
           set -euo pipefail
           xcodebuild -project ios/Halation65Live.xcodeproj -scheme Halation65Live \
-            -configuration Debug -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}' \
-            -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/h65-live-simulator" \
-            -only-testing:CameraUIModelTests/CameraControlTests \
-            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/h65-live-v31-gate.log"
-      - name: Test production bridge and UI flows using simulator-safe mock capture
+            -configuration Debug -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}" \
+            -derivedDataPath "$RUNNER_TEMP/h65-live-simulator" \
+            CODE_SIGNING_ALLOWED=NO build-for-testing \
+            2>&1 | tee "$RUNNER_TEMP/h65-live-build-test.log"
+
+      - name: Run all Model & Gate unit tests in one pass
         run: |
           set -euo pipefail
+          # 合并了原来的两次 CameraUIModelTests，避免重复启动测试环境
           xcodebuild -project ios/Halation65Live.xcodeproj -scheme Halation65Live \
-            -configuration Debug -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}' \
+            -configuration Debug -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}" \
             -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/h65-live-simulator" \
             -only-testing:CameraUIModelTests \
-            -skip-testing:CameraUIModelTests/CameraControlTests \
-            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/h65-live-tests.log"
+            CODE_SIGNING_ALLOWED=NO test-without-building \
+            2>&1 | tee "$RUNNER_TEMP/h65-live-tests.log"
+
+      - name: Run UI Flow tests
+        run: |
+          set -euo pipefail
           xcrun simctl terminate "${{ steps.simulator.outputs.id }}" com.halation65.ui 2>/dev/null || true
-          sleep 2
           xcodebuild -project ios/Halation65Live.xcodeproj -scheme Halation65Live \
-            -configuration Debug -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}' \
+            -configuration Debug -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}" \
             -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/h65-live-simulator" \
             -only-testing:CameraUIFlowTests \
             -resultBundlePath "$RUNNER_TEMP/h65-live-tests.xcresult" \
             -retry-tests-on-failure -test-iterations 2 \
-            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee -a "$RUNNER_TEMP/h65-live-tests.log"
+            CODE_SIGNING_ALLOWED=NO test-without-building \
+            2>&1 | tee -a "$RUNNER_TEMP/h65-live-tests.log"
+
       - name: Surface test errors
         if: failure()
         run: |
           grep -E 'error:|fatal error:|Test Case.*failed' "$RUNNER_TEMP/h65-live-tests.log" 2>/dev/null \
+
             | head -40 | while IFS= read -r line; do echo "::error::$line"; done
           exit 0
+
       - name: Export UI screenshots
         if: always()
         run: |
@@ -143,12 +219,12 @@ jobs:
             xcrun xcresulttool export attachments --path "$RUNNER_TEMP/h65-live-tests.xcresult" \
               --output-path "$RUNNER_TEMP/h65-live-screenshots"
           fi
+
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: Halation65-M5Live-checks
           path: |
             ${{ runner.temp }}/h65-live-*.log
-            ${{ runner.temp }}/h65-live-v31-gate.log
             ${{ runner.temp }}/h65-live-tests.xcresult
             ${{ runner.temp }}/h65-live-screenshots
