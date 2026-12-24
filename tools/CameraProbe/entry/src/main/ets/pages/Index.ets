@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit'
 import { fileIo, picker } from '@kit.CoreFileKit'
 import { image } from '@kit.ImageKit'
+import { pasteboard } from '@kit.BasicServicesKit'
 import { CameraCapabilityProbe } from '../service/CameraCapabilityProbe'
 import { ScreenshotPager } from '../service/ScreenshotPager'
 import {
@@ -26,6 +27,8 @@ struct Index {
   @State shotPageIndex: number = 0
   @State shotPlans: ScreenshotPagePlan[] = []
   @State shotFullscreen: boolean = false
+  @State copySummaryText: string = ''
+  @State legacyToolExpanded: boolean = false
   private report: CameraProbeReport | undefined = undefined
   private hostContext: common.UIAbilityContext | undefined = undefined
 
@@ -40,6 +43,7 @@ struct Index {
     const next = CameraCapabilityProbe.run(ctx)
     this.report = next
     this.reportJson = JSON.stringify(next)
+    this.copySummaryText = this.buildCopySummary(next)
     const overviewPlans = ScreenshotPager.buildPlans(next, true)
     this.overviewText = overviewPlans.length > 0 ? overviewPlans[0].lines.join('\n') : '无概览'
     const firstLens = next.logicalLenses.length > 0 ? next.logicalLenses[0] :
@@ -61,6 +65,159 @@ struct Index {
       return []
     }
     return [...this.report.logicalLenses, ...this.report.physicalLenses]
+  }
+
+  private allProfilesForLens(lens: LensProbeResult): ProfileRow[] {
+    const rows: ProfileRow[] = []
+    lens.modes.forEach((mode: ModeProbeResult) => {
+      mode.profiles.forEach((p: ProfileRow) => {
+        if (p.kind === '预览') {
+          return
+        }
+        rows.push(p)
+      })
+    })
+    return rows
+  }
+
+  private maxPhotoSize(profiles: ProfileRow[], formats: string[]): string {
+    let bestArea = 0
+    let bestW = 0
+    let bestH = 0
+    profiles.forEach((p: ProfileRow) => {
+      if (p.kind !== '拍照') {
+        return
+      }
+      if (!formats.includes(p.format)) {
+        return
+      }
+      const area = p.width * p.height
+      if (area > bestArea) {
+        bestArea = area
+        bestW = p.width
+        bestH = p.height
+      }
+    })
+    if (bestArea === 0) {
+      return '未知'
+    }
+    return `${bestW}x${bestH}`
+  }
+
+  private maxVideoPeak(profiles: ProfileRow[], p010Only: boolean): string {
+    const p010Formats: string[] = ['YCBCR_P010', 'YCRCB_P010']
+    const candidates: ProfileRow[] = []
+    profiles.forEach((p: ProfileRow) => {
+      if (p.kind !== '录像') {
+        return
+      }
+      const isP010 = p010Formats.includes(p.format)
+      if (p010Only !== isP010) {
+        return
+      }
+      candidates.push(p)
+    })
+    let maxArea = 0
+    candidates.forEach((p: ProfileRow) => {
+      const area = p.width * p.height
+      if (area > maxArea) {
+        maxArea = area
+      }
+    })
+    if (maxArea === 0) {
+      return '未知'
+    }
+    let bestW = 0
+    let bestH = 0
+    let bestFps = 0
+    candidates.forEach((p: ProfileRow) => {
+      const area = p.width * p.height
+      if (area !== maxArea) {
+        return
+      }
+      if (bestW === 0 || p.fpsMax > bestFps) {
+        bestW = p.width
+        bestH = p.height
+        bestFps = p.fpsMax
+      }
+    })
+    if (bestW === 0) {
+      return '未知'
+    }
+    const fps = bestFps > 0 ? ` ${bestFps}fps` : ''
+    return `${bestW}x${bestH}${fps}`
+  }
+
+  private lensPeakLines(lens: LensProbeResult): string[] {
+    const profiles = this.allProfilesForLens(lens)
+    return [
+      `XDRAW ${this.maxPhotoSize(profiles, ['DNG_XDRAW'])}`,
+      `DNG ${this.maxPhotoSize(profiles, ['DNG'])}`,
+      `YUV ${this.maxPhotoSize(profiles, ['YUV_420_SP'])}`,
+      `P010 ${this.maxPhotoSize(profiles, ['YCBCR_P010', 'YCRCB_P010'])}`,
+      `HEIC ${this.maxPhotoSize(profiles, ['HEIC'])}`,
+      `录P010 ${this.maxVideoPeak(profiles, true)}`,
+      `录普通 ${this.maxVideoPeak(profiles, false)}`
+    ]
+  }
+
+  private skipWarning(w: string): boolean {
+    if (w.includes('预览') && w.includes('JPEG')) {
+      return true
+    }
+    return false
+  }
+
+  private lensFeedbackLines(lens: LensProbeResult): string[] {
+    const lines: string[] = []
+    if (lens.lensError.length > 0) {
+      lines.push(lens.lensError)
+    }
+    lens.modes.forEach((mode: ModeProbeResult) => {
+      if (mode.error.length > 0) {
+        lines.push(`${mode.modeName}: ${mode.error}`)
+      }
+    })
+    return lines
+  }
+
+  private buildCopySummary(report: CameraProbeReport): string {
+    const lines: string[] = [
+      `机型: ${report.productModel}`,
+      `系统: ${report.displayVersion}`,
+      `SDK API: ${report.sdkApiVersion}`,
+      `逻辑镜头: ${report.logicalLenses.length}  物理镜头: ${report.physicalLenses.length}`
+    ]
+    this.lensOptionsFromReport(report).forEach((lens: LensProbeResult) => {
+      const tag = lens.isLogical ? '逻辑' : '物理'
+      lines.push(`--- ${tag} ${lens.cameraId} ${lens.position}/${lens.lensType} ---`)
+      this.lensPeakLines(lens).forEach((line: string) => {
+        lines.push(line)
+      })
+      const feedback = this.lensFeedbackLines(lens)
+      if (feedback.length > 0) {
+        lines.push(`反馈: ${feedback.join(' | ')}`)
+      }
+    })
+    const warnings = report.warnings.filter((w: string) => !this.skipWarning(w))
+    if (warnings.length > 0) {
+      lines.push('全局告警:')
+      warnings.forEach((w: string) => {
+        lines.push(`- ${w}`)
+      })
+    }
+    return lines.join('\n')
+  }
+
+  private lensOptionsFromReport(report: CameraProbeReport): LensProbeResult[] {
+    return [...report.logicalLenses, ...report.physicalLenses]
+  }
+
+  private copyAllSummary(): void {
+    const data = pasteboard.createPlainTextData(this.copySummaryText)
+    const sysBoard = pasteboard.getSystemPasteboard()
+    sysBoard.setData(data)
+    this.statusText = '已复制全部摘要'
   }
 
   private currentLens(): LensProbeResult | undefined {
@@ -85,13 +242,17 @@ struct Index {
     const lines: string[] = []
     lines.push(`镜头 ${lens.cameraId} (${lens.isLogical ? '逻辑' : '物理'})`)
     lines.push(`${lens.position} / ${lens.lensType} / ${lens.connection}`)
-    lines.push(`峰值 照:${lens.peak.maxPhoto} 录:${lens.peak.maxVideo}`)
-    lines.push(`峰值 P010:${lens.peak.maxP010} RAW:${lens.peak.maxRaw}`)
+    this.lensPeakLines(lens).forEach((line: string) => {
+      lines.push(line)
+    })
     lines.push(`模式: ${mode.modeName}`)
     if (mode.error.length > 0) {
       lines.push(`备注: ${mode.error}`)
     }
     mode.profiles.forEach((p: ProfileRow, i: number) => {
+      if (p.kind === '预览') {
+        return
+      }
       const fps = p.fpsMax > 0 ? ` ${p.fpsMin}-${p.fpsMax}fps` : ''
       lines.push(`${i + 1}. ${p.kind} ${p.format} ${p.width}x${p.height}${fps}`)
     })
@@ -192,6 +353,37 @@ struct Index {
   }
 
   @Builder
+  lensCompactCard(lens: LensProbeResult) {
+    Column({ space: 2 }) {
+      Text(`${lens.isLogical ? '逻辑' : '物理'} ${lens.cameraId}`)
+        .fontSize(11)
+        .fontWeight(FontWeight.Medium)
+        .fontColor('#1A1A1A')
+      Text(`${lens.position} · ${lens.lensType}`)
+        .fontSize(9)
+        .fontColor('#555555')
+      ForEach(this.lensPeakLines(lens), (line: string) => {
+        Text(line)
+          .fontSize(9)
+          .fontColor('#333333')
+          .width('100%')
+      })
+      if (this.lensFeedbackLines(lens).length > 0) {
+        Text(this.lensFeedbackLines(lens).join(' '))
+          .fontSize(8)
+          .fontColor('#A04000')
+          .maxLines(2)
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+    .margin({ bottom: 4 })
+    .width('100%')
+    .backgroundColor('#F4F6F8')
+    .borderRadius(6)
+  }
+
+  @Builder
   shotPageBody(plan: ScreenshotPagePlan) {
     Column({ space: 4 }) {
       Text(plan.title)
@@ -242,134 +434,183 @@ struct Index {
     .margin({ top: 6, bottom: 6 })
   }
 
+  @Builder
+  legacyToolPanel() {
+    Column() {
+      Row({ space: 8 }) {
+        Button('导出 JSON')
+          .onClick(() => {
+            this.exportJson()
+          })
+        Button('另存 JSON')
+          .onClick(() => {
+            this.saveJsonViaPicker()
+          })
+        Button('全屏翻页')
+          .onClick(() => {
+            this.shotFullscreen = true
+          })
+        Button('批量截图')
+          .onClick(() => {
+            this.capturePagedShots()
+          })
+      }
+      .margin({ top: 4, bottom: 8 })
+
+      if (this.exportPath.length > 0) {
+        Text(`JSON: ${this.exportPath}`)
+          .fontSize(11)
+          .fontColor('#0A7C42')
+      }
+      if (this.shotStatus.length > 0) {
+        Text(this.shotStatus)
+          .fontSize(11)
+          .fontColor('#0A7C42')
+      }
+
+      Tabs({ barPosition: BarPosition.Start, index: this.activeTab }) {
+        TabContent() {
+          Scroll() {
+            Text(this.overviewText)
+              .fontSize(13)
+              .fontColor('#222222')
+              .width('100%')
+          }
+          .width('100%')
+          .height('100%')
+        }.tabBar('概览')
+
+        TabContent() {
+          Column({ space: 8 }) {
+            Scroll() {
+              Row({ space: 8 }) {
+                ForEach(this.lensOptions(), (lens: LensProbeResult) => {
+                  Button(`${lens.isLogical ? '逻辑' : '物理'} ${lens.cameraId}`)
+                    .fontSize(11)
+                    .backgroundColor(this.selectedLensKey === lens.cameraId ? '#0A59F7' : '#E5E5E5')
+                    .fontColor(this.selectedLensKey === lens.cameraId ? Color.White : '#333333')
+                    .onClick(() => {
+                      this.selectedLensKey = lens.cameraId
+                      const mode = lens.modes[0]
+                      if (mode !== undefined) {
+                        this.selectedModeValue = mode.modeValue
+                      }
+                      this.updateDetailText()
+                    })
+                })
+              }
+            }
+            .scrollable(ScrollDirection.Horizontal)
+            .width('100%')
+            .height(44)
+
+            Scroll() {
+              Row({ space: 8 }) {
+                ForEach(this.currentLens()?.modes ?? [], (mode: ModeProbeResult) => {
+                  Button(mode.modeName)
+                    .fontSize(11)
+                    .backgroundColor(this.selectedModeValue === mode.modeValue ? '#0A59F7' : '#E5E5E5')
+                    .fontColor(this.selectedModeValue === mode.modeValue ? Color.White : '#333333')
+                    .onClick(() => {
+                      this.selectedModeValue = mode.modeValue
+                      this.updateDetailText()
+                    })
+                })
+              }
+            }
+            .scrollable(ScrollDirection.Horizontal)
+            .width('100%')
+            .height(40)
+
+            Scroll() {
+              Text(this.detailText)
+                .fontSize(13)
+                .fontColor('#222222')
+                .width('100%')
+            }
+            .layoutWeight(1)
+            .width('100%')
+          }
+          .width('100%')
+          .height(280)
+        }.tabBar('明细')
+      }
+      .onChange((idx: number) => {
+        this.activeTab = idx
+      })
+      .width('100%')
+      .height(320)
+
+      if (this.shotPlans.length > 0) {
+        this.shotPagerBar()
+      }
+    }
+    .width('100%')
+  }
+
   build() {
     Stack() {
       if (!this.shotFullscreen) {
         Column() {
-          Text('鸿蒙镜头静态检测')
-            .fontSize(22)
+          Text('镜头峰值（云机）')
+            .fontSize(18)
             .fontWeight(FontWeight.Bold)
-            .margin({ top: 12, bottom: 4 })
+            .margin({ top: 8, bottom: 2 })
           Text(this.statusText)
-            .fontSize(13)
+            .fontSize(12)
             .fontColor('#666666')
+          if (this.report !== undefined) {
+            Text(`${this.report.productModel} · ${this.report.displayVersion}`)
+              .fontSize(11)
+              .fontColor('#444444')
+              .margin({ bottom: 4 })
+          }
+
           Row({ space: 8 }) {
             Button('重新探测')
+              .fontSize(12)
+              .height(32)
               .onClick(() => this.refreshProbe())
-            Button('导出 JSON')
-              .onClick(() => {
-                this.exportJson()
-              })
-            Button('另存 JSON')
-              .onClick(() => {
-                this.saveJsonViaPicker()
-              })
-            Button('全屏翻页')
-              .onClick(() => {
-                this.shotFullscreen = true
-              })
-            Button('批量截图')
-              .onClick(() => {
-                this.capturePagedShots()
-              })
+            Button('复制全部摘要')
+              .fontSize(12)
+              .height(32)
+              .backgroundColor('#0A7C42')
+              .onClick(() => this.copyAllSummary())
           }
-          .margin({ top: 8, bottom: 8 })
+          .width('100%')
+          .margin({ bottom: 6 })
 
-          if (this.exportPath.length > 0) {
-            Text(`JSON: ${this.exportPath}`)
-              .fontSize(11)
-              .fontColor('#0A7C42')
+          Scroll() {
+            Column({ space: 0 }) {
+              ForEach(this.lensOptions(), (lens: LensProbeResult) => {
+                this.lensCompactCard(lens)
+              })
+            }
+            .width('100%')
           }
-          if (this.shotStatus.length > 0) {
-            Text(this.shotStatus)
-              .fontSize(11)
-              .fontColor('#0A7C42')
-          }
-
-          Tabs({ barPosition: BarPosition.Start, index: this.activeTab }) {
-            TabContent() {
-              Scroll() {
-                Text(this.overviewText)
-                  .fontSize(13)
-                  .fontColor('#222222')
-                  .width('100%')
-              }
-              .width('100%')
-              .height('100%')
-            }.tabBar('概览')
-
-            TabContent() {
-              Column({ space: 8 }) {
-                Scroll() {
-                  Row({ space: 8 }) {
-                    ForEach(this.lensOptions(), (lens: LensProbeResult) => {
-                      Button(`${lens.isLogical ? '逻辑' : '物理'} ${lens.cameraId}`)
-                        .fontSize(11)
-                        .backgroundColor(this.selectedLensKey === lens.cameraId ? '#0A59F7' : '#E5E5E5')
-                        .fontColor(this.selectedLensKey === lens.cameraId ? Color.White : '#333333')
-                        .onClick(() => {
-                          this.selectedLensKey = lens.cameraId
-                          const mode = lens.modes[0]
-                          if (mode !== undefined) {
-                            this.selectedModeValue = mode.modeValue
-                          }
-                          this.updateDetailText()
-                        })
-                    })
-                  }
-                }
-                .scrollable(ScrollDirection.Horizontal)
-                .width('100%')
-                .height(44)
-
-                Scroll() {
-                  Row({ space: 8 }) {
-                    ForEach(this.currentLens()?.modes ?? [], (mode: ModeProbeResult) => {
-                      Button(mode.modeName)
-                        .fontSize(11)
-                        .backgroundColor(this.selectedModeValue === mode.modeValue ? '#0A59F7' : '#E5E5E5')
-                        .fontColor(this.selectedModeValue === mode.modeValue ? Color.White : '#333333')
-                        .onClick(() => {
-                          this.selectedModeValue = mode.modeValue
-                          this.updateDetailText()
-                        })
-                    })
-                  }
-                }
-                .scrollable(ScrollDirection.Horizontal)
-                .width('100%')
-                .height(40)
-
-                Scroll() {
-                  Text(this.detailText)
-                    .fontSize(13)
-                    .fontColor('#222222')
-                    .width('100%')
-                }
-                .layoutWeight(1)
-                .width('100%')
-              }
-              .width('100%')
-              .height('100%')
-            }.tabBar('明细')
-          }
-          .onChange((idx: number) => {
-            this.activeTab = idx
-          })
           .layoutWeight(1)
           .width('100%')
+          .scrollBar(BarState.Off)
 
-          if (this.shotPlans.length > 0) {
-            this.shotPagerBar()
+          Button(this.legacyToolExpanded ? '收起原工具' : '展开原工具')
+            .fontSize(11)
+            .height(28)
+            .margin({ top: 6, bottom: 4 })
+            .onClick(() => {
+              this.legacyToolExpanded = !this.legacyToolExpanded
+            })
+
+          if (this.legacyToolExpanded) {
+            this.legacyToolPanel()
           }
         }
         .height('100%')
         .width('100%')
-        .padding({ left: 12, right: 12, bottom: 12 })
+        .padding({ left: 10, right: 10, bottom: 8 })
         .backgroundColor(Color.White)
       }
 
-      if (this.shotPlans.length > 0) {
+      if (this.legacyToolExpanded && this.shotPlans.length > 0) {
         Column() {
           if (this.shotFullscreen) {
             Row() {
