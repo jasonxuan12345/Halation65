@@ -48,7 +48,7 @@ struct LastPhotoThumbnail: View {
             .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.75), lineWidth: 1) }
         }
         .buttonStyle(CameraPressStyle())
-        .accessibilityLabel("打开相册")
+        .accessibilityLabel(L10n.tr("打开相册"))
         .accessibilityIdentifier("camera.lastPhoto")
         #if canImport(UIKit)
         .onAppear { refreshLibraryThumbnail() }
@@ -170,18 +170,18 @@ private struct LibraryAssetPreview: View {
                     Button {
                         openURL(URL(string: "photos-redirect://")!)
                     } label: {
-                        Text("在照片中打开")
+                        Text(L10n.tr("在照片中打开"))
                             .font(.system(size: 15, weight: .medium))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
                     }
-                    .accessibilityLabel("在照片中打开")
+                    .accessibilityLabel(L10n.tr("在照片中打开"))
                     Spacer()
                     Button(action: dismiss) {
                         Image(systemName: "xmark").font(.system(size: 16, weight: .semibold))
                             .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("关闭预览")
+                    .accessibilityLabel(L10n.tr("关闭预览"))
                 }
                 .padding()
                 Spacer()
@@ -267,7 +267,7 @@ private struct LastPhotoPreview: View {
                         Image(systemName: "xmark").font(.system(size: 16, weight: .semibold))
                             .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("关闭预览")
+                    .accessibilityLabel(L10n.tr("关闭预览"))
                 }
                 .padding()
                 Spacer()
@@ -376,7 +376,7 @@ struct CinemaGalleryOverlay: View {
                 }
                 .accessibilityIdentifier("camera.gallery.viewToggle")
 
-                GalleryGlassIconButton(symbol: "xmark", label: "关闭相册", action: onClose)
+                GalleryGlassIconButton(symbol: "xmark", label: L10n.tr("关闭相册"), action: onClose)
                 .accessibilityIdentifier("camera.gallery.close")
             }
         }
@@ -389,7 +389,7 @@ struct CinemaGalleryOverlay: View {
     @ViewBuilder private var timelineSections: some View {
         let groups = groupedItems(items)
         if groups.isEmpty {
-            Text("尚无照片或视频")
+            Text(L10n.tr("尚无照片或视频"))
                 .font(.system(size: 14))
                 .foregroundStyle(CameraUITheme.muted)
                 .frame(maxWidth: .infinity, minHeight: 200)
@@ -417,7 +417,7 @@ struct CinemaGalleryOverlay: View {
             if let day = selectedCalendarDay {
                 let dayItems = items(on: day)
                 if dayItems.isEmpty {
-                    Text("当日无素材")
+                    Text(L10n.tr("当日无素材"))
                         .font(.system(size: 14))
                         .foregroundStyle(CameraUITheme.muted)
                 } else {
@@ -449,7 +449,7 @@ struct CinemaGalleryOverlay: View {
                 } label: {
                     Image(systemName: "chevron.left").frame(width: 36, height: 36)
                 }
-                .accessibilityLabel("上个月")
+                .accessibilityLabel(L10n.tr("上个月"))
                 Spacer()
                 Text(monthYearTitle(calendarMonth))
                     .font(.system(size: 15, weight: .semibold))
@@ -459,7 +459,7 @@ struct CinemaGalleryOverlay: View {
                 } label: {
                     Image(systemName: "chevron.right").frame(width: 36, height: 36)
                 }
-                .accessibilityLabel("下个月")
+                .accessibilityLabel(L10n.tr("下个月"))
             }
             let symbols = cal.shortWeekdaySymbols
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 8) {
@@ -632,18 +632,18 @@ struct CinemaGalleryOverlay: View {
 
     private func daySectionTitle(_ day: Date) -> String {
         let cal = Calendar.current
-        if cal.isDateInToday(day) { return "今天" }
-        if cal.isDateInYesterday(day) { return "昨天" }
+        if cal.isDateInToday(day) { return L10n.tr("今天") }
+        if cal.isDateInYesterday(day) { return L10n.tr("昨天") }
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "zh_CN")
-        fmt.dateFormat = "M月d日 EEEE"
+        fmt.dateFormat = L10n.tr("M月d日 EEEE")
         return fmt.string(from: day)
     }
 
     private func monthYearTitle(_ date: Date) -> String {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "zh_CN")
-        fmt.dateFormat = "yyyy年M月"
+        fmt.dateFormat = L10n.tr("yyyy年M月")
         return fmt.string(from: date)
     }
 }
@@ -764,10 +764,10 @@ private struct CinemaGalleryPreviewModal: View {
                         Button {
                             openURL(URL(string: "photos-redirect://")!)
                         } label: {
-                            Text("在照片中打开")
+                            Text(L10n.tr("在照片中打开"))
                                 .font(.system(size: 15, weight: .medium))
                         }
-                        .accessibilityLabel("在照片中打开")
+                        .accessibilityLabel(L10n.tr("在照片中打开"))
                     }
                     #endif
                     Spacer()
@@ -776,7 +776,7 @@ private struct CinemaGalleryPreviewModal: View {
                             .font(.system(size: 16, weight: .semibold))
                             .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("关闭预览")
+                    .accessibilityLabel(L10n.tr("关闭预览"))
                 }
                 .padding(.horizontal, 16)
                 .opacity(visible ? 1 : 0)

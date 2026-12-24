@@ -43,14 +43,14 @@ struct CameraIconPickerSheet: View {
                 .padding(16)
             }
             .background(CameraUITheme.surface)
-            .navigationTitle("更换相机图标")
+            .navigationTitle(L10n.tr("更换相机图标"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button(L10n.tr("取消")) { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("自动匹配") {
+                    Button(L10n.tr("自动匹配")) {
                         onResetAuto()
                         dismiss()
                     }

@@ -63,10 +63,10 @@ struct CameraRootView: View {
         .statusBarHidden()
         .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: model.panel)
         .overlay(alignment: .bottom) { CameraNotice(model: model).padding(.bottom, 12) }
-        .alert("无法完成操作", isPresented: Binding(
+        .alert(L10n.tr("无法完成操作"), isPresented: Binding(
             get: { model.errorMessage != nil && !model.isLUTPickerPresented && !model.showingLUTManager && model.recipeNamePrompt == nil },
             set: { if !$0 && !model.isLUTPickerPresented && !model.showingLUTManager && model.recipeNamePrompt == nil { model.errorMessage = nil } })) {
-            Button("好", role: .cancel) { model.errorMessage = nil }
+            Button(L10n.tr("好"), role: .cancel) { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
         .sheet(isPresented: $model.showingRecentMovie) {
             if let url = model.lastMovieURL { RecentMovieSheet(url: url, model: model) }
@@ -249,7 +249,7 @@ private struct CameraTopBar: View {
         HStack(spacing: 10) {
             if model.isSystemOverlayActive {
                 if model.isDemo {
-                    Button("系统控制中 · 轻触返回") { model.receive(.systemOverlay(false)) }
+                    Button(L10n.tr("系统控制中 · 轻触返回")) { model.receive(.systemOverlay(false)) }
                         .font(.system(size: 11)).foregroundStyle(CameraUITheme.muted)
                 }
                 Spacer()
@@ -289,7 +289,7 @@ private struct CameraTopBar: View {
                                 .animation(reduceMotion ? nil : CameraUITheme.detentAnimation, value: model.panel == .settings)
                         }
                         .buttonStyle(CameraPressStyle())
-                        .accessibilityLabel("设置")
+                        .accessibilityLabel(L10n.tr("设置"))
                         .cameraControlRotation(model: model, reduceMotion: reduceMotion)
                     } else {
                         Color.clear.frame(width: 44, height: 44).allowsHitTesting(false)
@@ -342,7 +342,7 @@ private struct PortraitControlDeck: View {
                         Button { model.receive(.dimmed(true)) } label: {
                             Image(systemName: "moon").font(.system(size: 18)).frame(width: 44, height: 44)
                         }
-                        .accessibilityLabel("节能")
+                        .accessibilityLabel(L10n.tr("节能"))
                         .accessibilityIdentifier("camera.deck.节能")
                         .cameraControlRotation(model: model, reduceMotion: reduceMotion)
                     } else {
@@ -386,7 +386,7 @@ private struct PortraitControlDeck: View {
         }
         .buttonStyle(CameraPressStyle())
         .disabled(!model.canAdjust)
-        .accessibilityLabel("调节")
+        .accessibilityLabel(L10n.tr("调节"))
         .accessibilityIdentifier("camera.adjustments")
     }
 }
@@ -397,7 +397,7 @@ private struct LandscapeControlDeck: View {
     var body: some View {
         VStack(spacing: 8) {
             if model.phase == .idle {
-                CameraIconButton(symbol: "gearshape", label: "设置") { model.show(.settings) }
+                CameraIconButton(symbol: "gearshape", label: L10n.tr("设置")) { model.show(.settings) }
                     .cameraControlRotation(model: model, reduceMotion: reduceMotion)
             } else { Color.clear.frame(height: 44) }
             Spacer(minLength: 0)
@@ -415,14 +415,14 @@ private struct LandscapeControlDeck: View {
                             }
                         }
                 }
-                .accessibilityLabel("调节")
+                .accessibilityLabel(L10n.tr("调节"))
                 .accessibilityIdentifier("camera.adjustments")
                 .cameraControlRotation(model: model, reduceMotion: reduceMotion)
             } else if model.isDemo && model.preferences.tripodDimming {
                 Button { model.receive(.dimmed(true)) } label: {
                     Image(systemName: "moon").font(.system(size: 18)).frame(width: 44, height: 44)
                 }
-                .accessibilityLabel("节能")
+                .accessibilityLabel(L10n.tr("节能"))
                 .accessibilityIdentifier("camera.deck.节能")
                 .cameraControlRotation(model: model, reduceMotion: reduceMotion)
             }
@@ -453,6 +453,8 @@ private struct CaptureModeSwitch: View {
                         }
                         Text(mode == .video ? "VID" : "PHO")
                             .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                             .foregroundStyle(model.captureMode == mode ? CameraUITheme.text : Color.white.opacity(0.75))
                             .frame(width: 46, height: 32)
                     }
@@ -460,7 +462,7 @@ private struct CaptureModeSwitch: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!model.canAdjust)
-                .accessibilityLabel(mode == .video ? "视频" : "照片")
+                .accessibilityLabel(mode.localizedTitle)
                 .accessibilityAddTraits(model.captureMode == mode ? [.isSelected] : [])
             }
         }
@@ -499,14 +501,14 @@ private struct CinemaDimOverlay: View {
             Button {
                 model.wake()
             } label: { Color.clear.contentShape(Rectangle()) }
-                .accessibilityLabel("恢复亮屏")
+                .accessibilityLabel(L10n.tr("恢复亮屏"))
             VStack {
                 Spacer()
                 HStack(spacing: 12) {
-                    Text("三脚架节能监看 · 轻触恢复").font(.system(size: 12))
+                    Text(L10n.tr("三脚架节能监看 · 轻触恢复")).font(.system(size: 12))
                     Button { model.wake(suppress: true) } label: {
                         Image(systemName: "xmark").frame(width: 44, height: 44)
-                    }.accessibilityLabel("本次录制不再自动变暗")
+                    }.accessibilityLabel(L10n.tr("本次录制不再自动变暗"))
                 }.foregroundStyle(CameraUITheme.muted.opacity(0.7))
                 Spacer().frame(height: 32)
             }.allowsHitTesting(true)

@@ -19,12 +19,12 @@ struct ExposurePanel: View {
                     }
                     if model.exposureTab != .whiteBalance {
                         HStack {
-                            exposureFooterButton(title: model.exposureTab == .shutter ? "快门自动" : "ISO 自动") {
+                            exposureFooterButton(title: model.exposureTab == .shutter ? L10n.tr("自动快门") : L10n.tr("ISO 自动")) {
                                 if model.exposureTab == .shutter { model.setExposure(\.autoShutter, true) }
                                 else { model.setExposure(\.autoISO, true) }
                             }.disabled(model.exposure.locked)
                             Spacer()
-                            exposureFooterButton(title: model.exposure.locked ? "解锁曝光" : "锁定曝光", prominent: true) {
+                            exposureFooterButton(title: model.exposure.locked ? L10n.tr("解锁曝光") : L10n.tr("锁定曝光"), prominent: true) {
                                 model.setExposure(\.locked, !model.exposure.locked)
                             }
                         }
@@ -59,12 +59,14 @@ struct ExposurePanel: View {
 
     private var header: some View {
         HStack {
-            Text("曝光与白平衡")
+            Text(L10n.tr("曝光与白平衡"))
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(CameraUITheme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Spacer()
             Button { model.show(nil) } label: {
-                Text("完成")
+                Text(L10n.tr("完成"))
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(CameraUITheme.text)
                     .padding(.horizontal, 12)
@@ -81,7 +83,7 @@ struct ExposurePanel: View {
         HStack(spacing: 24) {
             ForEach(ExposureTab.allCases) { tab in
                 Button { model.exposureTab = tab } label: {
-                    Text(tab.rawValue)
+                    Text(tab.localizedTitle)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(model.exposureTab == tab ? CameraUITheme.text : CameraUITheme.muted)
                         .frame(minWidth: 44, minHeight: 36)
@@ -103,6 +105,8 @@ struct ExposurePanel: View {
             Text(title)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(CameraUITheme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .padding(.horizontal, prominent ? 14 : 10)
                 .frame(minHeight: 36)
                 .background(prominent ? CameraUITheme.elevated : CameraUITheme.recessed, in: Capsule())
@@ -124,7 +128,7 @@ struct ExposurePanel: View {
                 Text(model.exposure.autoShutter ? "AUTO" : "MANUAL")
             }
             .cameraMicroLabelStyle(10.5)
-            DetentDial(title: "快门速度", value: Binding(
+            DetentDial(title: L10n.tr("快门速度"), value: Binding(
                 get: { Double(shutters.firstIndex(of: model.exposure.shutter) ?? 0) },
                 set: { value in
                     let index = min(shutters.count - 1, max(0, Int(value)))
@@ -135,7 +139,7 @@ struct ExposurePanel: View {
                        haptics: model.preferences.haptics)
             .disabled(model.exposure.locked)
             HStack(spacing: 12) {
-                Text("180° 为电影运动模糊参考")
+                Text(L10n.tr("180° 为电影运动模糊参考"))
                 Spacer(minLength: 0)
                 if model.exposure.locked { Image(systemName: "lock.fill") }
             }
@@ -159,7 +163,7 @@ struct ExposurePanel: View {
     }
 
     private var biasControl: some View {
-        DetentDial(title: "曝光补偿", value: model.exposureBinding(\.bias), range: -2...2, step: 1 / 3,
+        DetentDial(title: L10n.tr("曝光补偿"), value: model.exposureBinding(\.bias), range: -2...2, step: 1 / 3,
                    formatted: { String(format: "%+.1f EV", $0) }, haptics: model.preferences.haptics)
             .disabled(model.exposure.locked || (!model.exposure.autoISO && !model.exposure.autoShutter))
     }

@@ -52,13 +52,13 @@ struct AdjustmentPanel: View {
 
     private var header: some View {
         HStack {
-            Text("双 LUT 调色")
+            Text(L10n.tr("双 LUT 调色"))
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(CameraUITheme.text)
             Spacer()
             HStack(spacing: 8) {
                 Button { model.resetAdjustment() } label: {
-                    Text("重置")
+                    Text(L10n.tr("重置"))
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(CameraUITheme.muted)
                         .padding(.horizontal, 12)
@@ -68,7 +68,7 @@ struct AdjustmentPanel: View {
                 }
                 .buttonStyle(CameraPressStyle())
                 Button { model.show(nil) } label: {
-                    Text("完成")
+                    Text(L10n.tr("完成"))
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(CameraUITheme.text)
                         .padding(.horizontal, 12)
@@ -158,14 +158,14 @@ struct AdjustmentPanel: View {
     private var colorControls: some View {
         VStack(spacing: 20) {
             lutColorRow(
-                title: "底色 · 相机",
+                title: L10n.tr("底色 · 相机"),
                 slot: .base,
                 stagger: 0,
                 strength: model.gradeBinding(\.baseStrength),
                 selectedID: model.grade.baseID
             )
             lutColorRow(
-                title: "氛围 · 胶卷",
+                title: L10n.tr("氛围 · 胶卷"),
                 slot: .look,
                 stagger: 1,
                 strength: model.gradeBinding(\.lookStrength),
@@ -236,11 +236,11 @@ struct AdjustmentPanel: View {
 
     private var textureControls: some View {
         VStack(spacing: 16) {
-            textureRow("细节柔化", \.deSharpen)
-            textureRow("局部反差", \.microContrast)
-            textureRow("暗角", \.vignette)
-            textureRow("光晕", \.halation)
-            textureRow("颗粒", \.grain)
+            textureRow(L10n.tr("细节柔化"), \.deSharpen)
+            textureRow(L10n.tr("局部反差"), \.microContrast)
+            textureRow(L10n.tr("暗角"), \.vignette)
+            textureRow(L10n.tr("光晕"), \.halation)
+            textureRow(L10n.tr("颗粒"), \.grain)
         }
     }
 
@@ -289,34 +289,34 @@ struct AdjustmentPanel: View {
 
     fileprivate static let recommendedLooksByBase: [String: [String: String]] = [
         "lumix-standard": [
-            "kodak-gold-200": "阳光旅行",
-            "fuji-classic-neg": "怀旧街景",
-            "fuji-astia": "清新人像",
+            "kodak-gold-200": L10n.tr("阳光旅行"),
+            "fuji-classic-neg": L10n.tr("怀旧街景"),
+            "fuji-astia": L10n.tr("清新人像"),
         ],
         "fuji-standard": [
-            "fuji-classic-neg": "复古日常",
-            "fuji-classic-chrome": "纪实街拍",
-            "fuji-velvia": "鲜艳风光",
+            "fuji-classic-neg": L10n.tr("复古日常"),
+            "fuji-classic-chrome": L10n.tr("纪实街拍"),
+            "fuji-velvia": L10n.tr("鲜艳风光"),
         ],
         "arri-classic-709": [
-            "fuji-eterna": "柔和电影",
-            "fuji-classic-chrome": "低饱和叙事",
-            "kodak-portra-400": "暖调人像",
+            "fuji-eterna": L10n.tr("柔和电影"),
+            "fuji-classic-chrome": L10n.tr("低饱和叙事"),
+            "kodak-portra-400": L10n.tr("暖调人像"),
         ],
         "hasselblad-standard": [
-            "kodak-portra-160": "细腻肤色",
-            "kodak-portra-400": "柔和人像",
-            "fuji-pro-neg-std": "棚拍人像",
+            "kodak-portra-160": L10n.tr("细腻肤色"),
+            "kodak-portra-400": L10n.tr("柔和人像"),
+            "fuji-pro-neg-std": L10n.tr("棚拍人像"),
         ],
         "leica-classic": [
-            "kodak-trix-400": "黑白街拍",
-            "kodachrome-64": "复古人文",
-            "fuji-classic-chrome": "冷静纪实",
+            "kodak-trix-400": L10n.tr("黑白街拍"),
+            "kodachrome-64": L10n.tr("复古人文"),
+            "fuji-classic-chrome": L10n.tr("冷静纪实"),
         ],
         "olympus-om": [
-            "kodak-gold-200": "暖阳日常",
-            "kodak-ektar-100": "明快旅行",
-            "fuji-velvia": "浓郁风光",
+            "kodak-gold-200": L10n.tr("暖阳日常"),
+            "kodak-ektar-100": L10n.tr("明快旅行"),
+            "fuji-velvia": L10n.tr("浓郁风光"),
         ],
     ]
 
@@ -487,7 +487,7 @@ private struct FilmLUTCarousel: View {
             .accessibilityLabel(cardAccessibilityLabel(id: id, recommendationReason: recommendationReason))
             .contextMenu {
                 if let entry = importedLookEntry(id: id) {
-                    Button("编辑胶卷外观", systemImage: "paintbrush.pointed") {
+                    Button(L10n.tr("编辑胶卷外观"), systemImage: "paintbrush.pointed") {
                         workshopEntry = entry
                     }
                 }
@@ -601,7 +601,7 @@ struct WhiteBalanceControls: View {
     var body: some View {
         VStack(spacing: 14) {
             HStack {
-                Text("自动白平衡")
+                Text(L10n.tr("自动白平衡"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(CameraUITheme.text)
                 Spacer()
@@ -638,16 +638,16 @@ struct WhiteBalanceControls: View {
             WhiteBalancePad(temperature: model.gradeBinding(\.temperature), tint: model.gradeBinding(\.tint),
                             haptics: model.preferences.haptics)
                 .disabled(model.grade.autoWhiteBalance)
-            DetentDial(title: "色温", value: model.gradeBinding(\.temperature), range: 2000...10000, step: 50,
+            DetentDial(title: L10n.tr("色温"), value: model.gradeBinding(\.temperature), range: 2000...10000, step: 50,
                        formatted: { "\(Int($0)) K" }, haptics: model.preferences.haptics)
                 .disabled(model.grade.autoWhiteBalance)
-            DetentDial(title: "色调 · G / M", value: model.gradeBinding(\.tint), range: -100...100, step: 1,
+            DetentDial(title: L10n.tr("色调 · G / M"), value: model.gradeBinding(\.tint), range: -100...100, step: 1,
                        formatted: { String(format: "%+.0f", $0) }, haptics: model.preferences.haptics)
                 .disabled(model.grade.autoWhiteBalance)
             HStack(spacing: 8) {
-                preset("钨丝灯", temperature: 3200)
-                preset("日光", temperature: 5500)
-                preset("阴天", temperature: 6500)
+                preset(L10n.tr("钨丝灯"), temperature: 3200)
+                preset(L10n.tr("日光"), temperature: 5500)
+                preset(L10n.tr("阴天"), temperature: 6500)
             }
         }
     }

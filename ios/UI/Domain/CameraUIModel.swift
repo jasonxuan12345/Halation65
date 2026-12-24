@@ -104,7 +104,7 @@ final class CameraUIModel {
     var isFrontPreviewMirrored: Bool { cameraPosition == .front }
     var allLUTs: [LUTEntry] { LUTEntry.builtIns + importedLUTs }
     var selectedRecipe: CameraRecipe? { recipes.first { $0.id == selectedRecipeID } }
-    var recipeName: String { selectedRecipe?.name ?? "自定预设" }
+    var recipeName: String { selectedRecipe?.name ?? L10n.tr("自定预设") }
     var isRecipeModified: Bool { selectedRecipe.map { $0.grade != grade } ?? true }
 
     var recipeHUDTitle: String { lutPairLabel(for: grade, compact: true) }
@@ -199,7 +199,7 @@ final class CameraUIModel {
     func lutPairLabel(for grade: GradeSettings, compact: Bool) -> String {
         let baseSelected = grade.baseID != LUTEntry.noneID
         let lookSelected = grade.lookID != LUTEntry.noneID
-        if !baseSelected && !lookSelected { return "标准原色" }
+        if !baseSelected && !lookSelected { return L10n.tr("标准原色") }
         if baseSelected && lookSelected {
             let full = "\(lutName(grade.baseID)) × \(lutName(grade.lookID))"
             if compact && full.count > 24 { return "CUSTOM Ⅱ" }
@@ -267,7 +267,7 @@ final class CameraUIModel {
     func selectLUT(_ entry: LUTEntry, for slot: LUTSlot) {
         guard canAdjust, allLUTs.contains(where: { $0.id == entry.id }) else { return }
         if slot == .look && entry.isTechnicalLogBase {
-            errorMessage = "该 LUT 为 Log 还原型，只能用于底色（还原），不能叠加在风格层。"
+            errorMessage = L10n.tr("该 LUT 为 Log 还原型，只能用于底色（还原），不能叠加在风格层。")
             return
         }
         if slot == .base {
@@ -404,7 +404,7 @@ final class CameraUIModel {
         guard !isCapturingPhoto else { return }
         guard phase == .idle, panel != .settings, !showingRecentMovie, isReady, !isImporting,
               thermal != .critical, !isLUTPickerPresented, !showingLUTManager, recipeNamePrompt == nil else {
-            notice = thermal == .critical ? "设备过热，冷却后再拍照" : "请等待导入完成"
+            notice = thermal == .critical ? L10n.tr("设备过热，冷却后再拍照") : L10n.tr("请等待导入完成")
             return
         }
         panel = nil
@@ -419,7 +419,7 @@ final class CameraUIModel {
         switch phase {
         case .idle:
             guard panel != .settings, !showingRecentMovie, isReady, !isImporting, thermal != .critical, !isLUTPickerPresented, !showingLUTManager, recipeNamePrompt == nil else {
-                notice = thermal == .critical ? "设备过热，冷却后再开始" : "请等待导入完成"
+                notice = thermal == .critical ? L10n.tr("设备过热，冷却后再开始") : L10n.tr("请等待导入完成")
                 return
             }
             panel = nil
@@ -584,20 +584,20 @@ final class CameraUIModel {
     func saveRecipe(named name: String) {
         guard canAdjust else { return }
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { errorMessage = "请输入预设名称。"; return }
+        guard !clean.isEmpty else { errorMessage = L10n.tr("请输入预设名称。"); return }
         let recipe = CameraRecipe(name: uniqueName(String(clean.prefix(40))), grade: grade)
         recipes.append(recipe)
         selectedRecipeID = recipe.id
         flushSave()
-        notice = "已保存「\(recipe.name)」"
+        notice = L10n.tr("已保存「%@」", recipe.name)
     }
 
     func renameRecipe(_ recipe: CameraRecipe, to name: String) {
         guard canAdjust, !recipe.isBuiltIn, let index = recipes.firstIndex(where: { $0.id == recipe.id }) else { return }
         let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
-        guard !name.isEmpty else { errorMessage = "请输入预设名称。"; return }
+        guard !name.isEmpty else { errorMessage = L10n.tr("请输入预设名称。"); return }
         guard !recipes.contains(where: { $0.id != recipe.id && $0.name == name }) else {
-            errorMessage = "已有同名预设，请使用其他名称。"; return
+            errorMessage = L10n.tr("已有同名预设，请使用其他名称。"); return
         }
         recipes[index].name = name
         flushSave()
@@ -608,7 +608,7 @@ final class CameraUIModel {
         recipes[index].grade = grade
         selectedRecipeID = recipe.id
         flushSave()
-        notice = "已更新预设"
+        notice = L10n.tr("已更新预设")
     }
 
     func deleteRecipe(_ recipe: CameraRecipe) {
@@ -640,7 +640,7 @@ final class CameraUIModel {
         }
         transport.submit(.applyGrade(grade))
         scheduleSave()
-        notice = "已重置\(adjustmentTab.rawValue)"
+        notice = L10n.tr("已重置%@", adjustmentTab.rawValue)
     }
 
     func resetPreferences() {
@@ -650,7 +650,7 @@ final class CameraUIModel {
         transport.submit(.configure(preferences))
         transport.submit(.setExposure(exposure))
         flushSave()
-        notice = "已恢复拍摄设置"
+        notice = L10n.tr("已恢复拍摄设置")
     }
 
     func importLUT(_ url: URL, slot: LUTSlot) async {
@@ -676,7 +676,7 @@ final class CameraUIModel {
             if entry.slot == .base { grade.baseID = entry.id } else { grade.lookID = entry.id }
             transport.submit(.applyGrade(grade))
             flushSave()
-            notice = "已导入「\(entry.name)」"
+            notice = L10n.tr("已导入「%@」", entry.name)
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -706,7 +706,7 @@ final class CameraUIModel {
         if let lastError { errorMessage = lastError }
         if importedCount > 0 {
             flushSave()
-            notice = "已导入 \(importedCount) 个 LUT"
+            notice = L10n.tr("已导入 %lld 个 LUT", importedCount)
         }
         return importedCount
     }
@@ -714,9 +714,9 @@ final class CameraUIModel {
     func renameLUT(_ entry: LUTEntry, to name: String) {
         guard canAdjust, entry.isImported, let index = importedLUTs.firstIndex(where: { $0.id == entry.id }) else { return }
         let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
-        guard !clean.isEmpty else { errorMessage = "请输入 LUT 名称。"; return }
+        guard !clean.isEmpty else { errorMessage = L10n.tr("请输入 LUT 名称。"); return }
         guard !allLUTs.contains(where: { $0.id != entry.id && $0.name == clean }) else {
-            errorMessage = "已有同名 LUT，请使用其他名称。"
+            errorMessage = L10n.tr("已有同名 LUT，请使用其他名称。")
             return
         }
         importedLUTs[index].name = clean
@@ -726,7 +726,7 @@ final class CameraUIModel {
     func setLUTSlot(_ entry: LUTEntry, to slot: LUTSlot) {
         guard canAdjust, entry.isImported, let index = importedLUTs.firstIndex(where: { $0.id == entry.id }) else { return }
         if entry.isTechnicalLogBase && slot == .look {
-            errorMessage = "Log 还原型 LUT 仅支持作为底色（还原）。"
+            errorMessage = L10n.tr("Log 还原型 LUT 仅支持作为底色（还原）。")
             return
         }
         importedLUTs[index].slot = slot
@@ -833,7 +833,7 @@ final class CameraUIModel {
         }
         if gradeChanged { transport.submit(.applyGrade(grade)) }
         flushSave()
-        notice = "已删除「\(entry.name)」"
+        notice = L10n.tr("已删除「%@」", entry.name)
     }
 
     func importRecipe(_ url: URL) {
@@ -863,7 +863,7 @@ final class CameraUIModel {
             recipes.append(recipe)
             applyRecipe(recipe)
             flushSave()
-            notice = "已导入「\(recipe.name)」"
+            notice = L10n.tr("已导入「%@」", recipe.name)
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -882,7 +882,7 @@ final class CameraUIModel {
                                     importedLUTs: importedLUTs, recipes: recipes.filter { !$0.isBuiltIn },
                                     selectedRecipeID: selectedRecipeID, captureMode: captureMode)
             try JSONEncoder().encode(archive).write(to: storageDirectory.appendingPathComponent("ui-state.json"), options: .atomic)
-        } catch { errorMessage = "未能保存配置：\(error.localizedDescription)" }
+        } catch { errorMessage = L10n.tr("未能保存配置：%@", error.localizedDescription) }
     }
 
     private func scheduleSave() {
@@ -937,15 +937,15 @@ final class CameraUIModel {
             }
             selectedRecipeID = archive.selectedRecipeID
             captureMode = archive.captureMode ?? .video
-            if missingLUT { notice = "部分 LUT 文件缺失，已停用对应 LUT" }
-        } catch { errorMessage = "无法读取上次配置，已使用默认值：\(error.localizedDescription)" }
+            if missingLUT { notice = L10n.tr("部分 LUT 文件缺失，已停用对应 LUT") }
+        } catch { errorMessage = L10n.tr("无法读取上次配置，已使用默认值：%@", error.localizedDescription) }
     }
 
     private func hasLUTs(for value: GradeSettings) -> Bool {
         let hasBase = value.baseID == LUTEntry.noneID || allLUTs.contains(where: { $0.id == value.baseID })
         let hasLook = value.lookID == LUTEntry.noneID || allLUTs.contains(where: { $0.id == value.lookID })
         guard hasBase, hasLook else {
-            errorMessage = "请先导入这份预设使用的 BASE 和 LOOK LUT。"
+            errorMessage = L10n.tr("请先导入这份预设使用的 BASE 和 LOOK LUT。")
             return false
         }
         return true

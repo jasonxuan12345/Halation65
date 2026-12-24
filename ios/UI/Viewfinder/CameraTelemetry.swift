@@ -12,7 +12,7 @@ struct RecordingClock: View {
                 Circle().fill(CameraUITheme.record).frame(width: 6, height: 6)
                 Text(label(at: timeline.date)).cameraNumericFont(12)
             }
-        }.accessibilityLabel("录制时间")
+        }.accessibilityLabel(L10n.tr("录制时间"))
     }
     private func label(at date: Date) -> String {
         if phase == .starting { return "准备中" }
@@ -43,7 +43,7 @@ struct AudioLevelMeter: View {
                 }
             }
         }
-        .accessibilityLabel(active ? (demo ? "演示立体声电平" : "立体声电平") : "电平已暂停")
+        .accessibilityLabel(active ? (demo ? L10n.tr("演示立体声电平") : L10n.tr("立体声电平")) : L10n.tr("电平已暂停"))
     }
 
     private func dotColor(index: Int, level: Double) -> Color {
@@ -154,7 +154,7 @@ struct EVThumbwheel: View {
         .frame(width: 132, height: 24)
         .opacity(isEnabled ? 1 : 0.45)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("曝光补偿")
+        .accessibilityLabel(L10n.tr("曝光补偿"))
         .accessibilityValue(String(format: "%+.1f EV", bias))
         .accessibilityAdjustableAction { direction in
             guard isEnabled else { return }
@@ -329,7 +329,7 @@ struct RecordTrigger: View {
         .disabled((model.isCapturingPhoto && !model.isBurstCapturing) || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
         .modifier(RecordBurstLongPressModifier(photo: photo, model: model))
         .accessibilityLabel(model.captureMode == .photo ? "拍照" : (model.phase == .starting ? "取消开始录制" : (model.isRecording ? "停止录制" : "开始录制")))
-        .accessibilityHint(model.isDemo ? "演示模式，不会生成视频文件" : "")
+        .accessibilityHint(model.isDemo ? L10n.tr("演示模式，不会生成视频文件") : "")
         .accessibilityIdentifier("camera.record")
         .sensoryFeedback(.impact(weight: .medium), trigger: model.phase) { _, _ in model.preferences.haptics }
         .sensoryFeedback(.impact(weight: .medium), trigger: model.photoFlashCount) { _, _ in

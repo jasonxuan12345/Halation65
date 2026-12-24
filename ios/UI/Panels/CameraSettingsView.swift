@@ -9,6 +9,7 @@ struct CameraSettingsView: View {
     @State private var showingRecipeLibrary = false
     @State private var activePicker: SettingsPicker?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppLanguageManager.self) private var languageManager
 
     private var normalizedQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -21,7 +22,7 @@ struct CameraSettingsView: View {
                 settingsHeader
                 ScrollView {
                     if filteredEmpty {
-                        Text("未找到匹配的设置项")
+                        Text(L10n.tr("未找到匹配的设置项"))
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(CameraUITheme.muted)
                             .frame(maxWidth: .infinity)
@@ -51,8 +52,8 @@ struct CameraSettingsView: View {
         }
         .disabled(!model.canAdjust)
         .onAppear { revealCards() }
-        .confirmationDialog("恢复默认拍摄设置？", isPresented: $resetting, titleVisibility: .visible) {
-            Button("恢复默认设置", role: .destructive) { model.resetPreferences() }
+        .confirmationDialog(L10n.tr("恢复默认拍摄设置？"), isPresented: $resetting, titleVisibility: .visible) {
+            Button(L10n.tr("恢复默认设置"), role: .destructive) { model.resetPreferences() }
         }
         .sheet(item: $activePicker) { picker in
             CinemaSettingsOptionSheet(picker: picker, model: model)
@@ -70,14 +71,14 @@ struct CameraSettingsView: View {
     private var settingsHeader: some View {
         VStack(spacing: 10) {
             HStack(spacing: 12) {
-                GlassCircleButton(symbol: "arrow.left", label: "返回取景") { model.show(nil) }
+                GlassCircleButton(symbol: "arrow.left", label: L10n.tr("返回取景")) { model.show(nil) }
                     .frame(width: 40, height: 40)
                 if searchExpanded {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(CameraUITheme.muted)
-                        TextField("搜索设置", text: $searchText)
+                        TextField(L10n.tr("搜索设置"), text: $searchText)
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(CameraUITheme.text)
                             .textInputAutocapitalization(.never)
@@ -88,13 +89,13 @@ struct CameraSettingsView: View {
                     .background(CameraUITheme.elevated, in: Capsule())
                     .overlay { Capsule().stroke(Color.white.opacity(0.08), lineWidth: 1) }
                 } else {
-                    Text("设置")
+                    Text(L10n.tr("设置"))
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(CameraUITheme.text)
                         .frame(maxWidth: .infinity)
                 }
                 GlassCircleButton(symbol: searchExpanded ? "xmark" : "magnifyingglass",
-                                  label: searchExpanded ? "关闭搜索" : "搜索设置") {
+                                  label: searchExpanded ? L10n.tr("关闭搜索") : L10n.tr("搜索设置")) {
                     withAnimation(reduceMotion ? nil : CameraUITheme.sheetAnimation) {
                         searchExpanded.toggle()
                         if !searchExpanded { searchText = "" }
@@ -117,21 +118,21 @@ struct CameraSettingsView: View {
     // MARK: - Cards
 
     private var videoFormatCard: some View {
-        settingsCard(title: "视频格式", footer: videoFormatFooter) {
-            optionRow(icon: "rectangle.dashed", title: "分辨率", value: model.preferences.resolution,
-                      keywords: ["分辨率", "视频"]) {
+        settingsCard(title: L10n.tr("视频格式"), footer: videoFormatFooter) {
+            optionRow(icon: "rectangle.dashed", title: L10n.tr("分辨率"), value: model.preferences.resolution,
+                      keywords: [L10n.tr("分辨率"), L10n.tr("视频")]) {
                 activePicker = .resolution
             }
-            optionRow(icon: "gauge.with.dots.needle.33percent", title: "帧率",
-                      value: "\(model.preferences.frameRate) fps", keywords: ["帧率", "fps"]) {
+            optionRow(icon: "gauge.with.dots.needle.33percent", title: L10n.tr("帧率"),
+                      value: "\(model.preferences.frameRate) fps", keywords: [L10n.tr("帧率"), "fps"]) {
                 activePicker = .frameRate
             }
-            optionRow(icon: "sparkles.rectangle.stack", title: "画质模式", value: model.qualityPreset.rawValue,
-                      keywords: ["画质", "预设"]) {
+            optionRow(icon: "sparkles.rectangle.stack", title: L10n.tr("画质模式"), value: model.qualityPreset.localizedTitle,
+                      keywords: [L10n.tr("画质"), L10n.tr("预设"), "quality"]) {
                 activePicker = .quality
             }
-            optionRow(icon: "aspectratio", title: "取景画幅", value: model.preferences.aspect.rawValue,
-                      keywords: ["画幅", "xpan", "取景"]) {
+            optionRow(icon: "aspectratio", title: L10n.tr("取景画幅"), value: model.preferences.aspect.localizedTitle,
+                      keywords: [L10n.tr("画幅"), "xpan", L10n.tr("取景"), "aspect"]) {
                 activePicker = .aspect
             }
         }
@@ -139,19 +140,19 @@ struct CameraSettingsView: View {
 
     @ViewBuilder private var videoFormatFooter: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("XPAN 仅改变取景遮罩，不改变成片裁切。")
-            if model.isDemo { Text("当前为界面演示，视频选项不代表设备实际支持的录制能力。") }
+            Text(L10n.tr("XPAN 仅改变取景遮罩，不改变成片裁切。"))
+            if model.isDemo { Text(L10n.tr("当前为界面演示，视频选项不代表设备实际支持的录制能力。")) }
         }
     }
 
     private var assetsCard: some View {
-        settingsCard(title: "素材与预设") {
-            navigationRow(icon: "cube.transparent", title: "管理 LUT",
-                            detail: "\(model.importedLUTs.count)", keywords: ["lut", "素材"]) {
+        settingsCard(title: L10n.tr("素材与预设")) {
+            navigationRow(icon: "cube.transparent", title: L10n.tr("管理 LUT"),
+                            detail: "\(model.importedLUTs.count)", keywords: ["lut", L10n.tr("素材")]) {
                 model.showingLUTManager = true
             }
-            navigationRow(icon: "slider.horizontal.3", title: "管理预设",
-                            detail: "\(model.recipes.count)", keywords: ["预设", "recipe"],
+            navigationRow(icon: "slider.horizontal.3", title: L10n.tr("管理预设"),
+                            detail: "\(model.recipes.count)", keywords: [L10n.tr("预设"), "recipe"],
                             accessibilityIdentifier: "settings.manageRecipes") {
                 showingRecipeLibrary = true
             }
@@ -159,16 +160,16 @@ struct CameraSettingsView: View {
     }
 
     private var captureCard: some View {
-        settingsCard(title: "拍摄与影像", footer: captureMirrorFooter) {
+        settingsCard(title: L10n.tr("拍摄与影像"), footer: captureMirrorFooter) {
             toggleRow(icon: "arrow.left.and.right.righttriangle.left.righttriangle.right",
-                      title: "前置成片镜像", keywords: ["镜像", "前置"],
+                      title: L10n.tr("前置成片镜像"), keywords: [L10n.tr("镜像"), L10n.tr("前置")],
                       isOn: Binding(
                         get: { model.preferences.frontCameraMirror },
                         set: { model.setPreference(\.frontCameraMirror, $0) }
                       ))
-            toggleRow(icon: "thermometer.sun", title: "自研电影白平衡", keywords: ["白平衡", "awb"],
+            toggleRow(icon: "thermometer.sun", title: L10n.tr("自研电影白平衡"), keywords: [L10n.tr("白平衡"), "awb"],
                       isOn: model.preferenceBinding(\.cinemaAWB))
-            toggleRow(icon: "person.crop.circle", title: "人脸优先测光", keywords: ["人脸", "测光"],
+            toggleRow(icon: "person.crop.circle", title: L10n.tr("人脸优先测光"), keywords: [L10n.tr("人脸"), L10n.tr("测光")],
                       isOn: model.preferenceBinding(\.facePriorityAE))
             stabilizationRow
         }
@@ -176,12 +177,12 @@ struct CameraSettingsView: View {
 
     private var stabilizationRow: some View {
         VStack(alignment: .leading, spacing: 0) {
-            optionRow(icon: "hand.raised", title: "视频防抖", value: model.preferences.stabilizationMode.rawValue,
-                      keywords: ["防抖", "稳定"]) {
+            optionRow(icon: "hand.raised", title: L10n.tr("视频防抖"), value: model.preferences.stabilizationMode.localizedTitle,
+                      keywords: [L10n.tr("防抖"), L10n.tr("稳定"), "stabilization"]) {
                 activePicker = .stabilization
             }
             if model.activeStabilizationMode != model.preferences.stabilizationMode {
-                Text("实际生效：\(model.activeStabilizationMode.rawValue)")
+                Text(L10n.tr("实际生效：%@", model.activeStabilizationMode.localizedTitle))
                     .font(.system(size: 12))
                     .foregroundStyle(CameraUITheme.muted)
                     .padding(.horizontal, 16)
@@ -191,65 +192,69 @@ struct CameraSettingsView: View {
     }
 
     private var captureMirrorFooter: some View {
-        Text("前置预览始终水平镜像；开启「前置成片镜像」后，拍下的照片、实况照片和视频也会水平镜像。")
+        Text(L10n.tr("前置预览始终水平镜像；开启「前置成片镜像」后，拍下的照片、实况照片和视频也会水平镜像。"))
     }
 
     private var assistCard: some View {
-        settingsCard(title: "辅助与声音") {
-            toggleRow(icon: "grid", title: "构图网格", keywords: ["网格"],
+        settingsCard(title: L10n.tr("辅助与声音")) {
+            toggleRow(icon: "grid", title: L10n.tr("构图网格"), keywords: [L10n.tr("网格")],
                       isOn: model.preferenceBinding(\.grid))
-            toggleRow(icon: "chart.bar", title: "直方图", keywords: ["直方图"],
+            toggleRow(icon: "chart.bar", title: L10n.tr("直方图"), keywords: [L10n.tr("直方图")],
                       isOn: model.preferenceBinding(\.histogram))
-            toggleRow(icon: "camera.metering.center.weighted", title: "取景曝光读数", keywords: ["曝光", "读数"],
+            toggleRow(icon: "camera.metering.center.weighted", title: L10n.tr("取景曝光读数"), keywords: [L10n.tr("曝光"), L10n.tr("读数")],
                       isOn: model.preferenceBinding(\.exposureOverlay), switchIdentifier: "settings.exposureOverlay")
-            toggleRow(icon: "waveform", title: "录制声音", keywords: ["声音", "音频"],
+            toggleRow(icon: "waveform", title: L10n.tr("录制声音"), keywords: [L10n.tr("声音"), L10n.tr("音频")],
                       isOn: Binding(get: { model.audioRecordingEnabled }, set: { model.setAudioRecording($0) }))
-            toggleRow(icon: "iphone.radiowaves.left.and.right", title: "刻度触觉反馈", keywords: ["触觉", "haptic"],
+            toggleRow(icon: "iphone.radiowaves.left.and.right", title: L10n.tr("刻度触觉反馈"), keywords: [L10n.tr("触觉"), "haptic"],
                       isOn: model.preferenceBinding(\.haptics))
-            optionRow(icon: "app", title: "应用图标", value: model.preferences.appIcon.rawValue,
-                      keywords: ["图标", "app"]) {
+            optionRow(icon: "globe", title: L10n.tr("lang.title"), value: languageManager.language.nativeDisplayName,
+                      keywords: [L10n.tr("语言"), "language", "english", "中文"]) {
+                activePicker = .language
+            }
+            optionRow(icon: "app", title: L10n.tr("应用图标"), value: model.preferences.appIcon.localizedTitle,
+                      keywords: [L10n.tr("图标"), "app", "icon"]) {
                 activePicker = .appIcon
             }
             if model.capabilities.advancedMonitoring {
-                toggleRow(icon: "lines.measurement.horizontal", title: "斑马纹", keywords: ["斑马"],
+                toggleRow(icon: "lines.measurement.horizontal", title: L10n.tr("斑马纹"), keywords: [L10n.tr("斑马")],
                           isOn: model.preferenceBinding(\.zebra))
-                toggleRow(icon: "scope", title: "峰值对焦", keywords: ["对焦", "峰值"],
+                toggleRow(icon: "scope", title: L10n.tr("峰值对焦"), keywords: [L10n.tr("对焦"), L10n.tr("峰值")],
                           isOn: model.preferenceBinding(\.focusPeaking))
             }
         }
     }
 
     private var powerCard: some View {
-        settingsCard(title: "电源与防闪烁") {
-            optionRow(icon: "bolt", title: "防闪烁频率",
-                      value: "\(model.preferences.mainsFrequency) Hz", keywords: ["防闪烁", "频闪"]) {
+        settingsCard(title: L10n.tr("电源与防闪烁")) {
+            optionRow(icon: "bolt", title: L10n.tr("防闪烁频率"),
+                      value: "\(model.preferences.mainsFrequency) Hz", keywords: [L10n.tr("防闪烁"), L10n.tr("频闪")]) {
                 activePicker = .mainsFrequency
             }
-            toggleRow(icon: "moon.zzz", title: "三脚架节能监看", keywords: ["三脚架", "节能"],
+            toggleRow(icon: "moon.zzz", title: L10n.tr("三脚架节能监看"), keywords: [L10n.tr("三脚架"), L10n.tr("节能")],
                       isOn: model.preferenceBinding(\.tripodDimming))
         }
     }
 
     private var statusCard: some View {
-        settingsCard(title: "状态预览", footer: statusFooter) {
-            optionRow(icon: "thermometer.medium", title: "设备温度", value: model.thermal.rawValue,
-                      keywords: ["温度", "发热"]) {
+        settingsCard(title: L10n.tr("状态预览"), footer: statusFooter) {
+            optionRow(icon: "thermometer.medium", title: L10n.tr("设备温度"), value: model.thermal.localizedTitle,
+                      keywords: [L10n.tr("温度"), L10n.tr("发热")]) {
                 activePicker = .thermal
             }
-            toggleRow(icon: "rectangle.inset.filled", title: "系统控制浮层", keywords: ["系统", "浮层"],
+            toggleRow(icon: "rectangle.inset.filled", title: L10n.tr("系统控制浮层"), keywords: [L10n.tr("系统"), L10n.tr("浮层")],
                       isOn: Binding(get: { model.isSystemOverlayActive },
                                     set: { model.receive(.systemOverlay($0)) }))
         }
     }
 
     private var statusFooter: some View {
-        Text("这些选项用于预览温度提示和控件避让，实际拍摄时由设备状态驱动。")
+        Text(L10n.tr("这些选项用于预览温度提示和控件避让，实际拍摄时由设备状态驱动。"))
     }
 
     private var resetFooter: some View {
         VStack(alignment: .leading, spacing: 12) {
             Button { resetting = true } label: {
-                Text("恢复默认拍摄设置")
+                Text(L10n.tr("恢复默认拍摄设置"))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(CameraUITheme.record)
                     .frame(maxWidth: .infinity, minHeight: 52)
@@ -257,7 +262,7 @@ struct CameraSettingsView: View {
             .buttonStyle(CameraPressStyle())
             VStack(alignment: .leading, spacing: 8) {
                 Text("Halation65 · v1.0")
-                Text("预设和导入的 LUT 会保留。")
+                Text(L10n.tr("预设和导入的 LUT 会保留。"))
             }
             .font(.system(size: 12))
             .foregroundStyle(CameraUITheme.muted)
@@ -425,19 +430,19 @@ struct CameraSettingsView: View {
         guard !normalizedQuery.isEmpty else { return true }
         switch group {
         case .videoFormat:
-            return matchesSearch(title: "视频格式", keywords: ["分辨率", "帧率", "画质", "画幅"])
+            return matchesSearch(title: L10n.tr("视频格式"), keywords: [L10n.tr("分辨率"), L10n.tr("帧率"), L10n.tr("画质"), L10n.tr("画幅")])
         case .assets:
-            return matchesSearch(title: "素材与预设", keywords: ["lut", "预设", "管理"])
+            return matchesSearch(title: L10n.tr("素材与预设"), keywords: ["lut", L10n.tr("预设"), L10n.tr("管理")])
         case .capture:
-            return matchesSearch(title: "拍摄与影像", keywords: ["镜像", "白平衡", "人脸", "防抖"])
+            return matchesSearch(title: L10n.tr("拍摄与影像"), keywords: [L10n.tr("镜像"), L10n.tr("白平衡"), L10n.tr("人脸"), L10n.tr("防抖")])
         case .assist:
-            return matchesSearch(title: "辅助与声音", keywords: ["网格", "直方图", "曝光", "声音", "触觉", "图标", "斑马", "对焦"])
+            return matchesSearch(title: L10n.tr("辅助与声音"), keywords: [L10n.tr("网格"), L10n.tr("直方图"), L10n.tr("曝光"), L10n.tr("声音"), L10n.tr("触觉"), L10n.tr("图标"), L10n.tr("斑马"), L10n.tr("对焦")])
         case .power:
-            return matchesSearch(title: "电源与防闪烁", keywords: ["防闪烁", "三脚架", "节能"])
+            return matchesSearch(title: L10n.tr("电源与防闪烁"), keywords: [L10n.tr("防闪烁"), L10n.tr("三脚架"), L10n.tr("节能")])
         case .status:
-            return matchesSearch(title: "状态预览", keywords: ["温度", "系统", "浮层"])
+            return matchesSearch(title: L10n.tr("状态预览"), keywords: [L10n.tr("温度"), L10n.tr("系统"), L10n.tr("浮层")])
         case .reset:
-            return matchesSearch(title: "恢复默认拍摄设置", keywords: ["恢复", "默认", "版本"])
+            return matchesSearch(title: L10n.tr("恢复默认拍摄设置"), keywords: [L10n.tr("恢复"), L10n.tr("默认"), L10n.tr("版本")])
         }
     }
 
@@ -456,7 +461,7 @@ struct CameraSettingsView: View {
 // MARK: - Option sheet
 
 private enum SettingsPicker: String, Identifiable {
-    case resolution, frameRate, quality, aspect, stabilization, appIcon, mainsFrequency, thermal
+    case resolution, frameRate, quality, aspect, stabilization, language, appIcon, mainsFrequency, thermal
     var id: String { rawValue }
 }
 
@@ -464,6 +469,7 @@ private struct CinemaSettingsOptionSheet: View {
     var picker: SettingsPicker
     var model: CameraUIModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppLanguageManager.self) private var languageManager
 
     var body: some View {
         VStack(spacing: 0) {
@@ -484,6 +490,7 @@ private struct CinemaSettingsOptionSheet: View {
                     case .quality: qualityOptions
                     case .aspect: aspectOptions
                     case .stabilization: stabilizationOptions
+                    case .language: languageOptions
                     case .appIcon: appIconOptions
                     case .mainsFrequency: mainsOptions
                     case .thermal: thermalOptions
@@ -505,14 +512,15 @@ private struct CinemaSettingsOptionSheet: View {
 
     private var sheetTitle: String {
         switch picker {
-        case .resolution: "分辨率"
-        case .frameRate: "帧率"
-        case .quality: "画质模式"
-        case .aspect: "取景画幅"
-        case .stabilization: "视频防抖"
-        case .appIcon: "应用图标"
-        case .mainsFrequency: "防闪烁频率"
-        case .thermal: "设备温度"
+        case .resolution: L10n.tr("分辨率")
+        case .frameRate: L10n.tr("帧率")
+        case .quality: L10n.tr("画质模式")
+        case .aspect: L10n.tr("取景画幅")
+        case .stabilization: L10n.tr("视频防抖")
+        case .language: L10n.tr("lang.title")
+        case .appIcon: L10n.tr("应用图标")
+        case .mainsFrequency: L10n.tr("防闪烁频率")
+        case .thermal: L10n.tr("设备温度")
         }
     }
 
@@ -556,7 +564,7 @@ private struct CinemaSettingsOptionSheet: View {
 
     private var qualityOptions: some View {
         ForEach(model.availableQualityPresets) { preset in
-            optionButton(title: preset.rawValue, selected: model.qualityPreset == preset) {
+            optionButton(title: preset.localizedTitle, selected: model.qualityPreset == preset) {
                 model.setQualityPreset(preset)
                 dismiss()
             }
@@ -565,7 +573,7 @@ private struct CinemaSettingsOptionSheet: View {
 
     private var aspectOptions: some View {
         ForEach(ViewfinderAspect.allCases) { aspect in
-            optionButton(title: aspect.rawValue, selected: model.preferences.aspect == aspect) {
+            optionButton(title: aspect.localizedTitle, selected: model.preferences.aspect == aspect) {
                 model.setPreference(\.aspect, aspect)
                 dismiss()
             }
@@ -574,8 +582,17 @@ private struct CinemaSettingsOptionSheet: View {
 
     private var stabilizationOptions: some View {
         ForEach(VideoStabilizationModeOption.allCases) { mode in
-            optionButton(title: mode.rawValue, selected: model.preferences.stabilizationMode == mode) {
+            optionButton(title: mode.localizedTitle, selected: model.preferences.stabilizationMode == mode) {
                 model.setPreference(\.stabilizationMode, mode)
+                dismiss()
+            }
+        }
+    }
+
+    private var languageOptions: some View {
+        ForEach(AppLanguage.allCases) { lang in
+            optionButton(title: lang.nativeDisplayName, selected: languageManager.language == lang) {
+                languageManager.language = lang
                 dismiss()
             }
         }
@@ -583,7 +600,7 @@ private struct CinemaSettingsOptionSheet: View {
 
     private var appIconOptions: some View {
         ForEach(AppIconStyle.allCases) { style in
-            optionButton(title: style.rawValue, selected: model.preferences.appIcon == style) {
+            optionButton(title: style.localizedTitle, selected: model.preferences.appIcon == style) {
                 model.setAppIcon(style)
                 dismiss()
             }
@@ -603,7 +620,7 @@ private struct CinemaSettingsOptionSheet: View {
 
     private var thermalOptions: some View {
         ForEach(MonitorThermalState.allCases) { state in
-            optionButton(title: state.rawValue, selected: model.thermal == state) {
+            optionButton(title: state.localizedTitle, selected: model.thermal == state) {
                 model.receive(.thermal(state))
                 dismiss()
             }

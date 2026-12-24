@@ -8,11 +8,15 @@ enum CameraPanel: String, CaseIterable, Identifiable {
 enum AdjustmentTab: String, CaseIterable, Identifiable {
     case color = "色彩", texture = "质感", whiteBalance = "白平衡"
     var id: String { rawValue }
+
+    @MainActor var localizedTitle: String { L10n.tr(rawValue) }
 }
 
 enum ExposureTab: String, CaseIterable, Identifiable {
     case shutter = "快门", iso = "ISO", whiteBalance = "白平衡"
     var id: String { rawValue }
+
+    @MainActor var localizedTitle: String { L10n.tr(rawValue) }
 }
 
 enum LUTSlot: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -21,6 +25,10 @@ enum LUTSlot: String, Codable, CaseIterable, Identifiable, Sendable {
     var title: String { self == .base ? "底色（还原）" : "风格（叠加）" }
     var shortTag: String { self == .base ? "底色" : "风格" }
     var subtitle: String { self == .base ? "还原 Log 灰片或定整体基调" : "叠在底色上的氛围色调，可调浓淡" }
+
+    @MainActor var localizedTitle: String { L10n.tr(title) }
+    @MainActor var localizedShortTag: String { L10n.tr(shortTag) }
+    @MainActor var localizedSubtitle: String { L10n.tr(subtitle) }
 }
 
 struct GradeSettings: Codable, Equatable, Sendable {
@@ -82,11 +90,25 @@ enum VideoCodec: String, Codable, CaseIterable, Identifiable, Sendable {
 enum CaptureColor: String, Codable, CaseIterable, Identifiable, Sendable {
     case appleLog = "Apple Log", hlg = "HLG", standard = "标准 SDR"
     var id: String { rawValue }
+
+    @MainActor var localizedTitle: String {
+        switch self {
+        case .appleLog, .hlg: rawValue
+        case .standard: L10n.tr(rawValue)
+        }
+    }
 }
 
 enum VideoQualityPreset: String, CaseIterable, Identifiable, Sendable {
     case standard = "标准", appleLog = "Apple Log"
     var id: String { rawValue }
+
+    @MainActor var localizedTitle: String {
+        switch self {
+        case .appleLog: rawValue
+        case .standard: L10n.tr(rawValue)
+        }
+    }
 
     var captureColor: CaptureColor {
         switch self {
@@ -109,17 +131,28 @@ enum VideoQualityPreset: String, CaseIterable, Identifiable, Sendable {
 enum ViewfinderAspect: String, Codable, CaseIterable, Identifiable, Sendable {
     case full = "完整画幅", xpan = "XPAN · 2.39:1"
     var id: String { rawValue }
+
+    @MainActor var localizedTitle: String {
+        switch self {
+        case .xpan: rawValue
+        case .full: L10n.tr(rawValue)
+        }
+    }
 }
 
 enum CaptureMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case video = "视频", photo = "照片"
     var id: String { rawValue }
+
+    @MainActor var localizedTitle: String { L10n.tr(rawValue) }
 }
 
 enum AppIconStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     case skeuomorphic = "拟物", flat = "扁平"
     var id: String { rawValue }
     var alternateIconName: String? { self == .skeuomorphic ? "AppIconSkeuomorphic" : nil }
+
+    @MainActor var localizedTitle: String { L10n.tr(rawValue) }
 }
 
 enum AWBWarmMode: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -132,6 +165,8 @@ enum VideoStabilizationModeOption: String, Codable, CaseIterable, Identifiable, 
     case standard = "标准"
     case active = "超级防抖"
     var id: String { rawValue }
+
+    @MainActor var localizedTitle: String { L10n.tr(rawValue) }
 }
 
 struct CameraPreferences: Codable, Equatable, Sendable {
@@ -539,6 +574,8 @@ enum MonitorThermalState: String, CaseIterable, Identifiable {
     case nominal = "正常", fair = "温热", serious = "高温", critical = "过热"
     var id: String { rawValue }
     var meterFrequency: Double { self == .nominal ? 30 : 15 }
+
+    @MainActor var localizedTitle: String { L10n.tr(rawValue) }
 }
 
 struct FocusPoint: Equatable, Sendable {

@@ -18,7 +18,7 @@ final class MockCameraTransport: CameraUITransport {
             pending?.cancel()
             pending = Task { [weak self] in
                 do { try await Task.sleep(for: .milliseconds(240)) } catch { return }
-                self?.onEvent?(.recordingStopped(message: "演示结束 · 未生成视频"))
+                self?.onEvent?(.recordingStopped(message: L10n.tr("演示结束 · 未生成视频")))
             }
         case .wake, .suppressDimming:
             onEvent?(.dimmed(false))
@@ -26,7 +26,7 @@ final class MockCameraTransport: CameraUITransport {
             pending?.cancel()
             pending = Task { [weak self] in
                 do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
-                self?.onEvent?(.photoCaptured(nil, message: "演示模式 · 已模拟拍照"))
+                self?.onEvent?(.photoCaptured(nil, message: L10n.tr("演示模式 · 已模拟拍照")))
             }
         default:
             break

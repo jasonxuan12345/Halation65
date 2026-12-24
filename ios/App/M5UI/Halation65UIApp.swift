@@ -2,6 +2,7 @@ import SwiftUI
 
 @main @MainActor
 struct Halation65UIApp: App {
+    @State private var languageManager = AppLanguageManager.shared
     @State private var model: CameraUIModel
     #if H65_LIVE_UI
     private let live: LiveCameraTransport?
@@ -36,16 +37,20 @@ struct Halation65UIApp: App {
     }
     var body: some Scene {
         WindowGroup {
-            #if H65_LIVE_UI
-            if let live {
-                CameraRootView(model: model, preview: AnyView(LiveMetalPreview(transport: live)))
-                    .task { await live.initialize() }
-            } else {
+            Group {
+                #if H65_LIVE_UI
+                if let live {
+                    CameraRootView(model: model, preview: AnyView(LiveMetalPreview(transport: live)))
+                        .task { await live.initialize() }
+                } else {
+                    CameraRootView(model: model, preview: AnyView(MockViewfinderScene()))
+                }
+                #else
                 CameraRootView(model: model, preview: AnyView(MockViewfinderScene()))
+                #endif
             }
-            #else
-            CameraRootView(model: model, preview: AnyView(MockViewfinderScene()))
-            #endif
+            .environment(languageManager)
+            .environment(\.locale, languageManager.effectiveLocale)
         }
     }
 }

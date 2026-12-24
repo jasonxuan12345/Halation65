@@ -93,7 +93,7 @@ struct CameraViewfinder: View {
                                 .background(Color.black.opacity(0.001))
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityAddTraits(.isImage)
-                                .accessibilityLabel("对焦点")
+                                .accessibilityLabel(L10n.tr("对焦点"))
                                 .accessibilityIdentifier("camera.focusPoint")
                                 .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
                                 .allowsHitTesting(false)
@@ -122,15 +122,16 @@ struct CameraViewfinder: View {
                                     ViewfinderShutterOverlayButton(model: model)
                                 }
                                 if model.isDemo {
-                                    Text("演示").font(.system(size: 10)).padding(.horizontal, 8).padding(.vertical, 5)
+                                    Text(L10n.tr("演示")).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.85)
+                                        .padding(.horizontal, 8).padding(.vertical, 5)
                                         .background(CameraUITheme.surface.opacity(0.85), in: Capsule())
                                         .contextMenu {
                                             ForEach(MonitorThermalState.allCases) { state in
                                                 Button(state.rawValue) { model.receive(.thermal(state)) }
                                             }
                                             if model.isRecording {
-                                                Button("预览节能监看") { model.receive(.dimmed(true)) }
-                                                Button("预览异常停录") { model.receive(.failure("录制已中断，请检查设备状态后重试。")) }
+                                                Button(L10n.tr("预览节能监看")) { model.receive(.dimmed(true)) }
+                                                Button(L10n.tr("预览异常停录")) { model.receive(.failure(L10n.tr("录制已中断，请检查设备状态后重试。"))) }
                                             }
                                         }
                                 }
@@ -217,7 +218,7 @@ struct CameraViewfinder: View {
                     if lensesExpanded {
                         Color.clear.contentShape(Rectangle())
                             .onTapGesture { dismissLenses() }
-                            .accessibilityLabel("收起焦段")
+                            .accessibilityLabel(L10n.tr("收起焦段"))
                             .accessibilityAddTraits(.isButton)
                             .accessibilityAction { dismissLenses() }
                             .accessibilityIdentifier("camera.lenses.dismiss")
@@ -280,6 +281,7 @@ struct CameraViewfinder: View {
                 Text(model.recipeHUDTitle.uppercased())
                     .font(CameraUITheme.filmName(11, weight: .medium))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             .foregroundStyle(CameraUITheme.text)
             .padding(.horizontal, 10)
@@ -313,7 +315,7 @@ struct CameraViewfinder: View {
         }
         .buttonStyle(CameraPressStyle())
         .disabled(!model.canAdjust)
-        .accessibilityLabel("实况照片")
+        .accessibilityLabel(L10n.tr("实况照片"))
         .accessibilityAddTraits(model.preferences.livePhoto ? [.isSelected] : [])
         .cameraControlRotation(model: model, reduceMotion: reduceMotion)
     }
@@ -360,14 +362,14 @@ struct CameraViewfinder: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("焦段")
+        .accessibilityLabel(L10n.tr("焦段"))
         .accessibilityIdentifier("camera.lenses")
     }
 
     private var compareControl: some View {
         HStack(spacing: 7) {
             Image(systemName: "square.lefthalf.filled")
-            Text(model.isComparing ? "原始画面" : "按住对比")
+            Text(model.isComparing ? L10n.tr("原始画面") : L10n.tr("按住对比"))
         }
         .font(.system(size: 12))
         .padding(.horizontal, 12)
@@ -384,7 +386,7 @@ struct CameraViewfinder: View {
         .gesture(DragGesture(minimumDistance: 0)
             .updating($compareHeld) { _, state, _ in state = true })
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.isComparing ? "显示调色画面" : "显示原始画面")
+        .accessibilityLabel(model.isComparing ? L10n.tr("显示调色画面") : L10n.tr("显示原始画面"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { model.setComparing(!model.isComparing) }
     }
@@ -442,7 +444,7 @@ struct CameraViewfinder: View {
         .padding(.vertical, 6)
         .background(Color.black.opacity(0.42), in: Capsule())
         .overlay { Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1) }
-        .accessibilityLabel(model.isDemo ? "演示亮度直方图" : "亮度直方图")
+        .accessibilityLabel(model.isDemo ? L10n.tr("演示亮度直方图") : L10n.tr("亮度直方图"))
     }
 }
 

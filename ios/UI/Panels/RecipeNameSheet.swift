@@ -13,7 +13,7 @@ struct RecipeNameSheet: View {
         self.model = model
         self.prompt = prompt
         switch prompt {
-        case .save: _name = State(initialValue: model.selectedRecipe.map { $0.name + " 副本" } ?? "我的预设")
+        case .save: _name = State(initialValue: model.selectedRecipe.map { $0.name + L10n.tr(" 副本") } ?? L10n.tr("我的预设"))
         case .rename(let recipe): _name = State(initialValue: recipe.name)
         }
     }
@@ -27,20 +27,20 @@ struct RecipeNameSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                TextField("预设名称", text: $name).font(.system(size: 16))
+                TextField(L10n.tr("预设名称"), text: $name).font(.system(size: 16))
                     .padding(12).background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
                     .focused($focused).submitLabel(.done).onSubmit(save)
                     .accessibilityIdentifier("recipe.name")
                     .onChange(of: name) { _, value in if value.count > 40 { name = String(value.prefix(40)) } }
-                Text(duplicate ? "已有同名预设，请使用其他名称。" : "保存色彩、质感和白平衡设置。")
+                Text(duplicate ? L10n.tr("已有同名预设，请使用其他名称。") : L10n.tr("保存色彩、质感和白平衡设置。"))
                     .font(.system(size: 12)).foregroundStyle(CameraUITheme.muted)
                 Spacer(minLength: 0)
             }.padding(20).background(CameraUITheme.surface)
                 .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) { Button(L10n.tr("取消")) { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("保存", action: save).disabled(cleanName.isEmpty || duplicate || !model.canAdjust)
+                        Button(L10n.tr("保存"), action: save).disabled(cleanName.isEmpty || duplicate || !model.canAdjust)
                             .accessibilityIdentifier("recipe.save")
                     }
                 }
@@ -51,7 +51,7 @@ struct RecipeNameSheet: View {
     }
 
     private var title: String {
-        switch prompt { case .save: return "保存预设"; case .rename: return "重命名预设" }
+        switch prompt { case .save: return L10n.tr("保存预设"); case .rename: return L10n.tr("重命名预设") }
     }
 
     private func save() {

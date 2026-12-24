@@ -43,6 +43,6 @@ struct MockViewfinderScene: View {
             rectangle(0.65, 0.65, 0.055, 0.04, Color(hex: 0x454E38))
             context.draw(Text("EVENING").font(.system(size: max(8, w * 0.024), weight: .medium))
                 .foregroundStyle(Color(hex: 0xECE0C0)), at: CGPoint(x: w * 0.51, y: h * 0.493))
-        }.accessibilityLabel("傍晚街景演示画面")
+        }.accessibilityLabel(L10n.tr("傍晚街景演示画面"))
     }
 }

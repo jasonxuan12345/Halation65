@@ -68,7 +68,7 @@ struct LUTLibrarySheet: View {
                 model.errorMessage = error.localizedDescription
             }
         }
-        .confirmationDialog("删除这个 LUT？", isPresented: Binding(
+        .confirmationDialog(L10n.tr("删除这个 LUT？"), isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             if let entry = deleting {
                 Button("删除「\(entry.name)」", role: .destructive) { model.deleteLUT(entry); deleting = nil; inspectorEntry = nil }
@@ -77,22 +77,22 @@ struct LUTLibrarySheet: View {
             if let entry = deleting {
                 let usage = model.lutUsage(entry)
                 if usage.inCurrentGrade || usage.recipeCount > 0 {
-                    Text("删除后，当前画面或相关预设将自动切回默认内置 LUT。")
+                    Text(L10n.tr("删除后，当前画面或相关预设将自动切回默认内置 LUT。"))
                 }
             }
         }
-        .alert("重命名 LUT", isPresented: Binding(
+        .alert(L10n.tr("重命名 LUT"), isPresented: Binding(
             get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("名称", text: $renameText)
-            Button("取消", role: .cancel) { renaming = nil }
-            Button("保存") {
+            TextField(L10n.tr("名称"), text: $renameText)
+            Button(L10n.tr("取消"), role: .cancel) { renaming = nil }
+            Button(L10n.tr("保存")) {
                 if let entry = renaming { model.renameLUT(entry, to: renameText) }
                 renaming = nil
             }
         }
-        .alert("无法完成操作", isPresented: Binding(
+        .alert(L10n.tr("无法完成操作"), isPresented: Binding(
             get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-            Button("好", role: .cancel) { model.errorMessage = nil }
+            Button(L10n.tr("好"), role: .cancel) { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
         .tint(CameraUITheme.accent)
         .preferredColorScheme(.dark)
@@ -166,8 +166,8 @@ struct LUTLibrarySheet: View {
 
     private var headerBar: some View {
         HStack(spacing: 12) {
-            GlassCircleButton(symbol: "arrow.left", label: "返回") { dismiss() }
-            Text("LUT 管理")
+            GlassCircleButton(symbol: "arrow.left", label: L10n.tr("返回")) { dismiss() }
+            Text(L10n.tr("LUT 管理"))
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(CameraUITheme.text)
             Spacer(minLength: 0)
@@ -183,7 +183,7 @@ struct LUTLibrarySheet: View {
                     .contentShape(Rectangle())
             }
             .disabled(model.isImporting || !model.canAdjust)
-            .accessibilityLabel("导入 LUT")
+            .accessibilityLabel(L10n.tr("导入 LUT"))
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
@@ -234,13 +234,13 @@ struct LUTLibrarySheet: View {
     // MARK: - Shelves
 
     private var baseShelfSection: some View {
-        shelfSection(title: "底色 · 相机", tag: "BASE · \(baseEntries.count)") {
+        shelfSection(title: L10n.tr("底色 · 相机"), tag: "BASE · \(baseEntries.count)") {
             shelfRows(entries: baseEntries, isBase: true)
         }
     }
 
     private var lookShelfSection: some View {
-        shelfSection(title: "氛围 · 胶卷", tag: "LOOK · \(lookEntries.count)") {
+        shelfSection(title: L10n.tr("氛围 · 胶卷"), tag: "LOOK · \(lookEntries.count)") {
             shelfRows(entries: lookEntries, isBase: false)
         }
     }
@@ -319,12 +319,12 @@ struct LUTLibrarySheet: View {
             .frame(maxWidth: .infinity)
             .contextMenu {
                 if entry.isImported, entry.slot == .base {
-                    Button("更换相机图标", systemImage: "camera") {
+                    Button(L10n.tr("更换相机图标"), systemImage: "camera") {
                         cameraPickerEntry = entry
                     }
                 }
                 if entry.isImported, entry.slot == .look, !entry.isTechnicalLogBase {
-                    Button("编辑外观", systemImage: "paintbrush.pointed") {
+                    Button(L10n.tr("编辑外观"), systemImage: "paintbrush.pointed") {
                         openWorkshop(for: entry)
                     }
                 }
@@ -370,7 +370,7 @@ struct LUTLibrarySheet: View {
             }
             .frame(maxWidth: .infinity)
         case .empty:
-            Text("导入 .cube")
+            Text(L10n.tr("导入 .cube"))
                 .font(.system(size: 11))
                 .foregroundStyle(CameraUITheme.muted)
                 .frame(maxWidth: .infinity)
@@ -447,7 +447,7 @@ struct LUTLibrarySheet: View {
 
                         if entry.isImported {
                             HStack(spacing: 8) {
-                                inspectorAction("重命名", symbol: "pencil") {
+                                inspectorAction(L10n.tr("重命名"), symbol: "pencil") {
                                     renameText = entry.name
                                     renaming = entry
                                 }
@@ -462,7 +462,7 @@ struct LUTLibrarySheet: View {
                                         }
                                     }
                                 }
-                                inspectorAction("删除", symbol: "trash", destructive: true) {
+                                inspectorAction(L10n.tr("删除"), symbol: "trash", destructive: true) {
                                     deleting = entry
                                 }
                             }
@@ -475,7 +475,7 @@ struct LUTLibrarySheet: View {
                                 HStack {
                                     Image(systemName: "camera")
                                         .foregroundStyle(CameraUITheme.record)
-                                    Text("更换相机图标")
+                                    Text(L10n.tr("更换相机图标"))
                                         .font(.system(size: 13, weight: .medium))
                                         .foregroundStyle(CameraUITheme.text)
                                     Spacer()
@@ -499,7 +499,7 @@ struct LUTLibrarySheet: View {
                                 HStack {
                                     Image(systemName: "paintbrush.pointed")
                                         .foregroundStyle(CameraUITheme.record)
-                                    Text("胶卷工坊 · 外观涂装")
+                                    Text(L10n.tr("胶卷工坊 · 外观涂装"))
                                         .font(.system(size: 13, weight: .medium))
                                         .foregroundStyle(CameraUITheme.text)
                                     Spacer()
@@ -596,7 +596,7 @@ struct LUTLibrarySheet: View {
                 .onTapGesture { showingImportSheet = false }
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text("导入 LUT")
+                    Text(L10n.tr("导入 LUT"))
                         .font(.system(size: 17, weight: .semibold))
                     Spacer()
                     Button { showingImportSheet = false } label: {
@@ -604,7 +604,7 @@ struct LUTLibrarySheet: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("自定义名称（可选）").font(.system(size: 12)).foregroundStyle(CameraUITheme.muted)
+                    Text(L10n.tr("自定义名称（可选）")).font(.system(size: 12)).foregroundStyle(CameraUITheme.muted)
                     TextField("KODAK VISION3", text: $importName)
                         .font(CameraUITheme.filmName(13, weight: .medium))
                         .padding(.horizontal, 12)
@@ -613,17 +613,17 @@ struct LUTLibrarySheet: View {
                         .overlay(RoundedRectangle(cornerRadius: 6).stroke(CameraUITheme.elevated, lineWidth: 1))
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("归属槽位").font(.system(size: 12)).foregroundStyle(CameraUITheme.muted)
+                    Text(L10n.tr("归属槽位")).font(.system(size: 12)).foregroundStyle(CameraUITheme.muted)
                     HStack(spacing: 8) {
-                        importSlotButton(.base, title: "底色 · 相机")
-                        importSlotButton(.look, title: "氛围 · 胶卷")
+                        importSlotButton(.base, title: L10n.tr("底色 · 相机"))
+                        importSlotButton(.look, title: L10n.tr("氛围 · 胶卷"))
                     }
                 }
                 Button {
                     showingImportSheet = false
                     fileImporterPresented = true
                 } label: {
-                    Text("确认放入防潮箱")
+                    Text(L10n.tr("确认放入防潮箱"))
                         .font(.system(size: 13, weight: .medium))
                         .frame(maxWidth: .infinity, minHeight: 42)
                         .foregroundStyle(CameraUITheme.record)
@@ -705,9 +705,9 @@ private enum ShelfFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .all: return "全部"
-        case .base: return "底色 · 相机"
-        case .look: return "氛围 · 胶卷"
+        case .all: return L10n.tr("全部")
+        case .base: return L10n.tr("底色 · 相机")
+        case .look: return L10n.tr("氛围 · 胶卷")
         }
     }
 }

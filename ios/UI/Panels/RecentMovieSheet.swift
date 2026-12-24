@@ -16,11 +16,11 @@ struct RecentMovieSheet: View {
             VStack(spacing: 16) {
                 VideoPlayer(player: player)
                 Text(url.lastPathComponent).font(CameraUITheme.filmName(11, weight: .medium)).foregroundStyle(CameraUITheme.muted)
-                ShareLink(item: url) { Label("导出录像", systemImage: "square.and.arrow.up") }
+                ShareLink(item: url) { Label(L10n.tr("导出录像"), systemImage: "square.and.arrow.up") }
                     .padding(.bottom, 20)
             }.background(CameraUITheme.surface)
-                .navigationTitle("最近录像").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+                .navigationTitle(L10n.tr("最近录像")).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.tr("完成")) { dismiss() } } }
         }.preferredColorScheme(.dark).tint(CameraUITheme.accent)
             .onAppear { model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: true)); player.play() }
             .onDisappear { player.pause(); model.transport.submit(.setViewfinderActive(model.panel != .settings, pauseCaptureStream: true)) }

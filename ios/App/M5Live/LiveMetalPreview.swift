@@ -35,18 +35,18 @@ struct LiveMetalPreview: View {
                         if transport.status != "相机已就绪", !transport.isTransitioningModality {
                             VStack(spacing: 12) {
                                 if transport.preparing { ProgressView().tint(CameraUITheme.accent) }
-                                Text(transport.status).font(.system(size: 12)).multilineTextAlignment(.center)
-                                if !transport.preparing { Button("重试") { transport.retryConfiguration() } }
+                                Text(L10n.tr(transport.status)).font(.system(size: 12)).multilineTextAlignment(.center)
+                                if !transport.preparing { Button(L10n.tr("重试")) { transport.retryConfiguration() } }
                             }.padding(20).background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
                         }
                     }
             } else {
                 VStack(spacing: 16) {
                     if transport.preparing { ProgressView().tint(CameraUITheme.accent) }
-                    Text(transport.status).font(.system(size: 13)).multilineTextAlignment(.center)
+                    Text(L10n.tr(transport.status)).font(.system(size: 13)).multilineTextAlignment(.center)
                         .foregroundStyle(CameraUITheme.muted).padding(.horizontal, 24)
                     if transport.permissionDenied {
-                        Button("打开系统设置") {
+                        Button(L10n.tr("打开系统设置")) {
                             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                         }.font(.system(size: 13)).tint(CameraUITheme.accent)
                     }

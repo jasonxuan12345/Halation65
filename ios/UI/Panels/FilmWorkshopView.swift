@@ -76,30 +76,30 @@ struct FilmWorkshopView: View {
 
     private var headerBar: some View {
         HStack(spacing: 8) {
-            Button("取消") { dismiss() }
+            Button(L10n.tr("取消")) { dismiss() }
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(CameraUITheme.muted)
             Spacer(minLength: 0)
-            Text("胶卷工坊")
+            Text(L10n.tr("胶卷工坊"))
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(CameraUITheme.text)
             Spacer(minLength: 0)
             Menu {
-                Button("复制外观") {
+                Button(L10n.tr("复制外观")) {
                     model.copiedCartridgeAppearance = draft
-                    showToast("已复制外观")
+                    showToast(L10n.tr("已复制外观"))
                 }
-                Button("粘贴外观") {
+                Button(L10n.tr("粘贴外观")) {
                     guard let copied = model.copiedCartridgeAppearance else { return }
                     mutateDraft { $0 = $0.applyingStyle(from: copied) }
-                    showToast("已粘贴外观")
+                    showToast(L10n.tr("已粘贴外观"))
                 }
                 .disabled(model.copiedCartridgeAppearance == nil)
-                Button("应用到全部自导入") {
+                Button(L10n.tr("应用到全部自导入")) {
                     model.applyAppearanceToAllImported(draft)
-                    showToast("已应用到全部自导入")
+                    showToast(L10n.tr("已应用到全部自导入"))
                 }
-                Button("恢复默认") {
+                Button(L10n.tr("恢复默认")) {
                     mutateDraft { $0 = CartridgeAppearance.automatic(for: entry) }
                 }
             } label: {
@@ -108,7 +108,7 @@ struct FilmWorkshopView: View {
                     .foregroundStyle(CameraUITheme.text)
                     .frame(width: 44, height: 44)
             }
-            Button("保存", action: save)
+            Button(L10n.tr("保存"), action: save)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(CameraUITheme.record)
                 .disabled(!model.canAdjust)
@@ -180,10 +180,10 @@ struct FilmWorkshopView: View {
 
     private var toolBar: some View {
         HStack(spacing: 10) {
-            workshopToolButton("随机搭配", symbol: "shuffle") { randomizeUnlocked() }
-            workshopToolButton("撤销", symbol: "arrow.uturn.backward") { undo() }
+            workshopToolButton(L10n.tr("随机搭配"), symbol: "shuffle") { randomizeUnlocked() }
+            workshopToolButton(L10n.tr("撤销"), symbol: "arrow.uturn.backward") { undo() }
                 .disabled(!canUndo)
-            workshopToolButton("重做", symbol: "arrow.uturn.forward") { redo() }
+            workshopToolButton(L10n.tr("重做"), symbol: "arrow.uturn.forward") { redo() }
                 .disabled(!canRedo)
         }
         .padding(.horizontal, 16)
@@ -236,15 +236,15 @@ struct FilmWorkshopView: View {
 
     private var paletteEditor: some View {
         VStack(alignment: .leading, spacing: 16) {
-            sectionHeader("基础纸色")
+            sectionHeader(L10n.tr("基础纸色"))
             paperSwatchRow(selection: draft.labelBgHex) { hex in
                 mutateDraft { $0.labelBgHex = hex }
             }
-            sectionHeader("个性色带")
+            sectionHeader(L10n.tr("个性色带"))
             accentSwatchGrid(selection: draft.accentHex) { hex in
                 mutateDraft { $0.accentHex = hex }
             }
-            sectionHeader("色带样式")
+            sectionHeader(L10n.tr("色带样式"))
             optionRow("斜切", selected: draft.stripe == .diagonal) {
                 mutateDraft { $0.stripe = .diagonal }
             }
@@ -263,7 +263,7 @@ struct FilmWorkshopView: View {
 
     private var coverEditor: some View {
         VStack(alignment: .leading, spacing: 16) {
-            sectionHeader("卷标封面")
+            sectionHeader(L10n.tr("卷标封面"))
             optionRow("分装卷版式（无色带图）", selected: draft.motif == .none) {
                 mutateDraft {
                     $0.motif = .none
@@ -273,7 +273,7 @@ struct FilmWorkshopView: View {
             optionRow("自定义封面图", selected: draft.motif == .customImage) {
                 showCoverPicker = true
             }
-            sectionHeader("内置封面预设")
+            sectionHeader(L10n.tr("内置封面预设"))
             HStack(spacing: 12) {
                 ForEach(1...3, id: \.self) { index in
                     Button { applyBuiltInCover(index) } label: {
@@ -284,7 +284,7 @@ struct FilmWorkshopView: View {
             }
 #if canImport(PhotosUI) && canImport(UIKit)
             PhotosPicker(selection: $photoPickerItem, matching: .images, photoLibrary: .shared()) {
-                Label("从相册导入", systemImage: "photo.on.rectangle")
+                Label(L10n.tr("从相册导入"), systemImage: "photo.on.rectangle")
                     .font(.system(size: 14, weight: .medium))
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
@@ -296,9 +296,9 @@ struct FilmWorkshopView: View {
 
     private var textEditor: some View {
         VStack(alignment: .leading, spacing: 16) {
-            sectionHeader("卷标文字")
+            sectionHeader(L10n.tr("卷标文字"))
             HStack(spacing: 8) {
-                TextField("短标题", text: shortTitleBinding)
+                TextField(L10n.tr("短标题"), text: shortTitleBinding)
                     .font(CameraUITheme.filmName(14, weight: .medium))
                     .padding(12)
                     .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
@@ -311,13 +311,13 @@ struct FilmWorkshopView: View {
                 }
                 .buttonStyle(.plain)
             }
-            sectionHeader("副标 / ISO")
+            sectionHeader(L10n.tr("副标 / ISO"))
             ForEach(SubtextPreset.allCases) { preset in
                 optionRow(preset.title, selected: draft.subtext == preset.value) {
                     mutateDraft { $0.subtext = preset.value }
                 }
             }
-            sectionHeader("文字排版")
+            sectionHeader(L10n.tr("文字排版"))
             optionRow("居中", selected: draft.textAlign == .center) {
                 mutateDraft { $0.textAlign = .center }
             }
@@ -336,7 +336,7 @@ struct FilmWorkshopView: View {
     private var coverPickerSheet: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                Text("选择卷标主图")
+                Text(L10n.tr("选择卷标主图"))
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(CameraUITheme.text)
                 HStack(spacing: 12) {
@@ -349,7 +349,7 @@ struct FilmWorkshopView: View {
                 }
 #if canImport(PhotosUI) && canImport(UIKit)
                 PhotosPicker(selection: $photoPickerItem, matching: .images, photoLibrary: .shared()) {
-                    Label("从相册选择", systemImage: "photo.on.rectangle")
+                    Label(L10n.tr("从相册选择"), systemImage: "photo.on.rectangle")
                         .font(.system(size: 14, weight: .medium))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
@@ -359,11 +359,11 @@ struct FilmWorkshopView: View {
             }
             .padding(20)
             .background(CameraUITheme.surface)
-            .navigationTitle("自选主图")
+            .navigationTitle(L10n.tr("自选主图"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { showCoverPicker = false }
+                    Button(L10n.tr("关闭")) { showCoverPicker = false }
                 }
             }
         }
@@ -616,9 +616,9 @@ private enum WorkshopTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .palette: return "纸色色带"
-        case .cover: return "封面图片"
-        case .text: return "卷标文字"
+        case .palette: return L10n.tr("纸色色带")
+        case .cover: return L10n.tr("封面图片")
+        case .text: return L10n.tr("卷标文字")
         }
     }
 }
@@ -633,7 +633,7 @@ private enum SubtextPreset: String, CaseIterable, Identifiable {
         case .mm35: return "35MM"
         case .custom: return "CUSTOM"
         case .iso400: return "400"
-        case .none: return "无"
+        case .none: return L10n.tr("无")
         }
     }
 

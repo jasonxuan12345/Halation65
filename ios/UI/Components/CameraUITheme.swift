@@ -446,7 +446,7 @@ struct PanelHeader: View {
                 Text(title).font(.system(size: 16, weight: .medium))
                     .foregroundStyle(CameraUITheme.text)
                 Spacer()
-                CameraIconButton(symbol: landscape ? "chevron.right" : "chevron.down", label: "收起面板", action: close)
+                CameraIconButton(symbol: landscape ? "chevron.right" : "chevron.down", label: L10n.tr("收起面板"), action: close)
             }
         }
     }
@@ -645,7 +645,7 @@ struct WhiteBalancePad: View {
                 VStack {
                     Text("M").foregroundStyle(CameraUITheme.muted)
                     Spacer()
-                    HStack { Text("冷"); Spacer(); Text("暖") }.foregroundStyle(CameraUITheme.muted)
+                    HStack { Text(L10n.tr("冷")); Spacer(); Text(L10n.tr("暖")) }.foregroundStyle(CameraUITheme.muted)
                     Spacer()
                     Text("G").foregroundStyle(CameraUITheme.muted)
                 }.font(.system(size: 10, weight: .medium)).padding(8)

@@ -21,23 +21,23 @@ struct LUTSelectionSheet: View {
                     noneRow
                 }
                 if !imported.isEmpty {
-                    Section("已导入") {
+                    Section(L10n.tr("已导入")) {
                         ForEach(imported) { entry in row(entry) }
                     }
                 }
                 let builtIn = LUTEntry.builtIns.filter { $0.slot == slot }
                 if !builtIn.isEmpty {
-                    Section("内置") {
+                    Section(L10n.tr("内置")) {
                         ForEach(builtIn) { entry in row(entry) }
                     }
                 }
                 if !otherImported.isEmpty {
-                    Section("其他已导入 LUT") {
+                    Section(L10n.tr("其他已导入 LUT")) {
                         ForEach(otherImported) { entry in row(entry) }
                     }
                 }
                 Section {
-                    Button("前往管理 LUT") {
+                    Button(L10n.tr("前往管理 LUT")) {
                         openManagerOnDismiss = true
                         dismiss()
                     }.disabled(!model.canAdjust)
@@ -45,10 +45,10 @@ struct LUTSelectionSheet: View {
             }
             .scrollContentBackground(.hidden).background(CameraUITheme.surface)
             .navigationTitle(slot.title).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-            .alert("无法完成操作", isPresented: Binding(
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.tr("完成")) { dismiss() } } }
+            .alert(L10n.tr("无法完成操作"), isPresented: Binding(
                 get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-                Button("好", role: .cancel) { model.errorMessage = nil }
+                Button(L10n.tr("好"), role: .cancel) { model.errorMessage = nil }
             } message: { Text(model.errorMessage ?? "") }
         }.tint(CameraUITheme.accent).preferredColorScheme(.dark)
             .onAppear { model.isLUTPickerPresented = true; model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: false)) }
@@ -68,7 +68,7 @@ struct LUTSelectionSheet: View {
             dismiss()
         } label: {
             HStack {
-                Text("无（不使用）").font(.system(size: 14))
+                Text(L10n.tr("无（不使用）")).font(.system(size: 14))
                 Spacer()
                 if selectedID == LUTEntry.noneID { Image(systemName: "checkmark").foregroundStyle(CameraUITheme.text) }
             }.frame(minHeight: 44).foregroundStyle(CameraUITheme.text)
