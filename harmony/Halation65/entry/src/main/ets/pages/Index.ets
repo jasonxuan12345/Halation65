@@ -26,6 +26,7 @@ struct Index {
   @State gradientSteps: number = 0
   @State gradientEgl8Steps: number = 0
   @State gradientEgl8Detail: string = ''
+  @State gradientP010Detail: string = ''
   @State colorLinked: boolean = false
   @State nativeLoadError: string = ''
   @State permissionError: string = ''
@@ -113,6 +114,7 @@ struct Index {
       this.gradientSteps = gradient.uniqueSteps
       this.gradientEgl8Steps = gradient.egl8UniqueSteps
       this.gradientEgl8Detail = gradient.egl8Detail
+      this.gradientP010Detail = gradient.detail
       this.nativeLoadError = ''
     } catch (err) {
       this.colorLinked = false
@@ -184,6 +186,7 @@ struct Index {
       gradientUniqueSteps: this.gradientSteps,
       gradientEgl8Steps: this.gradientEgl8Steps,
       gradientEgl8Detail: this.gradientEgl8Detail,
+      gradientP010Detail: this.gradientP010Detail,
       colorEngineLinked: this.colorLinked,
       nativeLoadError: this.nativeLoadError,
       photoProbe: this.photoProbe,
@@ -202,7 +205,8 @@ struct Index {
       return
     }
     const snap = session.getSnapshot(this.gradientOk, this.gradientSteps, this.gradientEgl8Steps,
-      this.gradientEgl8Detail, this.colorLinked, this.nativeLoadError, this.permissionError, this.appVersionLabel())
+      this.gradientEgl8Detail, this.gradientP010Detail, this.colorLinked, this.nativeLoadError, this.permissionError,
+      this.appVersionLabel())
     this.reportText = DiagnosticReport.build(snap)
   }
 

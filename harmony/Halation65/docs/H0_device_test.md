@@ -1,6 +1,6 @@
 # H0 真机验收步骤
 
-1. 用 DevEco SDK 26 编译：`hvigorw assembleHap`，安装 `entry-default-unsigned.hap`（签名由 Orchestrator 处理）。
+1. 用 DevEco SDK 26 编译：`hvigorw assembleHap`；**仅安装 Orchestrator 产出的已签名 HAP**（勿装 `entry-default-unsigned.hap`，未签名包无法真机验收）。
 2. 打开 Halation65，确认报告里 **core/color NAPI: 已加载**；若 **原生库未加载** 先修 NDK 链再测相机。
 3. 授予 **CAMERA**；拒绝时报告会写明「用户拒绝」或「永久拒绝」。
 4. 点 **开始预览**：场景为普通录像预览（**不录制**）。协商须 **P010**；色彩仅 **BT2020 HLG Limited**（无 Full 回退）。

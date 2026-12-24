@@ -65,8 +65,8 @@ export class PreviewSession {
   }
 
   getSnapshot(gradient10bitOk: boolean, gradientUniqueSteps: number, gradientEgl8Steps: number,
-    gradientEgl8Detail: string, colorEngineLinked: boolean, nativeLoadError: string, permissionError: string,
-    appVersionName: string): PreviewSessionSnapshot {
+    gradientEgl8Detail: string, gradientP010Detail: string, colorEngineLinked: boolean, nativeLoadError: string,
+    permissionError: string, appVersionName: string): PreviewSessionSnapshot {
     const now = this.stopped ? this.stoppedAt : Date.now()
     const previewSeconds = this.sessionStartedAt > 0 ? Math.floor((now - this.sessionStartedAt) / 1000) : 0
     const elapsedSinceFirstFrameSec =
@@ -122,6 +122,7 @@ export class PreviewSession {
       gradientUniqueSteps,
       gradientEgl8Steps,
       gradientEgl8Detail,
+      gradientP010Detail,
       colorEngineLinked,
       nativeLoadError,
       photoProbe: this.photoProbe,

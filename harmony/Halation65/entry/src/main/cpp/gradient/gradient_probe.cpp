@@ -23,6 +23,40 @@ GLuint LinkProgram(GLuint vs, GLuint fs) {
     return program;
 }
 
+std::string GetShaderInfoLog(GLuint shader) {
+    GLint logLen = 0;
+    glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &logLen);
+    if (logLen <= 1) {
+        return "";
+    }
+    std::vector<char> log(static_cast<size_t>(logLen));
+    glGetShaderInfoLog(shader, logLen, nullptr, log.data());
+    return std::string(log.data());
+}
+
+std::string GetProgramInfoLog(GLuint program) {
+    GLint logLen = 0;
+    glGetProgramiv(program, GL_INFO_LOG_LENGTH, &logLen);
+    if (logLen <= 1) {
+        return "";
+    }
+    std::vector<char> log(static_cast<size_t>(logLen));
+    glGetProgramInfoLog(program, logLen, nullptr, log.data());
+    return std::string(log.data());
+}
+
+bool ShaderCompiledOk(GLuint shader) {
+    GLint ok = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    return ok == GL_TRUE;
+}
+
+bool ProgramLinkedOk(GLuint program) {
+    GLint ok = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    return ok == GL_TRUE;
+}
+
 constexpr int kP010CodeCount = 1024;
 
 GradientProbeNativeResult RenderGradientRamp8(EGLDisplay display, EGLConfig config, int width, int height) {
@@ -167,11 +201,40 @@ void main() {
 
     GLuint vs = CompileShader(GL_VERTEX_SHADER, vsSrc);
     GLuint fs = CompileShader(GL_FRAGMENT_SHADER, fsSrc);
+    if (!ShaderCompiledOk(vs)) {
+        result.detail = "P010 VS 编译失败: " + GetShaderInfoLog(vs);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        glDeleteTextures(1, &packedTex);
+        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        eglDestroySurface(display, surface);
+        eglDestroyContext(display, context);
+        return result;
+    }
+    if (!ShaderCompiledOk(fs)) {
+        result.detail = "P010 FS 编译失败: " + GetShaderInfoLog(fs);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        glDeleteTextures(1, &packedTex);
+        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        eglDestroySurface(display, surface);
+        eglDestroyContext(display, context);
+        return result;
+    }
     GLuint program = LinkProgram(vs, fs);
+    if (!ProgramLinkedOk(program)) {
+        result.detail = "P010 程序链接失败: " + GetProgramInfoLog(program);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        glDeleteProgram(program);
+        glDeleteTextures(1, &packedTex);
+        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        eglDestroySurface(display, surface);
+        eglDestroyContext(display, context);
+        return result;
+    }
     glUseProgram(program);
     glUniform1i(glGetUniformLocation(program, "uPacked"), 0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, packedTex);
 
     GLuint vao = 0;
     GLuint vbo = 0;
@@ -218,6 +281,8 @@ void main() {
     glViewport(0, 0, width, height);
     const GLuint clearUi[] = { 0u, 0u, 0u, 0u };
     glClearBufferuiv(GL_COLOR, 0, clearUi);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, packedTex);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
     std::vector<uint8_t> readback(static_cast<size_t>(width) * 4);

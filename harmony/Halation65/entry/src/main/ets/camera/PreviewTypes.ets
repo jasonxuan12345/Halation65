@@ -31,6 +31,7 @@ export interface PreviewSessionSnapshot {
   gradientUniqueSteps: number
   gradientEgl8Steps: number
   gradientEgl8Detail: string
+  gradientP010Detail: string
   colorEngineLinked: boolean
   nativeLoadError: string
   photoProbe: PhotoModeProbeResult
