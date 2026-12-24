@@ -159,9 +159,9 @@ out uvec4 fragColor;
 void main() {
   int x = int(gl_FragCoord.x);
   x = clamp(x, 0, 1023);
-  uint packed = texelFetch(uPacked, ivec2(x, 0), 0).r;
-  uint code = (packed >> 6u) & 0x3FFu;
-  fragColor = uvec4(code & 0xFFu, (code >> 8u) & 0xFFu, packed & 0xFFu, (packed >> 8u) & 0xFFu);
+  uint packedY = texelFetch(uPacked, ivec2(x, 0), 0).r;
+  uint code = (packedY >> 6u) & 0x3FFu;
+  fragColor = uvec4(code & 0xFFu, (code >> 8u) & 0xFFu, packedY & 0xFFu, (packedY >> 8u) & 0xFFu);
 }
 )";
 

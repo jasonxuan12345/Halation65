@@ -27,6 +27,7 @@ export default class EntryAbility extends UIAbility {
       hilog.error(DOMAIN, 'testTag', 'Failed to set colorMode. Cause: %{public}s', JSON.stringify(err));
     }
     AppStorage.setOrCreate('halation65ForegroundTick', 0)
+    AppStorage.setOrCreate('halation65BackgroundTick', 0)
     hilog.info(DOMAIN, 'Halation65', '%{public}s', 'Ability onCreate');
   }
 
@@ -59,7 +60,8 @@ export default class EntryAbility extends UIAbility {
   }
 
   onBackground(): void {
-    // Ability has back to background
-    hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onBackground');
+    hilog.info(DOMAIN, 'Halation65', '%{public}s', 'Ability onBackground');
+    const tick = AppStorage.get<number>('halation65BackgroundTick') ?? 0
+    AppStorage.setOrCreate('halation65BackgroundTick', tick + 1)
   }
 }

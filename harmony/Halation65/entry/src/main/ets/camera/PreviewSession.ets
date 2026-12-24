@@ -15,6 +15,8 @@ const TARGET_WIDTH: number = 3840
 const TARGET_HEIGHT: number = 2160
 const TARGET_FPS: number = 30
 const G1B_GATE_SEC: number = 600
+const G1B_FPS_MIN: number = 29
+const G1B_FPS_MAX: number = 31
 const NO_FRAME_LATCH_MS: number = 5000
 const STALL_LATCH_MS: number = 3000
 
@@ -77,16 +79,19 @@ export class PreviewSession {
       if (!this.stallLatched && previewSeconds >= 2 && this.frameCount === 0) {
         previewFramesOk = false
       }
-      if (!this.stallLatched && this.firstFrameAt > 0 && this.meanFpsSinceFirstFrame < 1.0 &&
-        elapsedSinceFirstFrameSec >= 5) {
+      if (!this.stallLatched && this.firstFrameAt > 0 && elapsedSinceFirstFrameSec >= 5 &&
+        (this.meanFpsSinceFirstFrame < G1B_FPS_MIN || this.meanFpsSinceFirstFrame > G1B_FPS_MAX)) {
         previewFramesOk = false
       }
       if (this.stallLatched) {
         previewFramesOk = false
       }
     }
-    const g1bTenMinGateOk = !this.stallLatched && this.frameCount > 0 && elapsedSinceFirstFrameSec >= G1B_GATE_SEC &&
-      this.meanFpsSinceFirstFrame >= 1.0
+    const is4k = this.negotiatedWidth === TARGET_WIDTH && this.negotiatedHeight === TARGET_HEIGHT
+    const fpsInGate = this.meanFpsSinceFirstFrame >= G1B_FPS_MIN && this.meanFpsSinceFirstFrame <= G1B_FPS_MAX
+    const g1bTenMinGateOk = !this.stallLatched && this.frameCount > 0 && this.hlgAfterStartOk &&
+      is4k && elapsedSinceFirstFrameSec >= G1B_GATE_SEC && fpsInGate &&
+      this.lastError.length === 0 && this.sessionStartError.length === 0
     return {
       running: this.running,
       hlgSetOk: this.hlgSetOk,
@@ -162,7 +167,11 @@ export class PreviewSession {
     this.negotiatedFormat = PreviewSession.formatLabel(profile.profile.format)
     this.profilePickReason = profile.pickReason
 
-    const session = this.cameraManager.createSession(mode) as camera.VideoSession
+    let session: camera.VideoSession | undefined = undefined
+    let input: camera.CameraInput | undefined = undefined
+    let previewOutput: camera.PreviewOutput | undefined = undefined
+    try {
+    session = this.cameraManager.createSession(mode) as camera.VideoSession
     this.captureSession = session
     session.on('error', (err: BusinessError) => {
       this.warnings.push(`会话 onError code=${err.code} msg=${err.message}`)
@@ -170,12 +179,12 @@ export class PreviewSession {
     })
 
     session.beginConfig()
-    const input = this.cameraManager.createCameraInput(device)
+    input = this.cameraManager.createCameraInput(device)
     this.inputHandle = input
     await input.open()
     session.addInput(input)
 
-    const previewOutput = this.cameraManager.createPreviewOutput(profile.profile, surfaceId)
+    previewOutput = this.cameraManager.createPreviewOutput(profile.profile, surfaceId)
     this.previewOutput = previewOutput
     previewOutput.on('frameStart', () => {
       const now = Date.now()
@@ -202,8 +211,7 @@ export class PreviewSession {
     session.addOutput(previewOutput)
 
     const hlgSpaces: colorSpaceManager.ColorSpace[] = [
-      colorSpaceManager.ColorSpace.BT2020_HLG_LIMIT,
-      colorSpaceManager.ColorSpace.BT2020_HLG
+      colorSpaceManager.ColorSpace.BT2020_HLG_LIMIT
     ]
     this.hlgSetOk = PreviewSession.applyHlg(session, hlgSpaces, this.warnings)
     this.activeColorSpace = `${session.getActiveColorSpace()}`
@@ -223,8 +231,7 @@ export class PreviewSession {
     this.activeFrameRateMax = activeFps.max
     this.activeColorSpaceAfterStart = `${session.getActiveColorSpace()}`
     this.hlgAfterStartOk =
-      session.getActiveColorSpace() === colorSpaceManager.ColorSpace.BT2020_HLG_LIMIT ||
-      session.getActiveColorSpace() === colorSpaceManager.ColorSpace.BT2020_HLG
+      session.getActiveColorSpace() === colorSpaceManager.ColorSpace.BT2020_HLG_LIMIT
     if (!this.hlgAfterStartOk) {
       this.warnings.push(`开流后色彩回读非 HLG：${this.activeColorSpaceAfterStart}`)
     }
@@ -234,11 +241,23 @@ export class PreviewSession {
     }
     this.running = true
     this.armNoFrameWatchdog()
+    } catch (err) {
+      const msg = JSON.stringify(err)
+      this.sessionStartError = msg
+      await this.releaseCameraHandles(false)
+      throw new Error(msg)
+    }
   }
 
   async stop(): Promise<void> {
+    await this.releaseCameraHandles(true)
+  }
+
+  private async releaseCameraHandles(markStopped: boolean): Promise<void> {
     this.disarmNoFrameWatchdog()
-    if (!this.running && !this.stopped) {
+    const hadSession = this.captureSession !== undefined || this.previewOutput !== undefined ||
+      this.inputHandle !== undefined
+    if (!hadSession && !this.running && !markStopped) {
       return
     }
     if (this.captureSession !== undefined && this.running) {
@@ -256,9 +275,11 @@ export class PreviewSession {
       await this.captureSession.release()
       this.captureSession = undefined
     }
-    this.stoppedAt = Date.now()
+    if (markStopped) {
+      this.stoppedAt = Date.now()
+      this.stopped = true
+    }
     this.running = false
-    this.stopped = true
   }
 
   private armNoFrameWatchdog(): void {

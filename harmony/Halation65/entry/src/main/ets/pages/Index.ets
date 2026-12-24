@@ -1,4 +1,5 @@
 import { common, abilityAccessCtrl, Permissions } from '@kit.AbilityKit'
+import { window } from '@kit.ArkUI'
 import { pasteboard } from '@kit.BasicServicesKit'
 import { deviceInfo } from '@kit.BasicServicesKit'
 import { bundleManager } from '@kit.AbilityKit'
@@ -10,12 +11,14 @@ import { ColorEnginePingResult, GradientProbeResult, PreviewSessionSnapshot } fr
 import nativeBridge from 'libhalation65_native.so'
 
 const FOREGROUND_KEY: string = 'halation65ForegroundTick'
+const BACKGROUND_KEY: string = 'halation65BackgroundTick'
 const APP_VERSION_NAME: string = '1.0.0'
 
 @Entry
 @Component
 struct Index {
   @StorageLink(FOREGROUND_KEY) @Watch('onForegroundTick') foregroundTick: number = 0
+  @StorageLink(BACKGROUND_KEY) @Watch('onBackgroundTick') backgroundTick: number = 0
   @State statusText: string = 'H0 纯预览：授予相机权限后点「开始预览」'
   @State reportText: string = ''
   @State previewOn: boolean = false
@@ -48,6 +51,7 @@ struct Index {
 
   aboutToDisappear(): void {
     this.stopUiRefresh()
+    this.setKeepScreenOn(false)
     this.stopPreview()
   }
 
@@ -56,7 +60,30 @@ struct Index {
       this.statusText = '已回到前台：若预览中断请重新点「开始预览」'
     }
     this.wantResumeHint = false
+    if (this.previewOn) {
+      this.setKeepScreenOn(true)
+    }
     this.refreshReport()
+  }
+
+  onBackgroundTick(): void {
+    this.setKeepScreenOn(false)
+    if (this.previewOn) {
+      this.statusText = '应用进入后台：预览可能被系统暂停，回前台后请检查报告'
+      this.refreshReport()
+    }
+  }
+
+  private setKeepScreenOn(keep: boolean): void {
+    const ctx = this.hostContext
+    if (ctx === undefined) {
+      return
+    }
+    window.getLastWindow(ctx).then((win: window.Window) => {
+      win.setWindowKeepScreenOn(keep)
+    }).catch(() => {
+      // 忽略无窗口时的失败
+    })
   }
 
   private resolveAppVersion(): void {
@@ -224,10 +251,15 @@ struct Index {
     try {
       await this.previewSession.start(this.surfaceId)
       this.previewOn = true
-      this.statusText = '预览运行中（NORMAL_VIDEO / P010+HLG / 30fps，无录像）'
+      this.setKeepScreenOn(true)
+      this.statusText = '预览运行中（NORMAL_VIDEO / P010+HLG_LIMIT / 30fps，无录像；长测勿熄屏）'
     } catch (err) {
       const msg = JSON.stringify(err)
+      if (this.previewSession !== undefined) {
+        await this.previewSession.stop()
+      }
       this.previewSession = undefined
+      this.setKeepScreenOn(false)
       this.statusText = `开流失败: ${msg}`
       const failSnap = this.emptySnapshot()
       failSnap.sessionStartError = msg
@@ -242,6 +274,7 @@ struct Index {
       return
     }
     await this.previewSession.stop()
+    this.setKeepScreenOn(false)
     this.previewOn = false
     this.wantResumeHint = true
     this.statusText = '预览已停止（报告保留上次计帧结果）'

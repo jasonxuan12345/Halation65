@@ -1,5 +1,4 @@
 import { camera } from '@kit.CameraKit'
-import { colorSpaceManager } from '@kit.ArkGraphics2D'
 import { deviceInfo } from '@kit.BasicServicesKit'
 
 export interface PhotoModeProbeResult {
@@ -44,11 +43,7 @@ export class PhotoModeProbe {
         (a.size.width * a.size.height) > (b.size.width * b.size.height) ? a : b)
       result.p010ProfileSummary = `P010 ${peak.size.width}x${peak.size.height}（共${profiles.length}档）`
     }
-    const session = manager.createSession(mode) as camera.PhotoSession
-    session.beginConfig()
-    const spaces = session.getSupportedColorSpaces()
-    result.hlgListed = spaces.indexOf(colorSpaceManager.ColorSpace.BT2020_HLG_LIMIT) >= 0 ||
-      spaces.indexOf(colorSpaceManager.ColorSpace.BT2020_HLG) >= 0
+    result.hlgListed = false
     return result
   }
 }
