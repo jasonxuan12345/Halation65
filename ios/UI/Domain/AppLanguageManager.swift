@@ -97,3 +97,60 @@ enum L10n {
         AppLanguageManager.shared.localizedCount(key, count: count)
     }
 }
+
+extension AdjustmentTab {
+    @MainActor var localizedTitle: String { L10n.tr(rawValue) }
+}
+
+extension ExposureTab {
+    @MainActor var localizedTitle: String { L10n.tr(rawValue) }
+}
+
+extension LUTSlot {
+    @MainActor var localizedTitle: String { L10n.tr(title) }
+    @MainActor var localizedShortTag: String { L10n.tr(shortTag) }
+    @MainActor var localizedSubtitle: String { L10n.tr(subtitle) }
+}
+
+extension CaptureColor {
+    @MainActor var localizedTitle: String {
+        switch self {
+        case .appleLog, .hlg: rawValue
+        case .standard: L10n.tr(rawValue)
+        }
+    }
+}
+
+extension VideoQualityPreset {
+    @MainActor var localizedTitle: String {
+        switch self {
+        case .appleLog: rawValue
+        case .standard: L10n.tr(rawValue)
+        }
+    }
+}
+
+extension ViewfinderAspect {
+    @MainActor var localizedTitle: String {
+        switch self {
+        case .xpan: rawValue
+        case .full: L10n.tr(rawValue)
+        }
+    }
+}
+
+extension CaptureMode {
+    @MainActor var localizedTitle: String { L10n.tr(rawValue) }
+}
+
+extension AppIconStyle {
+    @MainActor var localizedTitle: String { L10n.tr(rawValue) }
+}
+
+extension VideoStabilizationModeOption {
+    @MainActor var localizedTitle: String { L10n.tr(rawValue) }
+}
+
+extension MonitorThermalState {
+    @MainActor var localizedTitle: String { L10n.tr(rawValue) }
+}
