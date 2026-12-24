@@ -7,10 +7,31 @@ export interface ProfileRow {
   fpsMax: number
 }
 
+export interface LensPeakSummary {
+  maxPhoto: string
+  maxVideo: string
+  maxP010: string
+  maxRaw: string
+}
+
+export interface LensDeviceMeta {
+  hostDeviceType: string
+  lensEquivalentFocalLength: string
+  lensFocalLength: number
+  minimumFocusDistance: number
+  lensDistortion: string
+  lensIntrinsicCalibration: string
+  sensorPhysicalSize: string
+  sensorPixelArraySize: string
+  sensorColorFilterArrangement: string
+  automotiveCameraPosition: string
+}
+
 export interface ModeProbeResult {
   modeName: string
   modeValue: number
   profiles: ProfileRow[]
+  metadataTypes: string[]
   error: string
 }
 
@@ -23,6 +44,18 @@ export interface LensProbeResult {
   constituentIds: string[]
   orientation: number
   hostDevice: string
+  hostDeviceType: string
+  lensEquivalentFocalLength: string
+  lensFocalLength: number
+  minimumFocusDistance: number
+  lensDistortion: string
+  lensIntrinsicCalibration: string
+  sensorPhysicalSize: string
+  sensorPixelArraySize: string
+  sensorColorFilterArrangement: string
+  automotiveCameraPosition: string
+  peak: LensPeakSummary
+  lensError: string
   modes: ModeProbeResult[]
 }
 
