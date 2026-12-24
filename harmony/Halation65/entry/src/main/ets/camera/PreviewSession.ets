@@ -1,0 +1,246 @@
+import { common } from '@kit.AbilityKit'
+import { camera } from '@kit.CameraKit'
+import { colorSpaceManager } from '@kit.ArkGraphics2D'
+import { deviceInfo } from '@kit.BasicServicesKit'
+import { BusinessError } from '@kit.BasicServicesKit'
+import { PreviewProfilePick, PreviewSessionSnapshot } from './PreviewTypes'
+
+const P010_FORMATS: camera.CameraFormat[] = [
+  camera.CameraFormat.CAMERA_FORMAT_YCBCR_P010,
+  camera.CameraFormat.CAMERA_FORMAT_YCRCB_P010
+]
+
+const TARGET_WIDTH: number = 3840
+const TARGET_HEIGHT: number = 2160
+const TARGET_FPS: number = 30
+
+export class PreviewSession {
+  private context: common.UIAbilityContext
+  private warnings: string[] = []
+  private cameraManager: camera.CameraManager
+  private cameraDevice: camera.CameraDevice | undefined = undefined
+  private captureSession: camera.PhotoSession | undefined = undefined
+  private previewOutput: camera.PreviewOutput | undefined = undefined
+  private inputHandle: camera.CameraInput | undefined = undefined
+  private hlgSetOk: boolean = false
+  private negotiatedFormat: string = ''
+  private negotiatedWidth: number = 0
+  private negotiatedHeight: number = 0
+  private activeColorSpace: string = ''
+  private profilePickReason: string = ''
+  private sceneModeLabel: string = ''
+  private lastError: string = ''
+  private frameCount: number = 0
+  private previewStartedAt: number = 0
+  private lastFrameWallMs: number = 0
+  private observedFps: number = 0
+  private running: boolean = false
+
+  constructor(context: common.UIAbilityContext) {
+    this.context = context
+    this.cameraManager = camera.getCameraManager(context)
+  }
+
+  getSnapshot(gradient10bitOk: boolean, gradientUniqueSteps: number, colorEngineLinked: boolean): PreviewSessionSnapshot {
+    const now = Date.now()
+    const previewSeconds = this.previewStartedAt > 0 ? Math.floor((now - this.previewStartedAt) / 1000) : 0
+    return {
+      running: this.running,
+      hlgSetOk: this.hlgSetOk,
+      negotiatedWidth: this.negotiatedWidth,
+      negotiatedHeight: this.negotiatedHeight,
+      negotiatedFormat: this.negotiatedFormat,
+      activeColorSpace: this.activeColorSpace,
+      targetFps: TARGET_FPS,
+      observedFps: this.observedFps,
+      previewSeconds,
+      frameCount: this.frameCount,
+      sceneMode: this.sceneModeLabel,
+      cameraId: this.cameraDevice !== undefined ? this.cameraDevice.cameraId : '',
+      profilePickReason: this.profilePickReason,
+      gradient10bitOk,
+      gradientUniqueSteps,
+      colorEngineLinked,
+      warnings: [...this.warnings],
+      lastError: this.lastError,
+      productModel: deviceInfo.productModel,
+      displayVersion: deviceInfo.displayVersion,
+      sdkApiVersion: deviceInfo.sdkApiVersion
+    }
+  }
+
+  async start(surfaceId: string): Promise<void> {
+    if (this.running) {
+      return
+    }
+    this.warnings = []
+    this.lastError = ''
+    this.frameCount = 0
+    this.observedFps = 0
+    this.previewStartedAt = 0
+    const device = PreviewSession.pickBackCamera(this.cameraManager)
+    this.cameraDevice = device
+    const mode = camera.SceneMode.NORMAL_PHOTO
+    this.sceneModeLabel = '普通拍照预览'
+    const capability = PreviewSession.loadCapability(this.cameraManager, device, mode, this.warnings)
+    const profile = PreviewSession.pickPreviewProfile(capability.previewProfiles)
+    if (profile === undefined) {
+      throw new Error('本机无 16:9 P010 预览规格')
+    }
+    this.negotiatedWidth = profile.profile.size.width
+    this.negotiatedHeight = profile.profile.size.height
+    this.negotiatedFormat = PreviewSession.formatLabel(profile.profile.format)
+    this.profilePickReason = profile.pickReason
+
+    const session = this.cameraManager.createSession(mode) as camera.PhotoSession
+    this.captureSession = session
+    session.on('error', (err: BusinessError) => {
+      this.warnings.push(`会话 onError code=${err.code} msg=${err.message}`)
+      this.lastError = `${err.code}: ${err.message}`
+    })
+
+    session.beginConfig()
+    const input = this.cameraManager.createCameraInput(device)
+    this.inputHandle = input
+    await input.open()
+    session.addInput(input)
+
+    const previewOutput = this.cameraManager.createPreviewOutput(profile.profile, surfaceId)
+    this.previewOutput = previewOutput
+    previewOutput.on('frameStart', () => {
+      const now = Date.now()
+      this.frameCount++
+      if (this.previewStartedAt === 0) {
+        this.previewStartedAt = now
+      }
+      if (this.lastFrameWallMs > 0) {
+        const delta = now - this.lastFrameWallMs
+        if (delta > 0) {
+          this.observedFps = 1000 / delta
+        }
+      }
+      this.lastFrameWallMs = now
+    })
+    previewOutput.on('error', (err: BusinessError) => {
+      this.warnings.push(`预览 onError code=${err.code} msg=${err.message}`)
+    })
+    session.addOutput(previewOutput)
+
+    const hlgSpaces: colorSpaceManager.ColorSpace[] = [
+      colorSpaceManager.ColorSpace.BT2020_HLG_LIMIT,
+      colorSpaceManager.ColorSpace.BT2020_HLG
+    ]
+    this.hlgSetOk = PreviewSession.applyHlg(session, hlgSpaces, this.warnings)
+    this.activeColorSpace = `${session.getActiveColorSpace()}`
+
+    await session.commitConfig()
+    await session.start()
+    this.running = true
+  }
+
+  async stop(): Promise<void> {
+    if (!this.running) {
+      return
+    }
+    if (this.captureSession !== undefined) {
+      await this.captureSession.stop()
+    }
+    if (this.previewOutput !== undefined) {
+      await this.previewOutput.release()
+      this.previewOutput = undefined
+    }
+    if (this.inputHandle !== undefined) {
+      await this.inputHandle.close()
+      this.inputHandle = undefined
+    }
+    if (this.captureSession !== undefined) {
+      await this.captureSession.release()
+      this.captureSession = undefined
+    }
+    this.running = false
+  }
+
+  private static pickBackCamera(manager: camera.CameraManager): camera.CameraDevice {
+    const all = manager.getSupportedCameras()
+    const back = all.find((d: camera.CameraDevice) => d.cameraPosition === camera.CameraPosition.CAMERA_POSITION_BACK)
+    if (back !== undefined) {
+      return back
+    }
+    if (all.length === 0) {
+      throw new Error('无可用镜头')
+    }
+    return all[0]
+  }
+
+  private static loadCapability(manager: camera.CameraManager, device: camera.CameraDevice, mode: camera.SceneMode,
+    warnings: string[]): camera.CameraOutputCapability {
+    if (deviceInfo.sdkApiVersion >= 23) {
+      return manager.getSupportedFullOutputCapability(device, mode)
+    }
+    warnings.push('API<23 使用常规能力枚举')
+    return manager.getSupportedOutputCapability(device, mode)
+  }
+
+  private static isP010(format: camera.CameraFormat): boolean {
+    return P010_FORMATS.includes(format)
+  }
+
+  private static is169(width: number, height: number): boolean {
+    return Math.abs(width * 9 - height * 16) <= 2
+  }
+
+  private static pickPreviewProfile(profiles: camera.Profile[]): PreviewProfilePick | undefined {
+    const candidates = profiles.filter((p: camera.Profile) =>
+      PreviewSession.isP010(p.format) && PreviewSession.is169(p.size.width, p.size.height))
+    if (candidates.length === 0) {
+      return undefined
+    }
+    const exact4k = candidates.find((p: camera.Profile) =>
+      p.size.width === TARGET_WIDTH && p.size.height === TARGET_HEIGHT)
+    if (exact4k !== undefined) {
+      return { profile: exact4k, pickReason: '优先 3840x2160 P010 16:9' }
+    }
+    let best = candidates[0]
+    let bestArea = best.size.width * best.size.height
+    candidates.forEach((p: camera.Profile) => {
+      const area = p.size.width * p.size.height
+      if (area > bestArea) {
+        best = p
+        bestArea = area
+      }
+    })
+    return {
+      profile: best,
+      pickReason: `本机最大 16:9 P010 ${best.size.width}x${best.size.height}`
+    }
+  }
+
+  private static applyHlg(session: camera.PhotoSession, candidates: colorSpaceManager.ColorSpace[],
+    warnings: string[]): boolean {
+    const supported = session.getSupportedColorSpaces()
+    for (let i = 0; i < candidates.length; i++) {
+      const cs = candidates[i]
+      if (supported.indexOf(cs) < 0) {
+        warnings.push(`色彩空间不支持: ${cs}`)
+        continue
+      }
+      session.setColorSpace(cs)
+      const active = session.getActiveColorSpace()
+      if (active === cs) {
+        return true
+      }
+      warnings.push(`setColorSpace 未生效: 期望 ${cs} 实际 ${active}`)
+    }
+  return false
+  }
+
+  private static formatLabel(fmt: camera.CameraFormat): string {
+    if (fmt === camera.CameraFormat.CAMERA_FORMAT_YCBCR_P010) {
+      return 'YCBCR_P010'
+    }
+    if (fmt === camera.CameraFormat.CAMERA_FORMAT_YCRCB_P010) {
+      return 'YCRCB_P010'
+    }
+    return `${fmt}`
+  }
+}

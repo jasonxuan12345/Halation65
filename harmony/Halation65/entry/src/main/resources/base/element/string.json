@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Halation65 鸿蒙 H0 预览能力验证"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "P010+HLG 纯预览"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Halation65"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "用于 P010 相机预览与 HLG 能力实测"
+    }
+  ]
+}
