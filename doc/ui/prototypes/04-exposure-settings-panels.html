@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Halation65 — Exposure / Settings Dynamic Tray (1205715542 / 1376132590)</title>
+  <link rel="icon" href="data:,">
+  <!-- Patterns: 21ar/open-ui 1205715542 Family dynamic-height tray stack; 1376132590 CMRA bottom-sheet icon 3D flip -->
+  <style>
+    :root {
+      --bg: #000000;
+      --surface: #161618;
+      --recessed: #08080A;
+      --cap: #2C2C30;
+      --text: #FFFFFF;
+      --muted: #7A7A80;
+      --hairline: #1F1F23;
+      --cinema-red: #E53935;
+      --highlight-top: rgba(255, 255, 255, 0.12);
+      --well-border: rgba(255, 255, 255, 0.06);
+      --tray-ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --tray-duration: 320ms;
+      --flip-duration: 340ms;
+      --fade-fast: 120ms ease-out;
+      --phone-w: 390px;
+      --phone-h: 844px;
+      --slow-mo: 1;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: #0a0a0c;
+      color: var(--text);
+      font-family: Inter, "PingFang SC", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .debug-bar {
+      position: sticky; top: 0; z-index: 10000;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px;
+      padding: 10px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--hairline);
+      font-size: 12px;
+    }
+    .debug-bar a { color: var(--text); font-weight: 600; text-decoration: none; }
+    .debug-bar label {
+      display: inline-flex; align-items: center; gap: 6px;
+      cursor: pointer; color: var(--muted); font-weight: 600;
+    }
+    #telemetry-status {
+      font-family: ui-monospace, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .page {
+      display: flex; justify-content: center; align-items: center;
+      min-height: calc(100vh - 48px);
+      padding: 24px 16px 40px;
+    }
+    .phone-shell {
+      position: relative;
+      width: var(--phone-w); height: var(--phone-h);
+      background: var(--bg);
+      border-radius: 40px;
+      box-shadow: 0 0 0 1px var(--hairline), 0 24px 80px rgba(0,0,0,0.65);
+      overflow: hidden;
+      display: flex; flex-direction: column;
+    }
+    #camera-stage[data-testid="camera-stage"] { display: contents; }
+    .status-bar {
+      flex: 0 0 6%; min-height: 44px;
+      padding: 12px 16px 4px;
+      display: flex; align-items: center; justify-content: space-between;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px; font-variant-numeric: tabular-nums;
+    }
+    .viewfinder-wrap {
+      flex: 1; min-height: 0; position: relative;
+      margin: 0 4px; border-radius: 8px; overflow: hidden;
+      background: #050505;
+      transition: opacity var(--fade-fast);
+    }
+    .viewfinder-wrap.is-hidden { opacity: 0; visibility: hidden; }
+    #vf-canvas { width: 100%; height: 100%; display: block; }
+    #vf-overlay {
+      position: absolute; left: 12px; bottom: 12px;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 11px; font-variant-numeric: tabular-nums;
+      color: rgba(255,255,255,0.7);
+      pointer-events: none;
+    }
+    .console-dock {
+      flex: 0 0 auto;
+      margin: 0 8px 8px; padding: 10px 12px;
+      background: var(--surface);
+      border-radius: 28px;
+      box-shadow: inset 0 1px 0 var(--highlight-top);
+      border: 1px solid rgba(255,255,255,0.04);
+      display: flex; justify-content: space-around; gap: 8px;
+    }
+    .console-dock button {
+      flex: 1;
+      border: 1px solid var(--hairline);
+      background: var(--recessed);
+      color: var(--muted);
+      font-size: 10px; font-weight: 600; letter-spacing: 0.8px;
+      padding: 10px 8px; border-radius: 12px; cursor: pointer;
+    }
+    .console-dock button.active { background: var(--cap); color: var(--text); }
+    #scrim {
+      position: absolute; inset: 0;
+      background: rgba(0, 0, 0, 0.68);
+      opacity: 0; pointer-events: none;
+      transition: opacity var(--fade-fast);
+      z-index: 50;
+    }
+    #scrim.is-open { opacity: 1; pointer-events: auto; }
+    #dynamic-tray {
+      position: absolute;
+      left: 8px; right: 8px; bottom: 8px;
+      z-index: 60;
+      background: var(--surface);
+      border-radius: 28px;
+      border: 1px solid rgba(255,255,255,0.04);
+      box-shadow: inset 0 1px 0 var(--highlight-top);
+      height: 0;
+      overflow: hidden;
+      opacity: 0;
+      pointer-events: none;
+      transition:
+        height calc(var(--tray-duration) * var(--slow-mo)) var(--tray-ease),
+        opacity var(--fade-fast);
+    }
+    #dynamic-tray.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    #dynamic-tray[data-panel="exp"] { height: 300px; }
+    #dynamic-tray[data-panel="adj"] { height: 260px; }
+    #dynamic-tray[data-panel="set"] { height: 340px; }
+    #dynamic-tray[data-panel="format"] { height: 280px; }
+    #dynamic-tray[data-panel="icon"] { height: 320px; }
+    html.reduced-motion-override #dynamic-tray {
+      transition: opacity 120ms ease-out, height 120ms ease-out;
+    }
+    .tray-inner { padding: 14px 16px 16px; height: 100%; display: flex; flex-direction: column; }
+    .tray-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 12px; min-height: 32px;
+    }
+    .tray-header h2 {
+      margin: 0;
+      font-size: 15px; font-weight: 600;
+      flex: 1; text-align: center;
+    }
+    #tray-title { font-size: 15px; font-weight: 600; }
+    #tray-close-btn, #tray-back-btn {
+      border: 0; background: transparent;
+      color: var(--muted); font-size: 13px; font-weight: 600;
+      cursor: pointer; padding: 4px 8px;
+    }
+    .panel { display: none; flex: 1; flex-direction: column; gap: 12px; opacity: 0; }
+    .panel.is-active { display: flex; opacity: 1; }
+    #dynamic-tray:not(.reduced-fade) .panel {
+      transition: opacity calc(var(--tray-duration) * var(--slow-mo)) var(--tray-ease);
+    }
+  html.reduced-motion-override .panel { transition: opacity 120ms ease-out !important; }
+    .ruler-block label {
+      display: flex; justify-content: space-between;
+      font-size: 10px; font-weight: 600; letter-spacing: 0.6px;
+      color: var(--muted); margin-bottom: 6px;
+    }
+    .ruler-block label span.val {
+      font-family: ui-monospace, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+    .optical-ruler {
+      position: relative; height: 36px; touch-action: none;
+      border-radius: 8px;
+      background: linear-gradient(180deg, #060608, #111115, #08080A);
+      border: 1px solid rgba(255,255,255,0.09);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06);
+      cursor: pointer;
+    }
+    .optical-ruler .ticks {
+      position: absolute; inset: 0 5px;
+      background: repeating-linear-gradient(
+        90deg,
+        var(--muted) 0 1px,
+        transparent 1px 12px
+      );
+      opacity: 0.35;
+      pointer-events: none;
+    }
+    .optical-ruler .fill {
+      position: absolute; top: 0; bottom: 0; left: 0;
+      background: linear-gradient(90deg, rgba(255,255,255,0.03), rgba(255,255,255,0.14));
+      border-right: 1px solid rgba(255,255,255,0.18);
+      border-radius: 8px 0 0 8px;
+      pointer-events: none;
+    }
+    .optical-ruler .thumb {
+      position: absolute; top: 50%;
+      width: 10px; height: 24px; margin-top: -12px;
+      margin-left: -5px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, #fff, #c8c8ce);
+      border: 1px solid rgba(0,0,0,0.35);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.85);
+      pointer-events: none;
+    }
+    .adj-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px;
+      background: var(--recessed);
+      border-radius: 10px;
+      border: 1px solid var(--well-border);
+    }
+    .adj-row span { font-size: 12px; font-weight: 600; }
+    .adj-row .val {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px; font-variant-numeric: tabular-nums;
+      color: var(--muted);
+    }
+    .set-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--hairline);
+      font-size: 14px; font-weight: 500;
+    }
+    .set-row:last-child { border-bottom: 0; }
+    .set-row button.nav {
+      border: 0; background: transparent;
+      color: var(--text); font-size: 14px;
+      display: flex; align-items: center; justify-content: space-between;
+      width: 100%; cursor: pointer; padding: 0;
+    }
+    .set-row button.nav span.chev { color: var(--muted); }
+    .cinema-switch {
+      position: relative; width: 50px; height: 30px;
+      border: 0; padding: 0; cursor: pointer; background: transparent;
+    }
+    .cinema-switch .track {
+      width: 50px; height: 30px; border-radius: 999px;
+      background: var(--cap);
+      transition: background var(--fade-fast);
+    }
+    .cinema-switch[aria-checked="true"] .track { background: var(--cinema-red); }
+    .cinema-switch .knob {
+      position: absolute; top: 2px; left: 2px;
+      width: 26px; height: 26px; border-radius: 999px;
+      background: #fff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+      transition: transform var(--fade-fast);
+    }
+    .cinema-switch[aria-checked="true"] .knob { transform: translateX(20px); }
+    .format-list, .icon-pick { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+    .format-list button, .icon-pick button.icon-opt {
+      text-align: left;
+      border: 1px solid var(--hairline);
+      background: var(--recessed);
+      color: var(--text);
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 14px; cursor: pointer;
+    }
+    .format-list button[aria-selected="true"],
+    .icon-pick button.icon-opt[aria-selected="true"] {
+      border-color: rgba(255,255,255,0.25);
+      background: var(--cap);
+    }
+    #icon-flip-stage {
+      display: flex; flex-direction: column; align-items: center;
+      gap: 16px; flex: 1;
+      perspective: 800px;
+    }
+    .icon-pedestal {
+      width: 120px; height: 8px;
+      background: var(--recessed);
+      border-radius: 4px;
+      border: 1px solid var(--well-border);
+    }
+    #icon-badge-flip {
+      width: 88px; height: 88px;
+      transform-style: preserve-3d;
+      transition: transform calc(var(--flip-duration) * var(--slow-mo)) var(--tray-ease);
+    }
+    html.reduced-motion-override #icon-badge-flip {
+      transition: opacity 120ms ease-out;
+    }
+    #icon-badge-flip.is-flipped { transform: rotateY(180deg); }
+    #icon-badge-flip svg { width: 88px; height: 88px; display: block; }
+    #icon-apply-btn {
+      width: 100%;
+      padding: 14px;
+      border-radius: 14px;
+      border: 0;
+      background: var(--text);
+      color: var(--bg);
+      font-weight: 600; font-size: 15px;
+      cursor: pointer;
+    }
+    .sr-live {
+      position: absolute; width: 1px; height: 1px;
+      padding: 0; margin: -1px; overflow: hidden;
+      clip: rect(0,0,0,0); border: 0;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #dynamic-tray, #icon-badge-flip, .panel { transition-duration: 120ms; }
+    }
+  </style>
+</head>
+<body>
+  <header class="debug-bar" aria-label="原型调试">
+    <a href="index.html">← 总览</a>
+    <label><input type="checkbox" id="toggle-reduced-motion" data-testid="toggle-reduced-motion"> Reduced Motion</label>
+    <label><input type="checkbox" id="toggle-slow-mo" data-testid="toggle-slow-mo"> 0.35× Slow-Mo</label>
+    <span id="telemetry-status" data-testid="telemetry-status">tray=closed</span>
+  </header>
+  <div class="page">
+    <div class="phone-shell">
+      <div id="camera-stage" data-testid="camera-stage">
+        <div class="status-bar"><span>4K · 24</span><span id="status-exp">ISO 400</span></div>
+        <section class="viewfinder-wrap" id="viewfinder-wrap" aria-label="取景器">
+          <canvas id="vf-canvas" width="390" height="560"></canvas>
+          <div id="vf-overlay">1/48 · 5600K</div>
+        </section>
+        <footer class="console-dock">
+          <button type="button" id="open-exp-btn" data-testid="open-exp-btn">EXP</button>
+          <button type="button" id="open-adj-btn" data-testid="open-adj-btn">ADJ</button>
+          <button type="button" id="open-settings-btn" data-testid="open-settings-btn">SET</button>
+        </footer>
+      </div>
+      <div id="scrim" aria-hidden="true"></div>
+      <aside id="dynamic-tray" data-testid="dynamic-tray" role="dialog" aria-modal="true" aria-labelledby="tray-title" inert>
+        <div class="tray-inner">
+          <header class="tray-header">
+            <button type="button" id="tray-back-btn" data-testid="tray-back-btn" hidden>返回</button>
+            <h2 id="tray-title" data-testid="tray-title">曝光</h2>
+            <button type="button" id="tray-close-btn" data-testid="tray-close-btn">关闭</button>
+          </header>
+          <div id="panel-exp" class="panel" data-panel="exp">
+            <div class="ruler-block">
+              <label>ISO <span class="val" id="iso-val">400</span></label>
+              <div class="optical-ruler" id="iso-ruler" data-testid="iso-ruler" role="slider" aria-valuemin="100" aria-valuemax="3200" aria-valuenow="400" tabindex="0">
+                <p class="ticks" aria-hidden="true"></p>
+                <div class="fill" id="iso-fill"></div>
+                <div class="thumb" id="iso-thumb"></div>
+              </div>
+            </div>
+            <div class="ruler-block">
+              <label>快门 <span class="val" id="shutter-val">1/48</span></label>
+              <div class="optical-ruler" id="shutter-ruler" data-testid="shutter-ruler" role="slider" tabindex="0" aria-valuenow="48">
+                <p class="ticks" aria-hidden="true"></p>
+                <div class="fill" id="shutter-fill"></div>
+                <div class="thumb" id="shutter-thumb"></div>
+              </div>
+            </div>
+            <div class="ruler-block">
+              <label>色温 <span class="val" id="wb-val">5600K</span></label>
+              <div class="optical-ruler" id="wb-ruler" data-testid="wb-ruler" role="slider" tabindex="0" aria-valuemin="3200" aria-valuemax="7500" aria-valuenow="5600">
+                <p class="ticks" aria-hidden="true"></p>
+                <div class="fill" id="wb-fill"></div>
+                <div class="thumb" id="wb-thumb"></div>
+              </div>
+            </div>
+          </div>
+          <div id="panel-adj" class="panel" data-panel="adj">
+            <div class="adj-row">
+              <span>对比度</span>
+              <span class="val" id="adj-contrast-val">+12</span>
+            </div>
+            <div class="ruler-block">
+              <label>强度 <span class="val" id="adj-strength-val">68%</span></label>
+              <div class="optical-ruler" id="adj-ruler" role="slider" tabindex="0">
+                <p class="ticks" aria-hidden="true"></p>
+                <div class="fill" id="adj-fill"></div>
+                <div class="thumb" id="adj-thumb"></div>
+              </div>
+            </div>
+          </div>
+          <div id="panel-set" class="panel" data-panel="set">
+            <div class="set-row">
+              <span>Log-C</span>
+              <button type="button" id="toggle-log-c" data-testid="toggle-log-c" class="cinema-switch" role="switch" aria-checked="false" aria-label="Log-C"><span class="track" aria-hidden="true"></span><span class="knob" aria-hidden="true"></span></button>
+            </div>
+            <div class="set-row">
+              <span>构图网格</span>
+              <button type="button" id="toggle-grid" data-testid="toggle-grid" class="cinema-switch" role="switch" aria-checked="true" aria-label="构图网格"><span class="track" aria-hidden="true"></span><span class="knob" aria-hidden="true"></span></button>
+            </div>
+            <div class="set-row">
+              <button type="button" class="nav" id="open-format-sub" data-testid="open-format-sub">录制格式 <span class="chev">›</span></button>
+            </div>
+            <div class="set-row">
+              <button type="button" class="nav" id="open-icon-sub" data-testid="open-icon-sub">应用图标 <span class="chev">›</span></button>
+            </div>
+          </div>
+          <div id="panel-format" class="panel" data-panel="format">
+            <div class="format-list" role="listbox" aria-label="录制格式">
+              <button type="button" id="format-opt-0" data-testid="format-opt-0" role="option" aria-selected="true">ProRes 422 HQ · 4K</button>
+              <button type="button" id="format-opt-1" data-testid="format-opt-1" role="option" aria-selected="false">H.265 · 4K</button>
+              <button type="button" id="format-opt-2" data-testid="format-opt-2" role="option" aria-selected="false">H.264 · 1080p</button>
+            </div>
+          </div>
+          <div id="panel-icon" class="panel" data-panel="icon">
+            <div id="icon-flip-stage" data-testid="icon-flip-stage">
+              <div id="icon-badge-flip" aria-live="off">
+                <svg viewBox="0 0 88 88" aria-hidden="true" id="icon-svg"><rect width="88" height="88" rx="20" fill="#111114"/><circle cx="44" cy="44" r="18" fill="none" stroke="#E53935" stroke-width="3"/><circle cx="44" cy="44" r="8" fill="#161618"/></svg>
+              </div>
+              <div class="icon-pedestal" aria-hidden="true"></div>
+              <div class="icon-pick" role="listbox" aria-label="图标款式">
+                <button type="button" class="icon-opt" id="icon-opt-0" data-testid="icon-opt-0" role="option" aria-selected="true">Monolith Black</button>
+                <button type="button" class="icon-opt" id="icon-opt-1" data-testid="icon-opt-1" role="option" aria-selected="false">Anodized Silver</button>
+                <button type="button" class="icon-opt" id="icon-opt-2" data-testid="icon-opt-2" role="option" aria-selected="false">Cinema Red</button>
+                <button type="button" class="icon-opt" id="icon-opt-3" data-testid="icon-opt-3" role="option" aria-selected="false">Rangefinder Raw</button>
+              </div>
+            </div>
+            <button type="button" id="icon-apply-btn" data-testid="icon-apply-btn">应用图标</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+  <div class="sr-live" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
+  <script>
+(function () {
+  const REF_TRAY = '1205715542';
+  const REF_ICON = '1376132590';
+  void REF_TRAY; void REF_ICON;
+
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => document.querySelectorAll(sel);
+  const tray = $('#dynamic-tray');
+  const scrim = $('#scrim');
+  const stage = $('#camera-stage');
+  const vfWrap = $('#viewfinder-wrap');
+  const vf = $('#vf-canvas');
+  const vfOverlay = $('#vf-overlay');
+  const statusExp = $('#status-exp');
+  const telemetry = $('#telemetry-status');
+  const live = $('#live-announcer');
+  const trayTitle = $('#tray-title');
+  const trayBack = $('#tray-back-btn');
+  const iconFlip = $('#icon-badge-flip');
+  const iconSvg = $('#icon-svg');
+
+  const ICON_FILLS = ['#111114', '#2C2C30', '#1a0a0a', '#0d0d0f'];
+  const ICON_RING = ['#E53935', '#C8C8CE', '#E53935', '#7A7A80'];
+  const FORMAT_LABELS = ['ProRes 422 HQ · 4K', 'H.265 · 4K', 'H.264 · 1080p'];
+
+  let stack = [];
+  let lastTrigger = null;
+  let slowMoEnabled = false;
+  let iso = 400;
+  let shutterDenom = 48;
+  let wb = 5600;
+  let adjStrength = 68;
+  let formatIdx = 0;
+  let iconIdx = 0;
+  let logC = false;
+  let gridOn = true;
+  let flipGen = 0;
+
+  function isReduced() {
+    return $('#toggle-reduced-motion').checked
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      || document.documentElement.classList.contains('reduced-motion-override');
+  }
+
+  function setSlowMo(on) {
+    slowMoEnabled = on;
+    document.documentElement.style.setProperty('--slow-mo', on ? '2.86' : '1');
+  }
+
+  function paintViewfinder() {
+    const ctx = vf.getContext('2d');
+    const w = vf.width;
+    const h = vf.height;
+    const bright = 0.35 + (iso - 100) / 3100 * 0.45 + adjStrength / 200;
+    const warm = (wb - 3200) / 4300;
+    const r = Math.min(255, Math.round(40 + bright * 80 + warm * 35));
+    const g = Math.min(255, Math.round(38 + bright * 75));
+    const b = Math.min(255, Math.round(42 + bright * 70 - warm * 30));
+    const g2 = ctx.createLinearGradient(0, 0, w, h);
+    g2.addColorStop(0, `rgb(${r},${g},${b})`);
+    g2.addColorStop(1, `rgb(${Math.max(r - 30, 0)},${Math.max(g - 28, 0)},${Math.max(b - 25, 0)})`);
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, w, h);
+    if (gridOn) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 3; i++) {
+        const x = (w / 3) * i;
+        const y = (h / 3) * i;
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+    }
+    if (logC) {
+      ctx.fillStyle = 'rgba(80, 120, 160, 0.15)';
+      ctx.fillRect(0, 0, w, h);
+    }
+  }
+
+  function updateReadouts() {
+    $('#iso-val').textContent = String(iso);
+    $('#shutter-val').textContent = `1/${shutterDenom}`;
+    $('#wb-val').textContent = `${wb}K`;
+    $('#adj-strength-val').textContent = `${adjStrength}%`;
+    statusExp.textContent = `ISO ${iso}`;
+    vfOverlay.textContent = `1/${shutterDenom} · ${wb}K`;
+    paintViewfinder();
+    setTelemetry();
+  }
+
+  function setTelemetry() {
+    const panel = tray.dataset.panel || 'closed';
+    telemetry.textContent = `tray=${panel} · iso=${iso} · rm=${isReduced() ? 'on' : 'off'} · slow=${slowMoEnabled ? '0.35x' : '1x'}`;
+  }
+
+  function announceCommitted(msg) {
+    live.textContent = '';
+    requestAnimationFrame(() => { live.textContent = msg; });
+  }
+
+  function showPanel(id, title) {
+    $$('.panel').forEach((p) => p.classList.remove('is-active'));
+    const el = document.querySelector(`#panel-${id}`) || $(`[data-panel="${id}"]`);
+    const panel = id === 'exp' ? $('#panel-exp') : id === 'adj' ? $('#panel-adj') : id === 'set' ? $('#panel-set') : id === 'format' ? $('#panel-format') : $('#panel-icon');
+    panel.classList.add('is-active');
+    tray.dataset.panel = id;
+    trayTitle.textContent = title;
+    trayBack.hidden = stack.length === 0;
+    const hideVf = id === 'set' || id === 'format' || id === 'icon';
+    vfWrap.classList.toggle('is-hidden', hideVf);
+    setTelemetry();
+  }
+
+  function openTray(root, triggerBtn) {
+    lastTrigger = triggerBtn;
+    stack = [root];
+    tray.classList.add('is-open');
+    scrim.classList.add('is-open');
+    tray.removeAttribute('inert');
+    stage.setAttribute('inert', '');
+    $$('.console-dock button').forEach((b) => b.classList.remove('active'));
+    triggerBtn.classList.add('active');
+    const titles = { exp: '曝光', adj: '调色', set: '设置' };
+    showPanel(root, titles[root]);
+    trayBack.hidden = true;
+  }
+
+  function pushSub(id, title, focusEl) {
+    stack.push(id);
+    showPanel(id, title);
+    if (focusEl) focusEl.focus();
+  }
+
+  function popSub() {
+    if (stack.length <= 1) return closeTray();
+    stack.pop();
+    const prev = stack[stack.length - 1];
+    const titles = { exp: '曝光', adj: '调色', set: '设置', format: '录制格式', icon: '应用图标' };
+    showPanel(prev, titles[prev] || '设置');
+    const focusMap = { set: '#open-format-sub', format: '#open-format-sub', icon: '#open-icon-sub', exp: '#open-exp-btn', adj: '#open-adj-btn' };
+    const sel = focusMap[prev];
+    if (sel) $(sel).focus();
+  }
+
+  function closeTray() {
+    tray.classList.remove('is-open');
+    scrim.classList.remove('is-open');
+    tray.dataset.panel = '';
+    tray.setAttribute('inert', '');
+    stage.removeAttribute('inert');
+    vfWrap.classList.remove('is-hidden');
+    $$('.panel').forEach((p) => p.classList.remove('is-active'));
+    $$('.console-dock button').forEach((b) => b.classList.remove('active'));
+    stack = [];
+    if (lastTrigger) {
+      lastTrigger.focus();
+      lastTrigger = null;
+    }
+    setTelemetry();
+  }
+
+  function bindRuler(el, cfg) {
+    const fill = $(cfg.fill);
+    const thumb = $(cfg.thumb);
+    const valEl = cfg.valEl ? $(cfg.valEl) : null;
+
+    function applyFromFrac(frac) {
+      const v = cfg.min + frac * (cfg.max - cfg.min);
+      const stepped = cfg.step ? Math.round(v / cfg.step) * cfg.step : Math.round(v);
+      const clamped = Math.max(cfg.min, Math.min(cfg.max, stepped));
+      cfg.onChange(clamped);
+      const f = (clamped - cfg.min) / (cfg.max - cfg.min);
+      const pct = f * 100;
+      fill.style.width = `${pct}%`;
+      thumb.style.left = `${pct}%`;
+      el.setAttribute('aria-valuenow', String(clamped));
+      if (valEl && cfg.format) valEl.textContent = cfg.format(clamped);
+      updateReadouts();
+    }
+
+    function fracFromEvent(e) {
+      const rect = el.getBoundingClientRect();
+      const x = (e.clientX ?? e.touches?.[0]?.clientX) - rect.left;
+      return Math.max(0, Math.min(1, x / rect.width));
+    }
+
+    el.addEventListener('pointerdown', (e) => {
+      if (!e.isTrusted) return;
+      el.setPointerCapture(e.pointerId);
+      applyFromFrac(fracFromEvent(e));
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!el.hasPointerCapture(e.pointerId)) return;
+      applyFromFrac(fracFromEvent(e));
+    });
+    el.addEventListener('pointerup', (e) => {
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+    });
+    el.addEventListener('keydown', (e) => {
+      const step = cfg.keyStep || cfg.step || 1;
+      let next = cfg.get();
+      if (e.key === 'ArrowRight') next += step;
+      else if (e.key === 'ArrowLeft') next -= step;
+      else return;
+      e.preventDefault();
+      const frac = (next - cfg.min) / (cfg.max - cfg.min);
+      applyFromFrac(Math.max(0, Math.min(1, frac)));
+    });
+
+    applyFromFrac((cfg.get() - cfg.min) / (cfg.max - cfg.min));
+  }
+
+  bindRuler($('#iso-ruler'), {
+    fill: '#iso-fill', thumb: '#iso-thumb', valEl: '#iso-val',
+    min: 100, max: 3200, step: 50, keyStep: 100,
+    get: () => iso, onChange: (v) => { iso = v; },
+    format: (v) => String(v),
+  });
+  bindRuler($('#shutter-ruler'), {
+    fill: '#shutter-fill', thumb: '#shutter-thumb', valEl: '#shutter-val',
+    min: 24, max: 200, step: 1, keyStep: 6,
+    get: () => shutterDenom, onChange: (v) => { shutterDenom = v; },
+    format: (v) => `1/${v}`,
+  });
+  bindRuler($('#wb-ruler'), {
+    fill: '#wb-fill', thumb: '#wb-thumb', valEl: '#wb-val',
+    min: 3200, max: 7500, step: 100, keyStep: 200,
+    get: () => wb, onChange: (v) => { wb = v; },
+    format: (v) => `${v}K`,
+  });
+  bindRuler($('#adj-ruler'), {
+    fill: '#adj-fill', thumb: '#adj-thumb', valEl: '#adj-strength-val',
+    min: 0, max: 100, step: 1, keyStep: 5,
+    get: () => adjStrength, onChange: (v) => { adjStrength = v; },
+    format: (v) => `${v}%`,
+  });
+
+  function applyIconVisual(idx, animateFlip) {
+    const prev = iconIdx;
+    iconIdx = idx;
+    $$('.icon-opt').forEach((b, i) => b.setAttribute('aria-selected', i === idx ? 'true' : 'false'));
+    const rect = iconSvg.querySelector('rect');
+    const ring = iconSvg.querySelector('circle:nth-of-type(1)');
+    rect.setAttribute('fill', ICON_FILLS[idx]);
+    ring.setAttribute('stroke', ICON_RING[idx]);
+    if (animateFlip && prev !== idx) {
+      if (isReduced()) {
+        iconFlip.style.opacity = '0.4';
+        requestAnimationFrame(() => { iconFlip.style.opacity = '1'; });
+      } else {
+        flipGen += 1;
+        iconFlip.classList.add('is-flipped');
+        const gen = flipGen;
+        setTimeout(() => {
+          if (gen !== flipGen) return;
+          iconFlip.classList.remove('is-flipped');
+        }, isReduced() ? 120 : 340 * (slowMoEnabled ? 2.86 : 1));
+      }
+    }
+  }
+
+  $('#open-exp-btn').addEventListener('click', (e) => openTray('exp', e.currentTarget));
+  $('#open-adj-btn').addEventListener('click', (e) => openTray('adj', e.currentTarget));
+  $('#open-settings-btn').addEventListener('click', (e) => openTray('set', e.currentTarget));
+  $('#tray-close-btn').addEventListener('click', closeTray);
+  $('#tray-back-btn').addEventListener('click', popSub);
+  scrim.addEventListener('click', closeTray);
+
+  $('#open-format-sub').addEventListener('click', () => {
+    pushSub('format', '录制格式', $('#format-opt-0'));
+  });
+  $('#open-icon-sub').addEventListener('click', () => {
+    pushSub('icon', '应用图标', $('#icon-opt-0'));
+  });
+
+  $$('#panel-format button').forEach((btn, i) => {
+    btn.addEventListener('click', () => {
+      formatIdx = i;
+      $$('#panel-format button').forEach((b, j) => b.setAttribute('aria-selected', j === i ? 'true' : 'false'));
+      announceCommitted(`已选录制格式 ${FORMAT_LABELS[i]}`);
+      popSub();
+    });
+  });
+
+  $$('.icon-opt').forEach((btn, i) => {
+    btn.addEventListener('click', () => applyIconVisual(i, true));
+  });
+
+  $('#icon-apply-btn').addEventListener('click', () => {
+    const name = $('.icon-opt[aria-selected="true"]').textContent;
+    announceCommitted(`已应用图标 ${name}`);
+    popSub();
+  });
+
+  function toggleSwitch(btn) {
+    const on = btn.getAttribute('aria-checked') === 'true';
+    btn.setAttribute('aria-checked', on ? 'false' : 'true');
+    if (btn.id === 'toggle-log-c') {
+      logC = !on;
+      if (!on) announceCommitted('Log-C 已开启');
+      paintViewfinder();
+    }
+    if (btn.id === 'toggle-grid') {
+      gridOn = !on;
+      if (!on) announceCommitted('构图网格已开启');
+      paintViewfinder();
+    }
+    setTelemetry();
+  }
+  $('#toggle-log-c').addEventListener('click', (e) => toggleSwitch(e.currentTarget));
+  $('#toggle-grid').addEventListener('click', (e) => toggleSwitch(e.currentTarget));
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !tray.classList.contains('is-open')) return;
+    e.preventDefault();
+  popSub();
+  });
+
+  $('#toggle-reduced-motion').addEventListener('change', (e) => {
+    document.documentElement.classList.toggle('reduced-motion-override', e.target.checked);
+    tray.classList.toggle('reduced-fade', isReduced());
+    setTelemetry();
+  });
+  $('#toggle-slow-mo').addEventListener('change', (e) => setSlowMo(e.target.checked));
+
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    tray.classList.add('reduced-fade');
+  }
+
+  applyIconVisual(0, false);
+  updateReadouts();
+})();
+  </script>
+</body>
+</html>

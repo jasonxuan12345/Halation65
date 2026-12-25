@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Halation65 — Gallery + Shared-Element Preview (1071241581 / 1862119436)</title>
+  <link rel="icon" href="data:,">
+  <!-- Patterns: 21ar/open-ui 1071241581 Pool Grid→Screenshot Morph; 1862119436 Pull-Down-to-Close (adapted: swipe-up dismiss) -->
+  <style>
+    :root {
+      --bg: #000000;
+      --surface: #161618;
+      --recessed: #08080A;
+      --cap: #2C2C30;
+      --text: #FFFFFF;
+      --muted: #7A7A80;
+      --hairline: #1F1F23;
+      --cinema-red: #E53935;
+      --highlight-top: rgba(255, 255, 255, 0.12);
+      --well-border: rgba(255, 255, 255, 0.06);
+      --morph-duration: 440ms;
+      --morph-ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --fade-fast: 120ms ease-out;
+      --phone-w: 390px;
+      --phone-h: 844px;
+      --slow-mo: 1;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: #0a0a0c;
+      color: var(--text);
+      font-family: Inter, "PingFang SC", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+  .debug-bar {
+      position: sticky;
+      top: 0;
+      z-index: 10000;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 16px;
+      padding: 10px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--hairline);
+      font-size: 12px;
+    }
+    .debug-bar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      color: var(--muted);
+      font-weight: 600;
+      letter-spacing: 0.3px;
+    }
+    .debug-bar input[type="checkbox"] { accent-color: var(--text); }
+    #telemetry-status {
+      font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      letter-spacing: 0.2px;
+    }
+
+    .page {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: calc(100vh - 48px);
+      padding: 24px 16px 40px;
+    }
+
+    .phone-shell {
+      width: var(--phone-w);
+      height: var(--phone-h);
+      background: var(--bg);
+      border-radius: 40px;
+      box-shadow: 0 0 0 1px var(--hairline), 0 24px 80px rgba(0,0,0,0.65);
+      overflow: hidden;
+      position: relative;
+    }
+
+    .stage-layer {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .stage-layer[inert] {
+      pointer-events: none;
+      visibility: hidden;
+    }
+
+    /* ——— Camera ——— */
+    #camera-stage { z-index: 1; }
+
+    .status-bar {
+      flex: 0 0 6%;
+      min-height: 44px;
+      padding: 12px 16px 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg);
+    }
+    .telemetry-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.2px;
+    }
+    .lut-badge {
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--hairline);
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .record-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--cinema-red);
+    }
+
+    .viewfinder {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      background: #050505;
+      margin: 0 4px;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .viewfinder canvas { width: 100%; height: 100%; display: block; object-fit: cover; }
+    .crop-marks {
+      position: absolute;
+      inset: 12px;
+      border: 1px solid rgba(255,255,255,0.08);
+      pointer-events: none;
+    }
+    .crop-marks::before, .crop-marks::after {
+      content: "";
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      border-color: rgba(255,255,255,0.25);
+      border-style: solid;
+    }
+    .crop-marks::before { top: 0; left: 0; border-width: 1px 0 0 1px; }
+    .crop-marks::after { bottom: 0; right: 0; border-width: 0 1px 1px 0; }
+
+    .console-dock {
+      flex: 0 0 22%;
+      min-height: 140px;
+      margin: 0 8px 12px;
+      padding: 12px;
+      background: var(--surface);
+      border-radius: 28px;
+      box-shadow: inset 0 1px 0 var(--highlight-top);
+      border: 1px solid rgba(255,255,255,0.04);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .dock-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    #last-photo-thumb {
+      width: 52px;
+      height: 52px;
+      padding: 0;
+      border: 1px solid var(--hairline);
+      border-radius: 10px;
+      background: var(--recessed);
+      overflow: hidden;
+      cursor: pointer;
+      position: relative;
+      flex-shrink: 0;
+    }
+    #last-photo-thumb:focus-visible {
+      outline: 2px solid var(--text);
+      outline-offset: 2px;
+    }
+    #last-photo-thumb img, #last-photo-thumb canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+    }
+    .shutter-btn {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      border: 3px solid var(--text);
+      background: transparent;
+      position: relative;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .shutter-btn::after {
+      content: "";
+      position: absolute;
+      inset: 6px;
+      border-radius: 50%;
+      background: var(--cinema-red);
+    }
+    .mode-pill {
+      display: flex;
+      background: var(--recessed);
+      border-radius: 999px;
+      border: 1px solid var(--well-border);
+      padding: 2px;
+    }
+    .mode-pill button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .mode-pill button.active {
+      background: var(--cap);
+      color: var(--text);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.1);
+    }
+
+    /* ——— Gallery overlay (1071241581) ——— */
+    #gallery-overlay {
+      z-index: 2;
+      background: var(--bg);
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity calc(var(--morph-duration) * var(--slow-mo)) var(--morph-ease),
+                  transform calc(var(--morph-duration) * var(--slow-mo)) var(--morph-ease);
+    }
+    #gallery-overlay.is-open {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .gallery-header {
+      flex: 0 0 auto;
+      padding: 48px 16px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .gallery-title {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+    }
+    #gallery-close-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid var(--hairline);
+      background: var(--cap);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 18px;
+      line-height: 1;
+    }
+  #gallery-grid {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0 12px 24px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 3px;
+      transition: opacity calc(var(--morph-duration) * 0.5 * var(--slow-mo)) var(--morph-ease),
+                  transform calc(var(--morph-duration) * 0.5 * var(--slow-mo)) var(--morph-ease);
+    }
+    #gallery-grid.dimmed {
+      opacity: 0;
+      transform: scale(0.96);
+      pointer-events: none;
+    }
+    .gallery-tile {
+      aspect-ratio: 1;
+      border: 0;
+      padding: 0;
+      margin: 0;
+      background: var(--recessed);
+      border-radius: 4px;
+      overflow: hidden;
+      cursor: pointer;
+      position: relative;
+    }
+    .gallery-tile:focus-visible {
+      outline: 2px solid var(--text);
+      outline-offset: 2px;
+      z-index: 1;
+    }
+    .gallery-tile canvas { width: 100%; height: 100%; display: block; }
+    .tile-vid-badge {
+      position: absolute;
+      bottom: 4px;
+      right: 4px;
+      font-family: ui-monospace, monospace;
+      font-size: 9px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      background: rgba(0,0,0,0.55);
+      padding: 2px 4px;
+      border-radius: 3px;
+    }
+
+    /* ——— Preview (FLIP + 1862119436 swipe-up) ——— */
+    #preview-modal {
+      z-index: 3;
+      background: rgba(0, 0, 0, 0.92);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--fade-fast);
+    }
+    #preview-modal.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    #preview-modal.is-dragging { transition: none; }
+
+    .preview-chrome {
+      padding: 44px 16px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    #preview-close-btn, #preview-prev-btn, #preview-next-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid var(--hairline);
+      background: var(--cap);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 16px;
+    }
+    #preview-meta {
+      flex: 1;
+      text-align: center;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      letter-spacing: 0.2px;
+      transition: opacity 0.2s;
+    }
+    #preview-drag-cue {
+      text-align: center;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      padding: 4px 16px 8px;
+      text-transform: uppercase;
+    }
+
+    .preview-stage {
+      flex: 1;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+      touch-action: none;
+    }
+    #preview-card {
+      width: min(340px, 92vw);
+      aspect-ratio: 3/4;
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--recessed);
+      border: 1px solid var(--hairline);
+      will-change: transform, opacity;
+      transform-origin: center center;
+    }
+    #preview-card canvas { width: 100%; height: 100%; display: block; }
+
+    .flip-clone {
+      position: fixed;
+      z-index: 9999;
+      pointer-events: none;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+    }
+    .flip-clone canvas { width: 100%; height: 100%; display: block; }
+
+    .sr-live {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0,0,0,0);
+      border: 0;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      :root {
+        --morph-duration: 120ms;
+        --morph-ease: ease-out;
+      }
+      #gallery-overlay, #gallery-grid { transition-duration: 120ms; }
+    }
+    html.reduced-motion-override {
+      --morph-duration: 120ms;
+      --morph-ease: ease-out;
+    }
+    html.reduced-motion-override .flip-clone { transition: opacity 120ms ease-out !important; }
+  </style>
+</head>
+<body>
+  <header class="debug-bar" aria-label="原型调试">
+    <label>
+      <input type="checkbox" id="toggle-reduced-motion" data-testid="toggle-reduced-motion">
+      Reduced Motion
+    </label>
+    <label>
+      <input type="checkbox" id="toggle-slow-mo" data-testid="toggle-slow-mo">
+      0.35× Slow-Mo
+    </label>
+    <span id="telemetry-status" data-testid="telemetry-status" aria-live="off">state=camera · idx=0 · rm=system</span>
+  </header>
+
+  <div class="page">
+    <div class="phone-shell" id="phone">
+      <!-- Camera -->
+      <div class="stage-layer" id="camera-stage" data-testid="camera-stage">
+        <div class="status-bar">
+          <div class="telemetry-strip">
+            <span>1080p · 60</span>
+            <span class="lut-badge">EVENING LUT</span>
+            <span class="record-dot" aria-hidden="true"></span>
+          </div>
+          <span class="lut-badge">AE-L</span>
+        </div>
+        <section class="viewfinder" aria-label="取景器">
+          <canvas id="vf-canvas" width="390" height="520" aria-hidden="true"></canvas>
+          <div class="crop-marks" aria-hidden="true"></div>
+        </section>
+        <footer class="console-dock">
+          <div class="dock-row">
+            <div class="mode-pill">
+              <button type="button" class="active">VID</button>
+              <button type="button">PHO</button>
+            </div>
+            <span style="font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums">1/48 · 0.0 EV</span>
+          </div>
+          <div class="dock-row">
+            <button type="button" id="last-photo-thumb" data-testid="last-photo-thumb" aria-label="打开相册，最近素材">
+              <canvas id="thumb-canvas" width="104" height="104"></canvas>
+            </button>
+            <button type="button" class="shutter-btn" aria-label="录制"></button>
+            <span style="width:52px"></span>
+          </div>
+        </footer>
+      </div>
+
+      <!-- Gallery -->
+      <div class="stage-layer" id="gallery-overlay" data-testid="gallery-overlay" inert>
+        <header class="gallery-header">
+          <h1 class="gallery-title" id="gallery-heading">ROLL · 9</h1>
+          <button type="button" id="gallery-close-btn" data-testid="gallery-close-btn" aria-label="关闭相册">×</button>
+        </header>
+        <div class="gallery-grid" id="gallery-grid" data-testid="gallery-grid" role="grid" aria-labelledby="gallery-heading">
+          <!-- tiles injected -->
+        </div>
+      </div>
+
+      <!-- Preview -->
+      <div class="stage-layer" id="preview-modal" data-testid="preview-modal" inert role="dialog" aria-modal="true" aria-labelledby="preview-meta">
+        <header class="preview-chrome">
+          <button type="button" id="preview-close-btn" data-testid="preview-close-btn" aria-label="关闭预览">×</button>
+          <div id="preview-meta" data-testid="preview-meta">2383 · 24fps · 1/48</div>
+          <div class="preview-chrome-actions" style="display:flex;gap:8px">
+            <button type="button" id="preview-prev-btn" data-testid="preview-prev-btn" aria-label="上一张">‹</button>
+            <button type="button" id="preview-next-btn" data-testid="preview-next-btn" aria-label="下一张">›</button>
+          </div>
+        </header>
+        <p id="preview-drag-cue" data-testid="preview-drag-cue">上滑关闭</p>
+        <div class="preview-stage" id="preview-stage">
+          <article id="preview-card" data-testid="preview-card">
+            <canvas id="preview-canvas" width="680" height="906"></canvas>
+          </article>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sr-live" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
+
+  <script>
+(function () {
+  /** @type {const} 1071241581 — grid morph; 1862119436 — pull dismiss */
+  const REF_OPEN_UI_GRID = '1071241581';
+  const REF_OPEN_UI_DISMISS = '1862119436';
+  void REF_OPEN_UI_GRID;
+  void REF_OPEN_UI_DISMISS;
+
+  const MORPH_MS = 440;
+  const MORPH_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const DISMISS_DIST = 96;
+  const DISMISS_VEL = 0.55;
+  const SLOW_MO = 0.35;
+
+  const ASSETS = [
+    { lut: '2383', fps: '24fps', shutter: '1/48', video: '0:12', tone: [45, 42, 38] },
+    { lut: 'Vision3', fps: '60fps', shutter: '1/120', video: null, tone: [32, 48, 40] },
+    { lut: 'Monochrome', fps: '24fps', shutter: '1/60', video: '1:04', tone: [28, 28, 30] },
+    { lut: 'Halation', fps: '30fps', shutter: '1/50', video: null, tone: [55, 35, 32] },
+    { lut: 'EVENING', fps: '24fps', shutter: '1/48', video: '0:08', tone: [48, 38, 55] },
+    { lut: 'TEAL-ORNG', fps: '48fps', shutter: '1/96', video: null, tone: [30, 42, 52] },
+    { lut: 'PRINT', fps: '24fps', shutter: '1/24', video: '2:10', tone: [50, 45, 42] },
+    { lut: 'BLEACH', fps: '120fps', shutter: '1/240', video: null, tone: [40, 44, 48] },
+    { lut: 'NOIR', fps: '24fps', shutter: '1/90', video: '0:22', tone: [18, 18, 20] },
+  ];
+
+  const $ = (sel) => document.querySelector(sel);
+  const camera = $('#camera-stage');
+  const gallery = $('#gallery-overlay');
+  const galleryGrid = $('#gallery-grid');
+  const preview = $('#preview-modal');
+  const previewCard = $('#preview-card');
+  const previewCanvas = $('#preview-canvas');
+  const previewMeta = $('#preview-meta');
+  const dragCue = $('#preview-drag-cue');
+  const previewStage = $('#preview-stage');
+  const live = $('#live-announcer');
+  const telemetry = $('#telemetry-status');
+  const thumbCanvas = $('#thumb-canvas');
+  const vfCanvas = $('#vf-canvas');
+
+  let state = 'camera';
+  let index = 0;
+  let focusReturn = null;
+  let reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let slowMoEnabled = false;
+  let canvases = [];
+
+  function isReduced() {
+    return $('#toggle-reduced-motion').checked
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      || document.documentElement.classList.contains('reduced-motion-override');
+  }
+
+  function dur(ms) {
+    const f = slowMoEnabled ? (1 / SLOW_MO) : 1;
+    return isReduced() ? 120 : ms * f;
+  }
+
+  function setTelemetry() {
+    const rm = isReduced() ? 'on' : 'off';
+    const sm = slowMoEnabled ? '0.35x' : '1x';
+    telemetry.textContent = `state=${state} · idx=${index} · rm=${rm} · slow=${sm}`;
+    telemetry.setAttribute('aria-live', 'off');
+  }
+
+  function announce(msg) {
+    live.textContent = '';
+    requestAnimationFrame(() => { live.textContent = msg; });
+  }
+
+  function paintFilm(ctx, w, h, asset, seed) {
+    const [tr, tg, tb] = asset.tone;
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, `rgb(${tr + 20},${tg + 15},${tb + 10})`);
+    g.addColorStop(0.45, `rgb(${tr},${tg},${tb})`);
+    g.addColorStop(1, `rgb(${Math.max(tr - 25, 0)},${Math.max(tg - 20, 0)},${Math.max(tb - 15, 0)})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.globalAlpha = 0.12;
+    for (let i = 0; i < 80; i++) {
+      const x = (seed * 17 + i * 97) % w;
+      const y = (seed * 31 + i * 53) % h;
+      ctx.fillStyle = i % 2 ? '#fff' : '#000';
+      ctx.fillRect(x, y, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+
+    if (asset.lut === 'Halation') {
+      const rad = ctx.createRadialGradient(w * 0.7, h * 0.3, 10, w * 0.7, h * 0.3, w * 0.55);
+      rad.addColorStop(0, 'rgba(229, 57, 53, 0.35)');
+      rad.addColorStop(1, 'rgba(229, 57, 53, 0)');
+      ctx.fillStyle = rad;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+
+    ctx.font = '600 11px ui-monospace, Consolas, monospace';
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillText(asset.lut.toUpperCase(), 12, h - 14);
+  }
+
+  function buildCanvases() {
+    ASSETS.forEach((asset, i) => {
+      const c = document.createElement('canvas');
+      c.width = 200;
+      c.height = 200;
+      paintFilm(c.getContext('2d'), 200, 200, asset, i + 1);
+      canvases[i] = c;
+    });
+    paintFilm(thumbCanvas.getContext('2d'), 104, 104, ASSETS[0], 0);
+    paintFilm(vfCanvas.getContext('2d'), 390, 520, ASSETS[4], 5);
+
+    galleryGrid.innerHTML = '';
+    ASSETS.forEach((asset, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'gallery-tile';
+      btn.setAttribute('data-testid', `gallery-tile-${i}`);
+      btn.setAttribute('role', 'gridcell');
+      btn.setAttribute('aria-label', `${asset.lut} ${asset.fps}`);
+      const clone = canvases[i].cloneNode(true);
+      btn.appendChild(clone);
+      if (asset.video) {
+        const badge = document.createElement('span');
+        badge.className = 'tile-vid-badge';
+        badge.textContent = asset.video;
+        btn.appendChild(badge);
+      }
+      btn.addEventListener('click', () => openPreview(i));
+      btn.addEventListener('keydown', (e) => onGridKey(e, i));
+      galleryGrid.appendChild(btn);
+    });
+  }
+
+  function setInert() {
+    if (state === 'camera') {
+      camera.removeAttribute('inert');
+      gallery.setAttribute('inert', '');
+      preview.setAttribute('inert', '');
+    } else if (state === 'gallery') {
+      camera.setAttribute('inert', '');
+      gallery.removeAttribute('inert');
+      preview.setAttribute('inert', '');
+    } else {
+      camera.setAttribute('inert', '');
+      gallery.setAttribute('inert', '');
+      preview.removeAttribute('inert');
+    }
+  }
+
+  function openGallery() {
+    state = 'gallery';
+    focusReturn = $('#last-photo-thumb');
+    gallery.classList.add('is-open');
+    galleryGrid.classList.remove('dimmed');
+    setInert();
+    announce('相册已打开');
+    setTelemetry();
+    $('#gallery-close-btn').focus();
+  }
+
+  function closeGallery() {
+    state = 'camera';
+    gallery.classList.remove('is-open');
+    setInert();
+    announce('已返回取景器');
+    setTelemetry();
+    $('#last-photo-thumb')?.focus();
+  }
+
+  function updatePreviewMeta() {
+    const a = ASSETS[index];
+    previewMeta.textContent = `${a.lut} · ${a.fps} · ${a.shutter}`;
+    $('#gallery-heading').textContent = state === 'preview' ? `${a.lut} · ${a.fps}` : 'ROLL · 9';
+  }
+
+  function drawPreviewImage() {
+    const ctx = previewCanvas.getContext('2d');
+    paintFilm(ctx, previewCanvas.width, previewCanvas.height, ASSETS[index], index + 10);
+  }
+
+  function getTileEl(i) {
+    return galleryGrid.querySelector(`[data-testid="gallery-tile-${i}"]`);
+  }
+
+  function flipMorph(fromRect, toRect, onDone) {
+    if (isReduced()) {
+      preview.classList.add('is-open');
+      galleryGrid.classList.add('dimmed');
+      drawPreviewImage();
+      onDone();
+      return;
+    }
+
+    const clone = document.createElement('div');
+    clone.className = 'flip-clone';
+    const cv = canvases[index].cloneNode(true);
+    clone.appendChild(cv);
+    document.body.appendChild(clone);
+
+    const fl = fromRect.left;
+    const ft = fromRect.top;
+    const fw = fromRect.width;
+    const fh = fromRect.height;
+    const tw = toRect.width;
+    const th = toRect.height;
+    const tx = toRect.left;
+    const ty = toRect.top;
+    const sx = fw / tw;
+    const sy = fh / th;
+
+    clone.style.width = tw + 'px';
+    clone.style.height = th + 'px';
+    clone.style.transform = `translate(${fl}px, ${ft}px) scale(${sx}, ${sy})`;
+    clone.style.transformOrigin = 'top left';
+    clone.style.transition = `transform ${dur(MORPH_MS)}ms ${MORPH_EASE}`;
+
+    previewCard.style.visibility = 'hidden';
+    preview.classList.add('is-open');
+    galleryGrid.classList.add('dimmed');
+    drawPreviewImage();
+    updatePreviewMeta();
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        clone.style.transform = `translate(${tx}px, ${ty}px) scale(1, 1)`;
+      });
+    });
+
+    const done = () => {
+      clone.remove();
+      previewCard.style.visibility = '';
+      previewCard.style.transform = '';
+      previewCard.style.opacity = '';
+      onDone();
+    };
+    clone.addEventListener('transitionend', done, { once: true });
+    setTimeout(done, dur(MORPH_MS) + 50);
+  }
+
+  function openPreview(i) {
+    index = i;
+    state = 'preview';
+    focusReturn = getTileEl(i);
+    setInert();
+    updatePreviewMeta();
+    dragCue.textContent = '上滑关闭';
+
+    const tile = getTileEl(i);
+    const from = tile.getBoundingClientRect();
+    const cardRect = previewCard.getBoundingClientRect();
+    const shell = $('#phone').getBoundingClientRect();
+    const centered = {
+      left: shell.left + (shell.width - cardRect.width) / 2,
+      top: shell.top + (shell.height - cardRect.height) / 2 + 20,
+      width: cardRect.width,
+      height: cardRect.height,
+    };
+
+    flipMorph(from, centered, () => {
+      announce(`预览 ${ASSETS[i].lut}`);
+      setTelemetry();
+      $('#preview-close-btn').focus();
+    });
+  }
+
+  function closePreviewToGallery(morphFromDragY) {
+    const tile = getTileEl(index);
+    const to = tile.getBoundingClientRect();
+    const cardRect = previewCard.getBoundingClientRect();
+
+    const finish = () => {
+      state = 'gallery';
+      preview.classList.remove('is-open', 'is-dragging');
+      galleryGrid.classList.remove('dimmed');
+      previewCard.style.transform = '';
+      previewCard.style.opacity = '';
+      setInert();
+      updatePreviewMeta();
+      announce('已回到相册');
+      setTelemetry();
+      getTileEl(index)?.focus();
+    };
+
+    if (isReduced()) {
+      preview.classList.remove('is-open');
+      finish();
+      return;
+    }
+
+    const clone = document.createElement('div');
+    clone.className = 'flip-clone';
+    clone.appendChild(canvases[index].cloneNode(true));
+    document.body.appendChild(clone);
+
+    const start = previewCard.getBoundingClientRect();
+    const offsetY = morphFromDragY || 0;
+    clone.style.width = start.width + 'px';
+    clone.style.height = start.height + 'px';
+    clone.style.transform = `translate(${start.left}px, ${start.top + offsetY}px) scale(1)`;
+    clone.style.transformOrigin = 'top left';
+    clone.style.transition = `transform ${dur(MORPH_MS)}ms ${MORPH_EASE}`;
+
+    previewCard.style.visibility = 'hidden';
+    preview.classList.remove('is-open');
+
+    requestAnimationFrame(() => {
+      const sx = to.width / start.width;
+      const sy = to.height / start.height;
+      clone.style.transform = `translate(${to.left}px, ${to.top}px) scale(${sx}, ${sy})`;
+    });
+
+    const done = () => {
+      clone.remove();
+      previewCard.style.visibility = '';
+      finish();
+    };
+    clone.addEventListener('transitionend', done, { once: true });
+    setTimeout(done, dur(MORPH_MS) + 50);
+  }
+
+  function stepPreview(delta) {
+    const next = (index + delta + ASSETS.length) % ASSETS.length;
+    if (isReduced()) {
+      index = next;
+      drawPreviewImage();
+      updatePreviewMeta();
+      focusReturn = getTileEl(index);
+      announce(`预览 ${ASSETS[index].lut}`);
+      setTelemetry();
+      return;
+    }
+    index = next;
+    drawPreviewImage();
+    updatePreviewMeta();
+    focusReturn = getTileEl(index);
+    announce(`预览 ${ASSETS[index].lut}`);
+    setTelemetry();
+  }
+
+  /* ——— Swipe-up dismiss (1862119436 adapted) ——— */
+  let drag = null;
+
+  function onPointerDown(e) {
+    if (state !== 'preview') return;
+    if (e.target.closest('#preview-prev-btn, #preview-next-btn, #preview-close-btn')) return;
+    drag = {
+      pid: e.pointerId,
+      y0: e.clientY,
+      t0: performance.now(),
+      lastY: e.clientY,
+      lastT: performance.now(),
+    };
+    preview.classList.add('is-dragging');
+    if (e.isTrusted) previewStage.setPointerCapture(e.pointerId);
+  }
+
+  function onPointerMove(e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    const pullUp = Math.max(0, drag.y0 - e.clientY);
+    const bg = Math.min(0.92, 0.35 + pullUp / 320);
+    preview.style.background = `rgba(0,0,0,${bg})`;
+    if (!isReduced()) {
+      const scale = Math.max(0.88, 1 - pullUp / 900);
+      previewCard.style.transform = `translateY(${-pullUp}px) scale(${scale})`;
+    }
+    dragCue.textContent = pullUp >= DISMISS_DIST ? '松手回到相册' : '上滑关闭';
+    drag.lastY = e.clientY;
+    drag.lastT = performance.now();
+  }
+
+  function onPointerUp(e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    if (previewStage.hasPointerCapture(e.pointerId)) {
+      previewStage.releasePointerCapture(e.pointerId);
+    }
+    const pullUp = Math.max(0, drag.y0 - drag.lastY);
+    const dt = Math.max(1, drag.lastT - drag.t0);
+    const vel = pullUp / dt;
+    const shouldClose = pullUp >= DISMISS_DIST || vel >= DISMISS_VEL;
+    preview.classList.remove('is-dragging');
+    drag = null;
+    preview.style.background = '';
+    dragCue.textContent = '上滑关闭';
+
+    if (shouldClose) {
+      closePreviewToGallery(isReduced() ? 0 : -pullUp);
+    } else if (!isReduced()) {
+      previewCard.style.transition = `transform ${dur(180)}ms ${MORPH_EASE}`;
+      previewCard.style.transform = '';
+      requestAnimationFrame(() => {
+        previewCard.addEventListener('transitionend', () => {
+          previewCard.style.transition = '';
+        }, { once: true });
+      });
+    } else {
+      previewCard.style.transform = '';
+    }
+  }
+
+  previewStage.addEventListener('pointerdown', onPointerDown);
+  previewStage.addEventListener('pointermove', onPointerMove);
+  previewStage.addEventListener('pointerup', onPointerUp);
+  previewStage.addEventListener('pointercancel', onPointerUp);
+
+  function onGridKey(e, i) {
+    const cols = 3;
+    const row = Math.floor(i / cols);
+    const col = i % cols;
+    let target = null;
+    if (e.key === 'ArrowRight') target = getTileEl(Math.min(i + 1, ASSETS.length - 1));
+    if (e.key === 'ArrowLeft') target = getTileEl(Math.max(i - 1, 0));
+    if (e.key === 'ArrowDown') target = getTileEl(Math.min(i + cols, ASSETS.length - 1));
+    if (e.key === 'ArrowUp') target = getTileEl(Math.max(i - cols, 0));
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openPreview(i);
+      return;
+    }
+    if (target) {
+      e.preventDefault();
+      target.focus();
+    }
+  }
+
+  function trapPreviewFocus(e) {
+    if (state !== 'preview' || e.key !== 'Tab') return;
+    const nodes = preview.querySelectorAll('button, [href], [tabindex]:not([tabindex="-1"])');
+    const list = [...nodes].filter((n) => !n.disabled);
+    const first = list[0];
+    const last = list[list.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  document.addEventListener('keydown', (e) => {
+    trapPreviewFocus(e);
+    if (state === 'preview') {
+      if (e.key === 'Escape') closePreviewToGallery(0);
+      if (e.key === 'ArrowLeft') stepPreview(-1);
+      if (e.key === 'ArrowRight') stepPreview(1);
+    }
+    if (state === 'gallery' && e.key === 'Escape') closeGallery();
+  });
+
+  $('#last-photo-thumb').addEventListener('click', openGallery);
+  $('#gallery-close-btn').addEventListener('click', closeGallery);
+  $('#preview-close-btn').addEventListener('click', () => closePreviewToGallery(0));
+  $('#preview-prev-btn').addEventListener('click', () => stepPreview(-1));
+  $('#preview-next-btn').addEventListener('click', () => stepPreview(1));
+
+  $('#toggle-reduced-motion').addEventListener('change', (e) => {
+    reducedMotion = e.target.checked;
+    document.documentElement.classList.toggle('reduced-motion-override', reducedMotion);
+    setTelemetry();
+    announce(reducedMotion ? '减少动态已开启' : '减少动态已关闭');
+  });
+
+  $('#toggle-slow-mo').addEventListener('change', (e) => {
+    slowMoEnabled = e.target.checked;
+    document.documentElement.style.setProperty('--slow-mo', slowMoEnabled ? String(1 / SLOW_MO) : '1');
+    setTelemetry();
+  });
+
+  window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => {
+    setTelemetry();
+  });
+
+  buildCanvases();
+  setInert();
+  setTelemetry();
+})();
+  </script>
+</body>
+</html>

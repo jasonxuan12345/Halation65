@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Halation65 — Monolith Cinema 交互原型总览</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --bg: #000000;
+      --page: #0a0a0c;
+      --surface: #161618;
+      --recessed: #08080A;
+      --text: #FFFFFF;
+      --muted: #7A7A80;
+      --hairline: #1F1F23;
+      --cinema-red: #E53935;
+      --highlight-top: rgba(255, 255, 255, 0.12);
+      --well-border: rgba(255, 255, 255, 0.06);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--page);
+      color: var(--text);
+      font-family: Inter, "PingFang SC", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .hub {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 32px 20px 48px;
+    }
+    h1 {
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+      margin: 0 0 8px;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+      margin: 0 0 28px;
+    }
+    .cards { display: flex; flex-direction: column; gap: 16px; }
+    .card {
+      display: block;
+      text-decoration: none;
+      color: inherit;
+      background: var(--surface);
+      border-radius: 20px;
+      padding: 18px 20px;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      box-shadow: inset 0 1px 0 var(--highlight-top);
+      transition: border-color 140ms ease-out, transform 140ms ease-out;
+    }
+    .card:hover { border-color: rgba(255, 255, 255, 0.12); transform: translateY(-1px); }
+    .card-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .card-title { font-size: 17px; font-weight: 600; }
+    .card-num {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      letter-spacing: 0.4px;
+    }
+    .swift {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .swift strong { color: var(--text); font-weight: 600; }
+    .refs {
+      font-size: 11px;
+      line-height: 1.6;
+      margin-bottom: 12px;
+    }
+    .refs a { color: #c8c8ce; }
+    .refs a:hover { color: var(--text); }
+    .meta {
+      display: grid;
+      gap: 6px;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .meta dt {
+      display: inline;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.3px;
+    }
+    .meta dt::after { content: " "; }
+    .meta dd {
+      display: inline;
+      margin: 0;
+      color: var(--text);
+    }
+    .meta-row { display: block; }
+    footer.hub-foot {
+      margin-top: 32px;
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <main class="hub">
+    <h1>Halation65 · Monolith Cinema</h1>
+    <p class="subtitle">离线单文件交互原型（390×844）。点击卡片打开对应 HTML；参考 motion 来自 21ar/open-ui。</p>
+    <div class="cards">
+      <a class="card" href="01-gallery-preview.html">
+        <div class="card-head">
+          <span class="card-title">01 画廊与共享元素预览</span>
+          <span class="card-num">01</span>
+        </div>
+        <p class="swift">目标 SwiftUI：<strong>GalleryGridView · PhotoPreviewView · MorphTransition</strong></p>
+        <p class="refs">
+          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1071241581/DESIGN.md">1071241581</a>
+          ·
+          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1862119436/DESIGN.md">1862119436</a>
+        </p>
+        <dl class="meta">
+          <div class="meta-row"><dt>Trigger</dt><dd>点击底栏缩略图或网格单元</dd></div>
+          <div class="meta-row"><dt>Anchor</dt><dd>共享元素 bounds 与蒙层 scrim</dd></div>
+          <div class="meta-row"><dt>Settle</dt><dd>全屏预览停靠；上滑 / Escape 收回画廊</dd></div>
+        </dl>
+      </a>
+      <a class="card" href="02-camera-deck-ev-wheel.html">
+        <div class="card-head">
+          <span class="card-title">02 硬件甲板与 EV 滚轮</span>
+          <span class="card-num">02</span>
+        </div>
+        <p class="swift">目标 SwiftUI：<strong>CameraConsoleDock · EVKnurlWheel · ViewfinderHUD</strong></p>
+        <p class="refs">
+          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1502766613/DESIGN.md">1502766613</a>
+          ·
+          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1186950257/DESIGN.md">1186950257</a>
+        </p>
+        <dl class="meta">
+          <div class="meta-row"><dt>Trigger</dt><dd>水平拖拽滚轮或 ± 步进键</dd></div>
+          <div class="meta-row"><dt>Anchor</dt><dd>中央刻度针与 EV 读数</dd></div>
+          <div class="meta-row"><dt>Settle</dt><dd>0.3 EV 档位吸附；松手惯性衰减</dd></div>
+        </dl>
+      </a>
+      <a class="card" href="03-lut-recipe-workshop.html">
+        <div class="card-head">
+          <span class="card-title">03 LUT 胶片条与配方工坊</span>
+          <span class="card-num">03</span>
+        </div>
+        <p class="swift">目标 SwiftUI：<strong>AdjustmentPanel · LUTFilmStrip · RecipeWorkshopSheet</strong></p>
+        <p class="refs">
+          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1850132901/DESIGN.md">1850132901</a>
+          ·
+          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1540973130/DESIGN.md">1540973130</a>
+        </p>
+        <dl class="meta">
+          <div class="meta-row"><dt>Trigger</dt><dd>横向滑动胶片条 / 打开配方工坊</dd></div>
+          <div class="meta-row"><dt>Anchor</dt><dd>选中卡片 scale 与底部参数轨</dd></div>
+          <div class="meta-row"><dt>Settle</dt><dd>应用后 sheet 关闭并播报 LUT ID</dd></div>
+        </dl>
+      </a>
+      <a class="card" href="04-exposure-settings-panels.html">
+        <div class="card-head">
+          <span class="card-title">04 曝光托盘 · 调色 · 设置与图标翻转</span>
+          <span class="card-num">04</span>
+        </div>
+        <p class="swift">目标 SwiftUI：<strong>ExposurePanel · AdjustmentPanel · CameraSettingsView</strong></p>
+        <p class="refs">
+          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1205715542/DESIGN.md">1205715542</a>
+          ·
+          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1376132590/DESIGN.md">1376132590</a>
+        </p>
+        <dl class="meta">
+          <div class="meta-row"><dt>Trigger</dt><dd>EXP / ADJ / SET 打开同一动态托盘</dd></div>
+          <div class="meta-row"><dt>Anchor</dt><dd>底部 8px 圆角托盘；子页嵌套高度过渡</dd></div>
+          <div class="meta-row"><dt>Settle</dt><dd>图标 Y 轴 180° 翻转后 Apply；Escape 逐级返回</dd></div>
+        </dl>
+      </a>
+    </div>
+    <footer class="hub-foot">Halation65 ui-proto batch · 纯离线 · 无 CDN</footer>
+  </main>
+</body>
+</html>
