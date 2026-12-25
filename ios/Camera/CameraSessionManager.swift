@@ -994,6 +994,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         queue.async {
             guard self.isStandardNaturalColor != enabled else { return }
             self.isStandardNaturalColor = enabled
+            if enabled {
+                self.clearRetainedWarmMiredAndNotify()
+            }
             self.dampedAWBSynced = false
             self.lastAwbGridPTS = nil
             self.awbSyncPTS = nil
@@ -1034,6 +1037,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 self.lastAwbGridPTS = nil
                 self.awbSyncPTS = nil
                 self.awbApplyStartedAt = nil
+            } else {
+                self.clearRetainedWarmMiredAndNotify()
             }
             #if H65_LIVE_UI
             guard !self.isStandardNaturalColor, self.uiAutoWhiteBalance, let d = self.device else { return }
@@ -1179,6 +1184,11 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         guard cinemaAWBEnabled, d.isLockingWhiteBalanceWithCustomDeviceGainsSupported,
               let gains = whiteBalanceSanitizer.sanitize(d.deviceWhiteBalanceGains, device: d) else { return }
         d.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+    }
+
+    private func clearRetainedWarmMiredAndNotify() {
+        cinemaAWBState.smoothedRetainedWarmMired = 0.0
+        onRetainedWarmMiredChanged?(0.0)
     }
 
     func drainLookaheadQueueSynchronously() {
@@ -1438,12 +1448,16 @@ extension CameraSessionManager {
                 self.awbApplyStartedAt = nil
                 var applied = value
                 if value.autoWhiteBalance {
+                    if self.isStandardNaturalColor {
+                        self.clearRetainedWarmMiredAndNotify()
+                    }
                     if !self.isStandardNaturalColor, self.cinemaAWBEnabled {
                         self.lockCinemaWhiteBalanceIfSupported(device: d)
                     } else if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                         d.whiteBalanceMode = .continuousAutoWhiteBalance
                     }
                 } else {
+                    self.clearRetainedWarmMiredAndNotify()
                     // Read and lock the exact current gains on the session queue,
                     // under the same configuration lock. Do not round-trip through
                     // the UI's 0.5s-old temperature, or discard hardware tint.

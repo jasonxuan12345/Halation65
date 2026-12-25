@@ -88,9 +88,9 @@ Vec3f ApplyLightweightAcesRgc(const Vec3f& rgb) noexcept {
 
 Vec3f LinearBt2020ToPanasonicVGamut(const Vec3f& rgb2020) noexcept {
     const Vec3f vgamut{
-        0.905658f * rgb2020.r + 0.068077f * rgb2020.g + 0.026265f * rgb2020.b,
-        -0.018093f * rgb2020.r + 1.041955f * rgb2020.g - 0.023862f * rgb2020.b,
-        -0.005012f * rgb2020.r - 0.051962f * rgb2020.g + 1.056974f * rgb2020.b};
+        0.9298549537f * rgb2020.r + 0.0123657553f * rgb2020.g + 0.0577792909f * rgb2020.b,
+        0.0265632000f * rgb2020.r + 0.8721362441f * rgb2020.g + 0.1013005559f * rgb2020.b,
+        0.0079599381f * rgb2020.r + 0.0292031662f * rgb2020.g + 0.9628368958f * rgb2020.b};
     return ApplyLightweightAcesRgc(vgamut);
 }
 

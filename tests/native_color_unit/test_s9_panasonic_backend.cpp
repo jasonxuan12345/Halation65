@@ -93,12 +93,18 @@ int main() {
     Check(extreme_rgc.r > 0.0f && extreme_rgc.g > 0.0f && extreme_rgc.b > 0.0f,
           "Extreme LED RGC all channels > 0 (no hard zero clip)");
 
-    const Vec3f neon2020{0.0f, 0.0f, 1.5f};
+    const Vec3f matrix_probe{0.12f, 0.4f, 0.12f};
+    const Vec3f matrix_out = LinearBt2020ToPanasonicVGamut(matrix_probe);
+    Check(Near(matrix_out.r, 0.12346241f, 1e-7f) && Near(matrix_out.g, 0.36419815f, 1e-7f)
+              && Near(matrix_out.b, 0.12817689f, 1e-7f),
+          "kMat2020ToVGamut matches cst_transform (0.12,0.4,0.12) oracle");
+
+    const Vec3f led2020{0.05f, -0.50f, 1.5f};
     const Vec3f vgamut_raw{
-        0.905658f * neon2020.r + 0.068077f * neon2020.g + 0.026265f * neon2020.b,
-        -0.018093f * neon2020.r + 1.041955f * neon2020.g - 0.023862f * neon2020.b,
-        -0.005012f * neon2020.r - 0.051962f * neon2020.g + 1.056974f * neon2020.b};
-    const Vec3f vgamut = LinearBt2020ToPanasonicVGamut(neon2020);
+        0.9298549537f * led2020.r + 0.0123657553f * led2020.g + 0.0577792909f * led2020.b,
+        0.0265632000f * led2020.r + 0.8721362441f * led2020.g + 0.1013005559f * led2020.b,
+        0.0079599381f * led2020.r + 0.0292031662f * led2020.g + 0.9628368958f * led2020.b};
+    const Vec3f vgamut = LinearBt2020ToPanasonicVGamut(led2020);
     Check(AllNonNegativeFinite(vgamut), "ACES RGC removes negative channels (no NaN)");
     Check(vgamut_raw.g < 0.0f || vgamut_raw.b < 0.0f, "Fixture has pre-RGC negative channel");
     Check(vgamut.r >= 0.0f && vgamut.g >= 0.0f && vgamut.b >= 0.0f, "Post-RGC non-negative");

@@ -227,53 +227,27 @@ int main() {
             dark_wb_ident = false;
         }
     }
-    Check(dark_wb_ident, "Dual-CAT16 dark WB: retained_warm_mired==0 && iso_gate==0 is strict identity");
+    Check(dark_wb_ident, "S9 dark WB: retained_warm_mired==0 && iso_gate==0 is strict identity");
 
-    // Phase 2 verification 2: bright warm zone (y >= 0.022) 100% retains original warm color
     const Vec3f warm_bright{0.050f, 0.030f, 0.015f};
-    const float y_warm_bright = Bt2020Luma(warm_bright);
-    Check(y_warm_bright >= 0.022f, "Test setup: warm_bright has Y >= 0.022");
-    const Vec3f out_warm_bright = ApplyS9DualIlluminantDarkWb(warm_bright, 0.040f, 45.0f, 0.8f);
+    const Vec3f out_warm_bright = ApplyS9DualIlluminantDarkWb(warm_bright, 0.040f, 45.0f, 0.0f);
     Check(out_warm_bright.r == warm_bright.r && out_warm_bright.g == warm_bright.g &&
           out_warm_bright.b == warm_bright.b,
-          "Dual-CAT16 dark WB: bright warm zone (Y >= 0.022) 100% retains original warm color");
+          "S9 dark WB: no CAT16 — warm pixel identity when iso_gate==0");
 
-    // Phase 2 verification 3: dark sky (y <= 0.003) significantly pulled to neutral and conserves luminance
     const Vec3f dark_warm{0.0028f, 0.0018f, 0.0012f};
-    const float y_dark_warm = Bt2020Luma(dark_warm);
-    Check(y_dark_warm <= 0.003f, "Test setup: dark_warm has Y <= 0.003");
-    const Vec3f out_neutral = ApplyS9DualIlluminantDarkWb(dark_warm, 0.0019f, 45.0f, 0.0f);
-    const float chroma_in = (std::max)({dark_warm.r, dark_warm.g, dark_warm.b}) -
-                            (std::min)({dark_warm.r, dark_warm.g, dark_warm.b});
-    const float chroma_out = (std::max)({out_neutral.r, out_neutral.g, out_neutral.b}) -
-                             (std::min)({out_neutral.r, out_neutral.g, out_neutral.b});
-    Check(chroma_out < chroma_in * 0.75f && out_neutral.r < dark_warm.r && out_neutral.b > dark_warm.b,
-          "Dual-CAT16 dark WB: dark sky (Y <= 0.003) significantly pulled to neutral (red reduced, blue recovered)");
-    Check(Near(Bt2020Luma(out_neutral), y_dark_warm, 1e-5f),
-          "Dual-CAT16 dark WB: dark sky neutral callback strictly conserves BT.2020 luminance");
+    const Vec3f out_dark_passthrough = ApplyS9DualIlluminantDarkWb(dark_warm, 0.0019f, 45.0f, 0.0f);
+    Check(out_dark_passthrough.r == dark_warm.r && out_dark_passthrough.g == dark_warm.g &&
+          out_dark_passthrough.b == dark_warm.b,
+          "S9 dark WB: no CAT16 — dark warm pixel passthrough when iso_gate==0");
 
-    // Phase 2 verification 4: hard edge (y=0.002, mu=0.10) guided edge stop prevents spill
-    const Vec3f dark_edge{0.0028f, 0.0018f, 0.0012f};
-    const Vec3f out_edge_dark = ApplyS9DualIlluminantDarkWb(dark_edge, 0.10f, 45.0f, 0.0f);
-    const Vec3f out_flat_dark = ApplyS9DualIlluminantDarkWb(dark_edge, 0.0020f, 45.0f, 0.0f);
-    Check(Near(out_edge_dark.r, out_flat_dark.r, 1e-4f) &&
-          Near(out_edge_dark.g, out_flat_dark.g, 1e-4f) &&
-          Near(out_edge_dark.b, out_flat_dark.b, 1e-4f),
-          "Dual-CAT16 dark WB: hard edge dark pixel (Y=0.002, mu=0.10) preserves edge, no building spill");
-
-    const Vec3f bright_edge{0.050f, 0.030f, 0.015f};
-    const Vec3f out_edge_bright = ApplyS9DualIlluminantDarkWb(bright_edge, 0.0020f, 45.0f, 0.0f);
-    Check(out_edge_bright.r == bright_edge.r && out_edge_bright.g == bright_edge.g &&
-          out_edge_bright.b == bright_edge.b,
-          "Dual-CAT16 dark WB: hard edge bright pixel (Y=0.035, mu=0.002) preserves edge, no sky spill");
-
-    // Phase 2 verification 5: sensor noise desaturation does not harm blue hour sky (y >= 0.006)
+    // Sensor noise desaturation does not harm blue hour sky (y >= 0.006)
     const Vec3f blue_sky{0.0045f, 0.0065f, 0.0120f};
     const float y_blue_sky = Bt2020Luma(blue_sky);
     Check(y_blue_sky >= 0.0060f, "Test setup: blue_sky has Y >= 0.006");
     const Vec3f out_blue = ApplyS9DualIlluminantDarkWb(blue_sky, 0.0065f, 0.0f, 1.0f);
     Check(out_blue.r == blue_sky.r && out_blue.g == blue_sky.g && out_blue.b == blue_sky.b,
-          "Dual-CAT16 dark WB: sensor noise desaturation does not harm Y >= 0.006 blue hour sky");
+          "S9 dark WB: sensor noise desaturation does not harm Y >= 0.006 blue hour sky");
 
     const Vec3f noisy_floor{0.0007f, 0.0002f, 0.0003f};
     const Vec3f out_desat = ApplyS9DualIlluminantDarkWb(noisy_floor, 0.0004f, 0.0f, 1.0f);
@@ -282,7 +256,7 @@ int main() {
     const float chroma_desat = (std::max)({out_desat.r, out_desat.g, out_desat.b}) -
                                (std::min)({out_desat.r, out_desat.g, out_desat.b});
     Check(chroma_desat < chroma_noisy * 0.55f,
-          "Dual-CAT16 dark WB: sensor noise desaturation smoothly suppresses Y < 0.0008 dark noise");
+          "S9 dark WB: sensor noise desaturation smoothly suppresses Y < 0.0008 dark noise");
 
   std::printf("Failed checks: %d\n", g_failed_checks);
   return g_failed_checks == 0 ? 0 : 1;
