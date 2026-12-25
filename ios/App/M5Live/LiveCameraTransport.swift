@@ -983,7 +983,7 @@ final class LiveCameraTransport: CameraUITransport {
                 let exportSeconds = CACurrentMediaTime() - exportStart
                 let grabTiming = grabSeconds
                 let exportTiming = exportSeconds
-                await MainActor.run { [weak self] in
+                await MainActor.run { [weak self, imported] in
                     guard let self else { return }
                     let message = Self.stillSaveMessage(imported: imported, savedLive: savedLive)
                     print("H65 still capture gen=\(generation) grab=\(String(format: "%.3f", grabTiming))s export=\(String(format: "%.3f", exportTiming))s")
