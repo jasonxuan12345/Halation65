@@ -141,5 +141,8 @@ kernel void s9MergedPass12BurstFusion(
     const float softToeF = s9_soft_black_toe_factor(uniforms.currentISO, uniforms.activeTier);
     merged = apply_s9_soft_black_toe(merged, softToeF);
 
+    // 刻意忽略 uniforms.linearExposureMakeUpGain 并锁死 1.0f，ETTR 暗部回补改由 Pass3 的 V-Log shadowLiftParam 承担
+    merged *= 1.0f;
+
     dstLinearCroppedTex.write(float4(merged, 1.0f), gid);
 }
