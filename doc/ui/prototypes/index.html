@@ -3,190 +3,779 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Halation65 — Monolith Cinema 交互原型总览</title>
+  <title>Halation65 — Monolith Cinema 完整交互原型</title>
   <link rel="icon" href="data:,">
+  <!-- 21ar/open-ui: 1071241581 1862119436 1502766613 1186950257 1850132901 1540973130 1205715542 1376132590 -->
   <style>
     :root {
-      --bg: #000000;
-      --page: #0a0a0c;
-      --surface: #161618;
-      --recessed: #08080A;
-      --text: #FFFFFF;
-      --muted: #7A7A80;
-      --hairline: #1F1F23;
-      --cinema-red: #E53935;
-      --highlight-top: rgba(255, 255, 255, 0.12);
-      --well-border: rgba(255, 255, 255, 0.06);
+      --bg:#000; --surface:#161618; --recessed:#08080A; --cap:#2C2C30;
+      --text:#FFF; --muted:#7A7A80; --hairline:#1F1F23; --cinema-red:#E53935;
+      --highlight-top:rgba(255,255,255,0.12); --well-border:rgba(255,255,255,0.06);
+      --ev-accent:#F5A623; --phone-w:390px; --phone-h:844px; --fade-fast:120ms ease-out;
+      --morph-duration:440ms; --morph-ease:cubic-bezier(0.22,1,0.36,1); --slow-mo:1;
     }
-    *, *::before, *::after { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      min-height: 100%;
-      background: var(--page);
-      color: var(--text);
-      font-family: Inter, "PingFang SC", system-ui, sans-serif;
-      -webkit-font-smoothing: antialiased;
+    *,*::before,*::after{box-sizing:border-box}
+    button{appearance:none;-webkit-appearance:none;border:none;background:transparent;color:inherit;font:inherit;padding:0;margin:0;cursor:pointer}
+    input[type="checkbox"]{appearance:none;-webkit-appearance:none;width:0;height:0;position:absolute;opacity:0;pointer-events:none}
+    html,body{margin:0;min-height:100%;background:#0a0a0c;color:var(--text);
+      font-family:Inter,"PingFang SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+    .shell{display:flex;min-height:100vh;align-items:center;justify-content:center;gap:20px;padding:20px 16px 28px}
+    .side-dock{width:248px;flex-shrink:0;padding:16px 14px;background:#111113;border-radius:20px;
+      border:1px solid rgba(255,255,255,0.08);display:flex;flex-direction:column;gap:12px;font-size:11px}
+    .side-dock h2{margin:0;font-size:11px;font-weight:600;letter-spacing:.4px;color:var(--muted);text-transform:uppercase}
+    .state-pills{display:flex;flex-wrap:wrap;gap:6px}
+    .state-pills a{padding:5px 10px;border-radius:999px;background:#1a1a1e;border:1px solid rgba(255,255,255,0.1);
+      color:rgba(255,255,255,0.82);text-decoration:none;font-size:10px;font-weight:600}
+    .state-pills a:hover{background:#242428;color:#fff}
+    .dock-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px;color:var(--muted);font-weight:600;font-size:11px}
+    .dock-switch{width:44px;height:26px;border-radius:999px;background:#1a1a1e;border:1px solid rgba(255,255,255,0.1);
+      position:relative;flex-shrink:0}
+    .dock-switch[aria-checked=true]{background:#2a2a30;border-color:rgba(255,255,255,0.18)}
+    .dock-switch .knob{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:rgba(255,255,255,0.88);
+      transition:transform var(--fade-fast)}
+    .dock-switch[aria-checked=true] .knob{transform:translateX(18px)}
+    .dock-links{display:flex;flex-direction:column;gap:4px}
+    .dock-links a{color:var(--muted);text-decoration:none;line-height:1.45;font-size:10px}
+    .dock-links a:hover{color:var(--text)}
+    #telemetry-status{font-family:ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums;color:rgba(255,255,255,0.75);
+      font-size:10px;line-height:1.35;word-break:break-all}
+    .stage{flex:0 0 auto;display:flex;justify-content:center;align-items:center}
+    .bottom-bar{display:none;flex-wrap:wrap;gap:12px;padding:10px 14px;background:var(--surface);border-top:1px solid var(--hairline)}
+    @media (max-width:900px){
+      .side-dock{display:none}
+      .bottom-bar{display:flex;align-items:center;justify-content:center}
     }
-    .hub {
-      max-width: 720px;
-      margin: 0 auto;
-      padding: 32px 20px 48px;
-    }
-    h1 {
-      font-size: 22px;
-      font-weight: 600;
-      letter-spacing: -0.2px;
-      margin: 0 0 8px;
-    }
-    .subtitle {
-      color: var(--muted);
-      font-size: 14px;
-      line-height: 1.5;
-      margin: 0 0 28px;
-    }
-    .cards { display: flex; flex-direction: column; gap: 16px; }
-    .card {
-      display: block;
-      text-decoration: none;
-      color: inherit;
-      background: var(--surface);
-      border-radius: 20px;
-      padding: 18px 20px;
-      border: 1px solid rgba(255, 255, 255, 0.04);
-      box-shadow: inset 0 1px 0 var(--highlight-top);
-      transition: border-color 140ms ease-out, transform 140ms ease-out;
-    }
-    .card:hover { border-color: rgba(255, 255, 255, 0.12); transform: translateY(-1px); }
-    .card-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 10px;
-    }
-    .card-title { font-size: 17px; font-weight: 600; }
-    .card-num {
-      font-family: ui-monospace, Consolas, monospace;
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
-      color: var(--muted);
-      letter-spacing: 0.4px;
-    }
-    .swift {
-      font-size: 12px;
-      color: var(--muted);
-      margin-bottom: 10px;
-    }
-    .swift strong { color: var(--text); font-weight: 600; }
-    .refs {
-      font-size: 11px;
-      line-height: 1.6;
-      margin-bottom: 12px;
-    }
-    .refs a { color: #c8c8ce; }
-    .refs a:hover { color: var(--text); }
-    .meta {
-      display: grid;
-      gap: 6px;
-      font-size: 12px;
-      line-height: 1.45;
-    }
-    .meta dt {
-      display: inline;
-      font-weight: 600;
-      color: var(--muted);
-      letter-spacing: 0.3px;
-    }
-    .meta dt::after { content: " "; }
-    .meta dd {
-      display: inline;
-      margin: 0;
-      color: var(--text);
-    }
-    .meta-row { display: block; }
-    footer.hub-foot {
-      margin-top: 32px;
-      font-size: 11px;
-      color: var(--muted);
-      text-align: center;
-    }
+    .phone{width:var(--phone-w);height:var(--phone-h);background:var(--bg);border-radius:40px;
+      box-shadow:0 0 0 1px var(--hairline),0 24px 80px rgba(0,0,0,.65);overflow:hidden;position:relative}
+    .stage-layer{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden}
+    .stage-layer[inert]{pointer-events:none}
+    #camera-stage[inert]{pointer-events:none;visibility:visible}
+    #camera-stage{z-index:1}
+    #top-bar{flex:0 0 48px;height:48px;padding:0 14px;display:flex;align-items:center;
+      justify-content:space-between;background:var(--bg);font-family:ui-monospace,Consolas,monospace;
+      font-size:12px;font-variant-numeric:tabular-nums}
+    .audio-meter{display:flex;gap:3px;align-items:flex-end;height:14px}
+    .audio-meter i{display:block;width:3px;background:var(--muted);border-radius:1px;animation:amp 900ms ease-in-out infinite alternate}
+    .audio-meter i:nth-child(odd){animation-delay:.1s}.audio-meter i:nth-child(3n){animation-delay:.25s}
+    @keyframes amp{from{height:3px}to{height:12px}}
+    html.reduced-motion-override .audio-meter i{animation:none;height:6px}
+    @media (prefers-reduced-motion:reduce){.audio-meter i{animation:none;height:6px}}
+    #open-settings-btn{width:32px;height:32px;border-radius:50%;border:1px solid var(--hairline);
+      background:var(--recessed);color:var(--text);cursor:pointer;font-size:14px;padding:0}
+    .vf-zone{flex:1;min-height:0;position:relative;margin:0 4px;border-radius:8px;overflow:hidden;background:#050505}
+    #viewfinder-canvas,#vf-grid,#vf-hist{width:100%;height:100%;display:block;position:absolute;inset:0}
+    #vf-hist{height:48px;top:auto;bottom:0;width:36%;left:8px;pointer-events:none;opacity:0}
+    #vf-hist.on{opacity:1}
+    #active-lut-pill{position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:4px 12px;
+      border-radius:999px;border:1px solid rgba(255,255,255,0.14);background:rgba(8,8,10,0.78);color:rgba(255,255,255,0.92);
+      font-size:10px;font-weight:600;letter-spacing:.6px;cursor:pointer;z-index:2}
+    #viewfinder-hud{position:absolute;left:50%;top:22%;transform:translateX(-50%);padding:6px 12px;
+      background:rgba(0,0,0,.72);border:1px solid var(--hairline);border-radius:6px;
+      font-family:ui-monospace,Consolas,monospace;font-size:20px;font-variant-numeric:tabular-nums;
+      opacity:0;transition:opacity var(--fade-fast);pointer-events:none}
+    #viewfinder-hud.is-visible{opacity:1}
+    .vf-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+    .vf-flash.flash{animation:shutter-flash 180ms ease-out}
+    @keyframes shutter-flash{0%{opacity:.85}100%{opacity:0}}
+    .focal-row{position:absolute;bottom:52px;left:0;right:0;display:flex;justify-content:center;gap:6px;z-index:2}
+    .focal-row button{width:40px;height:30px;border:1px solid var(--hairline);background:rgba(8,8,10,.82);
+      color:var(--muted);font-family:ui-monospace,Consolas,monospace;font-size:11px;border-radius:8px;cursor:pointer}
+    .focal-row button.active{background:var(--cap);color:var(--text)}
+    .portrait-deck{flex:0 0 auto;margin:0 8px 10px;padding:12px 14px 14px;background:var(--surface);
+      border-radius:28px;box-shadow:inset 0 1px 0 var(--highlight-top);border:1px solid rgba(255,255,255,.04);
+      display:flex;flex-direction:column;gap:10px}
+    .ev-well{display:flex;height:44px;border-radius:10px;background:var(--recessed);border:1px solid var(--well-border);overflow:hidden}
+    .ev-well-left{flex:0 0 54%;position:relative;min-width:0}
+    .ev-well-right{flex:0 0 46%;display:flex;align-items:center;justify-content:center;
+      border-left:1px solid var(--well-border);font-family:ui-monospace,Consolas,monospace;font-size:12px;
+      font-variant-numeric:tabular-nums;color:var(--muted);cursor:pointer}
+    .ev-wheel-host{position:absolute;inset:0}
+    #ev-wheel{width:100%;height:100%;display:block;cursor:grab;touch-action:pan-y}
+    .ev-needle{position:absolute;left:50%;top:6px;bottom:6px;width:1.5px;margin-left:-.75px;background:var(--text);pointer-events:none}
+    .ev-needle::before{content:"";position:absolute;top:-2px;left:50%;transform:translateX(-50%);
+      border:5px solid transparent;border-top:6px solid var(--text)}
+    .ev-needle.non-zero{background:var(--ev-accent)}
+    .ev-needle.non-zero::before{border-top-color:var(--ev-accent)}
+    #open-exp-btn{border:0;background:transparent;color:inherit;cursor:pointer;padding:4px 8px;font:inherit}
+    #open-exp-btn:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+    .deck-row2{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
+    #last-photo-thumb{width:44px;height:44px;padding:0;border:1px solid var(--hairline);border-radius:10px;
+      background:var(--recessed);overflow:hidden;cursor:pointer}
+    #open-lut-btn{width:44px;height:44px;border-radius:50%;border:1px solid var(--hairline);
+      background:var(--cap);color:var(--text);font-size:9px;font-weight:700;cursor:pointer}
+    #shutter-btn{width:64px;height:64px;border-radius:50%;border:3px solid var(--text);background:transparent;
+      position:relative;cursor:pointer;justify-self:center}
+    #shutter-btn::after{content:"";position:absolute;inset:6px;border-radius:inherit;background:var(--cinema-red)}
+    #shutter-btn.is-rec{border-radius:14px}
+    #shutter-btn.is-rec::after{border-radius:8px;inset:14px}
+    .mode-capsule{width:92px;height:36px;justify-self:end;position:relative;display:grid;grid-template-columns:1fr 1fr;
+      background:var(--recessed);border-radius:999px;border:1px solid var(--well-border);padding:2px}
+    .mode-capsule .slider{position:absolute;top:2px;bottom:2px;left:2px;width:calc(50% - 2px);
+      background:var(--cap);border-radius:999px;transition:transform 120ms ease-out;pointer-events:none}
+    .mode-capsule button{border:0;background:transparent;color:var(--muted);font-size:10px;font-weight:600;
+      letter-spacing:.8px;position:relative;z-index:1;cursor:pointer}
+    .mode-capsule button.active{color:var(--text)}
+    #gallery-overlay{background:var(--bg);z-index:30}
+    .gallery-header{flex:0 0 52px;height:52px;padding:0 12px;display:flex;justify-content:space-between;align-items:center}
+    #gallery-heading{margin:0;font-size:18px;font-weight:600;letter-spacing:.2px}
+    .gallery-grid{flex:1;overflow-y:auto;align-content:start;padding:0 12px 18px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+    .gallery-grid button{aspect-ratio:1;border:1px solid var(--hairline);border-radius:8px;padding:0;background:var(--recessed);cursor:pointer;overflow:hidden;position:relative}
+    #gallery-close-btn{width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,0.12);background:#242428;color:#fff;font-size:18px;line-height:1}
+    #preview-close-btn{width:36px;height:36px;border-radius:50%;border:1px solid var(--hairline);background:var(--cap);color:var(--text);cursor:pointer}
+    #preview-modal{background:rgba(0,0,0,.96);z-index:40;transition:background 120ms ease}
+    #gallery-overlay:not(.is-open),#preview-modal:not(.is-open){visibility:hidden;opacity:0;pointer-events:none}
+    #gallery-overlay.is-open,#preview-modal.is-open{visibility:visible;opacity:1;pointer-events:auto}
+    .preview-nav-group{display:flex;align-items:center;gap:6px}
+    #preview-prev-btn,#preview-next-btn{width:32px;height:32px;border-radius:999px;background:#1C1C20;border:1px solid rgba(255,255,255,0.12);color:#fff;font-size:16px;line-height:1;display:grid;place-items:center;cursor:pointer;padding:0}
+    #preview-drag-cue{text-align:center;font-size:11px;color:var(--muted);margin:0}
+    #preview-card{margin:auto;max-width:92%;border-radius:12px;overflow:hidden}
+    .flip-clone{position:fixed;z-index:9999;border-radius:12px;overflow:hidden;pointer-events:none}
+    #lut-tray,#exp-tray{position:absolute;left:8px;right:8px;bottom:10px;z-index:30;border-radius:28px;background:#161618;
+      border:1px solid rgba(255,255,255,0.10);box-shadow:inset 0 1px 0 rgba(255,255,255,0.12),0 -12px 32px rgba(0,0,0,0.7);
+      padding:14px 16px 18px;transform:translateY(calc(100% + 28px));opacity:0;
+      transition:transform 320ms cubic-bezier(.22,1,.36,1),opacity 280ms ease}
+    #lut-tray.is-open,#exp-tray.is-open{transform:translateY(0);opacity:1}
+    html.reduced-motion-override #lut-tray,html.reduced-motion-override #exp-tray{transition-duration:120ms}
+    .tray-head{display:grid;grid-template-columns:72px 1fr 72px;align-items:center;gap:8px;margin-bottom:10px}
+    .tray-head .tray-title{text-align:center;font-size:15px;font-weight:600;color:#fff}
+    .tray-icon-btn{display:grid;place-items:center;width:34px;height:34px;border-radius:999px;background:#1C1C20;
+      border:1px solid rgba(255,255,255,0.12);color:#fff;font-size:14px;cursor:pointer;padding:0}
+    #lut-tray .tray-pill-btn{white-space:nowrap;padding:6px 12px;border-radius:999px;background:#242428;
+      border:1px solid rgba(255,255,255,0.12);font-size:12px;color:#fff;cursor:pointer;justify-self:end;height:auto;min-width:0}
+    #lut-strip{display:flex;gap:8px;padding:8px 16px;overflow-x:auto;touch-action:pan-y;scrollbar-width:none;-ms-overflow-style:none}
+    #lut-strip::-webkit-scrollbar{display:none}
+    .lut-card{flex:0 0 64px;height:72px;border-radius:10px;border:1px solid var(--hairline);background:var(--recessed);
+      cursor:pointer;overflow:hidden;opacity:.55;transition:flex-basis 280ms,height 280ms,opacity 120ms,transform 280ms}
+    .lut-card.is-selected{flex-basis:110px;height:90px;opacity:1;transform:translateY(-6px)}
+    html.reduced-motion-override .lut-card{transition:opacity 120ms;transform:none!important}
+    .ruler-block{padding:8px 0}
+    .ruler-block label{display:flex;justify-content:space-between;font-size:10px;font-weight:600;color:var(--muted);margin-bottom:4px}
+    .optical-ruler{position:relative;height:36px;background:var(--recessed);border:1px solid var(--well-border);border-radius:8px;cursor:pointer;touch-action:none}
+    .optical-ruler .ticks{position:absolute;inset:0;margin:0;background:repeating-linear-gradient(90deg,rgba(255,255,255,.18) 0 1px,transparent 1px 12px)}
+    .optical-ruler .fill{position:absolute;left:0;top:0;bottom:0;background:rgba(255,255,255,.06);pointer-events:none;width:50%}
+    .optical-ruler .thumb{position:absolute;top:50%;width:2px;height:22px;background:#fff;transform:translate(-50%,-50%);pointer-events:none}
+    #settings-overlay{position:absolute;inset:0;z-index:50;background:var(--bg);transform:translateX(100%);
+      transition:transform 320ms cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column;overflow:hidden}
+    #settings-overlay.is-open{transform:translateX(0)}
+  #settings-close-btn{width:34px;height:34px;border-radius:999px;background:#1C1C20;border:1px solid rgba(255,255,255,0.12);
+      display:grid;place-items:center;color:#fff;font-size:18px;line-height:1;cursor:pointer;padding:0}
+    #settings-overlay.in-sub > .set-header{display:none}
+    .set-header{padding:48px 16px 12px;display:flex;align-items:center;justify-content:space-between}
+    .sub-header{display:grid;grid-template-columns:34px 1fr 34px;align-items:center;height:52px;padding:0 12px;flex-shrink:0}
+    .sub-header .sub-title{text-align:center;font-size:15px;font-weight:600}
+    .sub-round{width:34px;height:34px;border-radius:50%;background:#242428;border:1px solid rgba(255,255,255,0.12);color:#fff;font-size:18px;display:flex;align-items:center;justify-content:center}
+    .set-card{margin:0 12px 12px;background:#111113;border-radius:20px;border:1px solid rgba(255,255,255,0.06);overflow:hidden}
+    .set-row{display:flex;align-items:center;justify-content:space-between;min-height:52px;gap:12px;padding:0 16px;
+      border-bottom:1px solid rgba(255,255,255,0.06)}
+    .set-row:last-child{border-bottom:0}
+    .set-list-row{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;padding:0 16px;
+      border-bottom:1px solid rgba(255,255,255,0.06);text-align:left;background:transparent;color:var(--text);font-size:14px;cursor:pointer}
+    .set-list-row:last-child{border-bottom:0}
+    .set-list-row .row-left{display:flex;align-items:center;gap:12px}
+    .set-list-row .row-meta{color:var(--muted);font-size:13px;display:flex;align-items:center;gap:6px}
+    .set-list-row[aria-selected=true] .row-meta{color:var(--text)}
+    button.nav.row-nav{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;padding:0 16px;
+      border-bottom:1px solid rgba(255,255,255,0.06);text-align:left;color:var(--text);font-size:14px}
+    button.nav.row-nav:last-child{border-bottom:0}
+    button.nav.row-nav .chev{color:rgba(255,255,255,0.45);font-size:16px}
+    .cinema-switch{width:48px;height:30px;border-radius:999px;border:0;background:var(--recessed);position:relative;cursor:pointer}
+    .cinema-switch[aria-checked=true]{background:var(--cinema-red)}
+    .cinema-switch .knob{position:absolute;top:2px;left:2px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform var(--fade-fast)}
+    .cinema-switch[aria-checked=true] .knob{transform:translateX(18px)}
+    #workshop-sheet{position:absolute;inset:0;z-index:80;background:rgba(0,0,0,.90);display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity var(--fade-fast)}
+    #workshop-sheet.is-open{opacity:1;pointer-events:auto}
+    .workshop-card{width:min(320px,88%);background:#111113;border-radius:20px;padding:20px;border:1px solid var(--hairline)}
+    #workshop-cancel-btn{padding:6px 12px;border-radius:999px;background:#242428;border:1px solid rgba(255,255,255,0.12);color:#fff;font-size:12px}
+    #workshop-apply-btn{width:100%;padding:12px;border-radius:999px;background:#FFFFFF;color:#000000;font-weight:600;font-size:14px;margin-top:12px}
+    #icon-flip-stage{perspective:800px;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px 0 4px}
+    #icon-badge-flip{width:96px;height:96px;transform-style:preserve-3d;transition:transform 340ms ease}
+    #icon-badge-flip.is-flipped{transform:rotateY(180deg)}
+    html.reduced-motion-override #icon-badge-flip{transition:opacity 120ms}
+    .icon-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 16px 8px}
+    .icon-grid button{padding:14px 10px;border-radius:14px;border:1px solid rgba(255,255,255,0.08);background:#1a1a1e;color:var(--text);font-size:11px;font-weight:600;text-align:center}
+    .icon-grid button[aria-selected=true]{border:1.5px solid #fff;background:#242428}
+    #icon-apply-btn{display:block;width:calc(100% - 32px);margin:8px 16px 16px;padding:14px;border-radius:999px;background:#fff;color:#000;font-weight:600;font-size:14px}
+    .sub-panel{display:none;flex-direction:column;flex:1;overflow:auto}
+    .sub-panel.is-active{display:flex}
+    .sr-live{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+    #scrim{position:absolute;inset:0;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;z-index:20;transition:opacity var(--fade-fast)}
+    #scrim.on{opacity:1;pointer-events:auto}
   </style>
 </head>
 <body>
-  <main class="hub">
-    <h1>Halation65 · Monolith Cinema</h1>
-    <p class="subtitle">离线单文件交互原型（390×844）。点击卡片打开对应 HTML；参考 motion 来自 21ar/open-ui。</p>
-    <div class="cards">
-      <a class="card" href="01-gallery-preview.html">
-        <div class="card-head">
-          <span class="card-title">01 画廊与共享元素预览</span>
-          <span class="card-num">01</span>
+  <div class="shell">
+    <div class="stage">
+      <div class="phone" id="phone">
+        <div id="scrim" aria-hidden="true"></div>
+        <div class="stage-layer" id="camera-stage" data-testid="camera-stage">
+          <header id="top-bar" data-testid="top-bar">
+            <span id="rec-clock" data-testid="rec-clock">4K · 24</span>
+            <div id="audio-meter" data-testid="audio-meter" class="audio-meter" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+            <button type="button" id="open-settings-btn" data-testid="open-settings-btn" aria-label="设置">⚙</button>
+          </header>
+          <section class="vf-zone" aria-label="取景器">
+            <canvas id="viewfinder-canvas" data-testid="viewfinder-canvas" width="390" height="520"></canvas>
+            <canvas id="vf-grid" width="390" height="520" aria-hidden="true"></canvas>
+            <canvas id="vf-hist" data-testid="vf-hist" width="140" height="48"></canvas>
+            <button type="button" id="active-lut-pill" data-testid="active-lut-pill">K2383</button>
+            <div id="viewfinder-hud" data-testid="viewfinder-hud" aria-hidden="true">+0.0 EV</div>
+            <div class="vf-flash" id="vf-flash"></div>
+            <div class="focal-row" role="group" aria-label="焦段">
+              <button type="button" id="focal-13" data-testid="focal-13">13</button>
+              <button type="button" id="focal-24" data-testid="focal-24" class="active">24</button>
+              <button type="button" id="focal-28" data-testid="focal-28">28</button>
+              <button type="button" id="focal-50" data-testid="focal-50">50</button>
+            </div>
+          </section>
+          <footer class="portrait-deck">
+            <div class="ev-well">
+              <div class="ev-well-left">
+                <div class="ev-wheel-host">
+                  <canvas id="ev-wheel" data-testid="ev-wheel" width="200" height="44" aria-label="曝光补偿"></canvas>
+                  <div class="ev-needle" id="ev-needle"></div>
+                </div>
+              </div>
+              <div class="ev-well-right">
+                <button type="button" id="open-exp-btn" data-testid="open-exp-btn"><span id="ev-readout" data-testid="ev-readout">1/48 · +0.0 · 5600K</span></button>
+              </div>
+            </div>
+            <div class="deck-row2">
+              <div style="display:flex;gap:10px;align-items:center">
+                <button type="button" id="last-photo-thumb" data-testid="last-photo-thumb" aria-label="相册"><canvas id="thumb-canvas" width="88" height="88"></canvas></button>
+                <button type="button" id="open-lut-btn" data-testid="open-lut-btn">LUT</button>
+              </div>
+              <button type="button" id="shutter-btn" data-testid="shutter-btn" aria-label="快门"></button>
+              <div class="mode-capsule" id="mode-capsule">
+                <span class="slider" id="mode-slider"></span>
+                <button type="button" id="mode-vid" data-testid="mode-vid" class="active">VID</button>
+                <button type="button" id="mode-pho" data-testid="mode-pho">PHO</button>
+              </div>
+            </div>
+          </footer>
         </div>
-        <p class="swift">目标 SwiftUI：<strong>GalleryGridView · PhotoPreviewView · MorphTransition</strong></p>
-        <p class="refs">
-          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1071241581/DESIGN.md">1071241581</a>
-          ·
-          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1862119436/DESIGN.md">1862119436</a>
-        </p>
-        <dl class="meta">
-          <div class="meta-row"><dt>Trigger</dt><dd>点击底栏缩略图或网格单元</dd></div>
-          <div class="meta-row"><dt>Anchor</dt><dd>共享元素 bounds 与蒙层 scrim</dd></div>
-          <div class="meta-row"><dt>Settle</dt><dd>全屏预览停靠；上滑 / Escape 收回画廊</dd></div>
-        </dl>
-      </a>
-      <a class="card" href="02-camera-deck-ev-wheel.html">
-        <div class="card-head">
-          <span class="card-title">02 硬件甲板与 EV 滚轮</span>
-          <span class="card-num">02</span>
+        <div id="gallery-overlay" data-testid="gallery-overlay" class="stage-layer" inert>
+          <header class="gallery-header"><h1 id="gallery-heading">ROLL · 9</h1><button type="button" id="gallery-close-btn" data-testid="gallery-close-btn">×</button></header>
+          <div class="gallery-grid" id="gallery-grid"></div>
         </div>
-        <p class="swift">目标 SwiftUI：<strong>CameraConsoleDock · EVKnurlWheel · ViewfinderHUD</strong></p>
-        <p class="refs">
-          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1502766613/DESIGN.md">1502766613</a>
-          ·
-          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1186950257/DESIGN.md">1186950257</a>
-        </p>
-        <dl class="meta">
-          <div class="meta-row"><dt>Trigger</dt><dd>水平拖拽滚轮或 ± 步进键</dd></div>
-          <div class="meta-row"><dt>Anchor</dt><dd>中央刻度针与 EV 读数</dd></div>
-          <div class="meta-row"><dt>Settle</dt><dd>0.3 EV 档位吸附；松手惯性衰减</dd></div>
-        </dl>
-      </a>
-      <a class="card" href="03-lut-recipe-workshop.html">
-        <div class="card-head">
-          <span class="card-title">03 LUT 胶片条与配方工坊</span>
-          <span class="card-num">03</span>
+        <div class="stage-layer" id="preview-modal" data-testid="preview-modal" inert role="dialog" aria-modal="true">
+          <header class="gallery-header">
+            <button type="button" id="preview-close-btn" data-testid="preview-close-btn">×</button>
+            <span id="preview-meta" data-testid="preview-meta">K2383 · 24fps · 1/48</span>
+            <div class="preview-nav-group"><button type="button" id="preview-prev-btn" data-testid="preview-prev-btn" aria-label="上一张">‹</button>
+            <button type="button" id="preview-next-btn" data-testid="preview-next-btn" aria-label="下一张">›</button></div>
+          </header>
+          <p id="preview-drag-cue" data-testid="preview-drag-cue">上滑关闭</p>
+          <article id="preview-card" data-testid="preview-card"><canvas id="preview-canvas" width="340" height="460"></canvas></article>
         </div>
-        <p class="swift">目标 SwiftUI：<strong>AdjustmentPanel · LUTFilmStrip · RecipeWorkshopSheet</strong></p>
-        <p class="refs">
-          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1850132901/DESIGN.md">1850132901</a>
-          ·
-          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1540973130/DESIGN.md">1540973130</a>
-        </p>
-        <dl class="meta">
-          <div class="meta-row"><dt>Trigger</dt><dd>横向滑动胶片条 / 打开配方工坊</dd></div>
-          <div class="meta-row"><dt>Anchor</dt><dd>选中卡片 scale 与底部参数轨</dd></div>
-          <div class="meta-row"><dt>Settle</dt><dd>应用后 sheet 关闭并播报 LUT ID</dd></div>
-        </dl>
-      </a>
-      <a class="card" href="04-exposure-settings-panels.html">
-        <div class="card-head">
-          <span class="card-title">04 曝光托盘 · 调色 · 设置与图标翻转</span>
-          <span class="card-num">04</span>
+        <aside id="lut-tray" data-testid="lut-tray" inert aria-label="LUT 托盘">
+          <div class="tray-head">
+            <button type="button" class="tray-icon-btn" id="lut-tray-close-btn" aria-label="关闭 LUT">×</button>
+            <span class="tray-title">胶片 LUT</span>
+            <button type="button" class="tray-pill-btn" id="open-workshop-btn" data-testid="open-workshop-btn">配方工坊</button>
+          </div>
+          <div id="lut-strip" data-testid="lut-strip"></div>
+          <div class="ruler-block"><label>Strength <span id="lut-str-val">68%</span></label>
+            <div class="optical-ruler" id="lut-strength-ruler" data-testid="lut-strength-ruler" role="slider" tabindex="0"><p class="ticks"></p><div class="fill" id="lut-str-fill"></div><div class="thumb" id="lut-str-thumb"></div></div></div>
+          <div class="ruler-block"><label>Halation <span id="lut-hal-val">42%</span></label>
+            <div class="optical-ruler" id="lut-halation-ruler" data-testid="lut-halation-ruler" role="slider" tabindex="0"><p class="ticks"></p><div class="fill" id="lut-hal-fill"></div><div class="thumb" id="lut-hal-thumb"></div></div></div>
+        </aside>
+        <aside id="exp-tray" data-testid="exp-tray" inert role="dialog" aria-modal="true">
+          <div class="tray-head">
+            <button type="button" class="tray-icon-btn" id="exp-close-btn" aria-label="关闭">×</button>
+            <span class="tray-title">曝光</span>
+            <span></span>
+          </div>
+          <div class="ruler-block"><label>ISO <span id="iso-val">400</span></label>
+            <div class="optical-ruler" id="iso-ruler" data-testid="iso-ruler" role="slider" tabindex="0"><p class="ticks"></p><div class="fill" id="iso-fill"></div><div class="thumb" id="iso-thumb"></div></div></div>
+          <div class="ruler-block"><label>快门 <span id="shutter-val">1/48</span></label>
+            <div class="optical-ruler" id="shutter-ruler" data-testid="shutter-ruler" role="slider" tabindex="0"><p class="ticks"></p><div class="fill" id="shutter-fill"></div><div class="thumb" id="shutter-thumb"></div></div></div>
+          <div class="ruler-block"><label>色温 <span id="wb-val">5600K</span></label>
+            <div class="optical-ruler" id="wb-ruler" data-testid="wb-ruler" role="slider" tabindex="0"><p class="ticks"></p><div class="fill" id="wb-fill"></div><div class="thumb" id="wb-thumb"></div></div></div>
+        </aside>
+        <aside id="settings-overlay" data-testid="settings-overlay" inert aria-label="设置">
+          <header class="set-header"><button type="button" id="settings-close-btn" data-testid="settings-close-btn">×</button><span style="font-weight:600">设置</span><span></span></header>
+          <div id="settings-main" class="sub-panel is-active">
+            <section class="set-card">
+              <div class="set-row"><span>构图网格</span><button type="button" id="toggle-grid" data-testid="toggle-grid" class="cinema-switch" role="switch" aria-checked="true"><span class="knob"></span></button></div>
+              <div class="set-row"><span>直方图</span><button type="button" id="toggle-hist" data-testid="toggle-hist" class="cinema-switch" role="switch" aria-checked="false"><span class="knob"></span></button></div>
+              <div class="set-row"><span>斑马纹</span><button type="button" id="toggle-zebra" data-testid="toggle-zebra" class="cinema-switch" role="switch" aria-checked="false"><span class="knob"></span></button></div>
+            </section>
+            <section class="set-card">
+              <button type="button" class="nav row-nav" id="open-format-sub" data-testid="open-format-sub"><span>录制格式</span><span class="chev">›</span></button>
+              <button type="button" class="nav row-nav" id="open-icon-sub" data-testid="open-icon-sub"><span>应用图标</span><span class="chev">›</span></button>
+            </section>
+          </div>
+          <div id="settings-format" class="sub-panel">
+            <header class="sub-header">
+              <button type="button" class="sub-round" id="sub-back-btn" data-testid="sub-back-btn" aria-label="返回">‹</button>
+              <span class="sub-title">录制格式</span>
+              <button type="button" class="sub-round" id="format-sub-close" aria-label="关闭设置">×</button>
+            </header>
+            <section class="set-card format-list">
+              <button type="button" class="set-list-row" id="format-opt-0" data-testid="format-opt-0" aria-selected="true"><span class="row-left"><span aria-hidden="true">🎬</span><span>ProRes 422 HQ</span></span><span class="row-meta">4K <span class="chev">›</span></span></button>
+              <button type="button" class="set-list-row" id="format-opt-1" data-testid="format-opt-1" aria-selected="false"><span class="row-left"><span aria-hidden="true">🎞</span><span>H.265</span></span><span class="row-meta">4K <span class="chev">›</span></span></button>
+              <button type="button" class="set-list-row" id="format-opt-2" data-testid="format-opt-2" aria-selected="false"><span class="row-left"><span aria-hidden="true">📹</span><span>H.264</span></span><span class="row-meta">1080p <span class="chev">›</span></span></button>
+            </section>
+          </div>
+          <div id="settings-icon" class="sub-panel">
+            <header class="sub-header">
+              <button type="button" class="sub-round sub-back-format" id="sub-back-icon" aria-label="返回">‹</button>
+              <span class="sub-title">应用图标</span>
+              <button type="button" class="sub-round" id="icon-sub-close" aria-label="关闭设置">×</button>
+            </header>
+            <section class="set-card">
+              <div id="icon-flip-stage" data-testid="icon-flip-stage">
+                <div id="icon-badge-flip"><svg viewBox="0 0 96 96" width="96" height="96" aria-hidden="true"><rect width="96" height="96" rx="22" fill="#0e0e12"/><rect x="12" y="28" width="72" height="48" rx="8" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="2"/><circle cx="48" cy="52" r="14" fill="none" stroke="#E53935" stroke-width="3"/><circle cx="48" cy="52" r="5" fill="#E53935" opacity="0.85"/><path d="M28 36h8M60 36h8" stroke="rgba(255,255,255,0.2)" stroke-width="2" stroke-linecap="round"/></svg></div>
+                <div class="icon-grid">
+                  <button type="button" id="icon-opt-0" data-testid="icon-opt-0" aria-selected="true">Monolith Black</button>
+                  <button type="button" id="icon-opt-1" data-testid="icon-opt-1" aria-selected="false">Anodized Silver</button>
+                  <button type="button" id="icon-opt-2" data-testid="icon-opt-2" aria-selected="false">Cinema Red</button>
+                  <button type="button" id="icon-opt-3" data-testid="icon-opt-3" aria-selected="false">Rangefinder Raw</button>
+                </div>
+              </div>
+              <button type="button" id="icon-apply-btn" data-testid="icon-apply-btn">应用图标</button>
+            </section>
+          </div>
+        </aside>
+        <div id="workshop-sheet" data-testid="workshop-sheet" inert role="dialog" aria-modal="true">
+          <article class="workshop-card">
+            <header style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+              <button type="button" id="workshop-cancel-btn" data-testid="workshop-cancel-btn">Cancel</button>
+              <span id="workshop-meta" data-testid="workshop-meta">Tone · Warmth · Halation</span>
+            </header>
+            <p style="color:var(--muted);font-size:12px;margin:0 0 16px">应用 K2383 配方到当前 LUT 强度与 Halation。</p>
+            <button type="button" id="workshop-apply-btn" data-testid="workshop-apply-btn">Apply</button>
+          </article>
         </div>
-        <p class="swift">目标 SwiftUI：<strong>ExposurePanel · AdjustmentPanel · CameraSettingsView</strong></p>
-        <p class="refs">
-          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1205715542/DESIGN.md">1205715542</a>
-          ·
-          <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1376132590/DESIGN.md">1376132590</a>
-        </p>
-        <dl class="meta">
-          <div class="meta-row"><dt>Trigger</dt><dd>EXP / ADJ / SET 打开同一动态托盘</dd></div>
-          <div class="meta-row"><dt>Anchor</dt><dd>底部 8px 圆角托盘；子页嵌套高度过渡</dd></div>
-          <div class="meta-row"><dt>Settle</dt><dd>图标 Y 轴 180° 翻转后 Apply；Escape 逐级返回</dd></div>
-        </dl>
-      </a>
+      </div>
     </div>
-    <footer class="hub-foot">Halation65 ui-proto batch · 纯离线 · 无 CDN</footer>
-  </main>
+    <aside class="side-dock" aria-label="控制面板">
+      <div class="state-pills">
+        <a href="#camera-stage">取景器</a>
+        <a href="#gallery-overlay">相册</a>
+        <a href="#lut-tray">LUT</a>
+        <a href="#exp-tray">曝光</a>
+        <a href="#settings-overlay">设置</a>
+      </div>
+      <div class="dock-row"><span>Reduced Motion</span><button type="button" class="dock-switch" id="toggle-reduced-motion" data-testid="toggle-reduced-motion" role="switch" aria-checked="false"><span class="knob"></span></button></div>
+      <div class="dock-row"><span>0.35× Slow-Mo</span><button type="button" class="dock-switch" id="toggle-slow-mo" role="switch" aria-checked="false"><span class="knob"></span></button></div>
+      <span id="telemetry-status" data-testid="telemetry-status">ready</span>
+      <h2>open-ui refs</h2>
+      <nav class="dock-links" aria-label="open-ui">
+        <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1071241581/DESIGN.md">1071241581 · Pool Grid Morph</a>
+        <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1862119436/DESIGN.md">1862119436 · Ben Journal Pull Close</a>
+        <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1502766613/DESIGN.md">1502766613 · Baristro Grind Dial</a>
+        <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1186950257/DESIGN.md">1186950257 · Not Boring Camera</a>
+        <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1850132901/DESIGN.md">1850132901 · AgBr Film Slider</a>
+        <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1540973130/DESIGN.md">1540973130 · Apple Photo Styles</a>
+        <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1205715542/DESIGN.md">1205715542 · Family Dynamic Tray</a>
+        <a href="https://github.com/21ar/open-ui/blob/main/guides/references/1376132590/DESIGN.md">1376132590 · CMRA Icon Flip</a>
+      </nav>
+    </aside>
+  </div>
+  <footer class="bottom-bar">
+    <label><input type="checkbox" id="toggle-reduced-motion-b"> Reduced Motion</label>
+    <label><input type="checkbox" id="toggle-slow-mo-b"> 0.35× Slow-Mo</label>
+    <span id="telemetry-status-mini" aria-hidden="true"></span>
+  </footer>
+  <div class="sr-live" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
+  <script>
+
+(function(){
+  const REFS = ['1071241581','1862119436','1502766613','1186950257','1850132901','1540973130','1205715542','1376132590'];
+  void REFS;
+  const $ = (s, r=document) => r.querySelector(s);
+  const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+  const live = $('#live-announcer');
+  const tel = $('#telemetry-status');
+  const vf = $('#viewfinder-canvas');
+  const vfg = $('#vf-grid');
+  const vfh = $('#vf-hist');
+  const evCanvas = $('#ev-wheel');
+  const evCtx = evCanvas.getContext('2d');
+  const needle = $('#ev-needle');
+  const hud = $('#viewfinder-hud');
+  const EV_STEP = 0.3, EV_MIN = -2, EV_MAX = 2, SLOW = 0.35;
+  const PRESETS = [
+    {id:'K2383',tone:[48,40,38],hal:35},{id:'V3-500T',tone:[32,42,55],hal:28},{id:'KTX-400',tone:[44,46,42],hal:40},
+    {id:'HP5',tone:[36,36,38],hal:22},{id:'EKT-100',tone:[52,50,48],hal:18},{id:'CINE-800',tone:[28,32,36],hal:55},
+    {id:'MONO-65',tone:[30,30,32],hal:12}
+  ];
+  const ASSETS = [
+    {lut:'2383',fps:'24fps',shutter:'1/48',tone:[45,42,38]},{lut:'Vision3',fps:'60fps',shutter:'1/120',tone:[32,48,40]},
+    {lut:'Mono',fps:'24fps',shutter:'1/60',tone:[28,28,30]},{lut:'Halation',fps:'30fps',shutter:'1/50',tone:[55,35,32]},
+    {lut:'EVENING',fps:'24fps',shutter:'1/48',tone:[48,38,55]},{lut:'TEAL',fps:'48fps',shutter:'1/96',tone:[30,42,52]},
+    {lut:'PRINT',fps:'24fps',shutter:'1/24',tone:[50,45,42]},{lut:'BLEACH',fps:'120fps',shutter:'1/240',tone:[40,44,48]},
+    {lut:'NOIR',fps:'24fps',shutter:'1/90',tone:[18,18,20]}
+  ];
+  let ev=0, wheelOff=0, drag=null, inertia=null, hudT=null, focal=24, mode='vid', recording=false, recIv=null;
+  let iso=400, shut=48, wb=5600, lutI=0, lutStr=68, lutHal=42;
+  let gridOn=true, histOn=false, zebraOn=false, slowMo=false, galleryI=0, uiState='camera', focusBack=null;
+  let settingsSub=null, settingsFocus=null, iconIdx=0, flipGen=0, photos=[], lutSnap=0;
+  let previewDrag=null;
+
+  function isReduced(){
+    return $('#toggle-reduced-motion').getAttribute('aria-checked')==='true'
+      || $$('#toggle-reduced-motion-b').some(c=>c.checked)
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      || document.documentElement.classList.contains('reduced-motion-override');
+  }
+  function syncRm(on){
+    document.documentElement.classList.toggle('reduced-motion-override', on);
+    $('#toggle-reduced-motion').setAttribute('aria-checked',on?'true':'false');
+    $$('#toggle-reduced-motion-b').forEach(c=>{c.checked=on;});
+  }
+  function syncSlow(on){
+    slowMo=on;
+    $('#toggle-slow-mo').setAttribute('aria-checked',on?'true':'false');
+    $$('#toggle-slow-mo-b').forEach(c=>{c.checked=on;});
+    document.documentElement.style.setProperty('--slow-mo', on ? String(1/SLOW) : '1');
+  }
+  function announce(m){ live.textContent=''; requestAnimationFrame(()=>{ live.textContent=m; }); }
+  function setTel(){
+    const rm=isReduced()?'on':'off';
+    tel.textContent=`ui=${uiState} ev=${ev.toFixed(1)} lut=${PRESETS[lutI].id} iso=${iso} rm=${rm} prefers-reduced-motion`;
+    $('#telemetry-status-mini').textContent=tel.textContent;
+  }
+  function snap(v){ return Math.max(EV_MIN, Math.min(EV_MAX, Math.round(v/EV_STEP)*EV_STEP)); }
+  function fmtEv(v){ return (v>=0?`+${v.toFixed(1)}`:v.toFixed(1)); }
+  function updateExpReadout(){
+    $('#ev-readout').textContent=`1/${shut} · ${fmtEv(ev)} · ${wb}K`;
+  }
+
+  function paintLutThumb(ctx,w,h,hal){
+    const g=ctx.createLinearGradient(0,0,w,h);
+    g.addColorStop(0,'#3a3548'); g.addColorStop(1,'#141218');
+    ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
+    const rad=ctx.createRadialGradient(w*0.65,h*0.35,4,w*0.65,h*0.35,w*0.55);
+    rad.addColorStop(0,'rgba(255,200,140,0.35)'); rad.addColorStop(1,'rgba(255,120,80,0)');
+    ctx.fillStyle=rad; ctx.fillRect(0,0,w,h);
+    if(hal>0.05){const hrad=ctx.createRadialGradient(w*0.7,h*0.3,2,w*0.7,h*0.3,w*0.45);
+      hrad.addColorStop(0,`rgba(229,57,53,${0.15+hal*0.4})`); hrad.addColorStop(1,'rgba(229,57,53,0)');
+      ctx.fillStyle=hrad; ctx.fillRect(0,0,w,h);}
+  }
+
+  function paintFilmScene(ctx,w,h,scene,zoom,hal){
+    const z=zoom||1, gw=w/z, gh=h/z, gx=(w-gw)/2, gy=(h-gh)/2;
+    ctx.save(); ctx.beginPath(); ctx.rect(gx,gy,gw,gh); ctx.clip();
+    const fill=(c)=>{ctx.fillStyle=c; ctx.fillRect(gx,gy,gw,gh);};
+    if(scene===0){
+      fill('#0a0612');
+      const rain=ctx.createLinearGradient(gx,gy,gx,gy+gh); rain.addColorStop(0,'#120818'); rain.addColorStop(1,'#1a1030'); ctx.fillStyle=rain; ctx.fillRect(gx,gy,gw,gh);
+      for(let i=0;i<14;i++){ctx.fillStyle=`rgba(255,${40+i*8},${120+i*6},${0.25+i*0.02})`; ctx.fillRect(gx+gw*(0.12+i*0.06),gy,8,gh);}
+      ctx.fillStyle='rgba(80,180,255,0.12)'; ctx.fillRect(gx,gy+gh*0.7,gw,gh*0.3);
+    } else if(scene===1){
+      const sky=ctx.createLinearGradient(gx,gy,gx,gy+gh*0.58); sky.addColorStop(0,'#ffc48a'); sky.addColorStop(0.45,'#ff9a62'); sky.addColorStop(1,'#c85a38'); ctx.fillStyle=sky; ctx.fillRect(gx,gy,gw,gh*0.58);
+      const sea=ctx.createLinearGradient(gx,gy+gh*0.48,gx,gy+gh); sea.addColorStop(0,'#3a6a82'); sea.addColorStop(0.35,'#254858'); sea.addColorStop(1,'#0e1820'); ctx.fillStyle=sea; ctx.fillRect(gx,gy+gh*0.48,gw,gh*0.52);
+      const sunGlare=ctx.createRadialGradient(gx+gw*0.68,gy+gh*0.42,4,gx+gw*0.68,gy+gh*0.42,gw*0.22);
+      sunGlare.addColorStop(0,'rgba(255,230,180,0.55)'); sunGlare.addColorStop(1,'rgba(255,160,90,0)'); ctx.fillStyle=sunGlare; ctx.fillRect(gx,gy,gw,gh);
+      const reflect=ctx.createLinearGradient(gx+gw*0.55,gy+gh*0.52,gx+gw*0.62,gy+gh*0.88);
+      reflect.addColorStop(0,'rgba(255,190,120,0.45)'); reflect.addColorStop(0.5,'rgba(255,140,80,0.12)'); reflect.addColorStop(1,'rgba(255,120,60,0)');
+      ctx.fillStyle=reflect; ctx.fillRect(gx+gw*0.48,gy+gh*0.5,gw*0.24,gh*0.42);
+      ctx.fillStyle='#142228'; ctx.beginPath(); ctx.moveTo(gx,gy+gh*0.54); ctx.lineTo(gx+gw*0.22,gy+gh*0.46); ctx.lineTo(gx+gw*0.48,gy+gh*0.5); ctx.lineTo(gx+gw*0.78,gy+gh*0.44); ctx.lineTo(gx+gw,gy+gh*0.48); ctx.lineTo(gx+gw,gy+gh*0.54); ctx.closePath(); ctx.fill();
+    } else if(scene===2){
+      fill('#1e2a38');
+      ctx.fillStyle='#4a90b8'; ctx.fillRect(gx+gw*0.1,gy+gh*0.15,gw*0.35,gh*0.55);
+      ctx.fillStyle='#6a7a88'; ctx.fillRect(gx+gw*0.5,gy+gh*0.08,gw*0.22,gh*0.72);
+      ctx.fillStyle='rgba(30,45,60,0.9)'; ctx.fillRect(gx,gy+gh*0.78,gw,gh*0.22);
+      ctx.strokeStyle='rgba(255,255,255,0.08)'; ctx.lineWidth=2;
+      for(let i=0;i<5;i++){ctx.strokeRect(gx+gw*(0.08+i*0.18),gy+gh*(0.12+i*0.04),gw*0.14,gh*0.5);}
+    } else if(scene===3){
+      fill('#0a0a0a');
+      const beam=ctx.createLinearGradient(gx+gw*0.2,gy,gx+gw*0.5,gy+gh);
+      beam.addColorStop(0,'rgba(255,255,255,0)'); beam.addColorStop(0.45,'rgba(255,255,255,0.55)'); beam.addColorStop(1,'rgba(200,200,200,0.05)');
+      ctx.fillStyle=beam; ctx.fillRect(gx,gy,gw,gh);
+      ctx.fillStyle='#181818'; ctx.beginPath(); ctx.arc(gx+gw*0.5,gy+gh*0.92,gw*0.55,Math.PI,0); ctx.fill();
+    } else if(scene===4){
+      const warm=ctx.createRadialGradient(gx+gw*0.25,gy+gh*0.35,12,gx+gw*0.25,gy+gh*0.35,gw*0.6);
+      warm.addColorStop(0,'rgba(255,210,140,0.85)'); warm.addColorStop(0.5,'rgba(90,50,30,0.6)'); warm.addColorStop(1,'rgba(20,12,10,1)');
+      ctx.fillStyle=warm; ctx.fillRect(gx,gy,gw,gh);
+      ctx.fillStyle='rgba(40,28,22,0.85)'; ctx.fillRect(gx+gw*0.55,gy+gh*0.2,gw*0.35,gh*0.65);
+      ctx.fillStyle='rgba(255,180,100,0.15)'; ctx.fillRect(gx+gw*0.58,gy+gh*0.25,gw*0.28,gh*0.35);
+    } else if(scene===5){
+      const road=ctx.createLinearGradient(gx,gy+gh*0.4,gx,gy+gh); road.addColorStop(0,'#3a3540'); road.addColorStop(1,'#121018'); ctx.fillStyle=road; ctx.fillRect(gx,gy+gh*0.4,gw,gh*0.6);
+      const dusk=ctx.createLinearGradient(gx,gy,gx,gy+gh*0.5); dusk.addColorStop(0,'#4a3068'); dusk.addColorStop(1,'#c86848'); ctx.fillStyle=dusk; ctx.fillRect(gx,gy,gw,gh*0.45);
+      ctx.fillStyle='rgba(229,57,53,0.55)'; ctx.beginPath(); ctx.ellipse(gx+gw*0.72,gy+gh*0.62,gw*0.08,gh*0.04,0,0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle='rgba(255,255,255,0.12)'; ctx.lineWidth=gw*0.08; ctx.beginPath(); ctx.moveTo(gx+gw*0.5,gy+gh*0.42); ctx.lineTo(gx+gw*0.42,gy+gh); ctx.stroke();
+    } else if(scene===6){
+      fill('#2a3238');
+      const fog=ctx.createLinearGradient(gx,gy,gx,gy+gh); fog.addColorStop(0,'rgba(200,210,220,0.45)'); fog.addColorStop(0.6,'rgba(80,90,100,0.35)'); fog.addColorStop(1,'rgba(30,35,40,0.9)');
+      ctx.fillStyle=fog; ctx.fillRect(gx,gy,gw,gh);
+      ctx.fillStyle='#0a0c0e'; for(let i=0;i<9;i++){const x=gx+gw*(0.1+i*0.09), bh=gh*(0.25+Math.sin(i)*0.15); ctx.fillRect(x,gy+gh-bh,10,bh);}
+    } else if(scene===7){
+      fill('#080408');
+      const spot=ctx.createRadialGradient(gx+gw*0.5,gy+gh*0.35,16,gx+gw*0.5,gy+gh*0.35,gw*0.42);
+      spot.addColorStop(0,'rgba(220,30,40,0.9)'); spot.addColorStop(0.55,'rgba(120,10,20,0.35)'); spot.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.fillStyle=spot; ctx.fillRect(gx,gy,gw,gh);
+      ctx.fillStyle='rgba(0,0,0,0.92)'; ctx.fillRect(gx,gy,gw,gh*0.08); ctx.fillRect(gx,gy+gh*0.92,gw,gh*0.08);
+    } else {
+      fill('#1a1a1e');
+      const sl=ctx.createLinearGradient(gx+gw*0.7,gy,gx+gw*0.2,gy+gh);
+      sl.addColorStop(0,'rgba(255,255,255,0.35)'); sl.addColorStop(0.4,'rgba(180,180,190,0.15)'); sl.addColorStop(1,'rgba(40,40,45,0.05)');
+      ctx.fillStyle=sl; ctx.fillRect(gx,gy,gw,gh);
+      ctx.fillStyle='#0e0e12'; ctx.beginPath(); ctx.ellipse(gx+gw*0.55,gy+gh*0.55,gw*0.22,gh*0.18,0,0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle='rgba(255,255,255,0.2)'; ctx.lineWidth=1; ctx.stroke();
+    }
+  ctx.globalAlpha=0.06; for(let i=0;i<80;i++){ctx.fillStyle=i%2?'#fff':'#000'; ctx.fillRect(gx+((i*41)%gw),gy+((i*29)%gh),1,1);}
+    ctx.globalAlpha=1;
+    if(hal>0.05){const hrad=ctx.createRadialGradient(gx+gw*0.75,gy+gh*0.28,6,gx+gw*0.75,gy+gh*0.28,gw*0.45);
+      hrad.addColorStop(0,`rgba(229,57,53,${0.1+hal*0.45})`); hrad.addColorStop(1,'rgba(229,57,53,0)');
+      ctx.fillStyle=hrad; ctx.fillRect(gx,gy,gw,gh);}
+    ctx.restore();
+    if(zebraOn){ ctx.fillStyle='rgba(255,255,255,0.08)'; ctx.fillRect(w*0.65,0,w*0.2,h); }
+  }
+
+  function drawVfCornerBrackets(gctx,w,h){
+    const len=20,lw=1.25,m=14;
+    gctx.strokeStyle='rgba(255,255,255,0.58)'; gctx.lineWidth=lw; gctx.lineCap='square';
+    gctx.beginPath(); gctx.moveTo(m,m+len); gctx.lineTo(m,m); gctx.lineTo(m+len,m);
+    gctx.moveTo(w-m-len,m); gctx.lineTo(w-m,m); gctx.lineTo(w-m,m+len);
+    gctx.moveTo(m,h-m-len); gctx.lineTo(m,h-m); gctx.lineTo(m+len,h-m);
+    gctx.moveTo(w-m,h-m-len); gctx.lineTo(w-m,h-m); gctx.lineTo(w-m-len,h-m);
+    gctx.stroke();
+  }
+  function paintVF(){
+    const ctx=vf.getContext('2d'), w=vf.width, h=vf.height;
+    const zoom=focal===13?0.88:focal===24?1:focal===28?1.1:1.28;
+    const hal=lutHal/100*PRESETS[lutI].hal/50;
+    paintFilmScene(ctx,w,h,1,zoom,Math.min(0.35,hal+ev*0.04));
+    const gctx=vfg.getContext('2d'); gctx.clearRect(0,0,w,h);
+    drawVfCornerBrackets(gctx,w,h);
+    if(gridOn){
+      gctx.strokeStyle='rgba(255,255,255,0.12)'; gctx.lineWidth=1;
+      for(let i=1;i<3;i++){
+        gctx.beginPath();gctx.moveTo((w/3)*i,0);gctx.lineTo((w/3)*i,h);gctx.stroke();
+        gctx.beginPath();gctx.moveTo(0,(h/3)*i);gctx.lineTo(w,(h/3)*i);gctx.stroke();
+      }
+    }
+    if(histOn){
+      const hctx=vfh.getContext('2d'); hctx.clearRect(0,0,vfh.width,vfh.height);
+      hctx.fillStyle='rgba(0,0,0,0.55)'; hctx.fillRect(0,0,vfh.width,vfh.height);
+      for(let i=0;i<vfh.width;i+=2){
+        const bh=8+Math.abs(Math.sin(i*0.08+iso*0.01))*vfh.height*0.85;
+        hctx.fillStyle='rgba(255,255,255,0.55)'; hctx.fillRect(i,vfh.height-bh,1,bh);
+      }
+    }
+    $('#active-lut-pill').textContent=PRESETS[lutI].id;
+    updateExpReadout(); setTel();
+  }
+
+  function drawWheel(){
+    const w=evCanvas.width,h=evCanvas.height,cx=w/2;
+    evCtx.fillStyle='#08080A'; evCtx.fillRect(0,0,w,h);
+    const px=14, center=-wheelOff/px;
+    for(let i=-24;i<=24;i++){
+      const evAt=(Math.round(center)+i)*EV_STEP;
+      if(evAt<EV_MIN-0.01||evAt>EV_MAX+0.01) continue;
+      const x=cx+(i-(center-Math.round(center)))*px;
+      const dist=Math.abs(i)/14, pers=0.35+0.65*Math.cos(Math.min(dist,1)*Math.PI*0.5);
+      const th=6+26*pers;
+      evCtx.fillStyle=`rgba(200,202,210,${0.2+0.75*pers})`;
+      evCtx.fillRect(x-0.5,(h-th)/2,1,th);
+    }
+    const grad=evCtx.createLinearGradient(0,0,w,0);
+    grad.addColorStop(0,'rgba(0,0,0,0.9)'); grad.addColorStop(0.15,'rgba(0,0,0,0)');
+    grad.addColorStop(0.85,'rgba(0,0,0,0)'); grad.addColorStop(1,'rgba(0,0,0,0.9)');
+    evCtx.fillStyle=grad; evCtx.fillRect(0,0,w,h);
+  }
+  function showHud(){
+    hud.textContent=`${fmtEv(ev)} EV`; hud.classList.add('is-visible');
+    clearTimeout(hudT); hudT=setTimeout(()=>hud.classList.remove('is-visible'),600);
+  }
+  function setEv(v,dragHud){ ev=snap(v); wheelOff=-ev/EV_STEP*14; needle.classList.toggle('non-zero',Math.abs(ev)>0.01);
+    drawWheel(); updateExpReadout(); paintVF(); if(dragHud) showHud(); }
+  function cancelInertia(){ if(inertia) cancelAnimationFrame(inertia); inertia=null; }
+  function runInertia(target){ cancelInertia(); const from=ev,t0=performance.now(), dur=isReduced()?120:280;
+    (function tick(now){ const t=Math.min(1,(now-t0)/dur); ev=from+(target-from)*(1-Math.pow(1-t,3));
+      wheelOff=-ev/EV_STEP*14; drawWheel(); if(t<1) inertia=requestAnimationFrame(tick); else setEv(ev,false);
+    })(t0);
+  }
+  evCanvas.addEventListener('pointerdown',e=>{ if(!e.isTrusted) return; drag={pid:e.pointerId,x0:e.clientX,off0:wheelOff,moved:false}; evCanvas.setPointerCapture(e.pointerId); cancelInertia(); });
+  evCanvas.addEventListener('pointermove',e=>{ if(!drag||drag.pid!==e.pointerId) return; const dx=e.clientX-drag.x0; if(Math.abs(dx)>2) drag.moved=true;
+    wheelOff=drag.off0+dx; setEv(-wheelOff/14*EV_STEP,true); });
+  evCanvas.addEventListener('pointerup',e=>{ if(!drag||drag.pid!==e.pointerId) return;
+    if(evCanvas.hasPointerCapture(e.pointerId)) evCanvas.releasePointerCapture(e.pointerId);
+    const moved=drag.moved; drag=null; if(!moved){ resetEv(); return; } if(isReduced()){ setEv(ev,false); return; } runInertia(snap(ev)); });
+  function resetEv(){ cancelInertia(); setEv(0,false); announce('曝光归零'); }
+  evCanvas.addEventListener('dblclick',resetEv);
+  document.addEventListener('keydown',e=>{ if(e.target instanceof Element&&e.target.closest('.optical-ruler')) return;
+    if(e.key==='ArrowLeft'){ e.preventDefault(); setEv(ev-EV_STEP,false); showHud(); announce(`曝光 ${fmtEv(ev)}`); }
+    if(e.key==='ArrowRight'){ e.preventDefault(); setEv(ev+EV_STEP,false); showHud(); announce(`曝光 ${fmtEv(ev)}`); }
+    if(e.key==='0'&&!(e.target instanceof Element&&e.target.matches('input'))) resetEv();
+  });
+
+  function bindRuler(el,min,max,step,get,set,fmt,fillId,thumbId,valId){
+    const fill=$(fillId), thumb=$(thumbId);
+    function apply(frac){ let v=min+frac*(max-min); v=step?Math.round(v/step)*step:Math.round(v);
+      v=Math.max(min,Math.min(max,v)); set(v); const f=(v-min)/(max-min); fill.style.width=`${f*100}%`; thumb.style.left=`${f*100}%`;
+      el.setAttribute('aria-valuenow',String(v)); if(valId) $(valId).textContent=fmt(v); paintVF(); announce(fmt(v)); }
+    function frac(e){ const r=el.getBoundingClientRect(); return Math.max(0,Math.min(1,((e.clientX)-r.left)/r.width)); }
+    el.addEventListener('pointerdown',e=>{ if(!e.isTrusted) return; el.setPointerCapture(e.pointerId); apply(frac(e)); });
+    el.addEventListener('pointermove',e=>{ if(!el.hasPointerCapture(e.pointerId)) return; apply(frac(e)); });
+    el.addEventListener('pointerup',e=>{ if(el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId); });
+    el.addEventListener('keydown',e=>{ if(e.key==='ArrowRight'){e.preventDefault();apply((get()+ (step||1)-min)/(max-min));}
+      if(e.key==='ArrowLeft'){e.preventDefault();apply((get()-(step||1)-min)/(max-min));} });
+    apply((get()-min)/(max-min));
+  }
+  bindRuler($('#iso-ruler'),100,3200,50,()=>iso,v=>{iso=v;},v=>String(v),'#iso-fill','#iso-thumb','#iso-val');
+  bindRuler($('#shutter-ruler'),24,200,1,()=>shut,v=>{shut=v;},v=>`1/${v}`,'#shutter-fill','#shutter-thumb','#shutter-val');
+  bindRuler($('#wb-ruler'),3200,7500,100,()=>wb,v=>{wb=v;},v=>`${v}K`,'#wb-fill','#wb-thumb','#wb-val');
+  bindRuler($('#lut-strength-ruler'),0,100,1,()=>lutStr,v=>{lutStr=v;},v=>`${v}%`,'#lut-str-fill','#lut-str-thumb','#lut-str-val');
+  bindRuler($('#lut-halation-ruler'),0,100,1,()=>lutHal,v=>{lutHal=v;},v=>`${v}%`,'#lut-hal-fill','#lut-hal-thumb','#lut-hal-val');
+
+  function buildLutStrip(){
+    const strip=$('#lut-strip'); strip.innerHTML='';
+    PRESETS.forEach((p,i)=>{
+      const b=document.createElement('button'); b.type='button'; b.className='lut-card'+(i===lutI?' is-selected':'');
+      b.dataset.testid=`lut-card-${i}`; b.setAttribute('data-testid',`lut-card-${i}`);
+      const c=document.createElement('canvas'); c.width=100; c.height=64;
+      const cx=c.getContext('2d'); paintLutThumb(cx,100,64,p.hal/80);
+      b.appendChild(c); const lab=document.createElement('span'); lab.textContent=p.id; lab.style.fontSize='9px'; lab.style.padding='4px';
+      b.appendChild(lab); b.addEventListener('click',()=>selectLut(i,true)); strip.appendChild(b);
+    });
+  }
+  function selectLut(i,commit){ lutI=i; $$('#lut-strip .lut-card').forEach((el,idx)=>el.classList.toggle('is-selected',idx===i));
+    paintVF(); if(commit) announce(`胶片 ${PRESETS[i].id}`); }
+
+  function paintThumb(cv,asset,seed){
+    const ctx=cv.getContext('2d'); const idx=((typeof seed==='number'?seed:1)-1)%9;
+    paintFilmScene(ctx,cv.width,cv.height,idx,1,asset.tone[0]/80);
+    ctx.font='600 10px ui-monospace,Consolas,monospace'; ctx.fillStyle='rgba(255,255,255,.55)'; ctx.fillText(asset.lut,8,cv.height-8);
+  }
+  function buildGallery(){
+    const g=$('#gallery-grid'); g.innerHTML='';
+    const list=photos.length?photos:ASSETS;
+    list.forEach((a,i)=>{
+      const b=document.createElement('button'); b.dataset.testid=`gallery-tile-${i}`; b.setAttribute('data-testid',`gallery-tile-${i}`);
+      const c=document.createElement('canvas'); c.width=120; c.height=120; paintThumb(c,a,i+1); b.appendChild(c);
+      b.addEventListener('click',()=>openPreview(i)); g.appendChild(b);
+    });
+  }
+  function setInert(){
+    const cam=$('#camera-stage'), gal=$('#gallery-overlay'), prev=$('#preview-modal');
+    [cam,gal,prev,$('#lut-tray'),$('#exp-tray'),$('#settings-overlay'),$('#workshop-sheet')].forEach(el=>{
+      if(!el) return; if(uiState==='camera'&&el.id==='camera-stage') el.removeAttribute('inert');
+      else if(uiState==='gallery'&&el.id==='gallery-overlay') el.removeAttribute('inert');
+      else if(uiState==='preview'&&el.id==='preview-modal') el.removeAttribute('inert');
+      else if(uiState==='lut'&&el.id==='lut-tray') el.removeAttribute('inert');
+      else if(uiState==='exp'&&el.id==='exp-tray') el.removeAttribute('inert');
+      else if(uiState==='settings'&&el.id==='settings-overlay') el.removeAttribute('inert');
+      else if(uiState==='workshop'&&el.id==='workshop-sheet') el.removeAttribute('inert');
+      else el.setAttribute('inert','');
+    });
+    cam.style.visibility=uiState==='camera'||uiState==='lut'||uiState==='exp'?'visible':'hidden';
+    cam.style.pointerEvents=uiState==='camera'||uiState==='lut'||uiState==='exp'?'auto':'none';
+  }
+  function openGallery(){ uiState='gallery'; focusBack=$('#last-photo-thumb'); $('#gallery-overlay').classList.add('is-open'); setInert(); setTel(); $('#gallery-close-btn').focus(); }
+  function closeGallery(){ uiState='camera'; $('#gallery-overlay').classList.remove('is-open'); setInert(); focusBack?.focus(); setTel(); }
+  function openPreview(i){
+    galleryI=i; uiState='preview'; const a=(photos.length?photos:ASSETS)[i];
+    $('#preview-meta').textContent=`${a.lut} · ${a.fps} · ${a.shutter}`; $('#preview-canvas');
+    paintThumb($('#preview-canvas'),a,a.scene??(i+1));
+    $('#preview-modal').classList.add('is-open'); setInert(); $('#preview-close-btn').focus(); setTel();
+  }
+  function closePreview(){ uiState='gallery'; $('#preview-modal').classList.remove('is-open'); $('#preview-modal').style.background=''; $('#preview-drag-cue').textContent='上滑关闭'; setInert(); $(`[data-testid="gallery-tile-${galleryI}"]`)?.focus(); setTel(); }
+
+  const prevStage=$('#preview-card');
+  prevStage.addEventListener('pointerdown',e=>{ if(uiState!=='preview'||!e.isTrusted) return;
+    previewDrag={pid:e.pointerId,y0:e.clientY,ly:e.clientY,lt:performance.now()}; prevStage.setPointerCapture(e.pointerId); });
+  prevStage.addEventListener('pointermove',e=>{ if(!previewDrag||previewDrag.pid!==e.pointerId) return;
+    const pull=Math.max(0,previewDrag.y0-e.clientY); if(!isReduced()) $('#preview-card').style.transform=`translateY(${-pull}px)`;
+    const pm=$('#preview-modal'); pm.style.background=`rgba(0,0,0,${0.96-Math.min(pull/220,1)*0.38})`;
+    $('#preview-drag-cue').textContent=pull>=96?'松手回到相册':'上滑关闭'; previewDrag.ly=e.clientY; previewDrag.lt=performance.now(); });
+  prevStage.addEventListener('pointerup',e=>{ if(!previewDrag||previewDrag.pid!==e.pointerId) return;
+    if(prevStage.hasPointerCapture(e.pointerId)) prevStage.releasePointerCapture(e.pointerId);
+    const pull=Math.max(0,previewDrag.y0-previewDrag.ly); previewDrag=null; $('#preview-card').style.transform=''; $('#preview-modal').style.background='';
+    if(pull>=96) closePreview(); });
+
+  function openLut(){ uiState='lut'; $('#lut-tray').classList.add('is-open'); $('#scrim').classList.add('on'); setInert(); setTel(); }
+  function closeLut(){ uiState='camera'; $('#lut-tray').classList.remove('is-open'); if(uiState==='camera') $('#scrim').classList.remove('on'); setInert(); $('#open-lut-btn').focus(); setTel(); }
+  function openExp(){ uiState='exp'; focusBack=$('#open-exp-btn'); $('#exp-tray').classList.add('is-open'); $('#scrim').classList.add('on'); setInert(); setTel(); }
+  function closeExp(){ uiState='camera'; $('#exp-tray').classList.remove('is-open'); $('#scrim').classList.remove('on'); focusBack?.focus(); setInert(); setTel(); }
+  function openSettings(){ uiState='settings'; focusBack=$('#open-settings-btn'); settingsSub=null;
+    const so=$('#settings-overlay'); so.classList.add('is-open'); so.classList.remove('in-sub');
+    $('#settings-main').classList.add('is-active'); $('#settings-format').classList.remove('is-active'); $('#settings-icon').classList.remove('is-active');
+    setInert(); $('#settings-close-btn').focus(); setTel(); }
+  function closeSettings(){ uiState='camera'; const so=$('#settings-overlay'); so.classList.remove('is-open','in-sub'); settingsSub=null; focusBack?.focus(); setInert(); setTel(); }
+  function openWorkshop(){ lutSnap=lutI; uiState='workshop'; $('#workshop-sheet').classList.add('is-open'); setInert(); $('#workshop-cancel-btn').focus(); setTel(); }
+  function closeWorkshop(cancel){ uiState='lut'; $('#workshop-sheet').classList.remove('is-open'); if(cancel) selectLut(lutSnap,false); else announce('配方已应用'); setInert(); $('#open-workshop-btn').focus(); setTel(); }
+
+  $('#open-lut-btn').addEventListener('click',openLut); $('#active-lut-pill').addEventListener('click',openLut);
+  $('#lut-tray-close-btn').addEventListener('click',closeLut);
+  $('#open-exp-btn').addEventListener('click',openExp); $('#exp-close-btn').addEventListener('click',closeExp);
+  $('#open-settings-btn').addEventListener('click',openSettings); $('#settings-close-btn').addEventListener('click',closeSettings);
+  $('#open-workshop-btn').addEventListener('click',openWorkshop);
+  $('#workshop-cancel-btn').addEventListener('click',()=>closeWorkshop(true));
+  $('#workshop-apply-btn').addEventListener('click',()=>closeWorkshop(false));
+  $('#scrim').addEventListener('click',()=>{ if(uiState==='lut') closeLut(); if(uiState==='exp') closeExp(); });
+  $('#last-photo-thumb').addEventListener('click',openGallery); $('#gallery-close-btn').addEventListener('click',closeGallery);
+  $('#preview-close-btn').addEventListener('click',closePreview);
+  $('#preview-prev-btn').addEventListener('click',()=>{ galleryI=(galleryI+8)%9; openPreview(galleryI); });
+  $('#preview-next-btn').addEventListener('click',()=>{ galleryI=(galleryI+1)%9; openPreview(galleryI); });
+
+  [13,24,28,50].forEach(mm=>{ $(`#focal-${mm}`).addEventListener('click',()=>{
+    focal=mm; $$('.focal-row button').forEach(b=>b.classList.remove('active')); $(`#focal-${mm}`).classList.add('active'); paintVF(); });
+  });
+
+  function setMode(m){ mode=m; $('#mode-vid').classList.toggle('active',m==='vid'); $('#mode-pho').classList.toggle('active',m==='pho');
+    $('#mode-slider').style.transform=m==='pho'?'translateX(100%)':'translateX(0)'; }
+  $('#mode-vid').addEventListener('click',()=>setMode('vid')); $('#mode-pho').addEventListener('click',()=>setMode('pho'));
+
+  $('#shutter-btn').addEventListener('click',()=>{
+    if(mode==='vid'){ recording=!recording; $('#shutter-btn').classList.toggle('is-rec',recording);
+      if(recording){ let s=0; $('#rec-clock').textContent='00:00'; recIv=setInterval(()=>{ s++; $('#rec-clock').textContent=`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`; },1000);}
+      else clearInterval(recIv); }
+    else {
+      const flash=$('#vf-flash'); if(!isReduced()){ flash.classList.remove('flash'); void flash.offsetWidth; flash.classList.add('flash'); }
+      const shot={lut:PRESETS[lutI].id,fps:'PHO',shutter:`1/${shut}`,tone:PRESETS[lutI].tone};
+      photos=[shot,...photos].slice(0,9); buildGallery();
+      const tc=$('#thumb-canvas'); paintThumb(tc,shot,photos.length); announce('已拍摄'); }
+  });
+
+  function toggleSw(btn,onFn){ btn.addEventListener('click',()=>{ const on=btn.getAttribute('aria-checked')==='true';
+    btn.setAttribute('aria-checked',on?'false':'true'); onFn(!on); }); }
+  toggleSw($('#toggle-grid'),v=>{ gridOn=v; paintVF(); announce(v?'网格开':'网格关'); });
+  toggleSw($('#toggle-hist'),v=>{ histOn=v; vfh.classList.toggle('on',v); paintVF(); });
+  toggleSw($('#toggle-zebra'),v=>{ zebraOn=v; paintVF(); });
+
+  $('#open-format-sub').addEventListener('click',()=>{ settingsFocus=$('#open-format-sub'); settingsSub='format';
+    $('#settings-overlay').classList.add('in-sub'); $('#settings-main').classList.remove('is-active'); $('#settings-format').classList.add('is-active'); $('#sub-back-btn').focus(); });
+  $('#open-icon-sub').addEventListener('click',()=>{ settingsFocus=$('#open-icon-sub'); settingsSub='icon';
+    $('#settings-overlay').classList.add('in-sub'); $('#settings-main').classList.remove('is-active'); $('#settings-icon').classList.add('is-active'); });
+  $('#sub-back-btn').addEventListener('click',()=>{ $('#settings-overlay').classList.remove('in-sub'); $('#settings-format').classList.remove('is-active'); $('#settings-main').classList.add('is-active'); settingsFocus?.focus(); settingsSub=null; });
+  $('#settings-icon .sub-back-format').addEventListener('click',()=>{ $('#settings-overlay').classList.remove('in-sub'); $('#settings-icon').classList.remove('is-active'); $('#settings-main').classList.add('is-active'); settingsFocus?.focus(); settingsSub=null; });
+  $$('#format-opt-0,#format-opt-1,#format-opt-2').forEach((b,i)=>b.addEventListener('click',()=>{
+    $$('.format-list button').forEach((x,j)=>x.setAttribute('aria-selected',j===i?'true':'false')); announce('格式已选'); $('#sub-back-btn').click(); }));
+
+  $$('#icon-opt-0,#icon-opt-1,#icon-opt-2,#icon-opt-3').forEach((b,i)=>b.addEventListener('click',()=>{
+    $$('#icon-flip-stage button[id^=icon-opt]').forEach((x,j)=>x.setAttribute('aria-selected',j===i?'true':'false'));
+    if(!isReduced()){ flipGen++; $('#icon-badge-flip').classList.add('is-flipped'); setTimeout(()=>$('#icon-badge-flip').classList.remove('is-flipped'),340); }
+    iconIdx=i; }));
+  $('#icon-apply-btn').addEventListener('click',()=>{ announce('图标已应用'); $('#settings-icon .sub-back-format').click(); });
+
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='Escape') return;
+    if(uiState==='workshop') closeWorkshop(true);
+    else if(uiState==='settings'){ if(settingsSub==='format') $('#sub-back-btn').click(); else if(settingsSub==='icon') $('#sub-back-icon').click(); else closeSettings(); }
+    else if(uiState==='preview') closePreview();
+    else if(uiState==='gallery') closeGallery();
+    else if(uiState==='lut') closeLut();
+    else if(uiState==='exp') closeExp();
+  });
+
+  $('#toggle-reduced-motion').addEventListener('click',()=>{ const on=$('#toggle-reduced-motion').getAttribute('aria-checked')!=='true'; syncRm(on); cancelInertia(); setTel(); });
+  $('#toggle-slow-mo').addEventListener('click',()=>{ const on=$('#toggle-slow-mo').getAttribute('aria-checked')!=='true'; syncSlow(on); setTel(); });
+  $$('#toggle-reduced-motion-b').forEach(c=>c.addEventListener('change',e=>{ syncRm(e.target.checked); cancelInertia(); setTel(); }));
+  $$('#toggle-slow-mo-b').forEach(c=>c.addEventListener('change',e=>{ syncSlow(e.target.checked); setTel(); }));
+  $('#format-sub-close').addEventListener('click',closeSettings);
+  $('#icon-sub-close').addEventListener('click',closeSettings);
+
+  buildLutStrip(); buildGallery(); setMode('vid'); setEv(0,false); paintVF(); drawWheel();
+  const tc=$('#thumb-canvas'); paintThumb(tc,ASSETS[0],0); setInert(); setTel();
+})();
+
+  </script>
 </body>
 </html>
