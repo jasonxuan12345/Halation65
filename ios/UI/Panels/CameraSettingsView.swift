@@ -109,7 +109,7 @@ struct CameraSettingsView: View {
         }
         .background {
             Rectangle()
-                .fill(.ultraThinMaterial)
+                .fill(CameraUITheme.panel)
                 .overlay(alignment: .bottom) { Rectangle().fill(CameraUITheme.outline).frame(height: 0.5) }
                 .ignoresSafeArea(edges: .top)
         }

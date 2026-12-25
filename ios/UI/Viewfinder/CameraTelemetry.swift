@@ -80,61 +80,68 @@ struct EVThumbwheel: View {
         min(1, max(0, (bias - range.lowerBound) / (range.upperBound - range.lowerBound)))
     }
 
+    private var pointerColor: Color {
+        bias == 0 ? Color.white : Color(hex: 0xF5A623)
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
             ZStack {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color(hex: 0x0C0C0E), Color(hex: 0x1A1A1E), Color(hex: 0x0A0A0C)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .stroke(Color.white.opacity(0.08), lineWidth: 1)
-                    }
-                    .shadow(color: .black.opacity(0.85), radius: 2, x: 0, y: 2)
-
                 Canvas { context, size in
-                    let tickSpan = size.width - 16
-                    let tickCount = 40
-                    for index in 0...tickCount {
-                        let x = 8 + tickSpan * CGFloat(index) / CGFloat(tickCount)
-                        let major = index.isMultiple(of: 5)
-                        let height: CGFloat = major ? 10 : 6
-                        var line = Path()
-                        line.move(to: CGPoint(x: x, y: (size.height - height) / 2))
-                        line.addLine(to: CGPoint(x: x, y: (size.height + height) / 2))
-                        context.stroke(
-                            line,
-                            with: .color(major ? CameraUITheme.muted.opacity(0.85) : CameraUITheme.outline.opacity(0.7)),
-                            lineWidth: 1
-                        )
+                    let centerX = size.width / 2
+                    let scroll = CGFloat(fraction - 0.5) * max(0, width - 24)
+                    let tapeSpacing: CGFloat = 7
+                    let span = Int(size.width / tapeSpacing) + 24
+                    let biasIndex = Int(round((bias - range.lowerBound) / step))
+                    for i in -span...span {
+                        let tapeX = centerX + CGFloat(i) * tapeSpacing - scroll
+                        guard tapeX >= -2, tapeX <= size.width + 2 else { continue }
+                        let dist = (tapeX - centerX) / (size.width * 0.48)
+                        let angle = min(abs(dist), 1) * .pi / 2
+                        let perspective = cos(angle)
+                        guard perspective > 0.04 else { continue }
+                        let tickIndex = biasIndex + i
+                        let major = tickIndex.isMultiple(of: 5)
+                        let tickH = (major ? 10.0 : 6.0) * perspective
+                        let midY = size.height / 2
+                        let baseOpacity = Double(0.35 + 0.65 * perspective) * (major ? 1 : 0.75)
+                        var groove = Path()
+                        groove.move(to: CGPoint(x: tapeX, y: midY - tickH / 2))
+                        groove.addLine(to: CGPoint(x: tapeX, y: midY + tickH / 2))
+                        context.stroke(groove, with: .color(Color.black.opacity(0.55 * baseOpacity)), lineWidth: 1)
+                        var highlight = Path()
+                        highlight.move(to: CGPoint(x: tapeX + 0.6, y: midY - tickH / 2))
+                        highlight.addLine(to: CGPoint(x: tapeX + 0.6, y: midY + tickH / 2))
+                        context.stroke(highlight, with: .color(Color.white.opacity(0.22 * baseOpacity)), lineWidth: 1)
                     }
                 }
-                .offset(x: -CGFloat(fraction - 0.5) * max(0, width - 24))
 
                 LinearGradient(
                     colors: [
-                        Color(hex: 0x08080A).opacity(0.96),
-                        Color(hex: 0x08080A).opacity(0.25),
-                        Color.white.opacity(0.05),
-                        Color(hex: 0x08080A).opacity(0.25),
-                        Color(hex: 0x08080A).opacity(0.96),
+                        Color.black.opacity(0.55),
+                        Color.clear,
+                        Color.white.opacity(0.06),
+                        Color.clear,
+                        Color.black.opacity(0.55),
                     ],
                     startPoint: .leading,
                     endPoint: .trailing
                 )
                 .allowsHitTesting(false)
 
-                Rectangle()
-                    .fill(Color.white)
-                    .frame(width: 2, height: 14)
-                    .shadow(color: .black.opacity(0.9), radius: 2)
+                VStack(spacing: 0) {
+                    EVThumbwheelPointerTriangle()
+                        .fill(pointerColor)
+                        .frame(width: 7, height: 4)
+                    Rectangle()
+                        .fill(pointerColor)
+                        .frame(width: 1.5, height: 12)
+                }
+                .shadow(color: .black.opacity(0.75), radius: 1, y: 1)
+                .allowsHitTesting(false)
             }
+            .clipped()
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -188,6 +195,17 @@ struct EVThumbwheel: View {
         }
         #endif
         model.setExposure(\.bias, clamped)
+    }
+}
+
+private struct EVThumbwheelPointerTriangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.closeSubpath()
+        return path
     }
 }
 

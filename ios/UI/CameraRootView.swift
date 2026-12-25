@@ -35,8 +35,7 @@ struct CameraRootView: View {
             }
             .scaleEffect(cameraRecessScale)
             .offset(x: settingsOverlayActive && !reduceMotion ? -16 : 0)
-            .opacity(settingsOverlayActive || galleryBackdropActive ? 0.35 : 1)
-            .blur(radius: (settingsOverlayActive || galleryBackdropActive) && !reduceMotion ? 4 : 0)
+            .opacity(settingsOverlayActive || galleryExpanded ? 0 : 1)
             .allowsHitTesting(!model.isDimmed && !settingsOverlayActive && !galleryBackdropActive)
             .animation(reduceMotion ? nil : CameraUITheme.overlayAnimation, value: settingsOverlayActive)
             .animation(reduceMotion ? nil : CameraUITheme.overlayAnimation, value: galleryBackdropActive)
@@ -81,7 +80,10 @@ struct CameraRootView: View {
             model.sceneActive(scenePhase != .background)
         }
         .onDisappear { model.sceneActive(false) }
-        .onChange(of: model.panel) { _, panel in if panel != nil { lensesExpanded = false } }
+        .onChange(of: model.panel) { _, panel in
+            if panel != nil { lensesExpanded = false }
+            model.transport.submit(.setViewfinderActive(!showingGallery && panel != .settings, pauseCaptureStream: true))
+        }
         .onChange(of: model.canAdjust) { _, canAdjust in if !canAdjust { lensesExpanded = false } }
         .onChange(of: model.isSystemOverlayActive) { _, active in if active { lensesExpanded = false } }
         .onChange(of: model.cameraPosition) { _, _ in lensesExpanded = false }
@@ -328,7 +330,12 @@ private struct PortraitControlDeck: View {
                 }
                 .padding(.horizontal, 8)
                 .frame(height: 32)
-                .recessedWell(cornerRadius: 8)
+                .background(CameraUITheme.recessed, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(Color.white.opacity(0.06), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
             }
             HStack(spacing: 0) {
                 Group {
@@ -379,10 +386,10 @@ private struct PortraitControlDeck: View {
         Button { model.show(.adjustments) } label: {
             Text("LUT")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.75))
+                .foregroundStyle(Color.white.opacity(0.85))
                 .frame(width: 44, height: 44)
-                .recessedWell(cornerRadius: 22)
-                .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.75), lineWidth: 1) }
+                .background(CameraUITheme.elevated, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .tactileCap(cornerRadius: 22)
         }
         .buttonStyle(CameraPressStyle())
         .disabled(!model.canAdjust)
@@ -468,7 +475,7 @@ private struct CaptureModeSwitch: View {
         }
         .padding(3)
         .background(CameraUITheme.recessed, in: Capsule())
-        .overlay { Capsule().stroke(Color.white.opacity(0.75), lineWidth: 1) }
+        .overlay { Capsule().stroke(Color.white.opacity(0.10), lineWidth: 0.75).allowsHitTesting(false) }
         .gesture(
             DragGesture(minimumDistance: 24)
                 .onEnded { value in

@@ -45,7 +45,11 @@ struct LastPhotoThumbnail: View {
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             .recessedWell(cornerRadius: 10)
-            .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.75), lineWidth: 1) }
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color.white.opacity(0.12), lineWidth: 0.75)
+                    .allowsHitTesting(false)
+            }
         }
         .buttonStyle(CameraPressStyle())
         .accessibilityLabel(L10n.tr("打开相册"))
@@ -309,6 +313,13 @@ private enum CinemaGalleryViewMode {
     case calendar
 }
 
+private struct GalleryTileFrameKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 struct CinemaGalleryOverlay: View {
     @Bindable var model: CameraUIModel
     var onClose: () -> Void
@@ -320,6 +331,7 @@ struct CinemaGalleryOverlay: View {
     @State private var calendarMonth = Date()
     @State private var selectedCalendarDay: Date?
     @State private var loadTask: Task<Void, Never>?
+    @State private var tileFrames: [String: CGRect] = [:]
 
     private let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 4)
 
@@ -346,6 +358,7 @@ struct CinemaGalleryOverlay: View {
                     item: previewItem,
                     model: model,
                     visible: previewVisible,
+                    sourceRect: tileFrames[previewItem.id],
                     reduceMotion: reduceMotion
                 ) {
                     closePreview()
@@ -353,6 +366,8 @@ struct CinemaGalleryOverlay: View {
                 .zIndex(30)
             }
         }
+        .coordinateSpace(name: "gallerySpace")
+        .onPreferenceChange(GalleryTileFrameKey.self) { tileFrames = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("camera.gallery")
         .onAppear { reloadItems() }
@@ -500,7 +515,8 @@ struct CinemaGalleryOverlay: View {
     }
 
     private func galleryTile(_ item: GalleryMediaItem) -> some View {
-        Button {
+        let tileHidden = previewItem?.id == item.id
+        return Button {
             openPreview(item)
         } label: {
             GalleryTileThumbnail(item: item)
@@ -515,8 +531,17 @@ struct CinemaGalleryOverlay: View {
                             .padding(6)
                     }
                 }
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(
+                            key: GalleryTileFrameKey.self,
+                            value: [item.id: geometry.frame(in: .named("gallerySpace"))]
+                        )
+                    }
+                }
         }
         .buttonStyle(CameraPressStyle())
+        .opacity(tileHidden ? 0 : 1)
     }
 
     private func openPreview(_ item: GalleryMediaItem) {
@@ -525,7 +550,7 @@ struct CinemaGalleryOverlay: View {
         if reduceMotion {
             previewVisible = true
         } else {
-            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.26)) {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
                 previewVisible = true
             }
         }
@@ -536,10 +561,10 @@ struct CinemaGalleryOverlay: View {
             previewItem = nil
             previewVisible = false
         } else {
-            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.22)) {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
                 previewVisible = false
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
                 if !previewVisible { previewItem = nil }
             }
         }
@@ -736,54 +761,147 @@ private struct CinemaGalleryPreviewModal: View {
     var item: GalleryMediaItem
     var model: CameraUIModel
     var visible: Bool
+    var sourceRect: CGRect?
     var reduceMotion: Bool
     var dismiss: () -> Void
     @Environment(\.openURL) private var openURL
 
+    @State private var centered = false
+    @State private var dragOffset: CGSize = .zero
+
+    private var expandSpring: Animation {
+        .spring(response: 0.34, dampingFraction: 0.86)
+    }
+
     var body: some View {
-        ZStack {
-            Color.black.opacity(visible ? 0.92 : 0).ignoresSafeArea()
-                .onTapGesture(perform: dismiss)
-
-            VStack(spacing: 16) {
-                previewContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .scaleEffect(visible ? 1 : 0.94)
-                    .opacity(visible ? 1 : 0)
-
-                HStack(spacing: 0) {
-                    metaCapsule(item.isVideo ? "VID" : "PHO")
-                    metaCapsule(model.preferences.resolution.uppercased())
-                    metaCapsule(formattedDate(item.creationDate))
+        GeometryReader { geometry in
+            let size = geometry.size
+            let sourceOffset = offsetToSource(size: size, rect: sourceRect)
+            let sourceScale = scaleToSource(size: size, rect: sourceRect)
+            let dragUp = max(0, -dragOffset.height)
+            let dragScale = centered ? max(0.55, 1.0 - min(0.45, dragUp / 300)) : sourceScale
+            let contentOffset: CGSize = {
+                if centered {
+                    return CGSize(width: dragOffset.width, height: dragOffset.height)
                 }
-                .opacity(visible ? 1 : 0)
+                return sourceOffset
+            }()
+            let contentScale = centered ? dragScale : sourceScale
+            let backdropAlpha: Double = {
+                guard visible else { return 0 }
+                let base = centered ? 0.92 : 0.55
+                if centered { return base * Double(max(0.35, 1.0 - dragUp / 260)) }
+                return base
+            }()
+            let chromeAlpha = visible ? (centered ? max(0, 1.0 - dragUp / 180) : 1.0) : 0
 
-                HStack {
-                    #if canImport(UIKit)
-                    if item.asset != nil || item.fileURL != nil {
-                        Button {
-                            openURL(URL(string: "photos-redirect://")!)
-                        } label: {
-                            Text(L10n.tr("在照片中打开"))
-                                .font(.system(size: 15, weight: .medium))
+            ZStack {
+                Color.black.opacity(backdropAlpha).ignoresSafeArea()
+                    .onTapGesture(perform: beginDismiss)
+
+                VStack(spacing: 16) {
+                    previewContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .scaleEffect(contentScale)
+                        .offset(contentOffset)
+                        .opacity(visible ? 1 : 0)
+
+                    HStack(spacing: 0) {
+                        metaCapsule(item.isVideo ? "VID" : "PHO")
+                        metaCapsule(model.preferences.resolution.uppercased())
+                        metaCapsule(formattedDate(item.creationDate))
+                    }
+                    .opacity(chromeAlpha)
+
+                    HStack {
+                        #if canImport(UIKit)
+                        if item.asset != nil || item.fileURL != nil {
+                            Button {
+                                openURL(URL(string: "photos-redirect://")!)
+                            } label: {
+                                Text(L10n.tr("在照片中打开"))
+                                    .font(.system(size: 15, weight: .medium))
+                            }
+                            .accessibilityLabel(L10n.tr("在照片中打开"))
                         }
-                        .accessibilityLabel(L10n.tr("在照片中打开"))
+                        #endif
+                        Spacer()
+                        Button(action: beginDismiss) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 16, weight: .semibold))
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel(L10n.tr("关闭预览"))
                     }
-                    #endif
-                    Spacer()
-                    Button(action: dismiss) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 16, weight: .semibold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel(L10n.tr("关闭预览"))
+                    .padding(.horizontal, 16)
+                    .opacity(chromeAlpha)
                 }
-                .padding(.horizontal, 16)
-                .opacity(visible ? 1 : 0)
+                .padding(.vertical, 24)
             }
-            .padding(.vertical, 24)
         }
-        .animation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.26), value: visible)
+        .ignoresSafeArea()
+        .gesture(swipeUpDismissGesture)
+        .onChange(of: visible) { _, isVisible in
+            dragOffset = .zero
+            if isVisible {
+                centered = reduceMotion
+                if !reduceMotion {
+                    centered = false
+                    withAnimation(expandSpring) { centered = true }
+                }
+            } else {
+                centered = false
+            }
+        }
+    }
+
+    private var swipeUpDismissGesture: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                guard centered else { return }
+                guard value.translation.height < 0,
+                      abs(value.translation.height) > abs(value.translation.width) else { return }
+                dragOffset = CGSize(
+                    width: value.translation.width * 0.6,
+                    height: value.translation.height
+                )
+            }
+            .onEnded { value in
+                guard centered else { return }
+                let dismissUp = value.translation.height < -80 || value.predictedEndTranslation.height < -140
+                if dismissUp, value.translation.height < 0 {
+                    beginDismiss()
+                } else {
+                    withAnimation(expandSpring) { dragOffset = .zero }
+                }
+            }
+    }
+
+    private func beginDismiss() {
+        if reduceMotion {
+            dismiss()
+            return
+        }
+        withAnimation(expandSpring) {
+            centered = false
+            dragOffset = .zero
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
+            dismiss()
+        }
+    }
+
+    private func offsetToSource(size: CGSize, rect: CGRect?) -> CGSize {
+        guard let rect else { return .zero }
+        return CGSize(
+            width: rect.midX - size.width / 2,
+            height: rect.midY - size.height / 2
+        )
+    }
+
+    private func scaleToSource(size: CGSize, rect: CGRect?) -> CGFloat {
+        guard let rect, rect.width > 1 else { return 0.55 }
+        return min(1, max(0.2, rect.width / max(1, size.width - 40)))
     }
 
     @ViewBuilder private var previewContent: some View {
