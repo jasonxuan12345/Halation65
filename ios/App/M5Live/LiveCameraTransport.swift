@@ -112,7 +112,7 @@ final class LiveCameraTransport: CameraUITransport {
         return status == .authorized || status == .limited
     }
 
-    nonisolated private static func stillSaveMessage(imported: Bool, savedLive: Bool) -> String {
+    private static func stillSaveMessage(imported: Bool, savedLive: Bool) -> String {
         switch (imported, savedLive) {
         case (true, true): return L10n.tr("实况已保存到相册")
         case (true, false): return L10n.tr("已保存到相册")
@@ -980,12 +980,12 @@ final class LiveCameraTransport: CameraUITransport {
                     }
                 }
                 let savedLive = live && movieURL != nil
-                let message = Self.stillSaveMessage(imported: imported, savedLive: savedLive)
                 let exportSeconds = CACurrentMediaTime() - exportStart
                 let grabTiming = grabSeconds
                 let exportTiming = exportSeconds
                 await MainActor.run { [weak self] in
                     guard let self else { return }
+                    let message = Self.stillSaveMessage(imported: imported, savedLive: savedLive)
                     print("H65 still capture gen=\(generation) grab=\(String(format: "%.3f", grabTiming))s export=\(String(format: "%.3f", exportTiming))s")
                     self.onEvent?(.photoCaptured(generation, url, message: message))
                     self.completeStillExportJob()
