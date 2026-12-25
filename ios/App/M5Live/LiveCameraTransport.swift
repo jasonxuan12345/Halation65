@@ -98,6 +98,15 @@ final class LiveCameraTransport: CameraUITransport {
         return status == .authorized || status == .limited
     }
 
+    private static func stillSaveMessage(imported: Bool, savedLive: Bool) -> String {
+        switch (imported, savedLive) {
+        case (true, true): return L10n.tr("实况已保存到相册")
+        case (true, false): return L10n.tr("已保存到相册")
+        case (false, true): return L10n.tr("实况已保存到本机")
+        case (false, false): return L10n.tr("已保存到本机")
+        }
+    }
+
     private var movies: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Movies", isDirectory: true)
@@ -113,16 +122,10 @@ final class LiveCameraTransport: CameraUITransport {
             status = "请允许相机访问后，返回应用重试。"
             onEvent?(.availability(false, status)); return
         }
-        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
-            _ = await AVCaptureDevice.requestAccess(for: .audio)
-        }
-        if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
-            _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-        }
         launchPlaceholderImage = Self.loadLaunchPlaceholder()
         hasRenderedFirstFrame = false
         do {
-            status = "正在探测镜头和拍摄格式…"
+            status = "正在准备相机…"
             async let capabilityTask = camera.probe(useCache: true)
             let render = try M0ProbeRenderer(enableValidationHarness: false)
             render.exposureAE = camera.exposureAE
@@ -137,7 +140,6 @@ final class LiveCameraTransport: CameraUITransport {
                     guard let self else { return }
                     self.hasRenderedFirstFrame = true
                     render.warmUpS9BurstPipelinesIfNeeded()
-                    self.bootstrapHeavySubsystems(renderer: render)
                 }
             }
             worker = M0LutStressRunner(ring: render.ring)
@@ -189,6 +191,12 @@ final class LiveCameraTransport: CameraUITransport {
             }
             render.livePhotoSink = livePhoto
             renderer = render
+            bootstrapHeavySubsystems(renderer: render)
+            Task {
+                if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
+                    _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+                }
+            }
             hardware.onShutter = { [weak self] _ in self?.requestShutter?() }
             hardware.onWake = { [weak self] in self?.submit(.wake) }
             let report = await capabilityTask
@@ -905,7 +913,7 @@ final class LiveCameraTransport: CameraUITransport {
                         .appendingPathComponent("Photos", isDirectory: true)
                     try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
                     let assetID = live ? UUID().uuidString : nil
-                    let saved = try await Task.detached(priority: .userInitiated) { () async throws -> (url: URL, message: String) in
+                    let saved = try await Task.detached(priority: .userInitiated) { () async throws -> (url: URL, imported: Bool, savedLive: Bool) in
                         let pkg = try IsoHdrHeicEncoder.decodeCapturedPackage(from: rawPayload.heicFileData)
                         let rendered = try pipeline.render(
                             primaryCGImage: pkg.orientedPrimaryCGImage,
@@ -947,12 +955,10 @@ final class LiveCameraTransport: CameraUITransport {
                             }
                         }
                         let savedLive = live && movieURL != nil
-                        let message = imported
-                            ? (savedLive ? "实况照片已保存到相册" : "照片已保存到相册")
-                            : (savedLive ? "实况照片已保存到本机" : "照片已保存到本机")
-                        return (url, message)
+                        return (url, imported, savedLive)
                     }.value
-                    self.onEvent?(.photoCaptured(saved.url, message: saved.message))
+                    let message = Self.stillSaveMessage(imported: saved.imported, savedLive: saved.savedLive)
+                    self.onEvent?(.photoCaptured(saved.url, message: message))
                 } catch {
                     self.onEvent?(.failure(error.localizedDescription))
                 }
@@ -993,9 +999,8 @@ final class LiveCameraTransport: CameraUITransport {
                     }
                 }
                 let savedLive = live && movieURL != nil
-                self.onEvent?(.photoCaptured(captured.url, message: imported
-                    ? (savedLive ? "实况照片已保存到相册" : "照片已保存到相册")
-                    : (savedLive ? "实况照片已保存到本机" : "照片已保存到本机")))
+                self.onEvent?(.photoCaptured(
+                    captured.url, message: Self.stillSaveMessage(imported: imported, savedLive: savedLive)))
             } catch {
                 self.onEvent?(.failure(error.localizedDescription))
             }
@@ -1067,10 +1072,7 @@ final class LiveCameraTransport: CameraUITransport {
                 }, completionHandler: { ok, _ in continuation.resume(returning: ok) })
             }
         }
-        let message = imported
-            ? (savedLive ? "实况照片已保存到相册" : "照片已保存到相册")
-            : (savedLive ? "实况照片已保存到本机" : "照片已保存到本机")
-        return (imported, message)
+        return (imported, Self.stillSaveMessage(imported: imported, savedLive: savedLive))
     }
 
     private func startBurstCaptureLoop() {
@@ -1248,7 +1250,8 @@ final class LiveCameraTransport: CameraUITransport {
             }
             if FileManager.default.fileExists(atPath: file.path) { onEvent?(.movieAvailable(file)) }
             let imported = recovery?.audit().contains { $0.file == result.clip.movie && $0.result == "imported" } ?? false
-            onEvent?(.recordingStopped(message: imported ? "录像已保存到相册和本机" : "录像已封包，可在最近录像中播放或导出"))
+            onEvent?(.recordingStopped(message: imported
+                ? L10n.tr("录像已保存") : L10n.tr("录像已保存到本机")))
         } else { onEvent?(.recordingStopped(message: "本次没有有效视频，未生成录像")) }
     }
 

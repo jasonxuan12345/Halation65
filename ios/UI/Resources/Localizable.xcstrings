@@ -2513,6 +2513,38 @@
         }
       }
     },
+    "录像已保存": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录像已保存"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video saved"
+          }
+        }
+      }
+    },
+    "录像已保存到本机": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录像已保存到本机"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video saved on device"
+          }
+        }
+      }
+    },
     "录像已封包，可在最近录像中播放或导出": {
       "localizations": {
         "zh-Hans": {
@@ -4029,6 +4061,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "photosaved to Photos"
+          }
+        }
+      }
+    },
+    "已保存到相册": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存到相册"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved to Photos"
+          }
+        }
+      }
+    },
+    "已保存到本机": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存到本机"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved on device"
+          }
+        }
+      }
+    },
+    "实况已保存到相册": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实况已保存到相册"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Photo saved to Photos"
+          }
+        }
+      }
+    },
+    "实况已保存到本机": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实况已保存到本机"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Photo saved on device"
           }
         }
       }

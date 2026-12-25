@@ -236,7 +236,7 @@ struct CameraSettingsView: View {
     }
 
     private var statusCard: some View {
-        settingsCard(title: L10n.tr("状态预览"), footer: statusFooter) {
+        settingsCard(title: L10n.tr("状态预览")) {
             optionRow(icon: "thermometer.medium", title: L10n.tr("设备温度"), value: model.thermal.localizedTitle,
                       keywords: [L10n.tr("温度"), L10n.tr("发热")]) {
                 activePicker = .thermal
@@ -245,10 +245,6 @@ struct CameraSettingsView: View {
                       isOn: Binding(get: { model.isSystemOverlayActive },
                                     set: { model.receive(.systemOverlay($0)) }))
         }
-    }
-
-    private var statusFooter: some View {
-        Text(L10n.tr("这些选项用于预览温度提示和控件避让，实际拍摄时由设备状态驱动。"))
     }
 
     private var resetFooter: some View {
@@ -260,13 +256,6 @@ struct CameraSettingsView: View {
                     .frame(maxWidth: .infinity, minHeight: 52)
             }
             .buttonStyle(CameraPressStyle())
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Halation65 · v1.0")
-                Text(L10n.tr("预设和导入的 LUT 会保留。"))
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(CameraUITheme.muted)
-            .padding(.bottom, 8)
         }
     }
 
@@ -442,7 +431,7 @@ struct CameraSettingsView: View {
         case .status:
             return matchesSearch(title: L10n.tr("状态预览"), keywords: [L10n.tr("温度"), L10n.tr("系统"), L10n.tr("浮层")])
         case .reset:
-            return matchesSearch(title: L10n.tr("恢复默认拍摄设置"), keywords: [L10n.tr("恢复"), L10n.tr("默认"), L10n.tr("版本")])
+            return matchesSearch(title: L10n.tr("恢复默认拍摄设置"), keywords: [L10n.tr("恢复"), L10n.tr("默认")])
         }
     }
 
