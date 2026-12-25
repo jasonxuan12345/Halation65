@@ -616,7 +616,7 @@ enum CameraUICommand {
     case setComparing(Bool)
     case wake
     case suppressDimming
-    case capturePhoto
+    case capturePhoto(UInt64)
     case beginBurstCapture
     case endBurstCapture
     case setCaptureMode(CaptureMode)
@@ -640,7 +640,10 @@ enum CameraUIEvent {
     case exposureBiasChanged(Double)
     case movieAvailable(URL)
     case message(String)
-    case photoCaptured(URL?, message: String)
+    case photoShutterReleased(UInt64, holdForExportBacklog: Bool)
+    case photoExportBackpressureCleared
+    case photoExportFailed(UInt64, String)
+    case photoCaptured(UInt64, URL?, message: String)
     case deviceOrientation(DevicePhysicalOrientation)
     case activeStabilizationChanged(VideoStabilizationModeOption)
 }

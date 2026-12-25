@@ -5,6 +5,7 @@ final class MockCameraTransport: CameraUITransport {
     let isDemo = true
     var onEvent: ((CameraUIEvent) -> Void)?
     private var pending: Task<Void, Never>?
+    private var photoGeneration: UInt64 = 0
 
     func submit(_ command: CameraUICommand) {
         switch command {
@@ -22,11 +23,16 @@ final class MockCameraTransport: CameraUITransport {
             }
         case .wake, .suppressDimming:
             onEvent?(.dimmed(false))
-        case .capturePhoto:
+        case .capturePhoto(let generation):
             pending?.cancel()
+            photoGeneration = generation
             pending = Task { [weak self] in
-                do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
-                self?.onEvent?(.photoCaptured(nil, message: L10n.tr("演示模式 · 已模拟拍照")))
+                do {
+                    try await Task.sleep(for: .milliseconds(40))
+                    self?.onEvent?(.photoShutterReleased(generation, holdForExportBacklog: false))
+                    try await Task.sleep(for: .milliseconds(80))
+                } catch { return }
+                self?.onEvent?(.photoCaptured(generation, nil, message: L10n.tr("演示模式 · 已模拟拍照")))
             }
         default:
             break

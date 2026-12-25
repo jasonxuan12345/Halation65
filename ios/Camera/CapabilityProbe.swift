@@ -97,17 +97,31 @@ enum CapabilityProbe {
             position: .unspecified).devices.filter { !$0.isVirtualDevice }
     }
 
+    private static let enumerationScope =
+        "physical wide/ultraWide/telephoto; front and back; UHD 3840x2160 and FHD 1920x1080; 24/30/60"
+
+    /// Full harness / diagnostic probe (lenses + ProRes VT).
+    static func runDiagnostic() -> CapabilityReport {
+        CapabilityReport(lenses: physicalDevices.map(probe), proResHardware: probeProResEncoders(),
+            enumerationScope: enumerationScope)
+    }
+
+    /// Live app startup: same lens matrix, skip ProRes encoder enumeration.
+    static func runForLive() -> CapabilityReport {
+        CapabilityReport(lenses: physicalDevices.map(probe), proResHardware: [],
+            enumerationScope: enumerationScope)
+    }
+
     // Run before live capture. TN3121: availableVideoPixelFormatTypes is dynamic.
-    static func run() -> CapabilityReport {
-        let lenses = physicalDevices.map(probe)
+    static func run() -> CapabilityReport { runDiagnostic() }
+
+    private static func probeProResEncoders() -> [EncoderCapability] {
         let codecs: [(String, CMVideoCodecType)] = [
             ("ProRes422LT", kCMVideoCodecType_AppleProRes422LT),
             ("ProRes422", kCMVideoCodecType_AppleProRes422)]
-        let encoders = codecs.flatMap { name, codec in
+        return codecs.flatMap { name, codec in
             [24, 30, 60].map { probeEncoder(name: name, codec: codec, fps: $0) }
         }
-        return CapabilityReport(lenses: lenses, proResHardware: encoders,
-            enumerationScope: "physical wide/ultraWide/telephoto; front and back; UHD 3840x2160 and FHD 1920x1080; 24/30/60")
     }
 
     private static func probe(_ device: AVCaptureDevice) -> LensCapability {
@@ -155,24 +169,28 @@ enum CapabilityProbe {
                     guard format.videoSupportedFrameRateRanges.contains(where: {
                         $0.minFrameRate <= Double(fps) && $0.maxFrameRate >= Double(fps)
                     }) else { continue }
-                    for tier in CaptureTier.allCases where tier != .b {
+                    let tiers = CaptureTier.allCases.filter { $0 != .b }
+                    let formatGroupActive = tiers.contains { format.supportedColorSpaces.contains($0.colorSpace) }
+                    if formatGroupActive {
+                        device.activeFormat = format
+                        device.automaticallyAdjustsVideoHDREnabled = false
+                        if format.isVideoHDRSupported {
+                            device.isVideoHDREnabled = false
+                        }
+                        device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: Int32(fps))
+                        device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: Int32(fps))
+                    }
+                    for tier in tiers {
                         let supported = format.supportedColorSpaces.contains(tier.colorSpace)
                         var pixels: [OSType] = []
                         var rowError: String? = supported ? nil : "colorSpace unsupported"
                         if supported {
-                            device.activeFormat = format
-                            device.automaticallyAdjustsVideoHDREnabled = false
-                            if format.isVideoHDRSupported {
-                                device.isVideoHDREnabled = false
-                            }
                             device.activeColorSpace = tier.colorSpace
                             if device.activeColorSpace != tier.colorSpace {
                                 rowError = "colorSpace silent fallback \(device.activeColorSpace)"
                             } else {
                                 pixels = output.availableVideoPixelFormatTypes
                             }
-                            device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: Int32(fps))
-                            device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: Int32(fps))
                         }
                         rows.append(FormatCapability(formatIndex: index,
                             nativeSubtype: fourCC(CMFormatDescriptionGetMediaSubType(format.formatDescription)),

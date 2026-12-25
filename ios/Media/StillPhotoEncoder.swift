@@ -70,7 +70,9 @@ enum StillPhotoEncoder {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd_HHmmss_SSS"
-        let url = directory.appendingPathComponent("H65_\(formatter.string(from: Date())).\(utType == .heic ? "heic" : "jpg")")
+        let unique = UUID().uuidString.prefix(8)
+        let url = directory.appendingPathComponent(
+            "H65_\(formatter.string(from: Date()))_\(unique).\(utType == .heic ? "heic" : "jpg")")
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, utType.identifier as CFString, 1, nil) else {
             throw NSError(domain: "Halation65.StillPhoto", code: 6,
@@ -93,7 +95,8 @@ enum StillPhotoEncoder {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd_HHmmss_SSS"
-        let url = directory.appendingPathComponent("H65_\(formatter.string(from: Date())).heic")
+        let unique = UUID().uuidString.prefix(8)
+        let url = directory.appendingPathComponent("H65_\(formatter.string(from: Date()))_\(unique).heic")
         try data.write(to: url, options: .atomic)
         return url
     }

@@ -24,7 +24,7 @@ private final class TestCameraTransport: CameraUITransport {
         case .stopRecording: stops += 1
         case .focus(_): focused += 1
         case .configure(_): configures += 1
-        case .capturePhoto: photos += 1
+        case .capturePhoto(_): photos += 1
         case .setCaptureMode(let mode): captureModes.append(mode)
         case .selectLens(let lens): selectedLenses.append(lens)
         case .setCameraPosition(let position): cameraPositions.append(position)
@@ -921,6 +921,22 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(legacy.captureMode, .video)
     }
 
+    @MainActor func testStalePhotoExportFailureDoesNotClearActiveShutter() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.setCaptureMode(.photo)
+        model.triggerShutter()
+        transport.onEvent?(.photoShutterReleased(1, holdForExportBacklog: false))
+        XCTAssertFalse(model.isCapturingPhoto)
+        model.triggerShutter()
+        XCTAssertTrue(model.isCapturingPhoto)
+        transport.onEvent?(.photoExportFailed(1, "旧任务失败"))
+        XCTAssertNil(model.errorMessage)
+        XCTAssertTrue(model.isCapturingPhoto)
+        transport.onEvent?(.photoShutterReleased(2, holdForExportBacklog: false))
+        XCTAssertFalse(model.isCapturingPhoto)
+    }
+
     @MainActor func testPhotoShutterSendsCapturePhotoAndRestores() throws {
         let transport = TestCameraTransport()
         let model = CameraUIModel(transport: transport, storageDirectory: try directory())
@@ -931,16 +947,21 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertTrue(model.isCapturingPhoto)
         XCTAssertFalse(model.canAdjust)
         XCTAssertEqual(model.photoFlashCount, 1)
+        transport.onEvent?(.photoShutterReleased(1, holdForExportBacklog: false))
+        XCTAssertFalse(model.isCapturingPhoto)
+        XCTAssertTrue(model.canAdjust)
         model.triggerShutter()
-        XCTAssertEqual(transport.photos, 1)
+        XCTAssertEqual(transport.photos, 2)
+        transport.onEvent?(.photoShutterReleased(2, holdForExportBacklog: false))
+        XCTAssertFalse(model.isCapturingPhoto)
         let url = URL(fileURLWithPath: "/tmp/H65_test.heic")
-        transport.onEvent?(.photoCaptured(url, message: L10n.tr("已保存到相册")))
+        transport.onEvent?(.photoCaptured(2, url, message: L10n.tr("已保存到相册")))
         XCTAssertFalse(model.isCapturingPhoto)
         XCTAssertTrue(model.canAdjust)
         XCTAssertEqual(model.notice, L10n.tr("已保存到相册"))
         XCTAssertEqual(model.lastPhotoURL, url)
         model.triggerShutter()
-        XCTAssertEqual(transport.photos, 2)
+        XCTAssertEqual(transport.photos, 3)
         transport.onEvent?(.failure("拍照失败"))
         XCTAssertFalse(model.isCapturingPhoto)
         XCTAssertEqual(model.errorMessage, "拍照失败")

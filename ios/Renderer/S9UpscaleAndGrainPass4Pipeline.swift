@@ -116,4 +116,13 @@ final class S9UpscaleAndGrainPass4Pipeline: @unchecked Sendable {
         encoder.endEncoding()
         return dstTex
     }
+
+    func detachFinalTextureHandoff(_ texture: MTLTexture) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let cached = finalTexture, cached === texture else { return }
+        finalTexture = nil
+        cachedWidth = 0
+        cachedHeight = 0
+    }
 }

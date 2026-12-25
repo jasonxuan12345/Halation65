@@ -16,6 +16,12 @@ struct DecodedInputPhotoPackage {
 
 enum IsoHdrHeicEncoder {
 
+    private static let gainMapOrientCIContext = CIContext(options: [.workingColorSpace: NSNull()])
+    private static let filmHdrEncodeCIContext: CIContext = {
+        let p3Space = CGColorSpace(name: CGColorSpace.displayP3)!
+        return CIContext(options: [.workingColorSpace: p3Space, .cacheIntermediates: false])
+    }()
+
     static func decodeCapturedPackage(from rawHeicData: Data) throws -> DecodedInputPhotoPackage {
         guard let source = CGImageSourceCreateWithData(rawHeicData as CFData, nil) else {
             throw NSError(domain: "Halation65.IsoHdr", code: -201, userInfo: nil)
@@ -71,8 +77,8 @@ enum IsoHdrHeicEncoder {
                    provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
                ) {
                 let orientedCI = CIImage(cgImage: rawGainCG).oriented(forExifOrientation: Int32(rawOrientation))
-                let ciCtx = CIContext(options: [.workingColorSpace: NSNull()])
-                gainCG = ciCtx.createCGImage(orientedCI, from: orientedCI.extent, format: .L8, colorSpace: graySpace)
+                gainCG = gainMapOrientCIContext.createCGImage(
+                    orientedCI, from: orientedCI.extent, format: .L8, colorSpace: graySpace)
             }
 
             if let metaRef = aux[kCGImageAuxiliaryDataInfoMetadata as String] {
@@ -122,10 +128,10 @@ enum IsoHdrHeicEncoder {
         guard let p3Space = CGColorSpace(name: CGColorSpace.displayP3) else {
             throw NSError(domain: "Halation65.IsoHdr", code: -203, userInfo: nil)
         }
-        let ciCtx = CIContext(options: [.workingColorSpace: p3Space, .cacheIntermediates: false])
 
         let baseCI = CIImage(cvPixelBuffer: gradedBaseBuffer, options: [.colorSpace: p3Space])
-        guard let baseCG = ciCtx.createCGImage(baseCI, from: baseCI.extent, format: .RGBA8, colorSpace: p3Space) else {
+        guard let baseCG = filmHdrEncodeCIContext.createCGImage(
+            baseCI, from: baseCI.extent, format: .RGBA8, colorSpace: p3Space) else {
             throw NSError(domain: "Halation65.IsoHdr", code: -204, userInfo: nil)
         }
 

@@ -164,7 +164,8 @@ enum S9StillPhotoExporter {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd_HHmmss_SSS"
         let ext = encoded.resolvedFormat == .heic ? "heic" : "jpg"
-        let url = directory.appendingPathComponent("H65_\(formatter.string(from: metadata.capturedAt)).\(ext)")
+        let unique = UUID().uuidString.prefix(8)
+        let url = directory.appendingPathComponent("H65_\(formatter.string(from: metadata.capturedAt))_\(unique).\(ext)")
         try encoded.data.write(to: url, options: .atomic)
         return url
     }

@@ -6,6 +6,25 @@ import QuartzCore
 import UIKit
 import simd
 
+struct StillPhotoPendingExport {
+    let texture: MTLTexture
+    let orientation: RecordingOrientation
+    let xpan: Bool
+    let directory: URL
+    let assetIdentifier: String?
+    let mirrored: Bool
+    let pts: CMTime
+}
+
+struct S9StillPhotoPendingExport {
+    let texture: MTLTexture
+    let directory: URL
+    let format: S9StillExportFormat
+    let metadata: S9StillCaptureMetadata
+    let assetIdentifier: String?
+    let pts: CMTime
+}
+
 // Mutable rendering state is queue-confined. attach configures UIKit's layer on
 // main before publishing it to queue. LUT ownership crosses queues via atomic leases.
 final class M0ProbeRenderer: @unchecked Sendable {
@@ -125,7 +144,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         let mirrored: Bool
         let directory: URL
         let assetIdentifier: String?
-        let reply: CheckedContinuation<(url: URL, pts: CMTime), Error>
+        let reply: CheckedContinuation<StillPhotoPendingExport, Error>
     }
     private var stillPhotoRequest: StillPhotoRequest?
     private var s9BurstEnabled = false
@@ -829,7 +848,13 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     func setPhotoPreviewP3(_ enabled: Bool) {
-        queue.async { self.photoPreviewP3 = enabled }
+        queue.async {
+            self.photoPreviewP3 = enabled
+            if !self.s9StillBurstCaptureInFlight {
+                self.burstRingBuffer = nil
+                self.burstRingKey = nil
+            }
+        }
     }
 
     func setS9BurstCaptureEnabled(_ enabled: Bool) {
@@ -838,6 +863,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
             self.s9BurstEnabled = enabled
             if !enabled && !self.s9StillBurstCaptureInFlight {
                 self.burstRingBuffer = nil
+                self.burstRingKey = nil
             }
         }
     }
@@ -851,7 +877,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         halationStrength: Float,
         microContrastAmount: Float,
         assetIdentifier: String? = nil
-    ) async throws -> (url: URL, pts: CMTime) {
+    ) async throws -> S9StillPhotoPendingExport {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do { try self.ensureS9BurstPipelines() }
@@ -872,12 +898,6 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     continuation.resume(throwing: S9DualPathError.noBurstFramesAvailable)
                     return
                 }
-                guard let lease = self.ring.acquire() else {
-                    continuation.resume(throwing: NSError(
-                        domain: "Halation65.S9Burst", code: 1,
-                        userInfo: [NSLocalizedDescriptionKey: "LUT 租约不可用"]))
-                    return
-                }
                 self.s9StillBurstCaptureInFlight = true
                 var finalTexture: MTLTexture?
                 let exposure = self.exposureAE?.currentExposureSnapshot() ?? AEExposure(seconds: 1 / 60, iso: 100)
@@ -887,67 +907,72 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     currentISO: Float(exposure.iso),
                     workQueue: self.queue
                 ) { frozen, cmd in
-                    let uniforms = frozen.makePass12Uniforms(
-                        activeTier: lease.tier.s9ActiveTier,
-                        currentISO: Float(exposure.iso),
-                        desharpStrength: self.opticalParams.desharpStrength)
-                    let linear = try pass12.encode(snapshot: frozen, uniforms: uniforms, commandBuffer: cmd)
-                    let pyramidOut = try pass25.encode(
-                        croppedLinearTex: linear, halationThreshold: 0.85, commandBuffer: cmd)
-                    let currentISO = Float(exposure.iso)
-                    let tIso = min(max((currentISO - 200.0) / (800.0 - 200.0), 0.0), 1.0)
-                    let isoGate = tIso * tIso * (3.0 - 2.0 * tIso)
-                    let retainedWarmMired = Float(self.retainedWarmMiredProvider?() ?? Double(self.currentRetainedWarmMired))
-                    let ncw = self.exposureAE?.currentNightContrastWeight ?? 0
-                    let effectiveHalation = OpticalModulator.computeEffectiveHalationStrength(
-                        base: halationStrength, nightContrastWeight: ncw)
-                    let graded = try pass3.encode(
-                        croppedLinearTex: linear,
-                        pyramidOutputs: pyramidOut,
-                        nativeLumixCubeLUT: lease.vlogTexture,
-                        microContrastAmount: microContrastAmount,
-                        halationStrength: effectiveHalation,
-                        shadowLiftParam: frozen.shadowLiftParam(from: self.exposureAE),
-                        vignetteStrength: self.opticalParams.vignetteStrength,
-                        vignetteAspect: Float(linear.width) / Float(linear.height),
-                        retainedWarmMired: retainedWarmMired,
-                        isoGate: isoGate,
-                        commandBuffer: cmd)
-                    let grainPhase = self.modulator.nextGrainPhase()
-                    finalTexture = try pass4.encode(
-                        gradedCroppedTex: graded,
-                        aspect: aspect,
-                        lutGrainTexture: self.pyramid.texLutGrain,
-                        grainStrength: grainStrength,
-                        grainPhaseOffset: grainPhase,
-                        frameSeed: UInt32(truncatingIfNeeded: frozen.captureReferenceTimestamp.bitPattern),
-                        useLutBrightnessGrain: self.s9RealtimeVLogLutEnabled,
-                        commandBuffer: cmd)
-                    cmd.addCompletedHandler { _ in
-                        self.queue.async {
-                            self.s9StillBurstCaptureInFlight = false
-                            self.ring.release(lease)
-                            guard cmd.status == .completed, let finalTexture else {
-                                continuation.resume(throwing: NSError(
-                                    domain: "Halation65.S9Burst", code: 2,
-                                    userInfo: [NSLocalizedDescriptionKey: "连拍静态渲染失败"]))
-                                return
-                            }
-                            do {
-                                let url = try S9StillPhotoExporter.exportToFile(
-                                    from: finalTexture, directory: directory, format: format, metadata: metadata,
-                                    assetIdentifier: assetIdentifier)
+                    guard let lease = self.ring.acquire() else {
+                        throw NSError(
+                            domain: "Halation65.S9Burst", code: 1,
+                            userInfo: [NSLocalizedDescriptionKey: "LUT 租约不可用"])
+                    }
+                    do {
+                        let uniforms = frozen.makePass12Uniforms(
+                            activeTier: lease.tier.s9ActiveTier,
+                            currentISO: Float(exposure.iso),
+                            desharpStrength: self.opticalParams.desharpStrength)
+                        let linear = try pass12.encode(snapshot: frozen, uniforms: uniforms, commandBuffer: cmd)
+                        let pyramidOut = try pass25.encode(
+                            croppedLinearTex: linear, halationThreshold: 0.85, commandBuffer: cmd)
+                        let currentISO = Float(exposure.iso)
+                        let tIso = min(max((currentISO - 200.0) / (800.0 - 200.0), 0.0), 1.0)
+                        let isoGate = tIso * tIso * (3.0 - 2.0 * tIso)
+                        let retainedWarmMired = Float(self.retainedWarmMiredProvider?() ?? Double(self.currentRetainedWarmMired))
+                        let ncw = self.exposureAE?.currentNightContrastWeight ?? 0
+                        let effectiveHalation = OpticalModulator.computeEffectiveHalationStrength(
+                            base: halationStrength, nightContrastWeight: ncw)
+                        let graded = try pass3.encode(
+                            croppedLinearTex: linear,
+                            pyramidOutputs: pyramidOut,
+                            nativeLumixCubeLUT: lease.vlogTexture,
+                            microContrastAmount: microContrastAmount,
+                            halationStrength: effectiveHalation,
+                            shadowLiftParam: frozen.shadowLiftParam(from: self.exposureAE),
+                            vignetteStrength: self.opticalParams.vignetteStrength,
+                            vignetteAspect: Float(linear.width) / Float(linear.height),
+                            retainedWarmMired: retainedWarmMired,
+                            isoGate: isoGate,
+                            commandBuffer: cmd)
+                        let grainPhase = self.modulator.nextGrainPhase()
+                        finalTexture = try pass4.encode(
+                            gradedCroppedTex: graded,
+                            aspect: aspect,
+                            lutGrainTexture: self.pyramid.texLutGrain,
+                            grainStrength: grainStrength,
+                            grainPhaseOffset: grainPhase,
+                            frameSeed: UInt32(truncatingIfNeeded: frozen.captureReferenceTimestamp.bitPattern),
+                            useLutBrightnessGrain: self.s9RealtimeVLogLutEnabled,
+                            commandBuffer: cmd)
+                        cmd.addCompletedHandler { _ in
+                            self.queue.async {
+                                defer { self.ring.release(lease) }
+                                self.s9StillBurstCaptureInFlight = false
+                                guard cmd.status == .completed, let finalTexture else {
+                                    continuation.resume(throwing: NSError(
+                                        domain: "Halation65.S9Burst", code: 2,
+                                        userInfo: [NSLocalizedDescriptionKey: "连拍静态渲染失败"]))
+                                    return
+                                }
                                 let pts = CMTime(seconds: frozen.captureReferenceTimestamp, preferredTimescale: 600)
-                                continuation.resume(returning: (url, pts))
-                            } catch {
-                                continuation.resume(throwing: error)
+                                pass4.detachFinalTextureHandoff(finalTexture)
+                                continuation.resume(returning: S9StillPhotoPendingExport(
+                                    texture: finalTexture, directory: directory, format: format, metadata: metadata,
+                                    assetIdentifier: assetIdentifier, pts: pts))
                             }
                         }
+                    } catch {
+                        self.ring.release(lease)
+                        throw error
                     }
                 } completion: { result in
                     if case .failure(let error) = result {
                         self.s9StillBurstCaptureInFlight = false
-                        self.ring.release(lease)
                         continuation.resume(throwing: error)
                     }
                 }
@@ -956,7 +981,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
     }
 
     func captureStillPhoto(orientation: RecordingOrientation, xpan: Bool, directory: URL,
-                           assetIdentifier: String? = nil, mirrored: Bool = false) async throws -> (url: URL, pts: CMTime) {
+                           assetIdentifier: String? = nil, mirrored: Bool = false) async throws -> StillPhotoPendingExport {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 guard self.stillPhotoRequest == nil else {
@@ -1588,16 +1613,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
 
                 if let stillRequest, let capturedStillTexture {
                     if completed.status == .completed {
-                        DispatchQueue.global(qos: .userInitiated).async {
-                            do {
-                                stillRequest.reply.resume(returning: (url: try StillPhotoEncoder.encodeAndSave(
-                                    texture: capturedStillTexture, orientation: stillRequest.orientation,
-                                    xpan: stillRequest.xpan, directory: stillRequest.directory,
-                                    assetIdentifier: stillRequest.assetIdentifier, mirrored: stillRequest.mirrored), pts: capturePTS))
-                            } catch {
-                                stillRequest.reply.resume(throwing: error)
-                            }
-                        }
+                        stillRequest.reply.resume(returning: StillPhotoPendingExport(
+                            texture: capturedStillTexture, orientation: stillRequest.orientation,
+                            xpan: stillRequest.xpan, directory: stillRequest.directory,
+                            assetIdentifier: stillRequest.assetIdentifier, mirrored: stillRequest.mirrored,
+                            pts: capturePTS))
                     } else {
                         stillRequest.reply.resume(throwing: NSError(domain: "Halation65.StillPhoto", code: 3,
                             userInfo: [NSLocalizedDescriptionKey: "拍照 GPU 命令失败"]))

@@ -27,6 +27,7 @@ final class LivePhotoRecorder: @unchecked Sendable {
     }
 
     private struct PendingCapture {
+        let id = UUID()
         let assetIdentifier: String
         let shutterPTS: CMTime
         let orientation: RecordingOrientation
@@ -50,12 +51,14 @@ final class LivePhotoRecorder: @unchecked Sendable {
     private var session: VTCompressionSession?
     private var video: [EncodedFrame] = []
     private var audio: [CMSampleBuffer] = []
-    private var pending: PendingCapture?
+    private var pendingCaptures: [PendingCapture] = []
+    private var teardownWhenIdle = false
 
     func setActive(_ enabled: Bool, fps: Int, audioEnabled: Bool = true,
                    xpan: Bool = false, orientation: RecordingOrientation = .landscapeLeft,
                    mirrored: Bool = false, photo4x3: Bool = false) {
         queue.async {
+            if enabled { self.teardownWhenIdle = false }
             self.audioEnabled = audioEnabled
             if !audioEnabled {
                 self.lock.lock(); self.audio.removeAll(); self.lock.unlock()
@@ -70,8 +73,10 @@ final class LivePhotoRecorder: @unchecked Sendable {
                 self.frameCrop = crop
                 self.fps = cadence
                 self.createSession()
-            } else {
+            } else if self.pendingCaptures.isEmpty {
                 self.tearDown()
+            } else {
+                self.teardownWhenIdle = true
             }
         }
     }
@@ -122,22 +127,24 @@ final class LivePhotoRecorder: @unchecked Sendable {
                             directory: URL, mirrored: Bool = false) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
-                guard self.active, self.pending == nil else {
+                guard self.active else {
                     continuation.resume(throwing: NSError(domain: "Halation65.LivePhoto", code: 1,
                         userInfo: [NSLocalizedDescriptionKey: "实况照片缓冲未就绪"]))
                     return
                 }
                 let now = shutterPTS.seconds
-                self.pending = PendingCapture(
+                let capture = PendingCapture(
                     assetIdentifier: assetIdentifier, shutterPTS: shutterPTS, orientation: orientation,
                     mirrored: mirrored, directory: directory, reply: continuation,
                     deadline: now + LivePhotoRingPolicy.postRollSeconds,
                     timeoutAt: now + 2.5)
+                self.pendingCaptures.append(capture)
+                let captureID = capture.id
                 self.queue.asyncAfter(deadline: .now() + LivePhotoRingPolicy.postRollSeconds) {
-                    self.finishPendingIfNeeded(force: false)
+                    self.finishPendingIfNeeded(id: captureID, force: false)
                 }
                 self.queue.asyncAfter(deadline: .now() + 2.5) {
-                    self.finishPendingIfNeeded(force: true)
+                    self.finishPendingIfNeeded(id: captureID, force: true)
                 }
             }
         }
@@ -186,8 +193,9 @@ final class LivePhotoRecorder: @unchecked Sendable {
     }
 
     private func tearDown() {
-        if let pending {
-            self.pending = nil
+        let cancelled = pendingCaptures
+        pendingCaptures.removeAll()
+        for pending in cancelled {
             pending.reply.resume(throwing: NSError(domain: "Halation65.LivePhoto", code: 2,
                 userInfo: [NSLocalizedDescriptionKey: "实况照片已取消"]))
         }
@@ -219,7 +227,7 @@ final class LivePhotoRecorder: @unchecked Sendable {
         }
         trimAudioLocked()
         lock.unlock()
-        queue.async { self.finishPendingIfNeeded(force: false) }
+        queue.async { self.finishPendingIfNeeded(id: nil, force: false) }
     }
 
     private func trimAudioLocked() {
@@ -228,26 +236,37 @@ final class LivePhotoRecorder: @unchecked Sendable {
         audio.removeAll { CMSampleBufferGetPresentationTimeStamp($0).seconds < cutoff }
     }
 
-    private func finishPendingIfNeeded(force: Bool) {
-        guard let pending else { return }
+    private func finishPendingIfNeeded(id: UUID?, force: Bool) {
+        guard !pendingCaptures.isEmpty else { return }
         lock.lock()
-        let lastPTS = video.last?.pts ?? pending.shutterPTS.seconds
+        let lastPTS = video.last?.pts ?? pendingCaptures.last!.shutterPTS.seconds
         let videoSnapshot = video
         let audioSnapshot = audio
         let session = session
         lock.unlock()
-        guard force || lastPTS >= pending.deadline || lastPTS >= pending.timeoutAt else { return }
-        let capture = pending
-        self.pending = nil
+        let ready = pendingCaptures.filter { pending in
+            if let id, pending.id != id { return false }
+            return force || lastPTS >= pending.deadline || lastPTS >= pending.timeoutAt
+        }
+        guard !ready.isEmpty else { return }
+        let readyIDs = Set(ready.map(\.id))
+        pendingCaptures.removeAll { readyIDs.contains($0.id) }
         if let session {
             _ = VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
         }
-        muxQueue.async {
-            do {
-                capture.reply.resume(returning: try self.mux(capture, videoSnapshot: videoSnapshot, audioSnapshot: audioSnapshot))
-            } catch {
-                capture.reply.resume(throwing: error)
+        for capture in ready {
+            muxQueue.async {
+                do {
+                    capture.reply.resume(returning: try self.mux(
+                        capture, videoSnapshot: videoSnapshot, audioSnapshot: audioSnapshot))
+                } catch {
+                    capture.reply.resume(throwing: error)
+                }
             }
+        }
+        if pendingCaptures.isEmpty && teardownWhenIdle {
+            teardownWhenIdle = false
+            tearDown()
         }
     }
 
@@ -272,7 +291,8 @@ final class LivePhotoRecorder: @unchecked Sendable {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd_HHmmss_SSS"
-        let url = pending.directory.appendingPathComponent("H65_LIVE_\(formatter.string(from: Date())).mov")
+        let unique = UUID().uuidString.prefix(8)
+        let url = pending.directory.appendingPathComponent("H65_LIVE_\(formatter.string(from: Date()))_\(unique).mov")
         if FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }

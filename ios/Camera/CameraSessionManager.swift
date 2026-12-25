@@ -420,7 +420,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                     continuation.resume(returning: cached)
                     return
                 }
-                let report = CapabilityProbe.run()
+                let report = useCache ? CapabilityProbe.runForLive() : CapabilityProbe.runDiagnostic()
                 CapabilityProbe.saveCachedReport(report)
                 continuation.resume(returning: report)
             }

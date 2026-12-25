@@ -1,7 +1,13 @@
 import AVFoundation
+import CoreImage
 import Photos
 import Observation
 import UIKit
+
+private enum LutStillGrab: @unchecked Sendable {
+    case s9(S9StillPhotoPendingExport)
+    case preview(StillPhotoPendingExport)
+}
 
 @Observable @MainActor
 final class LiveCameraTransport: CameraUITransport {
@@ -77,6 +83,14 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var captureMode = CaptureMode.video
     @ObservationIgnored private var burstCaptureTask: Task<Void, Never>?
     @ObservationIgnored private var heavySubsystemsTask: Task<Void, Never>?
+    @ObservationIgnored private var latestPhotoGeneration: UInt64 = 0
+    @ObservationIgnored private var burstExportGeneration: UInt64 = 0
+    @ObservationIgnored private var stillExportInFlight = 0
+    private let stillExportLimit = 2
+    @ObservationIgnored private var stillExportTask: Task<Void, Never>?
+    @ObservationIgnored private var startupMonotonicT0: CFTimeInterval?
+    @ObservationIgnored private var startupProbeSeconds: CFTimeInterval?
+    @ObservationIgnored private var loggedStartupTiming = false
 
     nonisolated private static var launchPlaceholderURL: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -98,7 +112,7 @@ final class LiveCameraTransport: CameraUITransport {
         return status == .authorized || status == .limited
     }
 
-    private static func stillSaveMessage(imported: Bool, savedLive: Bool) -> String {
+    nonisolated private static func stillSaveMessage(imported: Bool, savedLive: Bool) -> String {
         switch (imported, savedLive) {
         case (true, true): return L10n.tr("实况已保存到相册")
         case (true, false): return L10n.tr("已保存到相册")
@@ -124,6 +138,9 @@ final class LiveCameraTransport: CameraUITransport {
         }
         launchPlaceholderImage = Self.loadLaunchPlaceholder()
         hasRenderedFirstFrame = false
+        loggedStartupTiming = false
+        startupProbeSeconds = nil
+        startupMonotonicT0 = CACurrentMediaTime()
         do {
             status = "正在准备相机…"
             async let capabilityTask = camera.probe(useCache: true)
@@ -139,6 +156,7 @@ final class LiveCameraTransport: CameraUITransport {
                 Task { @MainActor in
                     guard let self else { return }
                     self.hasRenderedFirstFrame = true
+                    self.logStartupTimingIfReady()
                     render.warmUpS9BurstPipelinesIfNeeded()
                 }
             }
@@ -200,6 +218,10 @@ final class LiveCameraTransport: CameraUITransport {
             hardware.onShutter = { [weak self] _ in self?.requestShutter?() }
             hardware.onWake = { [weak self] in self?.submit(.wake) }
             let report = await capabilityTask
+            if let t0 = startupMonotonicT0 {
+                startupProbeSeconds = CACurrentMediaTime() - t0
+            }
+            logStartupTimingIfReady()
             guard report.meetsProductionTierBaseline, LiveProductionHardwareGate.meetsMinimumMetalGPU else {
                 preparing = false
                 status = "需要 iPhone 13 (A15) 或更新机型才能使用 Halation65 相机。"
@@ -378,8 +400,8 @@ final class LiveCameraTransport: CameraUITransport {
         case .suppressDimming:
             dimSuppressed = true; power.touch(); hardware.dimmed = false
             onEvent?(.dimmed(false))
-        case .capturePhoto:
-            captureStill()
+        case .capturePhoto(let generation):
+            captureStill(generation: generation)
         case .beginBurstCapture:
             Task {
                 do {
@@ -857,15 +879,28 @@ final class LiveCameraTransport: CameraUITransport {
         await modalityTask?.value
     }
 
+    private func logStartupTimingIfReady() {
+        guard !loggedStartupTiming,
+              hasRenderedFirstFrame,
+              let t0 = startupMonotonicT0,
+              let probe = startupProbeSeconds else { return }
+        loggedStartupTiming = true
+        let firstFrame = CACurrentMediaTime() - t0
+        print("H65 startup probe=\(String(format: "%.3f", probe))s firstFrame=\(String(format: "%.3f", firstFrame))s")
+    }
+
     private func bootstrapHeavySubsystems(renderer: M0ProbeRenderer) {
         guard heavySubsystemsTask == nil else { return }
-        heavySubsystemsTask = Task { [weak self] in
+        let device = renderer.device
+        let movies = movies
+        let camera = camera
+        heavySubsystemsTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             do {
-                try FileManager.default.createDirectory(at: self.movies, withIntermediateDirectories: true)
-                let pipeline = try StillPhotoMetalPipeline(device: renderer.device)
-                let recovery = try PendingRecordingRecovery(exportDirectory: self.movies)
-                let recorder = VideoRecorderCoordinator(camera: self.camera, renderer: renderer, recovery: recovery)
+                try FileManager.default.createDirectory(at: movies, withIntermediateDirectories: true)
+                let pipeline = try StillPhotoMetalPipeline(device: device)
+                let recovery = try PendingRecordingRecovery(exportDirectory: movies)
+                let recorder = VideoRecorderCoordinator(camera: camera, renderer: renderer, recovery: recovery)
                 await MainActor.run {
                     self.stillPhotoPipeline = pipeline
                     self.recovery = recovery
@@ -881,15 +916,122 @@ final class LiveCameraTransport: CameraUITransport {
     private func awaitHeavySubsystemsIfNeeded() async {
         if recorder != nil { return }
         if let renderer {
-            await MainActor.run { bootstrapHeavySubsystems(renderer: renderer) }
+            bootstrapHeavySubsystems(renderer: renderer)
         }
         await heavySubsystemsTask?.value
     }
 
-    private func captureStill() {
+    private func makeLivePairTask(
+        live: Bool, assetID: String?, shutterPTS: CMTime,
+        effective: RecordingOrientation, photos: URL, mirrored: Bool
+    ) -> Task<URL?, Error>? {
+        guard live, let assetID else { return nil }
+        return Task {
+            try await livePhoto.capturePairedMovie(
+                assetIdentifier: assetID, shutterPTS: shutterPTS,
+                orientation: effective, directory: photos, mirrored: mirrored)
+        }
+    }
+
+    nonisolated private static func exportLutStillGrab(_ grab: LutStillGrab) throws -> URL {
+        switch grab {
+        case .s9(let pending):
+            return try S9StillPhotoExporter.exportToFile(
+                from: pending.texture, directory: pending.directory, format: pending.format,
+                metadata: pending.metadata, assetIdentifier: pending.assetIdentifier)
+        case .preview(let pending):
+            return try StillPhotoEncoder.encodeAndSave(
+                texture: pending.texture, orientation: pending.orientation, xpan: pending.xpan,
+                directory: pending.directory, assetIdentifier: pending.assetIdentifier, mirrored: pending.mirrored)
+        }
+    }
+
+    private func completeStillExportJob() {
+        let previous = stillExportInFlight
+        stillExportInFlight = max(0, stillExportInFlight - 1)
+        if previous == stillExportLimit && stillExportInFlight == stillExportLimit - 1 {
+            onEvent?(.photoExportBackpressureCleared)
+        }
+    }
+
+    private func enqueueStillFinish(
+        generation: UInt64, live: Bool, livePairTask: Task<URL?, Error>?,
+        grabSeconds: Double,
+        export: @escaping @Sendable () throws -> URL
+    ) {
+        let previous = stillExportTask
+        stillExportTask = Task.detached(priority: .userInitiated) { [weak self] in
+            await previous?.value
+            let exportStart = CACurrentMediaTime()
+            do {
+                let url = try export()
+                var movieURL: URL?
+                if let livePairTask { movieURL = try await livePairTask.value }
+                var imported = false
+                if Self.photoLibraryCanImport() {
+                    imported = await withCheckedContinuation { continuation in
+                        PHPhotoLibrary.shared().performChanges({
+                            let request = PHAssetCreationRequest.forAsset()
+                            request.addResource(with: .photo, fileURL: url, options: nil)
+                            if let movieURL {
+                                request.addResource(with: .pairedVideo, fileURL: movieURL, options: nil)
+                            }
+                        }, completionHandler: { ok, _ in continuation.resume(returning: ok) })
+                    }
+                }
+                let savedLive = live && movieURL != nil
+                let message = Self.stillSaveMessage(imported: imported, savedLive: savedLive)
+                let exportSeconds = CACurrentMediaTime() - exportStart
+                let grabTiming = grabSeconds
+                let exportTiming = exportSeconds
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    print("H65 still capture gen=\(generation) grab=\(String(format: "%.3f", grabTiming))s export=\(String(format: "%.3f", exportTiming))s")
+                    self.onEvent?(.photoCaptured(generation, url, message: message))
+                    self.completeStillExportJob()
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.onEvent?(.photoExportFailed(generation, error.localizedDescription))
+                    self.completeStillExportJob()
+                }
+            }
+        }
+    }
+
+    private func scheduleStillExport(
+        generation: UInt64, live: Bool, livePairTask: Task<URL?, Error>?,
+        grabSeconds: Double,
+        export: @escaping @Sendable () throws -> URL
+    ) {
+        stillExportInFlight += 1
+        let hold = stillExportInFlight > 1
+        onEvent?(.photoShutterReleased(generation, holdForExportBacklog: hold))
+        enqueueStillFinish(
+            generation: generation, live: live, livePairTask: livePairTask,
+            grabSeconds: grabSeconds, export: export)
+    }
+
+    private func reportStillCaptureFailure(generation: UInt64, released: Bool, error: Error) {
+        if released || generation != latestPhotoGeneration {
+            onEvent?(.photoExportFailed(generation, error.localizedDescription))
+        } else {
+            onEvent?(.failure(error.localizedDescription))
+        }
+    }
+
+    private func captureStill(generation: UInt64) {
         guard ready, active, viewing, !recording, !starting, let renderer else {
             onEvent?(.failure("相机仍在准备，请稍后重试。")); return
         }
+        guard stillExportInFlight < stillExportLimit else {
+            reportStillCaptureFailure(
+                generation: generation, released: false,
+                error: UIDataError.invalid("后台仍在出片，请稍候再拍。"))
+            return
+        }
+        latestPhotoGeneration = generation
         let pendingModality = modalityTask
         let isFront = cameraPosition == .front
         let effective = LiveCapturePolicy.effectiveOrientation(captureOrientation, isFront: isFront)
@@ -898,14 +1040,18 @@ final class LiveCameraTransport: CameraUITransport {
         let live = preferences.livePhoto
         if captureMode == .photo, usesNativePhotoOutput() {
             let ring = renderer.ring
-            let paired = livePhoto
             Task {
                 await pendingModality?.value
                 await self.awaitHeavySubsystemsIfNeeded()
                 guard let pipeline = self.stillPhotoPipeline else {
-                    self.onEvent?(.failure("相机仍在准备，请稍后重试。")); return
+                    self.reportStillCaptureFailure(
+                        generation: generation, released: false,
+                        error: UIDataError.invalid("相机仍在准备，请稍后重试。"))
+                    return
                 }
+                var released = false
                 do {
+                    let grabStart = CACurrentMediaTime()
                     let rawPayload = try await camera.captureHighQualityPhoto(
                         mirrored: captureMirrored, orientation: effective)
                     let opticalSnapshot = currentOptical
@@ -913,54 +1059,44 @@ final class LiveCameraTransport: CameraUITransport {
                         .appendingPathComponent("Photos", isDirectory: true)
                     try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
                     let assetID = live ? UUID().uuidString : nil
-                    let saved = try await Task.detached(priority: .userInitiated) { () async throws -> (url: URL, imported: Bool, savedLive: Bool) in
-                        let pkg = try IsoHdrHeicEncoder.decodeCapturedPackage(from: rawPayload.heicFileData)
-                        let rendered = try pipeline.render(
+                    let livePairTask = self.makeLivePairTask(
+                        live: live, assetID: assetID, shutterPTS: rawPayload.captureTimestamp,
+                        effective: effective, photos: photos, mirrored: captureMirrored)
+                    let grabSeconds = CACurrentMediaTime() - grabStart
+                    guard let lease = ring.acquire() else {
+                        throw UIDataError.invalid("LUT 槽不可用")
+                    }
+                    let lutRing = ring
+                    let stillPipeline = pipeline
+                    let heicData = rawPayload.heicFileData
+                    let liveAssetID = assetID
+                    released = true
+                    self.scheduleStillExport(
+                        generation: generation, live: live, livePairTask: livePairTask,
+                        grabSeconds: grabSeconds
+                    ) {
+                        defer { lutRing.release(lease) }
+                        let pkg = try IsoHdrHeicEncoder.decodeCapturedPackage(from: heicData)
+                        let rendered = try stillPipeline.render(
                             primaryCGImage: pkg.orientedPrimaryCGImage,
                             inputGainMap: pkg.orientedGainMapCGImage,
                             inGainMinLog2: pkg.inGainMinLog2,
                             inGainMaxLog2: pkg.inGainMaxLog2,
                             inGamma: pkg.inGamma,
-                            lutRing: ring,
+                            lutTexture: lease.texture,
                             xpan: xpan,
                             hdrEnabled: true,
                             opticalParams: opticalSnapshot)
-                        let heicData = try IsoHdrHeicEncoder.encodeFilmHdrHeic(
+                        let encoded = try IsoHdrHeicEncoder.encodeFilmHdrHeic(
                             gradedBaseBuffer: rendered.sdr,
                             filmGainMapBuffer: rendered.gainMap,
                             filmMaxHeadroomLog2: log2f(2.45),
                             sourceMetadata: pkg.sanitizedMetadata,
-                            livePhotoAssetID: assetID)
-                        let url = try StillPhotoEncoder.saveHeicData(heicData, directory: photos)
-                        var movieURL: URL?
-                        if live, let assetID {
-                            do {
-                                movieURL = try await paired.capturePairedMovie(
-                                    assetIdentifier: assetID, shutterPTS: rawPayload.captureTimestamp,
-                                    orientation: effective, directory: photos, mirrored: captureMirrored)
-                            } catch {
-                                movieURL = nil
-                            }
-                        }
-                        var imported = false
-                        if Self.photoLibraryCanImport() {
-                            imported = await withCheckedContinuation { continuation in
-                                PHPhotoLibrary.shared().performChanges({
-                                    let request = PHAssetCreationRequest.forAsset()
-                                    request.addResource(with: .photo, fileURL: url, options: nil)
-                                    if let movieURL {
-                                        request.addResource(with: .pairedVideo, fileURL: movieURL, options: nil)
-                                    }
-                                }, completionHandler: { ok, _ in continuation.resume(returning: ok) })
-                            }
-                        }
-                        let savedLive = live && movieURL != nil
-                        return (url, imported, savedLive)
-                    }.value
-                    let message = Self.stillSaveMessage(imported: saved.imported, savedLive: saved.savedLive)
-                    self.onEvent?(.photoCaptured(saved.url, message: message))
+                            livePhotoAssetID: liveAssetID)
+                        return try StillPhotoEncoder.saveHeicData(encoded, directory: photos)
+                    }
                 } catch {
-                    self.onEvent?(.failure(error.localizedDescription))
+                    self.reportStillCaptureFailure(generation: generation, released: released, error: error)
                 }
             }
             return
@@ -968,41 +1104,30 @@ final class LiveCameraTransport: CameraUITransport {
         Task {
             await pendingModality?.value
             await self.awaitHeavySubsystemsIfNeeded()
+            var released = false
             do {
+                let grabStart = CACurrentMediaTime()
                 let photos = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                     .appendingPathComponent("Photos", isDirectory: true)
                 try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
                 let assetID = live ? UUID().uuidString : nil
-                let captured = try await self.captureLutStillOrBurst(
+                let grabbed = try await self.captureLutStillOrBurst(
                     renderer: renderer, photos: photos, effective: effective, xpan: xpan,
                     mirrored: captureMirrored, assetID: assetID)
-                var movieURL: URL?
-                if live, let assetID {
-                    do {
-                        movieURL = try await self.livePhoto.capturePairedMovie(
-                            assetIdentifier: assetID, shutterPTS: captured.pts,
-                            orientation: effective, directory: photos, mirrored: captureMirrored)
-                    } catch {
-                        movieURL = nil
-                    }
+                let livePairTask = self.makeLivePairTask(
+                    live: live, assetID: assetID, shutterPTS: grabbed.pts,
+                    effective: effective, photos: photos, mirrored: captureMirrored)
+                let grabSeconds = CACurrentMediaTime() - grabStart
+                released = true
+                let grab = grabbed.grab
+                self.scheduleStillExport(
+                    generation: generation, live: live, livePairTask: livePairTask,
+                    grabSeconds: grabSeconds
+                ) {
+                    try Self.exportLutStillGrab(grab)
                 }
-                var imported = false
-                if Self.photoLibraryCanImport() {
-                    imported = await withCheckedContinuation { continuation in
-                        PHPhotoLibrary.shared().performChanges({
-                            let request = PHAssetCreationRequest.forAsset()
-                            request.addResource(with: .photo, fileURL: captured.url, options: nil)
-                            if let movieURL {
-                                request.addResource(with: .pairedVideo, fileURL: movieURL, options: nil)
-                            }
-                        }, completionHandler: { ok, _ in continuation.resume(returning: ok) })
-                    }
-                }
-                let savedLive = live && movieURL != nil
-                self.onEvent?(.photoCaptured(
-                    captured.url, message: Self.stillSaveMessage(imported: imported, savedLive: savedLive)))
             } catch {
-                self.onEvent?(.failure(error.localizedDescription))
+                self.reportStillCaptureFailure(generation: generation, released: released, error: error)
             }
         }
     }
@@ -1037,12 +1162,12 @@ final class LiveCameraTransport: CameraUITransport {
         xpan: Bool,
         mirrored: Bool,
         assetID: String?
-    ) async throws -> (url: URL, pts: CMTime) {
+    ) async throws -> (grab: LutStillGrab, pts: CMTime) {
         let aspect = s9Aspect()
         let meta = s9StillMetadata(orientation: effective, xpan: xpan, mirrored: mirrored)
         let optical = currentOptical
         do {
-            return try await renderer.captureS9StillBurst(
+            let pending = try await renderer.captureS9StillBurst(
                 aspect: aspect,
                 metadata: meta,
                 directory: photos,
@@ -1050,29 +1175,13 @@ final class LiveCameraTransport: CameraUITransport {
                 halationStrength: optical.halationStrength,
                 microContrastAmount: optical.invLtmStrength,
                 assetIdentifier: assetID)
+            return (.s9(pending), pending.pts)
         } catch S9DualPathError.noBurstFramesAvailable {
-            return try await renderer.captureStillPhoto(
+            let pending = try await renderer.captureStillPhoto(
                 orientation: effective, xpan: xpan, directory: photos, assetIdentifier: assetID,
                 mirrored: mirrored)
+            return (.preview(pending), pending.pts)
         }
-    }
-
-    private func importStillToPhotos(
-        url: URL, movieURL: URL?, savedLive: Bool
-    ) async -> (imported: Bool, message: String) {
-        var imported = false
-        if Self.photoLibraryCanImport() {
-            imported = await withCheckedContinuation { continuation in
-                PHPhotoLibrary.shared().performChanges({
-                    let request = PHAssetCreationRequest.forAsset()
-                    request.addResource(with: .photo, fileURL: url, options: nil)
-                    if let movieURL {
-                        request.addResource(with: .pairedVideo, fileURL: movieURL, options: nil)
-                    }
-                }, completionHandler: { ok, _ in continuation.resume(returning: ok) })
-            }
-        }
-        return (imported, Self.stillSaveMessage(imported: imported, savedLive: savedLive))
     }
 
     private func startBurstCaptureLoop() {
@@ -1094,6 +1203,7 @@ final class LiveCameraTransport: CameraUITransport {
 
     private func captureBurstStillFrame() async {
         guard ready, active, viewing, !recording, !starting, let renderer else { return }
+        guard stillExportInFlight < stillExportLimit else { return }
         await modalityTask?.value
         let isFront = cameraPosition == .front
         let effective = LiveCapturePolicy.effectiveOrientation(captureOrientation, isFront: isFront)
@@ -1106,8 +1216,13 @@ final class LiveCameraTransport: CameraUITransport {
             let captured = try await captureLutStillOrBurst(
                 renderer: renderer, photos: photos, effective: effective, xpan: xpan,
                 mirrored: captureMirrored, assetID: nil)
-            let saved = await importStillToPhotos(url: captured.url, movieURL: nil, savedLive: false)
-            onEvent?(.photoCaptured(captured.url, message: saved.message))
+            burstExportGeneration &+= 1
+            let generation = burstExportGeneration
+            let grab = captured.grab
+            stillExportInFlight += 1
+            enqueueStillFinish(generation: generation, live: false, livePairTask: nil, grabSeconds: 0) {
+                try Self.exportLutStillGrab(grab)
+            }
         } catch {
             onEvent?(.failure(error.localizedDescription))
         }

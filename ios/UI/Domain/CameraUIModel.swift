@@ -49,6 +49,8 @@ final class CameraUIModel {
     private(set) var isSystemOverlayActive = false
     private(set) var captureMode = CaptureMode.video
     private(set) var isCapturingPhoto = false
+    private var photoCaptureGeneration: UInt64 = 0
+    private var pendingPhotoExportNotice: String?
     private(set) var isBurstCapturing = false
     private(set) var photoFlashCount = 0
     private(set) var lastPhotoURL: URL?
@@ -409,9 +411,14 @@ final class CameraUIModel {
         }
         panel = nil
         setComparing(false)
+        if let deferredExportNotice = pendingPhotoExportNotice {
+            notice = deferredExportNotice
+            pendingPhotoExportNotice = nil
+        }
+        photoCaptureGeneration &+= 1
         isCapturingPhoto = true
         photoFlashCount += 1
-        transport.submit(.capturePhoto)
+        transport.submit(.capturePhoto(photoCaptureGeneration))
     }
 
     func toggleRecording() {
@@ -511,8 +518,14 @@ final class CameraUIModel {
             scheduleSave()
         case .movieAvailable(let url): lastMovieURL = url
         case .message(let message): notice = message
-        case .photoCaptured(let url, let message):
+        case .photoShutterReleased(let generation, let holdForExportBacklog):
+            if generation == photoCaptureGeneration { isCapturingPhoto = holdForExportBacklog }
+        case .photoExportBackpressureCleared:
             isCapturingPhoto = false
+        case .photoExportFailed(let generation, let message):
+            if generation == photoCaptureGeneration { errorMessage = message }
+            else { pendingPhotoExportNotice = message }
+        case .photoCaptured(_, let url, let message):
             if let url { lastPhotoURL = url }
             notice = message
         case .histogram(let bins):
