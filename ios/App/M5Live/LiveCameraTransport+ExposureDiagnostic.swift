@@ -129,7 +129,7 @@ extension LiveCameraTransport {
     }
 
     func exposureDiagnosticRecord(seconds: Double, directory: URL, name: String) async throws -> URL {
-        guard let renderer, let recorder, let selection else { throw UIDataError.invalid("录制器不可用") }
+        guard renderer != nil, let recorder, let selection else { throw UIDataError.invalid("录制器不可用") }
         let profile = VideoEncodingProfile.hevc10BitSDR_1_1_1(
             width: Int(CaptureResolution.fhd1080p.width), height: Int(CaptureResolution.fhd1080p.height), fps: selection.fps)
         let id = try await recorder.start(profile: profile, orientation: captureOrientation,
