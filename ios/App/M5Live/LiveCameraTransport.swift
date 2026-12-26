@@ -31,45 +31,45 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private let idleTimer = IdleTimerCoordinator()
     @ObservationIgnored private lazy var power = CameraPowerController(queue: camera.exposureAE.controlQueue)
     @ObservationIgnored private var worker: M0LutStressRunner?
-    @ObservationIgnored private var recorder: VideoRecorderCoordinator?
+    @ObservationIgnored var recorder: VideoRecorderCoordinator?
     @ObservationIgnored private var recovery: PendingRecordingRecovery?
     @ObservationIgnored private var capability: CapabilityReport?
-    @ObservationIgnored private var selection: CaptureSelection?
+    @ObservationIgnored var selection: CaptureSelection?
     @ObservationIgnored private var sessionNegotiation: CameraTierNegotiation?
-    @ObservationIgnored private var preferences = CameraPreferences()
-    @ObservationIgnored private var grade = GradeSettings()
-    @ObservationIgnored private var exposure = ExposureSettings()
+    @ObservationIgnored var preferences = CameraPreferences()
+    @ObservationIgnored var grade = GradeSettings()
+    @ObservationIgnored var exposure = ExposureSettings()
     @ObservationIgnored private var acceptedPreferences = CameraPreferences()
     @ObservationIgnored private var acceptedGrade = GradeSettings()
     @ObservationIgnored private var loadedLUTPair = ""
     @ObservationIgnored private var lastGradeError: String?
     @ObservationIgnored private var currentOptical = OpticalControlParams.defaults(for: .s)
-    @ObservationIgnored private var desiredLens = FocalLengthOption.demoWide
+    @ObservationIgnored var desiredLens = FocalLengthOption.demoWide
     @ObservationIgnored private var desiredBackLens = FocalLengthOption.demoWide
-    @ObservationIgnored private var acceptedLens = FocalLengthOption.demoWide
+    @ObservationIgnored var acceptedLens = FocalLengthOption.demoWide
     @ObservationIgnored private var cameraPosition = CameraPosition.back
     @ObservationIgnored private var configurationRevision = 0
     @ObservationIgnored private var pendingReconfigure = false
     @ObservationIgnored private var previewOrientation = RecordingOrientation.portrait
-    @ObservationIgnored private var captureOrientation = RecordingOrientation.portrait
-    @ObservationIgnored private var active = true
-    @ObservationIgnored private var viewing = true
+    @ObservationIgnored var captureOrientation = RecordingOrientation.portrait
+    @ObservationIgnored var active = true
+    @ObservationIgnored var viewing = true
     @ObservationIgnored private var previewStreamSuspended = false
-    @ObservationIgnored private var ready = false
+    @ObservationIgnored var ready = false
     @ObservationIgnored private var bootstrapped = false
-    @ObservationIgnored private var starting = false
+    @ObservationIgnored var starting = false
     @ObservationIgnored private var stopRequested = false
     @ObservationIgnored private var comparing = false
     @ObservationIgnored private var dimSuppressed = false
     @ObservationIgnored private var recordingID: UUID?
     @ObservationIgnored private var handledIDs = Set<UUID>()
     @ObservationIgnored private var currentPolicy = EffectivePreviewPowerPolicy()
-    @ObservationIgnored private var configurationTask: Task<Void, Never>?
+    @ObservationIgnored var configurationTask: Task<Void, Never>?
     @ObservationIgnored private var modalityTask: Task<Void, Never>?
-    @ObservationIgnored private var gradeTask: Task<Void, Never>?
-    @ObservationIgnored private var exposureTask: Task<Void, Never>?
+    @ObservationIgnored var gradeTask: Task<Void, Never>?
+    @ObservationIgnored var exposureTask: Task<Void, Never>?
     @ObservationIgnored private var startTask: Task<Void, Never>?
-    @ObservationIgnored private var stopTask: Task<Void, Never>?
+    @ObservationIgnored var stopTask: Task<Void, Never>?
     @ObservationIgnored private var telemetryTask: Task<Void, Never>?
     @ObservationIgnored private var gradeRevision = 0
     @ObservationIgnored private var gradeWorkScheduled = false
@@ -80,7 +80,7 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private let livePhoto = LivePhotoRecorder()
     @ObservationIgnored private var stillPhotoPipeline: StillPhotoMetalPipeline?
     @ObservationIgnored private var captureCurrentWhiteBalance = false
-    @ObservationIgnored private var captureMode = CaptureMode.video
+    @ObservationIgnored var captureMode = CaptureMode.video
     @ObservationIgnored private var burstCaptureTask: Task<Void, Never>?
     @ObservationIgnored private var heavySubsystemsTask: Task<Void, Never>?
     @ObservationIgnored private var latestPhotoGeneration: UInt64 = 0
@@ -127,7 +127,7 @@ final class LiveCameraTransport: CameraUITransport {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Movies", isDirectory: true)
     }
-    private var recording: Bool { recorder.map { $0.state != .idle } ?? false }
+    var recording: Bool { recorder.map { $0.state != .idle } ?? false }
 
     func initialize() async {
         guard !bootstrapped else { return }
@@ -548,7 +548,7 @@ final class LiveCameraTransport: CameraUITransport {
         throw UIDataError.invalid("该镜头没有可用的拍摄档位。")
     }
 
-    private func enqueueConfiguration() {
+    func enqueueConfiguration() {
         guard capability != nil else { return }
         guard !recording, !starting, stopTask == nil else {
             pendingReconfigure = true
@@ -709,7 +709,7 @@ final class LiveCameraTransport: CameraUITransport {
         onEvent?(.capabilities(values))
     }
 
-    private func enqueueGrade() {
+    func enqueueGrade() {
         gradeRevision += 1
         guard !gradeWorkScheduled else { return }
         gradeWorkScheduled = true
@@ -812,7 +812,7 @@ final class LiveCameraTransport: CameraUITransport {
         }
     }
 
-    private func enqueueExposure() {
+    func enqueueExposure() {
         let previous = exposureTask
         previous?.cancel()
         exposureTask = Task { [weak self] in

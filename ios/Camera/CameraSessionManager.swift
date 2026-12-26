@@ -282,7 +282,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var diagnosticLockedControls: SavedControls?
 
     func diagnosticHardwareSnapshot(droppedFrames: Int = 0) async -> DiagnosticHardwareSnapshot? {
-        await withCheckedContinuation { c in
+        await withCheckedContinuation { (c: CheckedContinuation<DiagnosticHardwareSnapshot?, Never>) in
             queue.async {
                 guard let d = self.device else { c.resume(returning: nil); return }
                 let gains = d.deviceWhiteBalanceGains
@@ -341,10 +341,12 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
 
     func restoreDiagnosticFocus() async {
-        await withCheckedContinuation { c in
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             queue.async {
-                defer { c.resume() }
-                guard let saved = self.diagnosticFocusRestore, let d = self.device else { return }
+                guard let saved = self.diagnosticFocusRestore, let d = self.device else {
+                    c.resume()
+                    return
+                }
                 do {
                     try d.lockForConfiguration()
                     defer { d.unlockForConfiguration() }
@@ -355,15 +357,18 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                     }
                 } catch {}
                 self.diagnosticFocusRestore = nil
+                c.resume()
             }
         }
     }
 
     func restoreDiagnosticHardware() async {
-        await withCheckedContinuation { c in
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             queue.async {
-                defer { c.resume() }
-                guard let saved = self.diagnosticLockedControls, let d = self.device else { return }
+                guard let saved = self.diagnosticLockedControls, let d = self.device else {
+                    c.resume()
+                    return
+                }
                 do {
                     try d.lockForConfiguration()
                     defer { d.unlockForConfiguration() }
@@ -376,6 +381,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                     if d.isFocusModeSupported(saved.focusMode) { d.focusMode = saved.focusMode }
                 } catch {}
                 self.diagnosticLockedControls = nil
+                c.resume()
             }
         }
     }
