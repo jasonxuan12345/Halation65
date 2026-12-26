@@ -172,6 +172,29 @@ struct CameraSettingsView: View {
             toggleRow(icon: "person.crop.circle", title: L10n.tr("人脸优先测光"), keywords: [L10n.tr("人脸"), L10n.tr("测光")],
                       isOn: model.preferenceBinding(\.facePriorityAE))
             stabilizationRow
+            if !model.isDemoTransport {
+                Button {
+                    model.show(nil)
+                    model.startExposureDiagnostic()
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "camera.metering.matrix")
+                            .frame(width: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.tr("一键曝光诊断"))
+                                .font(.system(size: 15, weight: .medium))
+                            Text(L10n.tr("自动录制 6 组短片并导出 ZIP"))
+                                .font(.system(size: 12))
+                                .foregroundStyle(CameraUITheme.muted)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settings.exposureDiagnostic")
+            }
         }
     }
 

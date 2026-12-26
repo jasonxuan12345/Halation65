@@ -69,6 +69,9 @@ final class CameraUIModel {
     var recipeNamePrompt: RecipeNamePrompt?
     var notice: String?
     var errorMessage: String?
+    private(set) var exposureDiagnosticProgress: ExposureDiagnosticProgress?
+    var exposureDiagnosticShareURL: URL?
+    var showingExposureDiagnosticShare = false
 
     @ObservationIgnored let transport: any CameraUITransport
     @ObservationIgnored let telemetry = CameraTelemetryState()
@@ -101,6 +104,7 @@ final class CameraUIModel {
     }
 
     var canAdjust: Bool { phase == .idle && !isImporting && isReady && !isCapturingPhoto }
+    var isDemoTransport: Bool { transport.isDemo }
     var isRecording: Bool { phase == .recording }
     var isDemo: Bool { transport.isDemo }
     var isFrontPreviewMirrored: Bool { cameraPosition == .front }
@@ -534,7 +538,26 @@ final class CameraUIModel {
             deviceOrientation = value
         case .activeStabilizationChanged(let value):
             activeStabilizationMode = value
+        case .exposureDiagnosticProgress(let value):
+            exposureDiagnosticProgress = value
+        case .exposureDiagnosticFinished(let archiveURL, let error):
+            exposureDiagnosticProgress = nil
+            if let archiveURL {
+                exposureDiagnosticShareURL = archiveURL
+                showingExposureDiagnosticShare = true
+            }
+            if let error { errorMessage = error }
         }
+    }
+
+    func startExposureDiagnostic() {
+        guard canAdjust, transport.isDemo == false else { return }
+        transport.submit(.startExposureDiagnostic)
+    }
+
+    func cancelExposureDiagnostic() {
+        transport.submit(.cancelExposureDiagnostic)
+        exposureDiagnosticProgress = nil
     }
 
     func setComparing(_ value: Bool) {

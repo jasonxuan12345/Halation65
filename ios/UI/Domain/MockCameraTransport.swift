@@ -23,6 +23,19 @@ final class MockCameraTransport: CameraUITransport {
             }
         case .wake, .suppressDimming:
             onEvent?(.dimmed(false))
+        case .startExposureDiagnostic:
+            onEvent?(.exposureDiagnosticProgress(ExposureDiagnosticProgress(
+                stepIndex: 1, totalSteps: 6, title: "演示模式", detail: "真机诊断仅在 Live 版可用",
+                progress: 0.1, estimatedRemainingSeconds: 30)))
+            pending?.cancel()
+            pending = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
+                self?.onEvent?(.exposureDiagnosticProgress(nil))
+                self?.onEvent?(.exposureDiagnosticFinished(archiveURL: nil, error: "演示模式不支持导出诊断包"))
+            }
+        case .cancelExposureDiagnostic:
+            pending?.cancel()
+            onEvent?(.exposureDiagnosticProgress(nil))
         case .capturePhoto(let generation):
             pending?.cancel()
             photoGeneration = generation

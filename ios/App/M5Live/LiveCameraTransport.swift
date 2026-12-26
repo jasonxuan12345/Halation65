@@ -91,6 +91,8 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var startupMonotonicT0: CFTimeInterval?
     @ObservationIgnored private var startupProbeSeconds: CFTimeInterval?
     @ObservationIgnored private var loggedStartupTiming = false
+    @ObservationIgnored let exposureDiagnosticRunner = ExposureDiagnosticRunner()
+    @ObservationIgnored var exposureDiagnosticRunning = false
 
     nonisolated private static var launchPlaceholderURL: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -415,6 +417,13 @@ final class LiveCameraTransport: CameraUITransport {
             burstCaptureTask?.cancel()
             burstCaptureTask = nil
             Task { await camera.endBurstCaptureLock() }
+        case .startExposureDiagnostic:
+            guard exposureDiagnosticCanStart(), !exposureDiagnosticRunning else { return }
+            exposureDiagnosticRunning = true
+            exposureDiagnosticRunner.bind(self)
+            exposureDiagnosticRunner.start()
+        case .cancelExposureDiagnostic:
+            exposureDiagnosticRunner.cancel()
         case .setCaptureMode(let mode):
             guard !recording, !starting else { return }
             let previousMode = captureMode

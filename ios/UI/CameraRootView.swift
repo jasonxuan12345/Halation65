@@ -53,6 +53,9 @@ struct CameraRootView: View {
                     .zIndex(20)
             }
             if model.isDimmed { CinemaDimOverlay(model: model).zIndex(10) }
+            if model.exposureDiagnosticProgress != nil {
+                ExposureDiagnosticOverlay(model: model).zIndex(30)
+            }
         }
         .foregroundStyle(CameraUITheme.text)
         .font(.system(size: 14))
@@ -69,6 +72,11 @@ struct CameraRootView: View {
         } message: { Text(model.errorMessage ?? "") }
         .sheet(isPresented: $model.showingRecentMovie) {
             if let url = model.lastMovieURL { RecentMovieSheet(url: url, model: model) }
+        }
+        .sheet(isPresented: $model.showingExposureDiagnosticShare) {
+            if let url = model.exposureDiagnosticShareURL {
+                ExposureDiagnosticShareSheet(url: url)
+            }
         }
         .background {
             Color.clear.sheet(isPresented: $model.showingLUTManager) {

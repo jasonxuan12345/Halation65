@@ -601,6 +601,15 @@ struct FocalLengthOption: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
+struct ExposureDiagnosticProgress: Equatable, Sendable {
+    var stepIndex: Int
+    var totalSteps: Int
+    var title: String
+    var detail: String
+    var progress: Double
+    var estimatedRemainingSeconds: Int
+}
+
 enum CameraUICommand {
     case applyGrade(GradeSettings)
     case lockWhiteBalance(GradeSettings)
@@ -620,6 +629,8 @@ enum CameraUICommand {
     case beginBurstCapture
     case endBurstCapture
     case setCaptureMode(CaptureMode)
+    case startExposureDiagnostic
+    case cancelExposureDiagnostic
 }
 
 enum CameraUIEvent {
@@ -646,6 +657,8 @@ enum CameraUIEvent {
     case photoCaptured(UInt64, URL?, message: String)
     case deviceOrientation(DevicePhysicalOrientation)
     case activeStabilizationChanged(VideoStabilizationModeOption)
+    case exposureDiagnosticProgress(ExposureDiagnosticProgress?)
+    case exposureDiagnosticFinished(archiveURL: URL?, error: String?)
 }
 
 /// M4 adapters must deliver events on the main actor. A completed stop is emitted

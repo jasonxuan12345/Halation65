@@ -259,6 +259,142 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             }
         }
     }
+
+    struct DiagnosticHardwareSnapshot: Sendable, Codable {
+        var iso: Double
+        var shutterSeconds: Double
+        var aperture: Double
+        var wbGainsRGB: [Double]
+        var activeFPS: Int
+        var physicalDeviceID: String
+        var activeColorSpace: String
+        var lensPosition: Double
+        var maxISO: Double
+        var minShutter: Double
+        var maxShutter: Double
+        var thermalState: Int
+        var isAdjustingExposure: Bool
+        var isAdjustingWhiteBalance: Bool
+        var droppedFrames: Int
+    }
+
+    private var diagnosticFocusRestore: (focusMode: AVCaptureDevice.FocusMode, lensPosition: Float)?
+    private var diagnosticLockedControls: SavedControls?
+
+    func diagnosticHardwareSnapshot(droppedFrames: Int = 0) async -> DiagnosticHardwareSnapshot? {
+        await withCheckedContinuation { c in
+            queue.async {
+                guard let d = self.device else { c.resume(returning: nil); return }
+                let gains = d.deviceWhiteBalanceGains
+                let snapshot = DiagnosticHardwareSnapshot(
+                    iso: Double(d.iso),
+                    shutterSeconds: d.exposureDuration.isNumeric ? d.exposureDuration.seconds : 0,
+                    aperture: Double(d.lensAperture),
+                    wbGainsRGB: [Double(gains.redGain), Double(gains.greenGain), Double(gains.blueGain)],
+                    activeFPS: Int(round(1.0 / max(d.activeVideoMinFrameDuration.seconds, 1e-6))),
+                    physicalDeviceID: d.uniqueID,
+                    activeColorSpace: String(describing: d.activeColorSpace),
+                    lensPosition: Double(d.lensPosition),
+                    maxISO: Double(d.activeFormat.maxISO),
+                    minShutter: d.activeFormat.minExposureDuration.isNumeric ? d.activeFormat.minExposureDuration.seconds : 0,
+                    maxShutter: d.activeFormat.maxExposureDuration.isNumeric ? d.activeFormat.maxExposureDuration.seconds : 0,
+                    thermalState: ProcessInfo.processInfo.thermalState.rawValue,
+                    isAdjustingExposure: d.isAdjustingExposure,
+                    isAdjustingWhiteBalance: d.isAdjustingWhiteBalance,
+                    droppedFrames: droppedFrames)
+                c.resume(returning: snapshot)
+            }
+        }
+    }
+
+    func lockDiagnosticHardware(iso: Float, shutterSeconds: Double, wbGains: AVCaptureDevice.WhiteBalanceGains,
+                                lensPosition: Float) async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            queue.async {
+                do {
+                    guard self.exposureAE.recordingToken == nil, let d = self.device else { throw SetupError.staleRecordingControls }
+                    if self.diagnosticLockedControls == nil {
+                        let gains = d.deviceWhiteBalanceGains
+                        self.diagnosticLockedControls = SavedControls(iso: d.iso, duration: d.exposureDuration, lensPosition: d.lensPosition,
+                            gains: gains, exposureMode: d.exposureMode, whiteBalanceMode: d.whiteBalanceMode, focusMode: d.focusMode)
+                    }
+                    let duration = CMTime(seconds: shutterSeconds, preferredTimescale: 1_000_000_000)
+                    let clampedISO = CameraControlLimits.clamp(iso, lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)
+                    try d.lockForConfiguration()
+                    defer { d.unlockForConfiguration() }
+                    if d.isExposureModeSupported(.custom) {
+                        d.setExposureModeCustom(duration: duration, iso: clampedISO, completionHandler: nil)
+                    }
+                    if d.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
+                        d.setWhiteBalanceModeLocked(with: wbGains, completionHandler: nil)
+                    }
+                    if d.isLockingFocusWithCustomLensPositionSupported {
+                        if self.diagnosticFocusRestore == nil {
+                            self.diagnosticFocusRestore = (d.focusMode, d.lensPosition)
+                        }
+                        d.setFocusModeLocked(lensPosition: min(1, max(0, lensPosition)), completionHandler: nil)
+                    }
+                    c.resume()
+                } catch { c.resume(throwing: error) }
+            }
+        }
+    }
+
+    func restoreDiagnosticFocus() async {
+        await withCheckedContinuation { c in
+            queue.async {
+                defer { c.resume() }
+                guard let saved = self.diagnosticFocusRestore, let d = self.device else { return }
+                do {
+                    try d.lockForConfiguration()
+                    defer { d.unlockForConfiguration() }
+                    if d.isFocusModeSupported(saved.focusMode) { d.focusMode = saved.focusMode }
+                    if saved.focusMode == .locked, d.isLockingFocusWithCustomLensPositionSupported {
+                        d.setFocusModeLocked(lensPosition: CameraControlLimits.clamp(saved.lensPosition, lower: 0, upper: 1),
+                                               completionHandler: nil)
+                    }
+                } catch {}
+                self.diagnosticFocusRestore = nil
+            }
+        }
+    }
+
+    func restoreDiagnosticHardware() async {
+        await withCheckedContinuation { c in
+            queue.async {
+                defer { c.resume() }
+                guard let saved = self.diagnosticLockedControls, let d = self.device else { return }
+                do {
+                    try d.lockForConfiguration()
+                    defer { d.unlockForConfiguration() }
+                    if saved.whiteBalanceMode == .locked {
+                        d.setWhiteBalanceModeLocked(with: saved.gains, completionHandler: nil)
+                    } else if d.isWhiteBalanceModeSupported(saved.whiteBalanceMode) {
+                        d.whiteBalanceMode = saved.whiteBalanceMode
+                    }
+                    if d.isExposureModeSupported(saved.exposureMode) { d.exposureMode = saved.exposureMode }
+                    if d.isFocusModeSupported(saved.focusMode) { d.focusMode = saved.focusMode }
+                } catch {}
+                self.diagnosticLockedControls = nil
+            }
+        }
+    }
+
+    func reconfigureDiagnosticFrameRate(_ fps: Int) async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            queue.async {
+                do {
+                    guard let d = self.device else { throw SetupError.unavailableSelection }
+                    let frameDuration = CMTime(value: 1, timescale: Int32(fps))
+                    try d.lockForConfiguration()
+                    defer { d.unlockForConfiguration() }
+                    d.activeVideoMinFrameDuration = frameDuration
+                    d.activeVideoMaxFrameDuration = frameDuration
+                    c.resume()
+                } catch { c.resume(throwing: error) }
+            }
+        }
+    }
     // Trigger path: a tiny atomic epoch change, with no controlQueue/sessionQueue
     // barrier and no device calls on the caller (including the main thread).
     func beginRecordingControlLock() -> UInt64 { exposureAE.setRecording(true) }

@@ -375,6 +375,52 @@ struct AEControlAdmission {
 import AVFoundation
 import os
 
+struct AEDiagnosticFrameSample: Sendable, Codable {
+    var pts: Double
+    var hlgP25: Double
+    var hlgP50: Double
+    var hlgP75: Double
+    var hlgP95: Double
+    var hlgP98: Double
+    var hlgP99: Double
+    var linP25: Double
+    var linP50: Double
+    var linP75: Double
+    var linP95: Double
+    var linP98: Double
+    var linP99: Double
+    var zoneLuma: [Double]
+    var matrixLogY: Double?
+    var rawKeyEV: Double
+    var evCeil95: Double
+    var evCeil98: Double
+    var evCeil: Double
+    var highlightPullDownEV: Double
+    var sceneEffective: Double
+    var finalTargetEV: Double
+    var targetExposureProduct: Double
+    var actualExposureProduct: Double
+    var maxISO: Double
+    var minShutter: Double
+    var maxShutter: Double
+    var targetShutter: Double
+    var targetISO: Double
+    var isoClamped: Bool
+    var remainingUnderEV: Double
+    var sceneEV100: Double
+}
+
+struct AEProStepDiagnostics: Sendable {
+    let rawKey: Double
+    let evCeil95: Double
+    let evCeil98: Double
+    let evCeil: Double
+    let sceneEffective: Float
+    let finalTargetEV: Float
+    let commandedProduct: Double
+    let desiredKeyProduct: Double
+}
+
 // Only this queue runs AE math. The hardware sink ALWAYS hops to sessionQueue.
 final class ExposureAEController: @unchecked Sendable {
     weak var telemetry: M4TelemetryRecorder?
@@ -401,6 +447,7 @@ final class ExposureAEController: @unchecked Sendable {
     var apply: ((AEExposure, Context, @escaping (Bool, CMTime) -> Void) -> Void)?
     var onNDRecommendation: ((Bool) -> Void)?
     var onRecordingChanged: ((Bool) -> Void)?
+    var onDiagnosticSample: ((AEDiagnosticFrameSample) -> Void)?
     private var bias = 0.0
     private var lutMeta = AELutExposureMeta()
     private var mains: AEMainsFrequency = .hz50
@@ -631,7 +678,7 @@ final class ExposureAEController: @unchecked Sendable {
                    faceSkin: FaceSkinTelemetry, hwEV100: Double,
                    spotMean: Double? = nil, matrixLogY: Double? = nil,
                    faceLogY: Double? = nil, faceWeight: Double = 0,
-                   meteringFrameProduct: Double? = nil) -> (step: Float, pullDown: Float, effective: Float) {
+                   meteringFrameProduct: Double? = nil) -> (step: Float, pullDown: Float, effective: Float, diagnostics: AEProStepDiagnostics) {
         func logL(_ value: Double) -> Double { log2(max(value, 1e-12)) }
         let rawKey = matrixKeyErrorEV(l: l, spotMean: spotMean, matrixLogY: matrixLogY,
                                       faceLogY: faceLogY, faceWeight: faceWeight)
@@ -706,7 +753,70 @@ final class ExposureAEController: @unchecked Sendable {
         exposureHistory.append((pts, frameProduct, pullDown))
         trimExposureHistory()
         self.desiredKeyProduct = desiredKeyProduct
-        return (step, pullDown, biasedEffective)
+        let diagnostics = AEProStepDiagnostics(rawKey: rawKey, evCeil95: evCeil95, evCeil98: evCeil98, evCeil: evCeil,
+            sceneEffective: sceneEffective, finalTargetEV: biasedEffective, commandedProduct: commandedProduct,
+            desiredKeyProduct: desiredKeyProduct)
+        return (step, pullDown, biasedEffective, diagnostics)
+    }
+
+    private static func encodedPercentiles(_ counts: [UInt32]) -> (p25: Double, p50: Double, p75: Double, p95: Double, p98: Double, p99: Double)? {
+        guard counts.count == 256 else { return nil }
+        let total = counts.reduce(UInt64(0)) { $0 + UInt64($1) }
+        guard total > 0 else { return nil }
+        let ranks = [0.25, 0.50, 0.75, 0.95, 0.98, 0.99].map { max(1, UInt64(ceil(Double(total) * $0))) }
+        var cumulative: UInt64 = 0, next = 0
+        var result = [Double](repeating: 0, count: 6)
+        for i in 0..<256 {
+            cumulative += UInt64(counts[i])
+            while next < 6 && cumulative >= ranks[next] {
+                result[next] = Double(i) / 255.0; next += 1
+            }
+            if next == 6 { break }
+        }
+        return (result[0], result[1], result[2], result[3], result[4], result[5])
+    }
+
+    private static func zoneLuma3x3(_ grid: [SIMD4<Float>]) -> [Double] {
+        let width = AEMatrixMeter.gridWidth, height = AEMatrixMeter.gridHeight
+        guard grid.count == width * height else { return Array(repeating: 0, count: 9) }
+        var zones = [Double](repeating: 0, count: 9), weights = [Double](repeating: 0, count: 9)
+        for y in 0..<height {
+            for x in 0..<width {
+                let cell = grid[y * width + x]
+                let yLuma = 0.2126729 * Double(cell.x) + 0.7151522 * Double(cell.y) + 0.0721750 * Double(cell.z)
+                guard yLuma.isFinite, yLuma > 0 else { continue }
+                let zx = min(2, x * 3 / width), zy = min(2, y * 3 / height)
+                let idx = zy * 3 + zx
+                zones[idx] += yLuma; weights[idx] += 1
+            }
+        }
+        return (0..<9).map { weights[$0] > 0 ? zones[$0] / weights[$0] : 0 }
+    }
+
+    private func emitDiagnosticSample(counts: [UInt32], pts: Double, l: AELinearPercentiles, grid: [SIMD4<Float>]?,
+                                      matrixLogY: Double?, pro: AEProStepDiagnostics, frameProduct: Double,
+                                      commandedProduct: Double, target: AEExposure, limits: AEHardwareLimits) {
+        guard let onDiagnosticSample, let encoded = Self.encodedPercentiles(counts) else { return }
+        let highlight = max(0.0, pro.rawKey - Double(pro.sceneEffective))
+        let targetProduct = target.seconds * target.iso
+        let isoClamped = (commandedProduct / max(target.seconds, 1e-12)) >= limits.maxISO * 0.999
+        let remainingUnderEV = log2(max(pro.desiredKeyProduct, 1e-12) / max(targetProduct, 1e-12))
+        let sceneEV100 = lastHwEV100 + log2(max(l.p50, 1e-4) / 0.18)
+        let sample = AEDiagnosticFrameSample(
+            pts: pts,
+            hlgP25: encoded.p25, hlgP50: encoded.p50, hlgP75: encoded.p75,
+            hlgP95: encoded.p95, hlgP98: encoded.p98, hlgP99: encoded.p99,
+            linP25: l.p25, linP50: l.p50, linP75: l.p75, linP95: l.p95, linP98: l.p98, linP99: l.p99,
+            zoneLuma: grid.map { Self.zoneLuma3x3($0) } ?? Array(repeating: 0, count: 9),
+            matrixLogY: matrixLogY,
+            rawKeyEV: pro.rawKey, evCeil95: pro.evCeil95, evCeil98: pro.evCeil98, evCeil: pro.evCeil,
+            highlightPullDownEV: highlight,
+            sceneEffective: Double(pro.sceneEffective), finalTargetEV: Double(pro.finalTargetEV),
+            targetExposureProduct: commandedProduct, actualExposureProduct: frameProduct,
+            maxISO: limits.maxISO, minShutter: limits.minSeconds, maxShutter: limits.maxSeconds,
+            targetShutter: target.seconds, targetISO: target.iso,
+            isoClamped: isoClamped, remainingUnderEV: remainingUnderEV, sceneEV100: sceneEV100)
+        onDiagnosticSample(sample)
     }
 
     func exposureForProduct(_ product: Double, limits: AEHardwareLimits, lP50: Double, hwEV100: Double) -> AEExposure {
@@ -964,6 +1074,11 @@ final class ExposureAEController: @unchecked Sendable {
             }
             let target = self.exposureForProduct(commandedProduct, limits: limits, lP50: l.p50, hwEV100: hwEV100)
             self.lastMeterTime = now
+            if self.onDiagnosticSample != nil {
+                self.emitDiagnosticSample(counts: counts, pts: pts.seconds, l: l, grid: grid,
+                    matrixLogY: mat?.matrixLogY, pro: pro.diagnostics, frameProduct: frameProduct,
+                    commandedProduct: commandedProduct, target: target, limits: limits)
+            }
             let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
             let lutBias = Double(self.lutMeta.headroomBiasEV)
             self.telemetry?.update(["meterPTS": String(pts.seconds), "inputMode": String(context.mode.rawValue),
