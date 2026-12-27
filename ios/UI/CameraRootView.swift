@@ -39,6 +39,7 @@ struct CameraRootView: View {
             .allowsHitTesting(!model.isDimmed && !settingsOverlayActive && !galleryBackdropActive)
             .animation(reduceMotion ? nil : CameraUITheme.overlayAnimation, value: settingsOverlayActive)
             .animation(reduceMotion ? nil : CameraUITheme.overlayAnimation, value: galleryBackdropActive)
+            .animation(reduceMotion ? nil : CameraUITheme.overlayAnimation, value: galleryExpanded)
 
             if settingsOverlayActive {
                 CameraSettingsView(model: model)
@@ -100,7 +101,9 @@ struct CameraRootView: View {
                 galleryExpanded = reduceMotion
                 if !reduceMotion {
                     galleryExpanded = false
-                    withAnimation(CameraUITheme.overlayAnimation) { galleryExpanded = true }
+                    DispatchQueue.main.async {
+                        withAnimation(CameraUITheme.overlayAnimation) { galleryExpanded = true }
+                    }
                 }
             } else {
                 galleryExpanded = false
@@ -122,7 +125,7 @@ struct CameraRootView: View {
     }
 
     private var lutDrawerAnimation: Animation {
-        .timingCurve(0.16, 1, 0.3, 1, duration: 0.70)
+        CameraUITheme.drawerAnimation
     }
 
     private var showsViewfinderTopBar: Bool {
@@ -185,9 +188,8 @@ struct CameraRootView: View {
                     }
                 }
                 if isAdjustments {
-                    panel(landscape: false)
+                    panel(landscape: false, bottomSafeArea: bottomSafeArea)
                         .frame(maxHeight: min(460, size.height * 0.56))
-                        .padding(.bottom, bottomSafeArea)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -233,9 +235,9 @@ struct CameraRootView: View {
         }
     }
 
-    @ViewBuilder private func panel(landscape: Bool) -> some View {
+    @ViewBuilder private func panel(landscape: Bool, bottomSafeArea: CGFloat = 0) -> some View {
         switch model.panel {
-        case .adjustments: AdjustmentPanel(model: model, landscape: landscape)
+        case .adjustments: AdjustmentPanel(model: model, landscape: landscape, bottomSafeArea: bottomSafeArea)
         case .recipes: RecipeLibraryPanel(model: model, landscape: landscape)
         case .exposure: ExposurePanel(model: model, landscape: landscape)
         case .settings: EmptyView()

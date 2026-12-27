@@ -361,6 +361,7 @@ struct CinemaGalleryOverlay: View {
             }
 
             if let previewItem {
+                #if canImport(UIKit)
                 CinemaGalleryPreviewModal(
                     item: previewItem,
                     model: model,
@@ -370,6 +371,7 @@ struct CinemaGalleryOverlay: View {
                     dismiss: closePreview
                 )
                 .zIndex(30)
+                #endif
             }
         }
         .ignoresSafeArea(.container, edges: .bottom)
@@ -778,8 +780,9 @@ private struct CinemaGalleryPreviewModal: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let size = geometry.size
             let galleryFrame = geometry.frame(in: .named("gallerySpace"))
-            let targetRect = mediaTargetRect(size: geometry.size, galleryFrame: galleryFrame)
+            let targetRect = mediaTargetRect(galleryFrame: galleryFrame)
             let source = sourceRect ?? CGRect(
                 x: galleryFrame.midX - 50,
                 y: galleryFrame.midY - 67,
@@ -788,13 +791,10 @@ private struct CinemaGalleryPreviewModal: View {
             )
             let dragUp = max(0, -dragOffset.height)
             let expanded = isExpanded && !closeRequested
-            let expandMix: CGFloat = expanded ? max(0, min(1, 1 - dragUp / 260)) : 0
-            let cardRect = heroCardRect(source: source, target: targetRect, expanded: expanded, mix: expandMix)
-            let cornerRadius = expanded ? 10 * (1 - expandMix) : 10
-            let backdropOpacity = expanded
-                ? Double(max(0, expandMix)) * Double(max(0.35, 1 - dragUp / 260))
-                : 0
-            let chromeAlpha = expanded ? max(0, expandMix * (1 - dragUp / 180)) : 0
+            let cardRect = heroCardRect(source: source, target: targetRect, expanded: expanded, dragUp: dragUp)
+            let cornerRadius: CGFloat = !expanded ? 10 : (16 * min(1, dragUp / 280))
+            let backdropOpacity = !expanded ? 0 : Double(max(0.35, 1.0 - dragUp / 260))
+            let chromeAlpha = !expanded ? 0 : Double(max(0, 1.0 - dragUp / 160))
 
             ZStack(alignment: .topLeading) {
                 ZStack {
@@ -804,6 +804,8 @@ private struct CinemaGalleryPreviewModal: View {
                             .resizable()
                             .scaledToFill()
                             .scaleEffect(1.18)
+                            .frame(width: size.width, height: size.height)
+                            .clipped()
                             .blur(radius: 46)
                             .saturation(1.15)
                     }
@@ -814,7 +816,7 @@ private struct CinemaGalleryPreviewModal: View {
                 .contentShape(Rectangle())
                 .onTapGesture(perform: requestClose)
 
-                modalMediaContent(placeholder: placeholderImage)
+                modalMediaContent(placeholder: placeholderImage, isExpanded: expanded)
                     .frame(width: cardRect.width, height: cardRect.height)
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                     .position(
@@ -868,42 +870,36 @@ private struct CinemaGalleryPreviewModal: View {
         }
     }
 
-    private func mediaTargetRect(size: CGSize, galleryFrame: CGRect) -> CGRect {
-        let topInset = size.height > galleryFrame.height ? 0 : 8
-        let bottomChrome: CGFloat = 132
+    private func mediaTargetRect(galleryFrame: CGRect) -> CGRect {
+        let topY = max(0, galleryFrame.minY) + 12
+        let bottomChrome: CGFloat = 140
         let width = galleryFrame.width - 24
-        let height = max(120, galleryFrame.height - topInset - bottomChrome - 24)
+        let height = max(120, galleryFrame.maxY - topY - bottomChrome)
         return CGRect(
             x: galleryFrame.minX + 12,
-            y: galleryFrame.minY + topInset + 8,
+            y: topY,
             width: width,
             height: height
         )
     }
 
-    private func heroCardRect(source: CGRect, target: CGRect, expanded: Bool, mix: CGFloat) -> CGRect {
+    private func heroCardRect(source: CGRect, target: CGRect, expanded: Bool, dragUp: CGFloat) -> CGRect {
         if !expanded { return source }
-        var rect = CGRect(
-            x: source.minX + (target.minX - source.minX) * mix,
-            y: source.minY + (target.minY - source.minY) * mix,
-            width: source.width + (target.width - source.width) * mix,
-            height: source.height + (target.height - source.height) * mix
+        if dragUp == 0 { return target }
+        let progress = min(1, dragUp / 280)
+        let shrink = 1 - 0.36 * progress
+        let center = CGPoint(
+            x: target.midX + dragOffset.width * 0.55,
+            y: target.midY + dragOffset.height
         )
-        let dragUp = max(0, -dragOffset.height)
-        if dragUp > 0 {
-            let shrink = max(0.62, 1.0 - min(0.38, dragUp / 300))
-            let center = CGPoint(
-                x: rect.midX + dragOffset.width * 0.6,
-                y: rect.midY + dragOffset.height
-            )
-            rect = CGRect(
-                x: center.x - rect.width * shrink / 2,
-                y: center.y - rect.height * shrink / 2,
-                width: rect.width * shrink,
-                height: rect.height * shrink
-            )
-        }
-        return rect
+        let width = target.width * shrink
+        let height = target.height * shrink
+        return CGRect(
+            x: center.x - width / 2,
+            y: center.y - height / 2,
+            width: width,
+            height: height
+        )
     }
 
     private var swipeUpDismissGesture: some Gesture {
@@ -932,22 +928,24 @@ private struct CinemaGalleryPreviewModal: View {
             dismiss()
             return
         }
-        dragOffset = .zero
-        withAnimation(expandSpring) { isExpanded = false }
+        withAnimation(expandSpring) {
+            dragOffset = .zero
+            isExpanded = false
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
             if !isExpanded { dismiss() }
         }
     }
 
     @ViewBuilder
-    private func modalMediaContent(placeholder: UIImage?) -> some View {
+    private func modalMediaContent(placeholder: UIImage?, isExpanded: Bool) -> some View {
         #if canImport(UIKit)
         if let asset = item.asset {
-            GalleryAssetPreview(asset: asset, placeholder: placeholder)
+            GalleryAssetPreview(asset: asset, placeholder: placeholder, isExpanded: isExpanded)
         } else if let url = item.fileURL, item.isVideo {
-            GalleryURLVideoPreview(url: url, placeholder: placeholder)
+            GalleryURLVideoPreview(url: url, placeholder: placeholder, isExpanded: isExpanded)
         } else if let url = item.fileURL {
-            GalleryURLImagePreview(url: url, placeholder: placeholder)
+            GalleryURLImagePreview(url: url, placeholder: placeholder, isExpanded: isExpanded)
         }
         #else
         Color.clear
@@ -973,12 +971,15 @@ private struct CinemaGalleryPreviewModal: View {
 private struct GalleryURLImagePreview: View {
     var url: URL
     var placeholder: UIImage?
+    var isExpanded: Bool
     @State private var fullImage: UIImage?
 
     var body: some View {
         ZStack {
-            if let placeholder {
-                Image(uiImage: placeholder).resizable().scaledToFill()
+            if let placeholder, fullImage == nil || !isExpanded {
+                Image(uiImage: placeholder)
+                    .resizable()
+                    .scaledToFill()
             }
             if let fullImage {
                 Image(uiImage: fullImage)
@@ -996,14 +997,19 @@ private struct GalleryURLImagePreview: View {
 private struct GalleryAssetPreview: View {
     var asset: PHAsset
     var placeholder: UIImage?
+    var isExpanded: Bool
     @State private var player: AVPlayer?
     @State private var image: UIImage?
     @State private var videoPaused = false
+    @State private var loopObserver: NSObjectProtocol?
 
     var body: some View {
         ZStack {
-            if let placeholder {
-                Image(uiImage: placeholder).resizable().scaledToFill()
+            let showPlaceholder = placeholder != nil && !(isExpanded && (image != nil || player != nil))
+            if showPlaceholder, let placeholder {
+                Image(uiImage: placeholder)
+                    .resizable()
+                    .scaledToFill()
             }
             if asset.mediaType == .video, let player {
                 GalleryVideoPlayerView(player: player) {
@@ -1018,15 +1024,21 @@ private struct GalleryAssetPreview: View {
             }
         }
         .task(id: asset.localIdentifier) {
-            player?.pause()
-            player = nil
-            image = nil
-            videoPaused = false
+            clearPlayback()
             if asset.mediaType == .video {
                 let av = await Self.loadVideo(asset)
                 if let av {
-                    let created = AVPlayer(playerItem: AVPlayerItem(asset: av))
+                    let item = AVPlayerItem(asset: av)
+                    let created = AVPlayer(playerItem: item)
                     player = created
+                    loopObserver = NotificationCenter.default.addObserver(
+                        forName: .AVPlayerItemDidPlayToEndTime,
+                        object: item,
+                        queue: .main
+                    ) { _ in
+                        created.seek(to: .zero)
+                        created.play()
+                    }
                     created.play()
                 }
             } else {
@@ -1034,7 +1046,18 @@ private struct GalleryAssetPreview: View {
                 withAnimation(.easeInOut(duration: 0.22)) { image = loaded }
             }
         }
-        .onDisappear { player?.pause() }
+        .onDisappear { clearPlayback() }
+    }
+
+    private func clearPlayback() {
+        player?.pause()
+        player = nil
+        if let loopObserver {
+            NotificationCenter.default.removeObserver(loopObserver)
+            self.loopObserver = nil
+        }
+        image = nil
+        videoPaused = false
     }
 
     private static func loadImage(_ asset: PHAsset) async -> UIImage? {
@@ -1079,13 +1102,17 @@ private struct GalleryAssetPreview: View {
 private struct GalleryURLVideoPreview: View {
     var url: URL
     var placeholder: UIImage?
+    var isExpanded: Bool
     @State private var player: AVPlayer?
     @State private var videoPaused = false
+    @State private var loopObserver: NSObjectProtocol?
 
     var body: some View {
         ZStack {
-            if let placeholder {
-                Image(uiImage: placeholder).resizable().scaledToFill()
+            if let placeholder, player == nil || !isExpanded {
+                Image(uiImage: placeholder)
+                    .resizable()
+                    .scaledToFill()
             }
             if let player {
                 GalleryVideoPlayerView(player: player) {
@@ -1095,12 +1122,32 @@ private struct GalleryURLVideoPreview: View {
             }
         }
         .task(id: url) {
-            let created = AVPlayer(url: url)
+            clearPlayback()
+            let item = AVPlayerItem(url: url)
+            let created = AVPlayer(playerItem: item)
             player = created
+            loopObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: item,
+                queue: .main
+            ) { _ in
+                created.seek(to: .zero)
+                created.play()
+            }
             created.play()
             videoPaused = false
         }
-        .onDisappear { player?.pause() }
+        .onDisappear { clearPlayback() }
+    }
+
+    private func clearPlayback() {
+        player?.pause()
+        player = nil
+        if let loopObserver {
+            NotificationCenter.default.removeObserver(loopObserver)
+            self.loopObserver = nil
+        }
+        videoPaused = false
     }
 }
 

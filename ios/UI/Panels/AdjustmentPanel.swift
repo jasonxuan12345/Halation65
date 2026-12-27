@@ -3,6 +3,7 @@ import SwiftUI
 struct AdjustmentPanel: View {
     @Bindable var model: CameraUIModel
     var landscape: Bool
+    var bottomSafeArea: CGFloat = 0
     @Namespace private var tabNamespace
     @State private var colorRowsVisible = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,6 +23,7 @@ struct AdjustmentPanel: View {
         }
         .padding(.horizontal, landscape ? 12 : 16)
         .padding(.top, landscape ? 8 : 4)
+        .padding(.bottom, landscape ? 0 : max(0, bottomSafeArea - 10))
         .background(
             CameraUITheme.panel,
             in: UnevenRoundedRectangle(
