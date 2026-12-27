@@ -8,7 +8,7 @@ import UIKit
 import ImageIO
 
 @MainActor
-private enum GalleryThumbnailCache {
+enum GalleryThumbnailCache {
     private static let storage = NSCache<NSString, UIImage>()
     static func image(for id: String) -> UIImage? { storage.object(forKey: id as NSString) }
     static func store(_ image: UIImage, for id: String) { storage.setObject(image, forKey: id as NSString) }
@@ -321,93 +321,81 @@ private enum CinemaGalleryViewMode {
     case calendar
 }
 
-private struct GalleryTileFrameKey: PreferenceKey {
-    static var defaultValue: [String: CGRect] = [:]
-    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
-    }
-}
-
 struct CinemaGalleryOverlay: View {
     @Bindable var model: CameraUIModel
     var onClose: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var galleryZoomNamespace
     @State private var viewMode: CinemaGalleryViewMode = .timeline
     @State private var items: [GalleryMediaItem] = []
-    @State private var previewItem: GalleryMediaItem?
     @State private var calendarMonth = Date()
     @State private var selectedCalendarDay: Date?
     @State private var loadTask: Task<Void, Never>?
-    @State private var tileFrames: [String: CGRect] = [:]
 
     private let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 4)
 
     var body: some View {
-        ZStack {
-            CameraUITheme.surface.ignoresSafeArea()
-            VStack(spacing: 0) {
-                header
-                ScrollView {
-                    Group {
-                        if viewMode == .timeline {
-                            timelineSections
-                        } else {
-                            calendarStage
-                        }
+        NavigationStack {
+            ScrollView {
+                Group {
+                    if viewMode == .timeline {
+                        timelineSections
+                    } else {
+                        calendarStage
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+            }
+            .background(CameraUITheme.surface.ignoresSafeArea())
+            .navigationTitle("Gallery")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 16, weight: .medium))
+                    }
+                    .accessibilityLabel(L10n.tr("关闭相册"))
+                    .accessibilityIdentifier("camera.gallery.close")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        withAnimation(reduceMotion ? nil : CameraUITheme.detentAnimation) {
+                            viewMode = viewMode == .timeline ? .calendar : .timeline
+                            selectedCalendarDay = nil
+                        }
+                    } label: {
+                        Image(systemName: viewMode == .timeline ? "calendar" : "square.grid.2x2")
+                            .font(.system(size: 16, weight: .medium))
+                    }
+                    .accessibilityLabel(viewMode == .timeline ? "切换到日历视图" : "切换到时间线视图")
+                    .accessibilityIdentifier("camera.gallery.viewToggle")
                 }
             }
-
-            if let previewItem {
-                #if canImport(UIKit)
-                CinemaGalleryPreviewModal(
-                    item: previewItem,
-                    model: model,
-                    sourceRect: tileFrames[previewItem.id],
-                    placeholderImage: GalleryThumbnailCache.image(for: previewItem.id),
-                    reduceMotion: reduceMotion,
-                    dismiss: closePreview
-                )
-                .zIndex(30)
-                #endif
+            .navigationDestination(for: GalleryMediaItem.self) { item in
+                galleryDetail(item)
             }
         }
-        .ignoresSafeArea(.container, edges: .bottom)
-        .coordinateSpace(name: "gallerySpace")
-        .onPreferenceChange(GalleryTileFrameKey.self) { tileFrames = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("camera.gallery")
         .onAppear { reloadItems() }
         .onDisappear { loadTask?.cancel(); loadTask = nil }
     }
 
-    private var header: some View {
-        HStack {
-            Text("Gallery")
-                .font(.system(size: 18, weight: .semibold))
-            Spacer()
-            HStack(spacing: 8) {
-                GalleryGlassIconButton(
-                    symbol: viewMode == .timeline ? "calendar" : "square.grid.2x2",
-                    label: viewMode == .timeline ? "切换到日历视图" : "切换到时间线视图"
-                ) {
-                    withAnimation(reduceMotion ? nil : CameraUITheme.detentAnimation) {
-                        viewMode = viewMode == .timeline ? .calendar : .timeline
-                        selectedCalendarDay = nil
-                    }
-                }
-                .accessibilityIdentifier("camera.gallery.viewToggle")
-
-                GalleryGlassIconButton(symbol: "xmark", label: L10n.tr("关闭相册"), action: onClose)
-                .accessibilityIdentifier("camera.gallery.close")
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
-        .background(CameraUITheme.surface)
+    @ViewBuilder
+    private func galleryDetail(_ item: GalleryMediaItem) -> some View {
+        #if canImport(UIKit)
+        GalleryMediaDetailView(
+            item: item,
+            model: model,
+            initialThumbnail: GalleryThumbnailCache.image(for: item.id),
+            onDeleted: { items.removeAll { $0.id == item.id } }
+        )
+        .galleryZoomNavigationTransition(id: item.id, in: galleryZoomNamespace)
+        #else
+        EmptyView()
+        #endif
     }
 
     @ViewBuilder private var timelineSections: some View {
@@ -524,10 +512,7 @@ struct CinemaGalleryOverlay: View {
     }
 
     private func galleryTile(_ item: GalleryMediaItem) -> some View {
-        let tileHidden = previewItem?.id == item.id
-        return Button {
-            openPreview(item)
-        } label: {
+        NavigationLink(value: item) {
             GalleryTileThumbnail(item: item)
                 .aspectRatio(3 / 4, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -540,25 +525,9 @@ struct CinemaGalleryOverlay: View {
                             .padding(6)
                     }
                 }
-                .background {
-                    GeometryReader { geometry in
-                        Color.clear.preference(
-                            key: GalleryTileFrameKey.self,
-                            value: [item.id: geometry.frame(in: .named("gallerySpace"))]
-                        )
-                    }
-                }
         }
         .buttonStyle(CameraPressStyle())
-        .opacity(tileHidden ? 0 : 1)
-    }
-
-    private func openPreview(_ item: GalleryMediaItem) {
-        previewItem = item
-    }
-
-    private func closePreview() {
-        previewItem = nil
+        .galleryMatchedTransitionSource(id: item.id, in: galleryZoomNamespace)
     }
 
     private func reloadItems() {
@@ -664,25 +633,6 @@ struct CinemaGalleryOverlay: View {
     }
 }
 
-private struct GalleryGlassIconButton: View {
-    var symbol: String
-    var label: String
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(CameraUITheme.text)
-                .frame(width: 36, height: 36)
-                .iosGlassButton()
-                .contentShape(Circle())
-        }
-        .buttonStyle(CameraPressStyle())
-        .accessibilityLabel(label)
-    }
-}
-
 private struct GalleryTileThumbnail: View {
     var item: GalleryMediaItem
     #if canImport(UIKit)
@@ -763,429 +713,43 @@ private struct GalleryTileThumbnail: View {
     #endif
 }
 
-private struct CinemaGalleryPreviewModal: View {
-    var item: GalleryMediaItem
-    var model: CameraUIModel
-    var sourceRect: CGRect?
-    var placeholderImage: UIImage?
-    var reduceMotion: Bool
-    var dismiss: () -> Void
-    @Environment(\.openURL) private var openURL
-
-    @State private var isExpanded = false
-    @State private var closeRequested = false
-    @State private var dragOffset: CGSize = .zero
-
-    private var expandSpring: Animation { .spring(duration: 0.46, bounce: 0.05) }
-
-    var body: some View {
-        GeometryReader { geometry in
-            let size = geometry.size
-            let galleryFrame = geometry.frame(in: .named("gallerySpace"))
-            let targetRect = mediaTargetRect(galleryFrame: galleryFrame)
-            let source = sourceRect ?? CGRect(
-                x: galleryFrame.midX - 50,
-                y: galleryFrame.midY - 67,
-                width: 100,
-                height: 134
-            )
-            let dragUp = max(0, -dragOffset.height)
-            let expanded = isExpanded && !closeRequested
-            let cardRect = heroCardRect(source: source, target: targetRect, expanded: expanded, dragUp: dragUp)
-            let cornerRadius: CGFloat = !expanded ? 10 : (16 * min(1, dragUp / 280))
-            let backdropOpacity = !expanded ? 0 : Double(max(0.35, 1.0 - dragUp / 260))
-            let chromeAlpha = !expanded ? 0 : Double(max(0, 1.0 - dragUp / 160))
-
-            ZStack(alignment: .topLeading) {
-                ZStack {
-                    Color.black
-                    if let placeholderImage {
-                        Image(uiImage: placeholderImage)
-                            .resizable()
-                            .scaledToFill()
-                            .scaleEffect(1.18)
-                            .frame(width: size.width, height: size.height)
-                            .clipped()
-                            .blur(radius: 46)
-                            .saturation(1.15)
-                    }
-                    Color.black.opacity(0.42)
-                }
-                .opacity(backdropOpacity)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { requestClose() }
-
-                modalMediaContent(placeholder: placeholderImage, isExpanded: expanded)
-                    .frame(width: cardRect.width, height: cardRect.height)
-                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                    .position(
-                        x: cardRect.midX - galleryFrame.minX,
-                        y: cardRect.midY - galleryFrame.minY
-                    )
-
-                VStack(spacing: 16) {
-                    Spacer()
-                    HStack(spacing: 0) {
-                        metaCapsule(item.isVideo ? "VID" : "PHO")
-                        metaCapsule(model.preferences.resolution.uppercased())
-                        metaCapsule(formattedDate(item.creationDate))
-                    }
-                    .opacity(chromeAlpha)
-                    HStack {
-                        #if canImport(UIKit)
-                        if item.asset != nil || item.fileURL != nil {
-                            Button {
-                                openURL(URL(string: "photos-redirect://")!)
-                            } label: {
-                                Text(L10n.tr("在照片中打开"))
-                                    .font(.system(size: 15, weight: .medium))
-                            }
-                            .accessibilityLabel(L10n.tr("在照片中打开"))
-                        }
-                        #endif
-                        Spacer()
-                        Button { requestClose() } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 16, weight: .semibold))
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel(L10n.tr("关闭预览"))
-                    }
-                    .padding(.horizontal, 16)
-                    .opacity(chromeAlpha)
-                }
-                .padding(.bottom, 24)
-            }
-        }
-        .ignoresSafeArea()
-        .gesture(swipeUpDismissGesture)
-        .onAppear {
-            isExpanded = reduceMotion
-            if !reduceMotion {
-                DispatchQueue.main.async {
-                    withAnimation(expandSpring) { isExpanded = true }
-                }
-            }
-        }
-    }
-
-    private func mediaTargetRect(galleryFrame: CGRect) -> CGRect {
-        let topY = max(0, galleryFrame.minY) + 12
-        let bottomChrome: CGFloat = 140
-        let width = galleryFrame.width - 24
-        let height = max(120, galleryFrame.maxY - topY - bottomChrome)
-        return CGRect(
-            x: galleryFrame.minX + 12,
-            y: topY,
-            width: width,
-            height: height
-        )
-    }
-
-    private func heroCardRect(source: CGRect, target: CGRect, expanded: Bool, dragUp: CGFloat) -> CGRect {
-        if !expanded { return source }
-        if dragUp == 0 { return target }
-        let progress = min(1, dragUp / 280)
-        let shrink = 1 - 0.36 * progress
-        let center = CGPoint(
-            x: target.midX + dragOffset.width * 0.55,
-            y: target.midY + dragOffset.height
-        )
-        let width = target.width * shrink
-        let height = target.height * shrink
-        return CGRect(
-            x: center.x - width / 2,
-            y: center.y - height / 2,
-            width: width,
-            height: height
-        )
-    }
-
-    private var swipeUpDismissGesture: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { value in
-                guard isExpanded, !closeRequested else { return }
-                guard value.translation.height < 0,
-                      abs(value.translation.height) > abs(value.translation.width) else { return }
-                withAnimation(.interactiveSpring(response: 0.18, dampingFraction: 0.92)) {
-                    dragOffset = CGSize(width: value.translation.width * 0.6, height: value.translation.height)
-                }
-            }
-            .onEnded { value in
-                guard isExpanded, !closeRequested else { return }
-                let momentum = abs(value.predictedEndTranslation.height - value.translation.height)
-                let settleSpring = Animation.spring(duration: momentum > 80 ? 0.34 : 0.46, bounce: 0.02)
-                let dismissUp = value.translation.height < -72 || value.predictedEndTranslation.height < -140
-                if dismissUp, value.translation.height < 0 {
-                    requestClose(animation: settleSpring)
-                } else {
-                    withAnimation(settleSpring) { dragOffset = .zero }
-                }
-            }
-    }
-
-    private func requestClose(animation: Animation? = nil) {
-        guard !closeRequested else { return }
-        closeRequested = true
-        if reduceMotion {
-            dismiss()
-            return
-        }
-        let anim = animation ?? expandSpring
-        withAnimation(anim, completionCriteria: .logicallyComplete) {
-            isExpanded = false
-            dragOffset = .zero
-        } completion: {
-            if !isExpanded { dismiss() }
-        }
-    }
+private struct GalleryMatchedTransitionSource: ViewModifier {
+    var id: String
+    var namespace: Namespace.ID
 
     @ViewBuilder
-    private func modalMediaContent(placeholder: UIImage?, isExpanded: Bool) -> some View {
-        #if canImport(UIKit)
-        if let asset = item.asset {
-            GalleryAssetPreview(asset: asset, placeholder: placeholder, isExpanded: isExpanded)
-        } else if let url = item.fileURL, item.isVideo {
-            GalleryURLVideoPreview(url: url, placeholder: placeholder, isExpanded: isExpanded)
-        } else if let url = item.fileURL {
-            GalleryURLImagePreview(url: url, placeholder: placeholder, isExpanded: isExpanded)
-        }
-        #else
-        Color.clear
-        #endif
-    }
-
-    private func metaCapsule(_ text: String) -> some View {
-        Text(text)
-            .cameraNumericFont(11)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(CameraUITheme.panel, in: Capsule())
-    }
-
-    private func formattedDate(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "M/d"
-        return fmt.string(from: date)
-    }
-}
-
-#if canImport(UIKit)
-private struct GalleryURLImagePreview: View {
-    var url: URL
-    var placeholder: UIImage?
-    var isExpanded: Bool
-    @State private var fullImage: UIImage?
-
-    var body: some View {
-        ZStack {
-            if let placeholder, fullImage == nil || !isExpanded {
-                Image(uiImage: placeholder)
-                    .resizable()
-                    .scaledToFill()
-            }
-            if let fullImage {
-                Image(uiImage: fullImage)
-                    .resizable()
-                    .scaledToFit()
-                    .transition(.opacity)
-            }
-        }
-        .task(id: url) {
-            fullImage = UIImage(contentsOfFile: url.path)
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.matchedTransitionSource(id: id, in: namespace)
+        } else {
+            content
         }
     }
 }
 
-private struct GalleryAssetPreview: View {
-    var asset: PHAsset
-    var placeholder: UIImage?
-    var isExpanded: Bool
-    @State private var player: AVPlayer?
-    @State private var image: UIImage?
-    @State private var videoPaused = false
-    @State private var loopObserver: NSObjectProtocol?
+private struct GalleryZoomNavigationTransition: ViewModifier {
+    var id: String
+    var namespace: Namespace.ID
 
-    var body: some View {
-        ZStack {
-            let showPlaceholder = placeholder != nil && !(isExpanded && (image != nil || player != nil))
-            if showPlaceholder, let placeholder {
-                Image(uiImage: placeholder)
-                    .resizable()
-                    .scaledToFill()
-            }
-            if asset.mediaType == .video, let player {
-                GalleryVideoPlayerView(player: player) {
-                    if videoPaused { player.play() } else { player.pause() }
-                    videoPaused.toggle()
-                }
-            } else if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .transition(.opacity)
-            }
-        }
-        .task(id: asset.localIdentifier) {
-            clearPlayback()
-            if asset.mediaType == .video {
-                let av = await Self.loadVideo(asset)
-                if let av {
-                    let item = AVPlayerItem(asset: av)
-                    let created = AVPlayer(playerItem: item)
-                    player = created
-                    loopObserver = NotificationCenter.default.addObserver(
-                        forName: .AVPlayerItemDidPlayToEndTime,
-                        object: item,
-                        queue: .main
-                    ) { _ in
-                        created.seek(to: .zero)
-                        created.play()
-                    }
-                    created.play()
-                }
-            } else {
-                let loaded = await Self.loadImage(asset)
-                withAnimation(.easeInOut(duration: 0.22)) { image = loaded }
-            }
-        }
-        .onDisappear { clearPlayback() }
-    }
-
-    private func clearPlayback() {
-        player?.pause()
-        player = nil
-        if let loopObserver {
-            NotificationCenter.default.removeObserver(loopObserver)
-            self.loopObserver = nil
-        }
-        image = nil
-        videoPaused = false
-    }
-
-    private static func loadImage(_ asset: PHAsset) async -> UIImage? {
-        await withCheckedContinuation { continuation in
-            let options = PHImageRequestOptions()
-            options.deliveryMode = .highQualityFormat
-            options.isNetworkAccessAllowed = true
-            let lock = OSAllocatedUnfairLock<CheckedContinuation<UIImage?, Never>?>(initialState: continuation)
-            PHImageManager.default().requestImage(
-                for: asset,
-                targetSize: CGSize(width: 2400, height: 2400),
-                contentMode: .aspectFit,
-                options: options
-            ) { image, _ in
-                let cont = lock.withLock { state in
-                    let taken = state
-                    state = nil
-                    return taken
-                }
-                cont?.resume(returning: image)
-            }
-        }
-    }
-
-    private static func loadVideo(_ asset: PHAsset) async -> AVAsset? {
-        await withCheckedContinuation { continuation in
-            let options = PHVideoRequestOptions()
-            options.isNetworkAccessAllowed = true
-            let lock = OSAllocatedUnfairLock<CheckedContinuation<AVAsset?, Never>?>(initialState: continuation)
-            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { av, _, _ in
-                let cont = lock.withLock { state in
-                    let taken = state
-                    state = nil
-                    return taken
-                }
-                cont?.resume(returning: av)
-            }
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.navigationTransition(.zoom(sourceID: id, in: namespace))
+        } else {
+            content
         }
     }
 }
 
-private struct GalleryURLVideoPreview: View {
-    var url: URL
-    var placeholder: UIImage?
-    var isExpanded: Bool
-    @State private var player: AVPlayer?
-    @State private var videoPaused = false
-    @State private var loopObserver: NSObjectProtocol?
-
-    var body: some View {
-        ZStack {
-            if let placeholder, player == nil || !isExpanded {
-                Image(uiImage: placeholder)
-                    .resizable()
-                    .scaledToFill()
-            }
-            if let player {
-                GalleryVideoPlayerView(player: player) {
-                    if videoPaused { player.play() } else { player.pause() }
-                    videoPaused.toggle()
-                }
-            }
-        }
-        .task(id: url) {
-            clearPlayback()
-            let item = AVPlayerItem(url: url)
-            let created = AVPlayer(playerItem: item)
-            player = created
-            loopObserver = NotificationCenter.default.addObserver(
-                forName: .AVPlayerItemDidPlayToEndTime,
-                object: item,
-                queue: .main
-            ) { _ in
-                created.seek(to: .zero)
-                created.play()
-            }
-            created.play()
-            videoPaused = false
-        }
-        .onDisappear { clearPlayback() }
+private extension View {
+    func galleryMatchedTransitionSource(id: String, in namespace: Namespace.ID) -> some View {
+        modifier(GalleryMatchedTransitionSource(id: id, namespace: namespace))
     }
 
-    private func clearPlayback() {
-        player?.pause()
-        player = nil
-        if let loopObserver {
-            NotificationCenter.default.removeObserver(loopObserver)
-            self.loopObserver = nil
-        }
-        videoPaused = false
+    func galleryZoomNavigationTransition(id: String, in namespace: Namespace.ID) -> some View {
+        modifier(GalleryZoomNavigationTransition(id: id, namespace: namespace))
     }
 }
-
-private struct GalleryVideoPlayerView: UIViewRepresentable {
-    var player: AVPlayer
-    var onTap: () -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(onTap: onTap) }
-
-    func makeUIView(context: Context) -> GalleryPlayerUIView {
-        let view = GalleryPlayerUIView()
-        view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspect
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
-        view.addGestureRecognizer(tap)
-        return view
-    }
-
-    func updateUIView(_ uiView: GalleryPlayerUIView, context: Context) {
-        uiView.playerLayer.player = player
-    }
-
-    final class Coordinator: NSObject {
-        var onTap: () -> Void
-        init(onTap: @escaping () -> Void) { self.onTap = onTap }
-        @objc func tapped() { onTap() }
-    }
-
-    final class GalleryPlayerUIView: UIView {
-        override class var layerClass: AnyClass { AVPlayerLayer.self }
-        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
-    }
-}
-#endif
 
 private extension View {
     func cameraControlRotation(model: CameraUIModel, reduceMotion: Bool) -> some View {
