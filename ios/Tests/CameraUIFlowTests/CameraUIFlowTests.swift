@@ -41,7 +41,7 @@ final class CameraUIFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["视频格式"].waitForExistence(timeout: 3))
         tapExposureOverlaySwitchOn(app: app)
         tapSettingsBack(app: app)
-        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
+        assertRecordReady(app: app)
         XCTAssertTrue(shutterReadoutButton(app: app).waitForExistence(timeout: 3))
     }
 
@@ -51,7 +51,7 @@ final class CameraUIFlowTests: XCTestCase {
         activeApp = app
         if app.state != .notRunning { app.terminate() }
         app.launch()
-        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 15))
+        assertRecordReady(app: app, timeout: 15)
         return app
     }
 
@@ -85,11 +85,12 @@ final class CameraUIFlowTests: XCTestCase {
         }
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.adjustments").firstMatch
             .waitForExistence(timeout: 3))
+        assertRecordBlockedByDrawer(app: app)
     }
 
     private func closeAdjustments(app: XCUIApplication) {
         app.buttons["完成"].tap()
-        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
+        assertRecordReady(app: app)
     }
 
     private func openTextureTab(app: XCUIApplication) {
@@ -134,7 +135,7 @@ final class CameraUIFlowTests: XCTestCase {
         app.buttons["收起面板"].tap()
         XCTAssertTrue(settingsBackButton(app: app).waitForExistence(timeout: 3))
         tapSettingsBack(app: app)
-        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
+        assertRecordReady(app: app)
     }
 
     func testPortraitPreviewFillsWidthAndControlsRemainHittable() {
@@ -162,7 +163,7 @@ final class CameraUIFlowTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "camera.gallery").firstMatch
             .waitForExistence(timeout: 3))
         app.buttons.matching(identifier: "camera.gallery.close").firstMatch.tap()
-        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
+        assertRecordReady(app: app)
         capture("16-portrait-full-width-preview", app: app)
     }
 
@@ -388,7 +389,7 @@ final class CameraUIFlowTests: XCTestCase {
         tapExposureOverlaySwitchOn(app: app)
         capture("07-landscape-settings", app: app)
         tapSettingsBack(app: app)
-        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
+        assertRecordReady(app: app)
         XCTAssertTrue(shutterReadoutButton(app: app).waitForExistence(timeout: 3))
         XCUIDevice.shared.orientation = .portrait
         assertOrientation(landscape: false, app: app)
@@ -406,31 +407,50 @@ final class CameraUIFlowTests: XCTestCase {
         let app = launch()
         let settings = app.buttons["设置"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 3))
-        settings.tap()
-        XCTAssertTrue(app.staticTexts["视频格式"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 3))
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.settings").firstMatch
-            .waitForExistence(timeout: 3))
-        XCTAssertTrue(app.switches["settings.exposureOverlay"].firstMatch.exists
-                      || app.switches.firstMatch.exists)
-        tapSettingsBack(app: app)
-        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
 
-        app.descendants(matching: .any).matching(identifier: "camera.lastPhoto").firstMatch.tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "camera.gallery").firstMatch
-            .waitForExistence(timeout: 3))
-        app.buttons.matching(identifier: "camera.gallery.close").firstMatch.tap()
-        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "camera.gallery").firstMatch.exists)
+        for _ in 0..<8 {
+            settings.tap()
+            XCTAssertTrue(app.staticTexts["视频格式"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 3))
+            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.settings").firstMatch
+                .waitForExistence(timeout: 3))
+            XCTAssertTrue(app.switches["settings.exposureOverlay"].firstMatch.exists
+                          || app.switches.firstMatch.exists)
+            tapSettingsBack(app: app)
+            assertRecordReady(app: app)
 
-        for _ in 0..<3 {
+            app.descendants(matching: .any).matching(identifier: "camera.lastPhoto").firstMatch.tap()
+            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "camera.gallery").firstMatch
+                .waitForExistence(timeout: 3))
+            app.buttons.matching(identifier: "camera.gallery.close").firstMatch.tap()
+            assertRecordReady(app: app)
+            XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "camera.gallery").firstMatch.exists)
+
             openAdjustments(app: app)
             XCTAssertTrue(app.staticTexts["双 LUT 调色"].waitForExistence(timeout: 3))
             closeAdjustments(app: app)
-            XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
+            assertRecordReady(app: app)
             XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "panel.adjustments").firstMatch.exists)
         }
         capture("19-native-settings-gallery-lut-cycles", app: app)
+    }
+
+    private func assertRecordReady(app: XCUIApplication, timeout: TimeInterval = 3) {
+        let record = app.buttons["camera.record"]
+        XCTAssertTrue(record.waitForExistence(timeout: timeout))
+        let hittable = NSPredicate { _, _ in record.exists && record.isHittable }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hittable, object: nil)], timeout: timeout),
+                       .completed)
+    }
+
+    private func assertRecordBlockedByDrawer(app: XCUIApplication) {
+        let record = app.buttons["camera.record"]
+        let blocked = NSPredicate { _, _ in !record.exists || !record.isHittable }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: blocked, object: nil)], timeout: 3),
+                       .completed)
+        if record.exists {
+            XCTAssertFalse(record.isHittable)
+        }
     }
 
     private func shutterReadoutButton(app: XCUIApplication) -> XCUIElement {

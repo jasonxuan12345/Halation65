@@ -20,11 +20,16 @@ struct CameraRootView: View {
             ZStack {
                 CameraUITheme.surface.ignoresSafeArea()
                 GeometryReader { geometry in
-                    if geometry.size.width > geometry.size.height {
-                        landscape(size: geometry.size)
-                    } else {
-                        portrait(size: geometry.size, topSafeArea: geometry.safeAreaInsets.top,
-                                 bottomSafeArea: geometry.safeAreaInsets.bottom)
+                    Group {
+                        if geometry.size.width > geometry.size.height {
+                            landscape(size: geometry.size)
+                        } else {
+                            portrait(size: geometry.size, topSafeArea: geometry.safeAreaInsets.top,
+                                     bottomSafeArea: geometry.safeAreaInsets.bottom)
+                        }
+                    }
+                    .onChange(of: geometry.size) { _, _ in
+                        restoreDrawerAfterInterruption()
                     }
                 }
                 .allowsHitTesting(!model.isDimmed && model.fullScreenDestination == nil)
@@ -71,13 +76,17 @@ struct CameraRootView: View {
                     LUTLibrarySheet(model: model)
                 }
             }
-            .onChange(of: scenePhase) { _, phase in model.sceneActive(phase != .background) }
+            .onChange(of: scenePhase) { _, phase in
+                model.sceneActive(phase != .background)
+                if phase != .active { restoreDrawerAfterInterruption() }
+            }
             .onAppear {
                 model.sceneActive(scenePhase != .background)
                 model.setCameraVisible(cameraPageVisible)
                 syncDrawerProgress(animated: false)
             }
             .onDisappear {
+                restoreDrawerAfterInterruption()
                 model.setCameraVisible(false)
             }
             .onChange(of: model.navigationPath) { _, path in
@@ -93,13 +102,15 @@ struct CameraRootView: View {
             }
             .onChange(of: model.isEditingGND) { _, editing in
                 if editing {
-                    drawerDragOrigin = nil
-                    setDrawerProgress(0, animated: false)
+                    restoreDrawerAfterInterruption()
                 }
             }
             .onChange(of: model.canAdjust) { _, canAdjust in if !canAdjust { lensesExpanded = false } }
             .onChange(of: model.isSystemOverlayActive) { _, active in if active { lensesExpanded = false } }
             .onChange(of: model.cameraPosition) { _, _ in lensesExpanded = false }
+            .onChange(of: model.deviceOrientation) { _, _ in
+                restoreDrawerAfterInterruption()
+            }
         }
     }
 
@@ -166,6 +177,15 @@ struct CameraRootView: View {
         }
     }
 
+    private func handleDrawerDragCancelled() {
+        restoreDrawerAfterInterruption()
+    }
+
+    private func restoreDrawerAfterInterruption() {
+        drawerDragOrigin = nil
+        syncDrawerProgress(animated: true)
+    }
+
     @ViewBuilder private func portrait(size: CGSize, topSafeArea: CGFloat, bottomSafeArea: CGFloat) -> some View {
         if model.panel == .adjustments || model.panel == nil || model.panel == .settings {
             let closedTop = model.isEditingGND ? 8 : portraitTopInset
@@ -208,7 +228,8 @@ struct CameraRootView: View {
                                 Color.clear.preference(key: PortraitOverlayHeights.self, value: ["bottom": geometry.size.height])
                             }
                         }
-                        .allowsHitTesting(p < 0.98)
+                        .allowsHitTesting(p < 0.02 && drawerDragOrigin == nil)
+                        .accessibilityHidden(p >= 0.02)
                     }
                     if !model.isEditingGND && (p > 0.001 || model.panel == .adjustments) {
                         AdjustmentPanel(
@@ -216,7 +237,8 @@ struct CameraRootView: View {
                             landscape: false,
                             bottomSafeArea: bottomSafeArea,
                             onHandleDragChanged: { handleDrawerDragChanged($0) },
-                            onHandleDragEnded: { handleDrawerDragEnded($0, $1) }
+                            onHandleDragEnded: { handleDrawerDragEnded($0, $1) },
+                            onHandleDragCancelled: { handleDrawerDragCancelled() }
                         )
                         .frame(maxHeight: drawerMaxHeight)
                         .background {

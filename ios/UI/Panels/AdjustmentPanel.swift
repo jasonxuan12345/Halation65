@@ -6,6 +6,7 @@ struct AdjustmentPanel: View {
     var bottomSafeArea: CGFloat = 0
     var onHandleDragChanged: ((CGFloat) -> Void)? = nil
     var onHandleDragEnded: ((CGFloat, CGFloat) -> Void)? = nil
+    var onHandleDragCancelled: (() -> Void)? = nil
     @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -48,9 +49,10 @@ struct AdjustmentPanel: View {
             .frame(maxWidth: .infinity, minHeight: landscape ? 12 : 44)
             .contentShape(Rectangle())
             .modifier(AdjustmentHandleDragModifier(
-                enabled: !landscape && (onHandleDragChanged != nil || onHandleDragEnded != nil),
+                enabled: !landscape && (onHandleDragChanged != nil || onHandleDragEnded != nil || onHandleDragCancelled != nil),
                 onChanged: onHandleDragChanged,
-                onEnded: onHandleDragEnded
+                onEnded: onHandleDragEnded,
+                onCancelled: onHandleDragCancelled
             ))
             .accessibilityHidden(true)
     }
@@ -519,18 +521,37 @@ private struct AdjustmentHandleDragModifier: ViewModifier {
     var enabled: Bool
     var onChanged: ((CGFloat) -> Void)?
     var onEnded: ((CGFloat, CGFloat) -> Void)?
+    var onCancelled: (() -> Void)?
+    @GestureState private var dragActive = false
+    @State private var dragEndedSuccessfully = false
 
     @ViewBuilder func body(content: Content) -> some View {
         if enabled {
             content.highPriorityGesture(
                 DragGesture(minimumDistance: 2)
+                    .updating($dragActive) { _, state, _ in
+                        state = true
+                    }
                     .onChanged { value in
                         onChanged?(value.translation.height)
                     }
                     .onEnded { value in
+                        dragEndedSuccessfully = true
                         onEnded?(value.translation.height, value.predictedEndTranslation.height)
                     }
             )
+            .onChange(of: dragActive) { _, active in
+                if active {
+                    dragEndedSuccessfully = false
+                    return
+                }
+                DispatchQueue.main.async {
+                    if !dragEndedSuccessfully {
+                        onCancelled?()
+                    }
+                    dragEndedSuccessfully = false
+                }
+            }
         } else {
             content
         }

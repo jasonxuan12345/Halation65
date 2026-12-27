@@ -18,6 +18,8 @@ struct GalleryMediaDetailView: View {
     @State private var photoImage: UIImage?
     @State private var player: AVPlayer?
     @State private var coverVisible = true
+    @State private var playbackFailed = false
+    @State private var playbackErrorMessage = ""
     @State private var viewVisible = false
     @State private var releaseGeneration = 0
     @State private var confirmDelete = false
@@ -99,14 +101,29 @@ struct GalleryMediaDetailView: View {
         if item.isVideo {
             ZStack {
                 if let player {
-                    VideoPlayer(player: player)
-                        .ignoresSafeArea()
+                    #if canImport(UIKit)
+                    GalleryAVPlayerContainer(
+                        player: player,
+                        onReadyForDisplay: handleVideoReadyForDisplay,
+                        onFailed: handleVideoPlaybackFailed
+                    )
+                    .ignoresSafeArea()
+                    #endif
                 }
                 if coverVisible, let cover = photoImage ?? resolvedPlaceholder {
                     Image(uiImage: cover)
                         .resizable()
                         .scaledToFit()
                         .ignoresSafeArea()
+                }
+                if playbackFailed {
+                    Text(playbackErrorMessage)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 12)
+                        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             }
         } else if let photoImage {
@@ -158,15 +175,31 @@ struct GalleryMediaDetailView: View {
     private func prepareVideo() async {
         seedPlaceholder()
         coverVisible = true
-        guard let created = await Self.makePlayer(for: item) else { return }
+        playbackFailed = false
+        playbackErrorMessage = ""
+        guard let created = await Self.makePlayer(for: item) else {
+            handleVideoPlaybackFailed(L10n.tr("无法播放视频"))
+            return
+        }
         guard !Task.isCancelled, viewVisible else { return }
         player = created
-        await Self.waitUntilReadyToDisplay(created)
-        guard !Task.isCancelled, viewVisible else { return }
         created.play()
+    }
+
+    @MainActor
+    private func handleVideoReadyForDisplay() {
+        guard !playbackFailed, player?.currentItem?.status != .failed else { return }
         withAnimation(CameraUITheme.crossfadeAnimation) {
             coverVisible = false
         }
+    }
+
+    @MainActor
+    private func handleVideoPlaybackFailed(_ message: String) {
+        playbackFailed = true
+        playbackErrorMessage = message
+        coverVisible = true
+        player?.pause()
     }
 
     @MainActor
@@ -174,6 +207,8 @@ struct GalleryMediaDetailView: View {
         player?.pause()
         player = nil
         coverVisible = true
+        playbackFailed = false
+        playbackErrorMessage = ""
     }
 
     @MainActor
@@ -254,19 +289,6 @@ struct GalleryMediaDetailView: View {
         return AVPlayer(playerItem: AVPlayerItem(asset: av))
     }
 
-    @MainActor
-    private static func waitUntilReadyToDisplay(_ player: AVPlayer) async {
-        guard let current = player.currentItem else { return }
-        while current.status == .unknown {
-            if Task.isCancelled { return }
-            do {
-                try await Task.sleep(for: .milliseconds(30))
-            } catch {
-                return
-            }
-        }
-    }
-
     private static func loadVideoAsset(_ asset: PHAsset) async -> AVAsset? {
         await withCheckedContinuation { continuation in
             let options = PHVideoRequestOptions()
@@ -302,5 +324,84 @@ private struct GalleryActivityShareSheet: UIViewControllerRepresentable {
         UIActivityViewController(activityItems: items, applicationActivities: nil)
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private struct GalleryAVPlayerContainer: UIViewControllerRepresentable {
+    let player: AVPlayer
+    var onReadyForDisplay: () -> Void
+    var onFailed: (String) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onReadyForDisplay: onReadyForDisplay, onFailed: onFailed)
+    }
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = player
+        controller.showsPlaybackControls = true
+        context.coordinator.attach(controller)
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        context.coordinator.onReadyForDisplay = onReadyForDisplay
+        context.coordinator.onFailed = onFailed
+        if controller.player !== player {
+            controller.player = player
+            context.coordinator.attach(controller)
+        }
+    }
+
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: Coordinator) {
+        coordinator.detach()
+        controller.player?.pause()
+        controller.player = nil
+    }
+
+    final class Coordinator {
+        var onReadyForDisplay: () -> Void
+        var onFailed: (String) -> Void
+        private var readyObservation: NSKeyValueObservation?
+        private var statusObservation: NSKeyValueObservation?
+
+        init(onReadyForDisplay: @escaping () -> Void, onFailed: @escaping (String) -> Void) {
+            self.onReadyForDisplay = onReadyForDisplay
+            self.onFailed = onFailed
+        }
+
+        func attach(_ controller: AVPlayerViewController) {
+            detach()
+            readyObservation = controller.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] controller, _ in
+                let ready = controller.isReadyForDisplay
+                let item = controller.player?.currentItem
+                let failed = item?.status == .failed
+                let message = item?.error?.localizedDescription ?? "无法播放视频"
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if failed {
+                        self.onFailed(message)
+                    } else if ready {
+                        self.onReadyForDisplay()
+                    }
+                }
+            }
+            if let item = controller.player?.currentItem {
+                statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+                    guard item.status == .failed else { return }
+                    let message = item.error?.localizedDescription ?? "无法播放视频"
+                    DispatchQueue.main.async {
+                        self?.onFailed(message)
+                    }
+                }
+            }
+        }
+
+        func detach() {
+            readyObservation?.invalidate()
+            statusObservation?.invalidate()
+            readyObservation = nil
+            statusObservation = nil
+        }
+    }
 }
 #endif

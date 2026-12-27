@@ -1047,4 +1047,31 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertTrue(model.isCameraVisible)
         XCTAssertNil(model.fullScreenDestination)
     }
+
+    @MainActor func testPreviewDeliveryResumeRaceLeavesCameraUnsuspended() async throws {
+        let transport = LiveCameraTransport()
+        transport.ready = true
+        transport.active = true
+
+        await transport.camera.setPreviewDeliverySuspended(true)
+        let audit = await transport.camera.powerAudit()
+        XCTAssertEqual(audit["powerState"], StreamPowerState.previewSuspended.rawValue)
+
+        for _ in 0..<12 {
+            await transport.camera.setPreviewDeliverySuspended(true)
+            transport.submit(.setViewfinderActive(false, pauseCaptureStream: true))
+            transport.submit(.setViewfinderActive(true, pauseCaptureStream: false))
+        }
+        transport.submit(.setViewfinderActive(true, pauseCaptureStream: false))
+
+        let deadline = Date().addingTimeInterval(2)
+        var state = StreamPowerState.previewSuspended.rawValue
+        while Date() < deadline {
+            state = await transport.camera.powerAudit()["powerState"] ?? state
+            if state != StreamPowerState.previewSuspended.rawValue { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNotEqual(state, StreamPowerState.previewSuspended.rawValue)
+        XCTAssertEqual(state, StreamPowerState.activeIdle.rawValue)
+    }
 }

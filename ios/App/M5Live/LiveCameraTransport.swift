@@ -393,11 +393,9 @@ final class LiveCameraTransport: CameraUITransport {
                 viewfinderTask = Task { [weak self] in
                     guard let self else { return }
                     guard revision == self.viewfinderRevision, !Task.isCancelled else { return }
-                    if self.previewStreamSuspended {
-                        await self.camera.setPreviewDeliverySuspended(false)
-                        guard revision == self.viewfinderRevision, !Task.isCancelled else { return }
-                        self.previewStreamSuspended = false
-                    }
+                    await self.camera.setPreviewDeliverySuspended(false)
+                    guard revision == self.viewfinderRevision, !Task.isCancelled else { return }
+                    self.previewStreamSuspended = false
                     await self.renderer?.setSleeping(false)
                 }
             } else if ready, active {
@@ -408,7 +406,14 @@ final class LiveCameraTransport: CameraUITransport {
                     guard revision == self.viewfinderRevision, !Task.isCancelled else { return }
                     if pauseCaptureStream, self.camera.session.isRunning {
                         await self.camera.setPreviewDeliverySuspended(true)
-                        guard revision == self.viewfinderRevision, !Task.isCancelled else { return }
+                        guard revision == self.viewfinderRevision, !Task.isCancelled else {
+                            if self.viewing {
+                                await self.camera.setPreviewDeliverySuspended(false)
+                                self.previewStreamSuspended = false
+                                await self.renderer?.setSleeping(false)
+                            }
+                            return
+                        }
                         self.previewStreamSuspended = true
                     }
                 }
