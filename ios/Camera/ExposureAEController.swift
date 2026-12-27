@@ -840,7 +840,14 @@ final class ExposureAEController: @unchecked Sendable {
         let sceneEV100Median = hwEV100 + log2(max(lP50, 1e-4) / 0.18)
         if mains == .hz50, sceneEV100Median < 10.8 {
             if fps >= 50 {
-                let seconds = 1.0 / 100.0
+                let baseSeconds = 1.0 / 100.0
+                let maxFrameShutter = min(limits.maxSeconds, 1.0 / Double(fps))
+                let seconds: Double
+                if product / baseSeconds > limits.maxISO {
+                    seconds = min(maxFrameShutter, max(baseSeconds, product / limits.maxISO))
+                } else {
+                    seconds = baseSeconds
+                }
                 let iso = min(limits.maxISO, max(limits.minISO, product / seconds))
                 return AEExposure(seconds: seconds, iso: iso)
             }

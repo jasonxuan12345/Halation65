@@ -46,9 +46,17 @@ extension LiveCameraTransport {
         desiredLens = saved.lens
         await camera.restoreDiagnosticHardware()
         await camera.restoreDiagnosticFocus()
+        camera.setDiagnosticCustomAEActive(LiveCapturePolicy.isStandardNaturalColor(grade: saved.grade)
+            ? false : true)
         enqueueConfiguration()
         enqueueGrade()
         enqueueExposure()
+    }
+
+    func exposureDiagnosticAttachDiagnosticSamples() {
+        camera.exposureAE.onDiagnosticSample = { [weak runner = exposureDiagnosticRunner] sample in
+            Task { @MainActor in runner?.appendSample(sample) }
+        }
     }
 
     func exposureDiagnosticDetachDiagnosticSamples() {
@@ -59,60 +67,92 @@ extension LiveCameraTransport {
         await camera.diagnosticHardwareSnapshot(droppedFrames: droppedFrames)
     }
 
-    func exposureDiagnosticDroppedFrames() async -> Int { 0 }
+    func exposureDiagnosticResetDroppedFrames() { camera.resetDiagnosticDroppedFrames() }
 
-    func exposureDiagnosticSoftToeF() async -> Double { 0 }
+    func exposureDiagnosticDroppedFrames() async -> Int { await camera.diagnosticAccumulatedDroppedFrames() }
 
-    func exposureDiagnosticMotionPeak(since: Double) async -> Double {
-        let motion = MotionTelemetryService.shared
-        guard let sample = motion.snapshot(at: ProcessInfo.processInfo.systemUptime) else { return 0 }
-        return sample.rotationMagnitude
+    func exposureDiagnosticSoftToeF() async -> Double {
+        guard let hw = await camera.readUIHardware(), let selection else { return 0 }
+        return Double(OpticalModulator.computeSoftBlackToeFactor(currentISO: Float(hw.iso), tier: selection.tier))
     }
 
-    func exposureDiagnosticApply(spec: ExposureDiagnosticRunner.GroupSpec,
+    func exposureDiagnosticMotionStats(since: Double) async -> (peak: Double, mean: Double, peakAccel: Double) {
+        let motion = MotionTelemetryService.shared
+        let end = ProcessInfo.processInfo.systemUptime
+        var peak = 0.0, sum = 0.0
+        var count = 0
+        var peakAccel = 0.0
+        var t = since
+        while t <= end {
+            if let sample = motion.snapshot(at: t) {
+                peak = max(peak, sample.rotationMagnitude)
+                sum += sample.rotationMagnitude
+                count += 1
+            }
+            t += 0.05
+        }
+        if peakAccel == 0, let last = motion.snapshot(at: end) { peakAccel = last.rotationMagnitude }
+        let mean = count > 0 ? sum / Double(count) : 0
+        return (peak, mean, peakAccel)
+    }
+
+    func exposureDiagnosticMainsFrequencyHz() -> Double { preferences.mainsFrequency == 50 ? 50 : 60 }
+
+    func exposureDiagnosticRestoreCustomAE(for spec: ExposureDiagnosticRunner.GroupSpec) {
+        if spec.id == "N3" || spec.id == "N4" || spec.id == "N6" {
+            camera.setDiagnosticCustomAEActive(true)
+        }
+    }
+
+    func exposureDiagnosticApply(spec: ExposureDiagnosticRunner.GroupSpec, savedGrade: GradeSettings,
                                  n1: CameraSessionManager.DiagnosticHardwareSnapshot?,
                                  n4: CameraSessionManager.DiagnosticHardwareSnapshot?) async throws {
+        exposureDiagnosticDetachDiagnosticSamples()
+        await camera.restoreDiagnosticHardware()
         if spec.fps != preferences.frameRate {
             preferences.frameRate = spec.fps
             try await camera.reconfigureDiagnosticFrameRate(spec.fps)
         }
+        let locksWB = spec.id == "N2" || spec.id == "N3" || spec.id == "N5" || spec.id == "N7"
         if spec.lumix {
             var lumix = GradeSettings(baseID: "lumix-standard", lookID: LUTEntry.noneID, baseStrength: 1, lookStrength: 0)
-            lumix.autoWhiteBalance = spec.nativeWB
+            lumix.autoWhiteBalance = locksWB ? false : true
             if spec.effectsOn {
-                lumix.deSharpen = 0.18; lumix.microContrast = 0.10; lumix.halation = 0.12; lumix.grain = 0.08; lumix.vignette = 0.06
+                lumix.deSharpen = savedGrade.deSharpen
+                lumix.microContrast = savedGrade.microContrast
+                lumix.halation = savedGrade.halation
+                lumix.grain = savedGrade.grain
+                lumix.vignette = savedGrade.vignette
             }
             grade = lumix
         } else {
             grade = GradeSettings()
             grade.autoWhiteBalance = true
         }
-        preferences.cinemaAWB = !spec.nativeWB
-        if spec.nativeAE {
-            exposure = ExposureSettings(shutter: 48, iso: 100, bias: 0, autoShutter: true, autoISO: true, locked: false)
-        } else {
-            exposure = ExposureSettings(shutter: 48, iso: 100, bias: 0, autoShutter: true, autoISO: true, locked: false)
-        }
+        preferences.cinemaAWB = !spec.nativeWB && !locksWB
+        exposure = ExposureSettings(shutter: 48, iso: 100, bias: 0, autoShutter: true, autoISO: true, locked: false)
         enqueueGrade()
         enqueueExposure()
         await gradeTask?.value
         await exposureTask?.value
         await configurationTask?.value
-        camera.exposureAE.onDiagnosticSample = { [weak runner = exposureDiagnosticRunner] sample in
-            Task { @MainActor in runner?.appendSample(sample) }
-        }
-        let lock = spec.id == "N2" || spec.id == "N3" ? n1 : (spec.id == "N5" ? n4 : nil)
-        if spec.id == "N2", let lock {
-            try await lockDiagnostic(from: lock, lockAE: true, lockWB: true)
-        } else if spec.id == "N3", let lock {
-            try await lockDiagnostic(from: lock, lockAE: false, lockWB: true)
-        } else if spec.id == "N5", let lock {
-            try await lockDiagnostic(from: lock, lockAE: true, lockWB: true)
+        exposureDiagnosticRestoreCustomAE(for: spec)
+        if spec.id == "N2", let n1 {
+            try await lockDiagnostic(from: n1, lockAE: true, lockWB: true)
+        } else if spec.id == "N3", let n1 {
+            try await lockDiagnostic(from: n1, lockAE: false, lockWB: true)
+            camera.setDiagnosticCustomAEActive(true)
+        } else if spec.id == "N5", let n4 {
+            try await lockDiagnostic(from: n4, lockAE: true, lockWB: true)
+        } else if spec.id == "N7", let n4 {
+            try await lockDiagnostic(from: n4, lockAE: true, lockWB: true,
+                isoOverride: Float(n4.iso), shutterOverride: 1.0 / 100.0)
         }
     }
 
     private func lockDiagnostic(from snap: CameraSessionManager.DiagnosticHardwareSnapshot,
-                                lockAE: Bool, lockWB: Bool) async throws {
+                                lockAE: Bool, lockWB: Bool,
+                                isoOverride: Float? = nil, shutterOverride: Double? = nil) async throws {
         guard lockAE || lockWB else { return }
         var gains = AVCaptureDevice.WhiteBalanceGains()
         if snap.wbGainsRGB.count == 3 {
@@ -120,12 +160,11 @@ extension LiveCameraTransport {
             gains.greenGain = Float(snap.wbGainsRGB[1])
             gains.blueGain = Float(snap.wbGainsRGB[2])
         }
-        let iso = lockAE ? Float(snap.iso) : Float(await camera.readUIHardware()?.iso ?? snap.iso)
-        let shutter = lockAE ? snap.shutterSeconds : (await camera.readUIHardware()).map { 1.0 / max($0.shutter, 1e-6) } ?? snap.shutterSeconds
-        if lockWB || lockAE {
-            try await camera.lockDiagnosticHardware(iso: iso, shutterSeconds: shutter, wbGains: gains,
-                lensPosition: Float(snap.lensPosition))
-        }
+        let iso: Float? = lockAE ? (isoOverride ?? Float(snap.iso)) : nil
+        let shutter: Double? = lockAE ? (shutterOverride ?? snap.shutterSeconds) : nil
+        let wbGains: AVCaptureDevice.WhiteBalanceGains? = lockWB ? gains : nil
+        try await camera.lockDiagnosticHardware(iso: iso, shutterSeconds: shutter, wbGains: wbGains,
+            lensPosition: Float(snap.lensPosition))
     }
 
     func exposureDiagnosticRecord(seconds: Double, directory: URL, name: String) async throws -> URL {

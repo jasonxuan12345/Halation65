@@ -25,19 +25,34 @@ final class ExposureDiagnosticRunner {
         let waitAWB: Bool
     }
 
+    private struct OpticalParamsRecord: Codable {
+        var deSharpen: Double
+        var microContrast: Double
+        var vignette: Double
+        var halation: Double
+        var grain: Double
+    }
+
     private struct GroupRecord: Codable {
         var id: String
         var title: String
         var converged: Bool
+        var settleDurationSeconds: Double
         var movieFile: String
-        var hardware: CameraSessionManager.DiagnosticHardwareSnapshot?
+        var hardwareStart: CameraSessionManager.DiagnosticHardwareSnapshot?
+        var hardwareEnd: CameraSessionManager.DiagnosticHardwareSnapshot?
         var motionPeakRotation: Double
+        var motionMeanRotation: Double
+        var motionPeakAccel: Double
         var droppedFrames: Int
+        var droppedFramesDelta: Int
+        var mainsFrequencyHz: Double
         var lutBaseID: String
         var lutLookID: String
         var lutBaseStrength: Double
         var lutLookStrength: Double
         var softToeF: Double
+        var opticalParams: OpticalParamsRecord
         var frameSamples: [AEDiagnosticFrameSample]
     }
 
@@ -68,7 +83,7 @@ final class ExposureDiagnosticRunner {
     func cancel() { cancelRequested = true; task?.cancel() }
 
     private func publishProgress(step: Int, title: String, detail: String, progress: Double, remaining: Int) {
-        let payload = ExposureDiagnosticProgress(stepIndex: step, totalSteps: 6, title: title,
+        let payload = ExposureDiagnosticProgress(stepIndex: step, totalSteps: 7, title: title,
             detail: detail, progress: progress, estimatedRemainingSeconds: remaining)
         transport?.emitExposureDiagnosticProgress(payload)
     }
@@ -105,35 +120,55 @@ final class ExposureDiagnosticRunner {
             let groups = diagnosticGroups()
             let totalSeconds = Double(groups.count) * 4.5
             var elapsedGroups = 0
+            let mainsHz = transport.exposureDiagnosticMainsFrequencyHz()
             for (index, spec) in groups.enumerated() {
                 try Task.checkCancellation()
                 if cancelRequested { throw CancellationError() }
                 currentSamples = []
+                transport.exposureDiagnosticResetDroppedFrames()
+                let droppedBefore = await transport.exposureDiagnosticDroppedFrames()
                 let groupStart = ProcessInfo.processInfo.systemUptime
                 publishProgress(step: index + 1, title: spec.title, detail: "正在配置 \(spec.id)…",
-                    progress: Double(index) / 6.0, remaining: max(1, Int(ceil(totalSeconds - Double(index) * 4.5))))
-                try await transport.exposureDiagnosticApply(spec: spec, n1: n1Hardware, n4: n4Hardware)
+                    progress: Double(index) / 7.0, remaining: max(1, Int(ceil(totalSeconds - Double(index) * 4.5))))
+                try await transport.exposureDiagnosticApply(spec: spec, savedGrade: saved.grade,
+                    n1: n1Hardware, n4: n4Hardware)
+                let convergeStart = ProcessInfo.processInfo.systemUptime
+                let converged: Bool
                 if spec.id == "N1" {
+                    converged = try await waitNativeHardwareStable(maxSeconds: 3.0)
                     n1Hardware = await transport.exposureDiagnosticHardwareSnapshot()
+                } else {
+                    converged = try await waitHardwareProductStable(startedAt: groupStart, timeout: 6.0)
                 }
-                let converged = try await waitConvergence(spec: spec, startedAt: groupStart)
+                let settleDuration = ProcessInfo.processInfo.systemUptime - convergeStart
                 if spec.waitAWB {
                     try await Task.sleep(for: .milliseconds(400))
                     n4Hardware = await transport.exposureDiagnosticHardwareSnapshot()
                 }
-                let motionPeak = await transport.exposureDiagnosticMotionPeak(since: groupStart)
-                let dropped = await transport.exposureDiagnosticDroppedFrames()
+                let hwStart = await transport.exposureDiagnosticHardwareSnapshot()
+                let motionStart = ProcessInfo.processInfo.systemUptime
+                transport.exposureDiagnosticAttachDiagnosticSamples()
+                currentSamples = []
                 let movie = try await transport.exposureDiagnosticRecord(seconds: 1.5, directory: workFolder, name: spec.id)
-                let hw = await transport.exposureDiagnosticHardwareSnapshot(droppedFrames: dropped)
+                transport.exposureDiagnosticDetachDiagnosticSamples()
+                let motion = await transport.exposureDiagnosticMotionStats(since: motionStart)
+                let droppedAfter = await transport.exposureDiagnosticDroppedFrames()
+                let hwEnd = await transport.exposureDiagnosticHardwareSnapshot(droppedFrames: droppedAfter)
                 let softToe = await transport.exposureDiagnosticSoftToeF()
                 let grade = transport.exposureDiagnosticGrade()
-                records.append(GroupRecord(id: spec.id, title: spec.title, converged: converged, movieFile: movie.lastPathComponent,
-                    hardware: hw, motionPeakRotation: motionPeak, droppedFrames: dropped,
-                    lutBaseID: grade.baseID, lutLookID: grade.lookID, lutBaseStrength: grade.baseStrength,
-                    lutLookStrength: grade.lookStrength, softToeF: softToe, frameSamples: currentSamples))
+                let optical = OpticalParamsRecord(deSharpen: grade.deSharpen, microContrast: grade.microContrast,
+                    vignette: grade.vignette, halation: grade.halation, grain: grade.grain)
+                records.append(GroupRecord(id: spec.id, title: spec.title, converged: converged,
+                    settleDurationSeconds: settleDuration, movieFile: movie.lastPathComponent,
+                    hardwareStart: hwStart, hardwareEnd: hwEnd,
+                    motionPeakRotation: motion.peak, motionMeanRotation: motion.mean, motionPeakAccel: motion.peakAccel,
+                    droppedFrames: droppedAfter, droppedFramesDelta: droppedAfter - droppedBefore,
+                    mainsFrequencyHz: mainsHz, lutBaseID: grade.baseID, lutLookID: grade.lookID,
+                    lutBaseStrength: grade.baseStrength, lutLookStrength: grade.lookStrength,
+                    softToeF: softToe, opticalParams: optical, frameSamples: currentSamples))
                 elapsedGroups += 1
                 publishProgress(step: index + 1, title: spec.title, detail: "已完成 \(spec.id)",
-                    progress: Double(elapsedGroups) / 6.0,
+                    progress: Double(elapsedGroups) / 7.0,
                     remaining: max(0, Int(ceil(totalSeconds - Double(elapsedGroups) * 4.5))))
             }
             report.groups = records
@@ -167,35 +202,59 @@ final class ExposureDiagnosticRunner {
             GroupSpec(id: "N5", title: "松下标准 · 锁 N4 · 特效开", lumix: true, nativeAE: false, nativeWB: false,
                       lockAE: nil, lockWB: nil, fps: 60, effectsOn: true, waitAWB: false),
             GroupSpec(id: "N6", title: "松下标准 · 自研 AE/AWB · 30fps", lumix: true, nativeAE: false, nativeWB: false,
-                      lockAE: nil, lockWB: nil, fps: 30, effectsOn: false, waitAWB: false)
+                      lockAE: nil, lockWB: nil, fps: 30, effectsOn: false, waitAWB: false),
+            GroupSpec(id: "N7", title: "松下标准 · 60fps 硬锁 1/100s", lumix: true, nativeAE: false, nativeWB: false,
+                      lockAE: nil, lockWB: nil, fps: 60, effectsOn: false, waitAWB: false)
         ]
     }
 
-    private func waitConvergence(spec: GroupSpec, startedAt: Double) async throws -> Bool {
-        let timeout = 6.0
+    private func waitNativeHardwareStable(maxSeconds: Double) async throws -> Bool {
+        guard let transport else { return false }
+        let start = ProcessInfo.processInfo.systemUptime
+        var stableSince: Double?
+        while ProcessInfo.processInfo.systemUptime - start < maxSeconds {
+            try Task.checkCancellation()
+            if let snap = await transport.exposureDiagnosticHardwareSnapshot(),
+               !snap.isAdjustingExposure, !snap.isAdjustingWhiteBalance {
+                stableSince = stableSince ?? ProcessInfo.processInfo.systemUptime
+                if let stableSince, ProcessInfo.processInfo.systemUptime - stableSince > 0.35 { return true }
+            } else { stableSince = nil }
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        return false
+    }
+
+    private func waitHardwareProductStable(startedAt: Double, timeout: Double) async throws -> Bool {
+        guard let transport else { return false }
         var stableSince: Double?
         var lastProduct: Double?
         while ProcessInfo.processInfo.systemUptime - startedAt < timeout {
             try Task.checkCancellation()
-            if let product = currentSamples.last?.actualExposureProduct, product.isFinite {
-                if let last = lastProduct, abs(log2(max(product, 1e-12) / max(last, 1e-12))) < 0.03 {
-                    stableSince = stableSince ?? ProcessInfo.processInfo.systemUptime
-                    if let stableSince, ProcessInfo.processInfo.systemUptime - stableSince > 0.45 { return true }
-                } else {
-                    stableSince = nil
+            if let snap = await transport.exposureDiagnosticHardwareSnapshot() {
+                let product = snap.iso * snap.shutterSeconds
+                if product.isFinite, product > 0 {
+                    if let last = lastProduct, abs(log2(max(product, 1e-12) / max(last, 1e-12))) < 0.03 {
+                        stableSince = stableSince ?? ProcessInfo.processInfo.systemUptime
+                        if let stableSince, ProcessInfo.processInfo.systemUptime - stableSince > 0.45 { return true }
+                    } else { stableSince = nil }
+                    lastProduct = product
                 }
-                lastProduct = product
             }
             try await Task.sleep(for: .milliseconds(80))
         }
         return false
     }
 
+    private func hardwareProduct(_ record: GroupRecord?) -> Double {
+        guard let snap = record?.hardwareEnd ?? record?.hardwareStart else { return 0 }
+        return snap.iso * snap.shutterSeconds
+    }
+
     private func buildComparisons(_ groups: [GroupRecord]) -> [String: String] {
         func summary(_ a: GroupRecord?, _ b: GroupRecord?) -> String {
             guard let a, let b else { return "missing group" }
-            let aEV = a.frameSamples.last?.targetExposureProduct ?? 0
-            let bEV = b.frameSamples.last?.targetExposureProduct ?? 0
+            let aEV = hardwareProduct(a)
+            let bEV = hardwareProduct(b)
             let delta = log2(max(bEV, 1e-12) / max(aEV, 1e-12))
             return String(format: "ΔEV %.3f · converged %@ vs %@", delta, a.converged ? "yes" : "no", b.converged ? "yes" : "no")
         }
@@ -205,7 +264,9 @@ final class ExposureDiagnosticRunner {
             "N2_vs_N3": summary(keyed["N2"], keyed["N3"]),
             "N3_vs_N4": summary(keyed["N3"], keyed["N4"]),
             "N4_vs_N5": summary(keyed["N4"], keyed["N5"]),
-            "N4_vs_N6": summary(keyed["N4"], keyed["N6"])
+            "N4_vs_N6": summary(keyed["N4"], keyed["N6"]),
+            "N4_vs_N7": summary(keyed["N4"], keyed["N7"]),
+            "N6_vs_N7": summary(keyed["N6"], keyed["N7"])
         ]
     }
 

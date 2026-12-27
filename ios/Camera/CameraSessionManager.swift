@@ -269,9 +269,12 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         var physicalDeviceID: String
         var activeColorSpace: String
         var lensPosition: Double
+        var minISO: Double
         var maxISO: Double
         var minShutter: Double
         var maxShutter: Double
+        var videoStabilizationMode: String
+        var isVideoHDREnabled: Bool
         var thermalState: Int
         var isAdjustingExposure: Bool
         var isAdjustingWhiteBalance: Bool
@@ -280,12 +283,28 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
 
     private var diagnosticFocusRestore: (focusMode: AVCaptureDevice.FocusMode, lensPosition: Float)?
     private var diagnosticLockedControls: SavedControls?
+    private var diagnosticDroppedFrameCount = 0
+
+    func resetDiagnosticDroppedFrames() {
+        queue.async { self.diagnosticDroppedFrameCount = 0 }
+    }
+
+    func diagnosticAccumulatedDroppedFrames() async -> Int {
+        await withCheckedContinuation { (c: CheckedContinuation<Int, Never>) in
+            queue.async { c.resume(returning: self.diagnosticDroppedFrameCount) }
+        }
+    }
+
+    func setDiagnosticCustomAEActive(_ active: Bool) {
+        queue.async { self.exposureAE.setActive(active) }
+    }
 
     func diagnosticHardwareSnapshot(droppedFrames: Int = 0) async -> DiagnosticHardwareSnapshot? {
         await withCheckedContinuation { (c: CheckedContinuation<DiagnosticHardwareSnapshot?, Never>) in
             queue.async {
                 guard let d = self.device else { c.resume(returning: nil); return }
                 let gains = d.deviceWhiteBalanceGains
+                let stab = self.output.connection(with: .video)?.activeVideoStabilizationMode
                 let snapshot = DiagnosticHardwareSnapshot(
                     iso: Double(d.iso),
                     shutterSeconds: d.exposureDuration.isNumeric ? d.exposureDuration.seconds : 0,
@@ -295,9 +314,12 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                     physicalDeviceID: d.uniqueID,
                     activeColorSpace: String(describing: d.activeColorSpace),
                     lensPosition: Double(d.lensPosition),
+                    minISO: Double(d.activeFormat.minISO),
                     maxISO: Double(d.activeFormat.maxISO),
                     minShutter: d.activeFormat.minExposureDuration.isNumeric ? d.activeFormat.minExposureDuration.seconds : 0,
                     maxShutter: d.activeFormat.maxExposureDuration.isNumeric ? d.activeFormat.maxExposureDuration.seconds : 0,
+                    videoStabilizationMode: stab.map { String(describing: $0) } ?? "unknown",
+                    isVideoHDREnabled: d.isVideoHDREnabled,
                     thermalState: ProcessInfo.processInfo.thermalState.rawValue,
                     isAdjustingExposure: d.isAdjustingExposure,
                     isAdjustingWhiteBalance: d.isAdjustingWhiteBalance,
@@ -307,7 +329,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
     }
 
-    func lockDiagnosticHardware(iso: Float, shutterSeconds: Double, wbGains: AVCaptureDevice.WhiteBalanceGains,
+    func lockDiagnosticHardware(iso: Float?, shutterSeconds: Double?, wbGains: AVCaptureDevice.WhiteBalanceGains?,
                                 lensPosition: Float) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             queue.async {
@@ -318,14 +340,17 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                         self.diagnosticLockedControls = SavedControls(iso: d.iso, duration: d.exposureDuration, lensPosition: d.lensPosition,
                             gains: gains, exposureMode: d.exposureMode, whiteBalanceMode: d.whiteBalanceMode, focusMode: d.focusMode)
                     }
-                    let duration = CMTime(seconds: shutterSeconds, preferredTimescale: 1_000_000_000)
-                    let clampedISO = CameraControlLimits.clamp(iso, lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)
+                    if iso != nil || shutterSeconds != nil { self.exposureAE.setActive(false) }
                     try d.lockForConfiguration()
                     defer { d.unlockForConfiguration() }
-                    if d.isExposureModeSupported(.custom) {
-                        d.setExposureModeCustom(duration: duration, iso: clampedISO, completionHandler: nil)
+                    if let shutterSeconds, let iso {
+                        let duration = CMTime(seconds: shutterSeconds, preferredTimescale: 1_000_000_000)
+                        let clampedISO = CameraControlLimits.clamp(iso, lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)
+                        if d.isExposureModeSupported(.custom) {
+                            d.setExposureModeCustom(duration: duration, iso: clampedISO, completionHandler: nil)
+                        }
                     }
-                    if d.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
+                    if let wbGains, d.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
                         d.setWhiteBalanceModeLocked(with: wbGains, completionHandler: nil)
                     }
                     if d.isLockingFocusWithCustomLensPositionSupported {
@@ -1066,7 +1091,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
     }
     func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer,
-                       from connection: AVCaptureConnection) { onDrop?(sampleBuffer) }
+                       from connection: AVCaptureConnection) {
+        diagnosticDroppedFrameCount += 1
+        onDrop?(sampleBuffer)
+    }
 
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject],
                           from connection: AVCaptureConnection) {
