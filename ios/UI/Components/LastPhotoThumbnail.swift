@@ -814,7 +814,7 @@ private struct CinemaGalleryPreviewModal: View {
                 .opacity(backdropOpacity)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
-                .onTapGesture(perform: requestClose)
+                .onTapGesture { requestClose() }
 
                 modalMediaContent(placeholder: placeholderImage, isExpanded: expanded)
                     .frame(width: cardRect.width, height: cardRect.height)
@@ -845,7 +845,7 @@ private struct CinemaGalleryPreviewModal: View {
                         }
                         #endif
                         Spacer()
-                        Button(action: requestClose) {
+                        Button { requestClose() } {
                             Image(systemName: "xmark")
                                 .font(.system(size: 16, weight: .semibold))
                                 .frame(width: 44, height: 44)
