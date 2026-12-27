@@ -129,7 +129,6 @@ final class ExposureDiagnosticRunner {
                 currentSamples = []
                 transport.exposureDiagnosticResetDroppedFrames()
                 let droppedBefore = await transport.exposureDiagnosticDroppedFrames()
-                let groupStart = ProcessInfo.processInfo.systemUptime
                 publishProgress(step: index + 1, title: spec.title, detail: "正在配置 \(spec.id)…",
                     progress: Double(index) / 7.0, remaining: max(1, Int(ceil(totalSeconds - Double(index) * 4.5))))
                 try await transport.exposureDiagnosticApply(spec: spec, savedGrade: saved.grade,
