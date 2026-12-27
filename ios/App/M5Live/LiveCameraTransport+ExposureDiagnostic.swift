@@ -130,13 +130,17 @@ extension LiveCameraTransport {
 
     func exposureDiagnosticRecord(seconds: Double, directory: URL, name: String) async throws -> URL {
         guard renderer != nil, let recorder, let selection else { throw UIDataError.invalid("录制器不可用") }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let profile = VideoEncodingProfile.hevc10BitSDR_1_1_1(
             width: Int(CaptureResolution.fhd1080p.width), height: Int(CaptureResolution.fhd1080p.height), fps: selection.fps)
         let id = try await recorder.start(profile: profile, orientation: captureOrientation,
-            withAudio: false, mirrored: false, exportDirectory: directory)
+            withAudio: false, mirrored: false, exportDirectory: directory, skipPhotosImport: true)
         _ = try await waitRecordingSeconds(seconds, recorder: recorder)
         let result = await recorder.stop(reason: "exposureDiag")
         guard let result, result.hasVideo else { throw UIDataError.invalid("诊断短片未生成") }
+        if let exportError = result.diagnosticExportError {
+            throw UIDataError.invalid("诊断短片导出失败：\(exportError)")
+        }
         let src = directory.appendingPathComponent(result.clip.movie)
         let dst = directory.appendingPathComponent("\(name).mov")
         if FileManager.default.fileExists(atPath: dst.path) { try FileManager.default.removeItem(at: dst) }

@@ -36,6 +36,7 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
         let exportDirectory: URL?
         var transport: M3VideoRenderHandoff?
         var diagnosticConfiguration: MediaDiagnosticConfiguration?
+        let skipPhotosImport: Bool
         var controlToken: UInt64 = 0
         var storage: LocalStorageWatchdog?
         var budget: RecordingBackgroundBudget?
@@ -43,8 +44,9 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
         var reason = "user"
         var steps: [String] = [] // lifecycle only after stop admission
         var callbacks: [(Result?) -> Void] = [] // control lock
-        init(id: UUID, url: URL, withAudio: Bool, exportDirectory: URL?) {
+        init(id: UUID, url: URL, withAudio: Bool, exportDirectory: URL?, skipPhotosImport: Bool = false) {
             self.id = id; self.url = url; self.withAudio = withAudio; self.exportDirectory = exportDirectory
+            self.skipPhotosImport = skipPhotosImport
         }
     }
     private let lifecycleQueue = DispatchQueue(label: "com.halation65.recording.lifecycle", qos: .userInitiated)
@@ -106,7 +108,8 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
 
     func start(profile: VideoEncodingProfile, orientation: RecordingOrientation, withAudio: Bool,
                mirrored: Bool = false, exportDirectory: URL? = nil, omitVideoForValidation: Bool = false,
-               diagnosticConfiguration: MediaDiagnosticConfiguration? = nil) async throws -> UUID {
+               diagnosticConfiguration: MediaDiagnosticConfiguration? = nil,
+               skipPhotosImport: Bool = false) async throws -> UUID {
         guard ProcessInfo.processInfo.thermalState != .critical else {
             throw NSError(domain: "M4.ThermalCritical", code: 1, userInfo: [NSLocalizedDescriptionKey: "设备温度过高，禁止开始录制"])
         }
@@ -118,7 +121,8 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
                 self.lock.unlock(); c.resume(throwing: NSError(domain: "M3.RecorderBusy", code: 1)); return
             }
             let token = self.camera.beginRecordingControlLock()
-            let run = Run(id: id, url: self.recovery.registry.reserve(), withAudio: withAudio, exportDirectory: exportDirectory)
+            let run = Run(id: id, url: self.recovery.registry.reserve(), withAudio: withAudio, exportDirectory: exportDirectory,
+                          skipPhotosImport: skipPhotosImport)
             run.controlToken = token
             run.diagnosticConfiguration = MediaDiagnosticConfiguration.enabled ? diagnosticConfiguration : nil
             self.current = run; self.lock.unlock()
@@ -243,8 +247,9 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
             let hasVideo = clip.appended > 0 && clip.writerResult == "COMPLETED"
             let claimed = self.recovery.claimClosed(run.url)
             let fileBytes = (try? run.url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) }
+            let exportDirectlyWithoutPhotos = (run.diagnosticConfiguration != nil) || run.skipPhotosImport
             var exportError: String?
-            if claimed, hasVideo, run.diagnosticConfiguration != nil {
+            if claimed, hasVideo, exportDirectlyWithoutPhotos {
                 do {
                     guard let folder = run.exportDirectory else { throw CocoaError(.fileNoSuchFile) }
                     try FileManager.default.moveItem(at: run.url, to: folder.appendingPathComponent(run.url.lastPathComponent))
@@ -265,7 +270,7 @@ final class VideoRecorderCoordinator: @unchecked Sendable {
                 callbacks.forEach { $0(result) }
                 let budget = run.budget // Photos must not retain a whole GPU/VT run.
                 if claimed {
-                    if run.diagnosticConfiguration != nil {
+                    if exportDirectlyWithoutPhotos {
                         self.recovery.registry.releaseClaim(run.url); budget?.end()
                     } else if hasVideo {
                         self.recovery.importClosed(run.url, exportDirectory: run.exportDirectory) { budget?.end() }
