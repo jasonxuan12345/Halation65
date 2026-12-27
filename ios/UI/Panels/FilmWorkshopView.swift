@@ -47,18 +47,53 @@ struct FilmWorkshopView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            CameraUITheme.surface.ignoresSafeArea()
-            VStack(spacing: 0) {
-                headerBar
-                previewStage
-                toolBar
-                tabPicker
-                editorPane
+        NavigationStack {
+            ZStack(alignment: .top) {
+                CameraUITheme.surface.ignoresSafeArea()
+                VStack(spacing: 0) {
+                    previewStage
+                    toolBar
+                    tabPicker
+                    editorPane
+                }
+                if let toastMessage {
+                    toastBanner(toastMessage)
+                        .transition(.opacity)
+                }
             }
-            if let toastMessage {
-                toastBanner(toastMessage)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+            .navigationTitle(L10n.tr("胶卷工坊"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.tr("取消")) { dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button(L10n.tr("复制外观")) {
+                            model.copiedCartridgeAppearance = draft
+                            showToast(L10n.tr("已复制外观"))
+                        }
+                        Button(L10n.tr("粘贴外观")) {
+                            guard let copied = model.copiedCartridgeAppearance else { return }
+                            mutateDraft { $0 = $0.applyingStyle(from: copied) }
+                            showToast(L10n.tr("已粘贴外观"))
+                        }
+                        .disabled(model.copiedCartridgeAppearance == nil)
+                        Button(L10n.tr("应用到全部自导入")) {
+                            model.applyAppearanceToAllImported(draft)
+                            showToast(L10n.tr("已应用到全部自导入"))
+                        }
+                        Button(L10n.tr("恢复默认")) {
+                            mutateDraft { $0 = CartridgeAppearance.automatic(for: entry) }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.tr("保存"), action: save)
+                        .disabled(!model.canAdjust)
+                }
             }
         }
         .sheet(isPresented: $showCoverPicker) { coverPickerSheet }
@@ -70,52 +105,6 @@ struct FilmWorkshopView: View {
 #endif
         .tint(CameraUITheme.accent)
         .preferredColorScheme(.dark)
-    }
-
-    // MARK: - Header
-
-    private var headerBar: some View {
-        HStack(spacing: 8) {
-            Button(L10n.tr("取消")) { dismiss() }
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(CameraUITheme.muted)
-            Spacer(minLength: 0)
-            Text(L10n.tr("胶卷工坊"))
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(CameraUITheme.text)
-            Spacer(minLength: 0)
-            Menu {
-                Button(L10n.tr("复制外观")) {
-                    model.copiedCartridgeAppearance = draft
-                    showToast(L10n.tr("已复制外观"))
-                }
-                Button(L10n.tr("粘贴外观")) {
-                    guard let copied = model.copiedCartridgeAppearance else { return }
-                    mutateDraft { $0 = $0.applyingStyle(from: copied) }
-                    showToast(L10n.tr("已粘贴外观"))
-                }
-                .disabled(model.copiedCartridgeAppearance == nil)
-                Button(L10n.tr("应用到全部自导入")) {
-                    model.applyAppearanceToAllImported(draft)
-                    showToast(L10n.tr("已应用到全部自导入"))
-                }
-                Button(L10n.tr("恢复默认")) {
-                    mutateDraft { $0 = CartridgeAppearance.automatic(for: entry) }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(CameraUITheme.text)
-                    .frame(width: 44, height: 44)
-            }
-            Button(L10n.tr("保存"), action: save)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(CameraUITheme.record)
-                .disabled(!model.canAdjust)
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
     }
 
     // MARK: - Preview
@@ -467,10 +456,8 @@ struct FilmWorkshopView: View {
             Label(title, systemImage: symbol)
                 .font(.system(size: 13, weight: .medium))
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
-                .foregroundStyle(CameraUITheme.text)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.bordered)
     }
 
     private func toastBanner(_ message: String) -> some View {
@@ -481,20 +468,20 @@ struct FilmWorkshopView: View {
             .padding(.vertical, 8)
             .background(CameraUITheme.panel.opacity(0.95), in: Capsule())
             .overlay(Capsule().stroke(CameraUITheme.record.opacity(0.6), lineWidth: 1))
-            .padding(.top, 56)
+            .padding(.top, 8)
     }
 
     private func showToast(_ message: String) {
         toastToken &+= 1
         let token = toastToken
-        withAnimation(reduceMotion ? nil : CameraUITheme.detentAnimation) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
             toastMessage = message
         }
         Task {
             try? await Task.sleep(for: .seconds(1.6))
             await MainActor.run {
                 guard token == toastToken else { return }
-                withAnimation(reduceMotion ? nil : CameraUITheme.detentAnimation) {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
                     toastMessage = nil
                 }
             }

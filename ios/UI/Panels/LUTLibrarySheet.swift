@@ -6,6 +6,7 @@ import UIKit
 
 struct LUTLibrarySheet: View {
     var model: CameraUIModel
+    var embeddedInNavigation: Bool = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -23,41 +24,23 @@ struct LUTLibrarySheet: View {
     @State private var settledEntryID: String?
     @State private var isSettling = false
 
-    private var shelfRecedeAnimation: Animation? {
-        reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.04)
-    }
-
     private var cartridgeSettleAnimation: Animation? {
         reduceMotion ? nil : .spring(duration: 0.48, bounce: 0.10)
     }
 
     var body: some View {
-        ZStack {
-            CameraUITheme.surface.ignoresSafeArea()
-            VStack(spacing: 0) {
-                headerBar
-                filterCapsules
-                readoutLine
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 28) {
-                        if shelfFilter != .look { baseShelfSection }
-                        if shelfFilter != .base { lookShelfSection }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 40)
+        Group {
+            if embeddedInNavigation {
+                libraryContent
+            } else {
+                NavigationStack {
+                    libraryContent
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button(L10n.tr("完成")) { dismiss() }
+                            }
+                        }
                 }
-                .scrollIndicators(.hidden)
-            }
-            .scaleEffect(workshopEntry != nil ? 0.95 : 1, anchor: UnitPoint(x: 0.5, y: 0.42))
-            .opacity(workshopEntry != nil ? 0.32 : 1)
-            .animation(shelfRecedeAnimation, value: workshopEntry?.id)
-            .allowsHitTesting(workshopEntry == nil)
-            if inspectorEntry != nil {
-                inspectorOverlay
-            }
-            if showingImportSheet {
-                importOverlay
             }
         }
         .fileImporter(isPresented: $fileImporterPresented, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -121,6 +104,12 @@ struct LUTLibrarySheet: View {
                 ))
             }
         }
+        .sheet(item: $inspectorEntry) { entry in
+            inspectorSheet(for: entry)
+        }
+        .sheet(isPresented: $showingImportSheet) {
+            importSheet
+        }
         .sheet(item: $cameraPickerEntry) { entry in
             CameraIconPickerSheet(
                 entry: entry,
@@ -162,60 +151,66 @@ struct LUTLibrarySheet: View {
         }
     }
 
-    // MARK: - Header
-
-    private var headerBar: some View {
-        HStack(spacing: 12) {
-            GlassCircleButton(symbol: "arrow.left", label: L10n.tr("返回")) { dismiss() }
-            Text(L10n.tr("LUT 管理"))
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(CameraUITheme.text)
-            Spacer(minLength: 0)
-            Button {
-                importSlot = .base
-                importName = ""
-                showingImportSheet = true
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(CameraUITheme.text)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+    private var libraryContent: some View {
+        VStack(spacing: 0) {
+            filterCapsules
+            readoutLine
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    if shelfFilter != .look { baseShelfSection }
+                    if shelfFilter != .base { lookShelfSection }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 40)
             }
-            .disabled(model.isImporting || !model.canAdjust)
-            .accessibilityLabel(L10n.tr("导入 LUT"))
+            .scrollIndicators(.hidden)
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .background(CameraUITheme.surface.ignoresSafeArea())
+        .navigationTitle(L10n.tr("LUT 管理"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    importSlot = .base
+                    importName = ""
+                    showingImportSheet = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .disabled(model.isImporting || !model.canAdjust)
+                .accessibilityLabel(L10n.tr("导入 LUT"))
+            }
+        }
     }
 
-  private var filterCapsules: some View {
-      ScrollView(.horizontal, showsIndicators: false) {
-          HStack(spacing: 8) {
-              ForEach(ShelfFilter.allCases) { filter in
-                  Button {
-                      shelfFilter = filter
-                  } label: {
-                      Text(filter.title)
-                          .font(.system(size: 13, weight: filter == shelfFilter ? .medium : .regular))
-                          .foregroundStyle(filter == shelfFilter ? CameraUITheme.text : CameraUITheme.muted)
-                          .padding(.horizontal, 14)
-                          .frame(height: 34)
-                          .background(filter == shelfFilter ? CameraUITheme.elevated : CameraUITheme.panel, in: Capsule())
-                          .overlay {
-                              if filter == shelfFilter {
-                                  Capsule().stroke(CameraUITheme.record, lineWidth: 1)
-                              }
-                          }
-                  }
-                  .buttonStyle(.plain)
-              }
-          }
-          .padding(.horizontal, 16)
-      }
-      .padding(.vertical, 8)
-  }
+    private var filterCapsules: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(ShelfFilter.allCases) { filter in
+                    Button {
+                        shelfFilter = filter
+                    } label: {
+                        Text(filter.title)
+                            .font(.system(size: 13, weight: filter == shelfFilter ? .medium : .regular))
+                            .foregroundStyle(filter == shelfFilter ? CameraUITheme.text : CameraUITheme.muted)
+                            .padding(.horizontal, 14)
+                            .frame(height: 34)
+                            .background(filter == shelfFilter ? CameraUITheme.elevated : CameraUITheme.panel, in: Capsule())
+                            .overlay {
+                                if filter == shelfFilter {
+                                    Capsule().stroke(CameraUITheme.record, lineWidth: 1)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .padding(.vertical, 8)
+    }
 
     private var readoutLine: some View {
         HStack {
@@ -394,40 +389,10 @@ struct LUTLibrarySheet: View {
 
     // MARK: - Inspector
 
-    private var inspectorOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.62).ignoresSafeArea()
-                .onTapGesture { closeInspector() }
-            if let entry = inspectorEntry {
+    private func inspectorSheet(for entry: LUTEntry) -> some View {
+        NavigationStack {
+            ScrollView {
                 VStack(spacing: 0) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                if entry.isImported {
-                                    Circle().fill(CameraUITheme.record).frame(width: 6, height: 6)
-                                }
-                                Text(entry.name)
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .foregroundStyle(CameraUITheme.text)
-                            }
-                            Text(entry.slot == .base ? "BASE" : "LOOK")
-                                .cameraMicroLabelStyle(10.5)
-                        }
-                        Spacer()
-                        Button(action: closeInspector) {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(CameraUITheme.text)
-                                .frame(width: 40, height: 40)
-                                .contentShape(Circle())
-                                .background(CameraUITheme.elevated, in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .zIndex(10)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 16)
-
                     inspectorArtwork(for: entry)
                         .padding(.horizontal, 16)
                         .padding(.top, 12)
@@ -436,7 +401,7 @@ struct LUTLibrarySheet: View {
                         Button {
                             model.selectLUT(entry, for: entry.slot)
                         } label: {
-                            Text(entry.slot == .base ? "应用到底色" : "应用到氛围")
+                            Text(entry.slot == .base ? L10n.tr("应用到底色") : L10n.tr("应用到氛围"))
                                 .font(.system(size: 14, weight: .medium))
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .background(CameraUITheme.elevated, in: RoundedRectangle(cornerRadius: 8))
@@ -453,7 +418,7 @@ struct LUTLibrarySheet: View {
                                 }
                                 if !entry.isTechnicalLogBase {
                                     inspectorAction(
-                                        entry.slot == .base ? "移至氛围" : "移至底色",
+                                        entry.slot == .base ? L10n.tr("移至氛围") : L10n.tr("移至底色"),
                                         symbol: "arrow.left.arrow.right"
                                     ) {
                                         model.setLUTSlot(entry, to: entry.slot == .base ? .look : .base)
@@ -470,6 +435,7 @@ struct LUTLibrarySheet: View {
 
                         if entry.isImported, entry.slot == .base {
                             Button {
+                                inspectorEntry = nil
                                 cameraPickerEntry = entry
                             } label: {
                                 HStack {
@@ -518,12 +484,49 @@ struct LUTLibrarySheet: View {
                     }
                     .padding(16)
                 }
-                .background(CameraUITheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .padding(.horizontal, 12)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            .background(CameraUITheme.surface)
+            .navigationTitle(entry.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.tr("完成")) { inspectorEntry = nil }
+                }
             }
         }
-        .animation(reduceMotion ? nil : CameraUITheme.sheetAnimation, value: inspectorEntry?.id)
+        .presentationDetents([.medium, .large])
+        .preferredColorScheme(.dark)
+        .tint(CameraUITheme.record)
+        .confirmationDialog(L10n.tr("删除这个 LUT？"), isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            if let deletingEntry = deleting {
+                Button("删除「\(deletingEntry.name)」", role: .destructive) {
+                    model.deleteLUT(deletingEntry)
+                    deleting = nil
+                    inspectorEntry = nil
+                }
+            }
+        } message: {
+            if let deletingEntry = deleting {
+                let usage = model.lutUsage(deletingEntry)
+                if usage.inCurrentGrade || usage.recipeCount > 0 {
+                    Text(L10n.tr("删除后，当前画面或相关预设将自动切回默认内置 LUT。"))
+                }
+            }
+        }
+        .alert(L10n.tr("重命名 LUT"), isPresented: Binding(
+            get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField(L10n.tr("名称"), text: $renameText)
+            Button(L10n.tr("取消"), role: .cancel) { renaming = nil }
+            Button(L10n.tr("保存")) {
+                if let renamingEntry = renaming { model.renameLUT(renamingEntry, to: renameText) }
+                renaming = nil
+                if let current = inspectorEntry,
+                   let refreshed = model.importedLUTs.first(where: { $0.id == current.id }) {
+                    inspectorEntry = refreshed
+                }
+            }
+        }
     }
 
     private func inspectorAction(_ title: String, symbol: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
@@ -590,70 +593,50 @@ struct LUTLibrarySheet: View {
 
     // MARK: - Import sheet
 
-    private var importOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.62).ignoresSafeArea()
-                .onTapGesture { showingImportSheet = false }
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text(L10n.tr("导入 LUT"))
-                        .font(.system(size: 17, weight: .semibold))
-                    Spacer()
-                    Button { showingImportSheet = false } label: {
-                        Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.tr("自定义名称（可选）")).font(.system(size: 12)).foregroundStyle(CameraUITheme.muted)
+    private var importSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
                     TextField("KODAK VISION3", text: $importName)
-                        .font(CameraUITheme.filmName(13, weight: .medium))
-                        .padding(.horizontal, 12)
-                        .frame(height: 40)
-                        .background(Color.black, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(CameraUITheme.elevated, lineWidth: 1))
+                } header: {
+                    Text(L10n.tr("自定义名称（可选）"))
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.tr("归属槽位")).font(.system(size: 12)).foregroundStyle(CameraUITheme.muted)
-                    HStack(spacing: 8) {
-                        importSlotButton(.base, title: L10n.tr("底色 · 相机"))
-                        importSlotButton(.look, title: L10n.tr("氛围 · 胶卷"))
+                Section {
+                    Picker(L10n.tr("归属槽位"), selection: $importSlot) {
+                        Text(L10n.tr("底色 · 相机")).tag(LUTSlot.base)
+                        Text(L10n.tr("氛围 · 胶卷")).tag(LUTSlot.look)
                     }
+                    .pickerStyle(.segmented)
                 }
-                Button {
-                    showingImportSheet = false
-                    fileImporterPresented = true
-                } label: {
-                    Text(L10n.tr("确认放入防潮箱"))
-                        .font(.system(size: 13, weight: .medium))
-                        .frame(maxWidth: .infinity, minHeight: 42)
-                        .foregroundStyle(CameraUITheme.record)
-                        .background(Color(hex: 0x242428), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(CameraUITheme.record, lineWidth: 1))
+                Section {
+                    Button(L10n.tr("确认放入防潮箱")) {
+                        fileImporterPresented = true
+                    }
+                    .disabled(!model.canAdjust || model.isImporting)
                 }
-                .disabled(!model.canAdjust || model.isImporting)
             }
-            .foregroundStyle(CameraUITheme.text)
-            .padding(16)
-            .background(CameraUITheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .padding(.horizontal, 16)
+            .scrollContentBackground(.hidden)
+            .background(CameraUITheme.surface)
+            .navigationTitle(L10n.tr("导入 LUT"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.tr("取消")) { showingImportSheet = false }
+                }
+            }
         }
-    }
-
-    private func importSlotButton(_ slot: LUTSlot, title: String) -> some View {
-        Button {
-            importSlot = slot
-        } label: {
-            Text(title)
-                .font(.system(size: 13, weight: importSlot == slot ? .medium : .regular))
-                .frame(maxWidth: .infinity, minHeight: 38)
-                .foregroundStyle(importSlot == slot ? CameraUITheme.text : CameraUITheme.muted)
-                .background(importSlot == slot ? Color(hex: 0x242428) : Color.black, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(importSlot == slot ? CameraUITheme.record : CameraUITheme.elevated, lineWidth: 1)
-                )
+        .presentationDetents([.medium])
+        .preferredColorScheme(.dark)
+        .tint(CameraUITheme.record)
+        .fileImporter(isPresented: $fileImporterPresented, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                showingImportSheet = false
+                Task { await performImport(urls) }
+            case .failure(let error):
+                model.errorMessage = error.localizedDescription
+            }
         }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Data

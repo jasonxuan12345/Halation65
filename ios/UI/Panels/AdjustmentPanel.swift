@@ -824,7 +824,8 @@ struct WhiteBalanceControls: View {
                 Spacer()
                 Toggle("", isOn: model.gradeBinding(\.autoWhiteBalance))
                     .labelsHidden()
-                    .toggleStyle(CinemaSwitchToggleStyle())
+                    .toggleStyle(.switch)
+                    .tint(CameraUITheme.record)
                     .accessibilityIdentifier("自动白平衡")
             }
             .padding(.horizontal, 16)

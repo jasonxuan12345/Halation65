@@ -29,12 +29,11 @@ struct CameraRootView: View {
                     ExposureDiagnosticOverlay(model: model).zIndex(30)
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(model.navigationPath.isEmpty ? .hidden : .visible, for: .navigationBar)
             .navigationDestination(for: CameraNavigationRoute.self) { route in
                 switch route {
                 case .settings:
                     CameraSettingsView(model: model)
-                        .toolbar(.hidden, for: .navigationBar)
                 }
             }
             .fullScreenCover(item: $model.fullScreenDestination, onDismiss: { model.closeGallery() }) { destination in

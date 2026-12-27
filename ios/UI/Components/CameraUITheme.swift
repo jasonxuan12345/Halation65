@@ -155,52 +155,8 @@ struct CameraPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.72 : 1)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
             .animation(reduceMotion ? nil : (configuration.isPressed ? CameraUITheme.pressAnimation : CameraUITheme.releaseAnimation), value: configuration.isPressed)
-    }
-}
-
-struct CinemaSwitchToggleStyle: ToggleStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        CinemaSwitchToggle(configuration: configuration, reduceMotion: reduceMotion)
-    }
-}
-
-private struct CinemaSwitchToggle: View {
-    var configuration: ToggleStyle.Configuration
-    var reduceMotion: Bool
-    @GestureState private var isPressed = false
-
-    private var thumbWidth: CGFloat { isPressed ? 30 : 26 }
-    private var thumbTravel: CGFloat {
-        if configuration.isOn { return isPressed ? 16 : 20 }
-        return 0
-    }
-
-    var body: some View {
-        Button {
-            configuration.isOn.toggle()
-        } label: {
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(configuration.isOn ? CameraUITheme.record : CameraUITheme.elevated)
-                    .frame(width: 50, height: 30)
-                Capsule()
-                    .fill(Color.white)
-                    .frame(width: thumbWidth, height: 26)
-                    .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
-                    .offset(x: 2 + thumbTravel)
-            }
-            .frame(width: 50, height: 30)
-        }
-        .buttonStyle(.plain)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0).updating($isPressed) { _, state, _ in state = true }
-        )
-        .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.16), value: configuration.isOn)
-        .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.10), value: isPressed)
     }
 }
 
