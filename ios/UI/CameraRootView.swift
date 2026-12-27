@@ -8,141 +8,92 @@ struct CameraRootView: View {
     @State private var portraitTopInset: CGFloat = 48
     @State private var portraitBottomInset: CGFloat = 280
     @State private var lensesExpanded = false
-    @State private var showingGallery = false
-    @State private var galleryExpanded = false
-    @State private var viewfinderPauseTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var settingsOverlayActive: Bool { model.panel == .settings }
-    private var galleryBackdropActive: Bool { showingGallery }
-
-    private var cameraRecessScale: CGFloat {
-        if galleryBackdropActive { return reduceMotion ? 1 : 0.94 }
-        if settingsOverlayActive { return reduceMotion ? 1 : 0.93 }
-        return 1
-    }
-
     var body: some View {
-        ZStack {
-            CameraUITheme.surface.ignoresSafeArea()
-            GeometryReader { geometry in
-                if geometry.size.width > geometry.size.height {
-                    landscape(size: geometry.size)
-                } else {
-                    portrait(size: geometry.size, topSafeArea: geometry.safeAreaInsets.top,
-                             bottomSafeArea: geometry.safeAreaInsets.bottom)
-                }
-            }
-            .scaleEffect(cameraRecessScale)
-            .offset(x: settingsOverlayActive && !reduceMotion ? -16 : 0)
-            .opacity(settingsOverlayActive || galleryExpanded ? 0.28 : 1)
-            .allowsHitTesting(!model.isDimmed && !settingsOverlayActive && !galleryBackdropActive)
-            .animation(reduceMotion ? nil : CameraUITheme.overlayAnimation, value: settingsOverlayActive)
-            .animation(reduceMotion ? nil : CameraUITheme.overlayAnimation, value: galleryBackdropActive)
-            .animation(reduceMotion ? nil : CameraUITheme.overlayAnimation, value: galleryExpanded)
-
-            if settingsOverlayActive {
-                CameraSettingsView(model: model)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                    .zIndex(10)
-            }
-            if showingGallery || galleryExpanded {
-                CinemaGalleryOverlay(model: model, onClose: dismissGallery)
-                    .scaleEffect(galleryExpanded ? 1 : 0.14, anchor: UnitPoint(x: 0.12, y: 0.92))
-                    .opacity(galleryExpanded ? 1 : 0)
-                    .clipShape(RoundedRectangle(cornerRadius: galleryExpanded ? 0 : 28, style: .continuous))
-                    .zIndex(20)
-            }
-            if model.isDimmed { CinemaDimOverlay(model: model).zIndex(10) }
-            if model.exposureDiagnosticProgress != nil {
-                ExposureDiagnosticOverlay(model: model).zIndex(30)
-            }
-        }
-        .foregroundStyle(CameraUITheme.text)
-        .font(.system(size: 14))
-        .tint(CameraUITheme.accent)
-        .buttonStyle(CameraPressStyle())
-        .preferredColorScheme(.dark)
-        .statusBarHidden()
-        .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: model.panel)
-        .overlay(alignment: .bottom) { CameraNotice(model: model).padding(.bottom, 12) }
-        .alert(L10n.tr("无法完成操作"), isPresented: Binding(
-            get: { model.errorMessage != nil && !model.isLUTPickerPresented && !model.showingLUTManager && model.recipeNamePrompt == nil },
-            set: { if !$0 && !model.isLUTPickerPresented && !model.showingLUTManager && model.recipeNamePrompt == nil { model.errorMessage = nil } })) {
-            Button(L10n.tr("好"), role: .cancel) { model.errorMessage = nil }
-        } message: { Text(model.errorMessage ?? "") }
-        .sheet(isPresented: $model.showingRecentMovie) {
-            if let url = model.lastMovieURL { RecentMovieSheet(url: url, model: model) }
-        }
-        .sheet(isPresented: $model.showingExposureDiagnosticShare) {
-            if let url = model.exposureDiagnosticShareURL {
-                ExposureDiagnosticShareSheet(url: url)
-            }
-        }
-        .background {
-            Color.clear.sheet(isPresented: $model.showingLUTManager) {
-                LUTLibrarySheet(model: model)
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in model.sceneActive(phase != .background) }
-        .onAppear {
-            model.sceneActive(scenePhase != .background)
-        }
-        .onDisappear {
-            viewfinderPauseTask?.cancel()
-            viewfinderPauseTask = nil
-            model.sceneActive(false)
-        }
-        .onChange(of: model.panel) { _, panel in
-            if panel != nil { lensesExpanded = false }
-            syncViewfinderActive(active: !showingGallery && panel != .settings)
-        }
-        .onChange(of: model.canAdjust) { _, canAdjust in if !canAdjust { lensesExpanded = false } }
-        .onChange(of: model.isSystemOverlayActive) { _, active in if active { lensesExpanded = false } }
-        .onChange(of: model.cameraPosition) { _, _ in lensesExpanded = false }
-        .onChange(of: showingGallery) { _, showing in
-            if showing {
-                galleryExpanded = reduceMotion
-                if !reduceMotion {
-                    galleryExpanded = false
-                    DispatchQueue.main.async {
-                        withAnimation(CameraUITheme.overlayAnimation) { galleryExpanded = true }
+        NavigationStack(path: $model.navigationPath) {
+            ZStack {
+                CameraUITheme.surface.ignoresSafeArea()
+                GeometryReader { geometry in
+                    if geometry.size.width > geometry.size.height {
+                        landscape(size: geometry.size)
+                    } else {
+                        portrait(size: geometry.size, topSafeArea: geometry.safeAreaInsets.top,
+                                 bottomSafeArea: geometry.safeAreaInsets.bottom)
                     }
                 }
-            } else {
-                galleryExpanded = false
+                .allowsHitTesting(!model.isDimmed && model.fullScreenDestination == nil)
+                if model.isDimmed { CinemaDimOverlay(model: model).zIndex(10) }
+                if model.exposureDiagnosticProgress != nil {
+                    ExposureDiagnosticOverlay(model: model).zIndex(30)
+                }
             }
-            syncViewfinderActive(active: !showing && model.panel != .settings)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: CameraNavigationRoute.self) { route in
+                switch route {
+                case .settings:
+                    CameraSettingsView(model: model)
+                        .toolbar(.hidden, for: .navigationBar)
+                }
+            }
+            .fullScreenCover(item: $model.fullScreenDestination, onDismiss: { model.closeGallery() }) { destination in
+                switch destination {
+                case .gallery:
+                    CinemaGalleryOverlay(model: model, onClose: { model.closeGallery() })
+                }
+            }
+            .foregroundStyle(CameraUITheme.text)
+            .font(.system(size: 14))
+            .tint(CameraUITheme.accent)
+            .buttonStyle(CameraPressStyle())
+            .preferredColorScheme(.dark)
+            .statusBarHidden()
+            .overlay(alignment: .bottom) { CameraNotice(model: model).padding(.bottom, 12) }
+            .alert(L10n.tr("无法完成操作"), isPresented: Binding(
+                get: { model.errorMessage != nil && !model.isLUTPickerPresented && !model.showingLUTManager && model.recipeNamePrompt == nil },
+                set: { if !$0 && !model.isLUTPickerPresented && !model.showingLUTManager && model.recipeNamePrompt == nil { model.errorMessage = nil } })) {
+                Button(L10n.tr("好"), role: .cancel) { model.errorMessage = nil }
+            } message: { Text(model.errorMessage ?? "") }
+            .sheet(isPresented: $model.showingRecentMovie) {
+                if let url = model.lastMovieURL { RecentMovieSheet(url: url, model: model) }
+            }
+            .sheet(isPresented: $model.showingExposureDiagnosticShare) {
+                if let url = model.exposureDiagnosticShareURL {
+                    ExposureDiagnosticShareSheet(url: url)
+                }
+            }
+            .background {
+                Color.clear.sheet(isPresented: $model.showingLUTManager) {
+                    LUTLibrarySheet(model: model)
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in model.sceneActive(phase != .background) }
+            .onAppear {
+                model.sceneActive(scenePhase != .background)
+                model.setCameraVisible(cameraPageVisible)
+            }
+            .onDisappear {
+                model.setCameraVisible(false)
+            }
+            .onChange(of: model.navigationPath) { _, path in
+                if path.isEmpty, model.panel == .settings { model.show(nil) }
+                model.setCameraVisible(cameraPageVisible)
+            }
+            .onChange(of: model.fullScreenDestination) { _, _ in
+                model.setCameraVisible(cameraPageVisible)
+            }
+            .onChange(of: model.panel) { _, panel in
+                if panel != nil { lensesExpanded = false }
+            }
+            .onChange(of: model.canAdjust) { _, canAdjust in if !canAdjust { lensesExpanded = false } }
+            .onChange(of: model.isSystemOverlayActive) { _, active in if active { lensesExpanded = false } }
+            .onChange(of: model.cameraPosition) { _, _ in lensesExpanded = false }
         }
     }
 
-    private func syncViewfinderActive(active: Bool) {
-        viewfinderPauseTask?.cancel()
-        viewfinderPauseTask = nil
-        if active {
-            model.transport.submit(.setViewfinderActive(true, pauseCaptureStream: true))
-        } else {
-            viewfinderPauseTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(450))
-                guard !Task.isCancelled else { return }
-                guard showingGallery || model.panel == .settings else { return }
-                model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: true))
-            }
-        }
-    }
-
-    private func dismissGallery() {
-        if reduceMotion {
-            galleryExpanded = false
-            showingGallery = false
-            return
-        }
-        withAnimation(CameraUITheme.overlayAnimation, completionCriteria: .logicallyComplete) {
-            galleryExpanded = false
-        } completion: {
-            if !galleryExpanded { showingGallery = false }
-        }
+    private var cameraPageVisible: Bool {
+        model.navigationPath.isEmpty && model.fullScreenDestination == nil
     }
 
     private var lutDrawerAnimation: Animation {
@@ -197,9 +148,7 @@ struct CameraRootView: View {
                 .padding(.top, topSafeArea + 4)
                 if !isAdjustments && !model.isEditingGND {
                     PortraitControlDeck(model: model, bottomSafeArea: bottomSafeArea) {
-                        withAnimation(reduceMotion ? nil : CameraUITheme.overlayAnimation) {
-                            showingGallery = true
-                        }
+                        model.openGallery()
                     }
                     .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
                     .background {

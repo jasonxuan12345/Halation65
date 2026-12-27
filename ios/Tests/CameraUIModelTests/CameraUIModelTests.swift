@@ -1353,6 +1353,112 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(restored.importedLUTs.first?.cameraIconID, "canon-c70")
     }
 
+    @MainActor func testThreeStateLifecycleForegroundVisibilityAndCaptureAreIndependent() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        XCTAssertTrue(model.isAppActive)
+        XCTAssertTrue(model.isCameraVisible)
+        XCTAssertFalse(model.isCaptureRequired)
+
+        model.setCameraVisible(false)
+        XCTAssertFalse(model.isCameraVisible)
+        XCTAssertTrue(model.isAppActive)
+        XCTAssertFalse(model.isCaptureRequired)
+        XCTAssertEqual(transport.viewfinderActive.last, false)
+
+        model.sceneActive(false)
+        XCTAssertFalse(model.isAppActive)
+        XCTAssertFalse(model.isCameraVisible)
+        model.sceneActive(true)
+        XCTAssertTrue(model.isAppActive)
+
+        model.setCameraVisible(true)
+        model.setCaptureMode(.photo)
+        model.triggerShutter()
+        XCTAssertTrue(model.isCaptureRequired)
+        XCTAssertTrue(model.isCapturingPhoto)
+        XCTAssertTrue(model.isCameraVisible)
+        XCTAssertTrue(model.isAppActive)
+        transport.onEvent?(.photoShutterReleased(1, holdForExportBacklog: false))
+        XCTAssertFalse(model.isCaptureRequired)
+    }
+
+    @MainActor func testRapidSettingsAndGalleryToggleLeavesNoPausedViewfinder() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        for _ in 0..<20 {
+            model.show(.settings)
+            XCTAssertEqual(model.panel, .settings)
+            XCTAssertEqual(model.navigationPath, [.settings])
+            XCTAssertNil(model.fullScreenDestination)
+            XCTAssertFalse(model.isCameraVisible)
+            model.show(nil)
+            XCTAssertNil(model.panel)
+            XCTAssertTrue(model.navigationPath.isEmpty)
+            XCTAssertTrue(model.isCameraVisible)
+            model.openGallery()
+            XCTAssertEqual(model.fullScreenDestination, .gallery)
+            XCTAssertTrue(model.navigationPath.isEmpty)
+            XCTAssertFalse(model.isCameraVisible)
+            model.closeGallery()
+            XCTAssertNil(model.fullScreenDestination)
+            XCTAssertTrue(model.isCameraVisible)
+        }
+        XCTAssertEqual(transport.viewfinderActive.last, true)
+        XCTAssertEqual(transport.viewfinderPauseStream.last, false)
+        XCTAssertTrue(transport.viewfinderActive.contains(false))
+    }
+
+    @MainActor func testInteractiveSettingsReturnCancelRepausesViewfinder() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.show(.settings)
+        XCTAssertEqual(transport.viewfinderActive.last, false)
+        XCTAssertEqual(transport.viewfinderPauseStream.last, false)
+        model.setCameraVisible(true)
+        XCTAssertEqual(model.panel, .settings)
+        XCTAssertEqual(model.navigationPath, [.settings])
+        XCTAssertEqual(transport.viewfinderActive.last, true)
+        model.setCameraVisible(false)
+        XCTAssertEqual(model.panel, .settings)
+        XCTAssertFalse(model.isCameraVisible)
+        XCTAssertEqual(transport.viewfinderActive.last, false)
+        XCTAssertEqual(transport.viewfinderPauseStream.last, false)
+    }
+
+    @MainActor func testPrimaryNavigationMutexClearsComparingAndConflictingRoutes() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        model.show(.adjustments)
+        model.setComparing(true)
+        XCTAssertTrue(model.isComparing)
+        model.show(.settings)
+        XCTAssertFalse(model.isComparing)
+        XCTAssertEqual(model.panel, .settings)
+        XCTAssertEqual(model.navigationPath, [.settings])
+        XCTAssertNil(model.fullScreenDestination)
+
+        model.openGallery()
+        XCTAssertFalse(model.isComparing)
+        XCTAssertEqual(model.fullScreenDestination, .gallery)
+        XCTAssertTrue(model.navigationPath.isEmpty)
+        XCTAssertNil(model.panel)
+        XCTAssertEqual(transport.viewfinderPauseStream.last, true)
+
+        model.show(.exposure)
+        XCTAssertNil(model.fullScreenDestination)
+        XCTAssertTrue(model.navigationPath.isEmpty)
+        XCTAssertEqual(model.panel, .exposure)
+        model.setComparing(true)
+        model.show(.recipes)
+        XCTAssertFalse(model.isComparing)
+        XCTAssertEqual(model.panel, .recipes)
+        model.show(.adjustments)
+        XCTAssertEqual(model.panel, .adjustments)
+        XCTAssertTrue(model.navigationPath.isEmpty)
+        XCTAssertNil(model.fullScreenDestination)
+    }
+
     private func identityCubeText(size: Int = 17) -> String {
         var lines = ["LUT_3D_SIZE \(size)", "DOMAIN_MIN 0 0 0", "DOMAIN_MAX 1 1 1"]
         let denom = Double(size - 1)

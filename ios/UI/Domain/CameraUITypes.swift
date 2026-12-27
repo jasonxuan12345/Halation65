@@ -5,6 +5,16 @@ enum CameraPanel: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum CameraNavigationRoute: String, Hashable, Identifiable {
+    case settings
+    var id: String { rawValue }
+}
+
+enum CameraFullScreenDestination: String, Identifiable {
+    case gallery
+    var id: String { rawValue }
+}
+
 enum AdjustmentTab: String, CaseIterable, Identifiable {
     case color = "色彩", texture = "质感"
     case optical = "光学", whiteBalance = "白平衡"

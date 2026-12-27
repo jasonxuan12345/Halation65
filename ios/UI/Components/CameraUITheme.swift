@@ -15,12 +15,20 @@ enum CameraUITheme {
     static let accent = Color(hex: 0xFFFFFF)
     static let record = Color(hex: 0xE53935)
 
-    static let detentAnimation = Animation.spring(duration: 0.32, bounce: 0.14)
-    static let shutterPressAnimation = Animation.spring(duration: 0.24, bounce: 0.12)
-    static let shutterMorphAnimation = Animation.spring(duration: 0.42, bounce: 0.14)
-    static let drawerAnimation = Animation.spring(duration: 0.48, bounce: 0.04)
-    static let overlayAnimation = Animation.spring(duration: 0.50, bounce: 0.03)
-    static let sheetAnimation = Animation.spring(duration: 0.44, bounce: 0.04)
+    static let pressAnimation = Animation.easeOut(duration: 0.08)
+    static let releaseAnimation = Animation.spring(duration: 0.18, bounce: 0.18)
+    static let selectionAnimation = Animation.spring(duration: 0.20, bounce: 0.16)
+    static let morphAnimation = Animation.spring(duration: 0.26, bounce: 0.16)
+    static let drawerOpenAnimation = Animation.spring(duration: 0.32, bounce: 0.06)
+    static let drawerCloseAnimation = Animation.spring(duration: 0.28, bounce: 0.02)
+    static let crossfadeAnimation = Animation.easeInOut(duration: 0.12)
+
+    static let detentAnimation = selectionAnimation
+    static let shutterPressAnimation = pressAnimation
+    static let shutterMorphAnimation = morphAnimation
+    static let drawerAnimation = drawerOpenAnimation
+    static let overlayAnimation = morphAnimation
+    static let sheetAnimation = drawerOpenAnimation
 
     static func numeric(_ size: CGFloat = 12, weight: Font.Weight = .medium) -> Font {
         .system(size: size, weight: weight)
@@ -148,7 +156,7 @@ struct CameraPressStyle: ButtonStyle {
         configuration.label
             .opacity(configuration.isPressed ? 0.72 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(reduceMotion ? nil : CameraUITheme.detentAnimation, value: configuration.isPressed)
+            .animation(reduceMotion ? nil : (configuration.isPressed ? CameraUITheme.pressAnimation : CameraUITheme.releaseAnimation), value: configuration.isPressed)
     }
 }
 

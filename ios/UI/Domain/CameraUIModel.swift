@@ -62,6 +62,30 @@ final class CameraUIModel {
     private(set) var activeStabilizationMode = VideoStabilizationModeOption.standard
     private(set) var focusPoint: FocusPoint?
     var panel: CameraPanel?
+    var navigationPath: [CameraNavigationRoute] = [] {
+        didSet {
+            guard navigationPath != oldValue else { return }
+            if navigationPath.last == .settings {
+                panel = .settings
+                isCameraVisible = false
+            } else if panel == .settings {
+                panel = nil
+                if fullScreenDestination == nil { isCameraVisible = isAppActive }
+            }
+        }
+    }
+    var fullScreenDestination: CameraFullScreenDestination? {
+        didSet {
+            guard fullScreenDestination != oldValue else { return }
+            if fullScreenDestination != nil {
+                isCameraVisible = false
+            } else if navigationPath.isEmpty && panel != .settings {
+                isCameraVisible = isAppActive
+            }
+        }
+    }
+    private(set) var isAppActive = true
+    private(set) var isCameraVisible = true
     var adjustmentTab = AdjustmentTab.color
     var exposureTab = ExposureTab.shutter
     private(set) var isEditingGND = false
@@ -106,6 +130,7 @@ final class CameraUIModel {
     }
 
     var canAdjust: Bool { phase == .idle && !isImporting && isReady && !isCapturingPhoto }
+    var isCaptureRequired: Bool { phase != .idle || isCapturingPhoto || isBurstCapturing }
     var isDemoTransport: Bool { transport.isDemo }
     var isRecording: Bool { phase == .recording }
     var isDemo: Bool { transport.isDemo }
@@ -345,8 +370,64 @@ final class CameraUIModel {
             exposure = next.sanitized
         }
         setComparing(false)
-        panel = destination
-        transport.submit(.setViewfinderActive(destination != .settings, pauseCaptureStream: false))
+        applyNavigation(destination)
+        settleViewfinder()
+    }
+
+    func setCameraVisible(_ visible: Bool) {
+        isCameraVisible = visible
+        settleViewfinder()
+    }
+
+    func openGallery() {
+        guard phase == .idle, !isImporting else { return }
+        setComparing(false)
+        panel = nil
+        navigationPath = []
+        fullScreenDestination = .gallery
+        isCameraVisible = false
+        settleViewfinder()
+    }
+
+    func closeGallery() {
+        fullScreenDestination = nil
+        if navigationPath.isEmpty && panel != .settings {
+            isCameraVisible = isAppActive
+        }
+        settleViewfinder()
+    }
+
+    private func applyNavigation(_ destination: CameraPanel?) {
+        switch destination {
+        case .settings:
+            panel = .settings
+            fullScreenDestination = nil
+            if navigationPath != [.settings] { navigationPath = [.settings] }
+            isCameraVisible = false
+        case .adjustments, .exposure, .recipes:
+            navigationPath = []
+            fullScreenDestination = nil
+            panel = destination
+            isCameraVisible = isAppActive
+        case nil:
+            navigationPath = []
+            fullScreenDestination = nil
+            panel = nil
+            isCameraVisible = isAppActive
+        }
+    }
+
+    private func settleViewfinder() {
+        let galleryCovering = fullScreenDestination == .gallery
+        let active: Bool
+        if !isAppActive {
+            active = false
+        } else if isCaptureRequired {
+            active = true
+        } else {
+            active = isCameraVisible && !galleryCovering
+        }
+        transport.submit(.setViewfinderActive(active, pauseCaptureStream: galleryCovering))
     }
 
     func setCaptureMode(_ mode: CaptureMode) {
@@ -418,6 +499,7 @@ final class CameraUIModel {
             return
         }
         panel = nil
+        navigationPath = []
         commitGNDEdit()
         setComparing(false)
         if let deferredExportNotice = pendingPhotoExportNotice {
@@ -439,12 +521,13 @@ final class CameraUIModel {
                 return
             }
             panel = nil
+            navigationPath = []
             commitGNDEdit()
             isDimmingSuppressed = false
             setComparing(false)
             phase = .starting
             startingAt = now()
-            transport.submit(.setViewfinderActive(true, pauseCaptureStream: false))
+            settleViewfinder()
             transport.submit(.startRecording)
         case .recording:
             phase = .stopping
@@ -592,9 +675,9 @@ final class CameraUIModel {
     }
 
     func sceneActive(_ active: Bool) {
+        isAppActive = active
         setComparing(false)
         transport.submit(.sceneActive(active))
-        transport.submit(.setViewfinderActive(active && panel != .settings, pauseCaptureStream: false))
         if !active {
             flushSave()
             if phase == .recording || phase == .starting {
@@ -602,7 +685,10 @@ final class CameraUIModel {
                 phase = .stopping
                 transport.submit(.stopRecording)
             }
+        } else if fullScreenDestination == nil && panel != .settings && navigationPath.isEmpty {
+            isCameraVisible = true
         }
+        settleViewfinder()
     }
 
     func applyRecipe(_ recipe: CameraRecipe) {
@@ -693,8 +779,10 @@ final class CameraUIModel {
         gndSnapshotBeforeEdit = grade
         setComparing(false)
         panel = nil
+        navigationPath = []
         isEditingGND = true
-        transport.submit(.setViewfinderActive(true, pauseCaptureStream: false))
+        isCameraVisible = isAppActive
+        settleViewfinder()
     }
 
     func commitGNDEdit() {

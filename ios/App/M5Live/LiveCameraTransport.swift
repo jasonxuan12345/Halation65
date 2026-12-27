@@ -64,6 +64,8 @@ final class LiveCameraTransport: CameraUITransport {
     @ObservationIgnored private var recordingID: UUID?
     @ObservationIgnored private var handledIDs = Set<UUID>()
     @ObservationIgnored private var currentPolicy = EffectivePreviewPowerPolicy()
+    @ObservationIgnored private var viewfinderRevision = 0
+    @ObservationIgnored private var viewfinderTask: Task<Void, Never>?
     @ObservationIgnored var configurationTask: Task<Void, Never>?
     @ObservationIgnored private var modalityTask: Task<Void, Never>?
     @ObservationIgnored var gradeTask: Task<Void, Never>?
@@ -382,23 +384,31 @@ final class LiveCameraTransport: CameraUITransport {
             hardware.setEnabled(value && ready && active)
             camera.setCameraControlsEnabled(value && ready && active && !recording)
             guard !recording, !starting else { break }
+            viewfinderRevision += 1
+            let revision = viewfinderRevision
+            viewfinderTask?.cancel()
             if value {
                 power.touch()
                 guard ready, active else { break }
-                Task { [weak self] in
+                viewfinderTask = Task { [weak self] in
                     guard let self else { return }
+                    guard revision == self.viewfinderRevision, !Task.isCancelled else { return }
                     if self.previewStreamSuspended {
                         await self.camera.setPreviewDeliverySuspended(false)
+                        guard revision == self.viewfinderRevision, !Task.isCancelled else { return }
                         self.previewStreamSuspended = false
                     }
                     await self.renderer?.setSleeping(false)
                 }
             } else if ready, active {
-                Task { [weak self] in
+                viewfinderTask = Task { [weak self] in
                     guard let self else { return }
+                    guard revision == self.viewfinderRevision, !Task.isCancelled else { return }
                     await self.renderer?.setSleeping(true)
+                    guard revision == self.viewfinderRevision, !Task.isCancelled else { return }
                     if pauseCaptureStream, self.camera.session.isRunning {
                         await self.camera.setPreviewDeliverySuspended(true)
+                        guard revision == self.viewfinderRevision, !Task.isCancelled else { return }
                         self.previewStreamSuspended = true
                     }
                 }
@@ -1416,6 +1426,9 @@ final class LiveCameraTransport: CameraUITransport {
 
     private func sceneChanged(_ value: Bool) {
         active = value
+        viewfinderRevision += 1
+        viewfinderTask?.cancel()
+        viewfinderTask = nil
         syncLivePhotoState()
         hardware.setEnabled(value && viewing && ready)
         if !value {
