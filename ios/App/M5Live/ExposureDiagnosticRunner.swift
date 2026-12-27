@@ -31,6 +31,11 @@ final class ExposureDiagnosticRunner {
         var vignette: Double
         var halation: Double
         var grain: Double
+        var diffusionType: String = "off"
+        var diffusionStrength: Double = 0
+        var gndEV: Double = 0
+        var gndAngleDeg: Double = 0
+        var gndWidth: Double = 0.35
     }
 
     private struct GroupRecord: Codable {
@@ -164,7 +169,10 @@ final class ExposureDiagnosticRunner {
                 let softToe = await transport.exposureDiagnosticSoftToeF()
                 let grade = transport.exposureDiagnosticGrade()
                 let optical = OpticalParamsRecord(deSharpen: grade.deSharpen, microContrast: grade.microContrast,
-                    vignette: grade.vignette, halation: grade.halation, grain: grade.grain)
+                    vignette: grade.vignette, halation: grade.halation, grain: grade.grain,
+                    diffusionType: grade.diffusionType.rawValue,
+                    diffusionStrength: grade.resolvedDiffusionStrength,
+                    gndEV: grade.gndEV, gndAngleDeg: grade.gndAngleDeg, gndWidth: grade.gndWidth)
                 records.append(GroupRecord(id: spec.id, title: spec.title, converged: converged,
                     settleDurationSeconds: settleDuration, movieFile: movie.lastPathComponent,
                     hardwareStart: hwStart, hardwareEnd: hwEnd,

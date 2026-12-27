@@ -27,15 +27,20 @@ final class S9PyramidBlurPass25Tests: XCTestCase {
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
 
+        XCTAssertEqual(outputs.halationWideTex.pixelFormat, .rg16Float)
         let fine = try readR16(gpu, queue: queue, texture: outputs.fineLumaTex)
         let mediumR = try readRG16(gpu, queue: queue, texture: outputs.mediumAndHalationTex).map(\.x)
-        let halation = try readR16(gpu, queue: queue, texture: outputs.halationWideTex)
+        let wide = try readRG16(gpu, queue: queue, texture: outputs.halationWideTex)
+        let halation = wide.map(\.x)
+        let wideMuY = wide.map(\.y)
 
         XCTAssertEqual(fine.min() ?? 0, fine.max() ?? 0, accuracy: 0.004)
         XCTAssertEqual(fine[0], gray, accuracy: 0.02)
         XCTAssertEqual(mediumR.min() ?? 0, mediumR.max() ?? 0, accuracy: 0.004)
         XCTAssertEqual(mediumR[0], gray, accuracy: 0.02)
         XCTAssertEqual(halation.max() ?? 0, 0, accuracy: 1.0e-4)
+        XCTAssertTrue(wideMuY.allSatisfy(\.isFinite))
+        XCTAssertEqual(wideMuY[0], gray, accuracy: 0.02)
     }
 
     func testPulseDualScaleSpreadAndHalationDiffusion() throws {
@@ -61,9 +66,12 @@ final class S9PyramidBlurPass25Tests: XCTestCase {
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
 
+        XCTAssertEqual(outputs.halationWideTex.pixelFormat, .rg16Float)
         let fine = try readR16(gpu, queue: queue, texture: outputs.fineLumaTex)
         let medium = try readRG16(gpu, queue: queue, texture: outputs.mediumAndHalationTex)
-        let halation = try readR16(gpu, queue: queue, texture: outputs.halationWideTex)
+        let wide = try readRG16(gpu, queue: queue, texture: outputs.halationWideTex)
+        let halation = wide.map(\.x)
+        XCTAssertTrue(wide.map(\.y).allSatisfy(\.isFinite))
 
         let center = cy * width + cx
         let offset = 10
@@ -99,6 +107,8 @@ final class S9PyramidBlurPass25Tests: XCTestCase {
         XCTAssertTrue(out0.fineLumaTex === out1.fineLumaTex)
         XCTAssertTrue(out0.mediumAndHalationTex === out1.mediumAndHalationTex)
         XCTAssertTrue(out0.halationWideTex === out1.halationWideTex)
+        XCTAssertEqual(out0.halationWideTex.pixelFormat, .rg16Float)
+        XCTAssertEqual(out1.halationWideTex.pixelFormat, .rg16Float)
     }
 
     private func makeLinearTexture(_ gpu: MTLDevice, width: Int, height: Int, fill: SIMD3<Float>) throws -> MTLTexture {

@@ -94,6 +94,80 @@ final class MediaPipelineTests: XCTestCase {
         XCTAssertEqual(centered.chromaPhaseOffset.y, 0)
     }
 
+    func testOpticalFilterUniformsABIAndDiffusionTables() {
+        XCTAssertEqual(MemoryLayout<OpticalFilterUniforms>.size, 64)
+        XCTAssertEqual(MemoryLayout<OpticalFilterUniforms>.alignment, 16)
+        XCTAssertEqual(MemoryLayout<OpticalFilterUniforms>.stride, 64)
+
+        let off = OpticalModulator.makeOpticalFilterUniforms(state: .off)
+        XCTAssertEqual(off.diffusionType, 0 as UInt32)
+        XCTAssertEqual(off.gndStops, 0)
+        XCTAssertEqual(off.diffusionStrength, 0)
+
+        func uniforms(for kind: OpticalDiffusionKind) -> OpticalFilterUniforms {
+            OpticalModulator.makeOpticalFilterUniforms(
+                state: OpticalFilterState(
+                    diffusionKind: kind, diffusionStrength: 1,
+                    gndStops: 0, gndCenterX: 0.5, gndCenterY: 0.33,
+                    gndAngleDeg: 0, gndWidth: 0.35, gndFlipped: false))
+        }
+        let black = uniforms(for: .blackMist)
+        let white = uniforms(for: .whiteMist)
+        let pearl = uniforms(for: .pearlescent)
+        XCTAssertEqual(black.diffusionType, 1 as UInt32)
+        XCTAssertEqual(white.diffusionType, 2 as UInt32)
+        XCTAssertEqual(pearl.diffusionType, 3 as UInt32)
+        XCTAssertGreaterThan(black.shadowProtect, white.shadowProtect)
+        XCTAssertGreaterThan(black.shadowProtect, pearl.shadowProtect)
+        XCTAssertGreaterThan(white.midtoneScatter, black.midtoneScatter)
+        XCTAssertGreaterThan(white.midtoneScatter, pearl.midtoneScatter)
+        XCTAssertGreaterThan(pearl.edgeProtect, black.edgeProtect)
+        XCTAssertGreaterThan(pearl.edgeProtect, white.edgeProtect)
+        XCTAssertGreaterThan(pearl.warmTint, black.warmTint)
+        XCTAssertGreaterThan(pearl.warmTint, white.warmTint)
+        XCTAssertEqual(black.warmTint, 0)
+        XCTAssertEqual(white.warmTint, 0)
+    }
+
+    func testOpticalFilterGNDAffinePlaneGeometry() {
+        func planeT(_ uniforms: OpticalFilterUniforms, x: Float, y: Float) -> Float {
+            let s = uniforms.gndAx * x + uniforms.gndAy * y + uniforms.gndB
+            return min(1, max(0, s + 0.5))
+        }
+        func gndState(angle: Float, flipped: Bool) -> OpticalFilterState {
+            OpticalFilterState(
+                diffusionKind: .off, diffusionStrength: 0,
+                gndStops: 2, gndCenterX: 0.5, gndCenterY: 0.33,
+                gndAngleDeg: angle, gndWidth: 0.35, gndFlipped: flipped)
+        }
+
+        let upright = OpticalModulator.makeOpticalFilterUniforms(state: gndState(angle: 0, flipped: false))
+        XCTAssertEqual(upright.gndStops, 2)
+        XCTAssertGreaterThan(planeT(upright, x: 0.5, y: 0.08), 0.95)
+        XCTAssertLessThan(planeT(upright, x: 0.5, y: 0.92), 0.05)
+        XCTAssertEqual(planeT(upright, x: 0.5, y: 0.33), 0.5, accuracy: 0.02)
+
+        let flipped = OpticalModulator.makeOpticalFilterUniforms(state: gndState(angle: 0, flipped: true))
+        XCTAssertLessThan(planeT(flipped, x: 0.5, y: 0.08), 0.05)
+        XCTAssertGreaterThan(planeT(flipped, x: 0.5, y: 0.92), 0.95)
+
+        let rotated = OpticalModulator.makeOpticalFilterUniforms(state: gndState(angle: 90, flipped: false))
+        let left = planeT(rotated, x: 0.08, y: 0.33)
+        let right = planeT(rotated, x: 0.92, y: 0.33)
+        XCTAssertGreaterThan(abs(left - right), 0.6)
+        XCTAssertEqual(planeT(rotated, x: 0.5, y: 0.33), 0.5, accuracy: 0.02)
+
+        for aspect in [Float(9.0 / 16.0), Float(16.0 / 9.0), Float(4.0 / 3.0)] {
+            for mirrored in [false, true] {
+                let uniforms = OpticalModulator.makeOpticalFilterUniforms(
+                    state: gndState(angle: 0, flipped: false),
+                    mirrored: mirrored,
+                    displayAspect: aspect)
+                XCTAssertEqual(planeT(uniforms, x: 0.5, y: 0.33), 0.5, accuracy: 0.02)
+            }
+        }
+    }
+
     func testDeviceTierPolicy1080pFallsBackWithoutSelecting4K() {
         let lens = LensCapability(id: "wide", name: "Wide", type: "wide", position: "back",
             isVirtual: false, formats: [

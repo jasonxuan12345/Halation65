@@ -123,6 +123,16 @@ extension LiveCameraTransport {
                 lumix.halation = savedGrade.halation
                 lumix.grain = savedGrade.grain
                 lumix.vignette = savedGrade.vignette
+                lumix.mist = savedGrade.mist
+                lumix.diffusionType = savedGrade.diffusionType
+                lumix.diffusionGrade = savedGrade.diffusionGrade
+                lumix.legacyMistOverride = savedGrade.legacyMistOverride
+                lumix.gndEV = savedGrade.gndEV
+                lumix.gndCenterX = savedGrade.gndCenterX
+                lumix.gndCenterY = savedGrade.gndCenterY
+                lumix.gndAngleDeg = savedGrade.gndAngleDeg
+                lumix.gndWidth = savedGrade.gndWidth
+                lumix.gndFlipped = savedGrade.gndFlipped
             }
             grade = lumix
         } else {

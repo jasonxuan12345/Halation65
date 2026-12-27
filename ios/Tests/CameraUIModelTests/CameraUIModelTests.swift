@@ -1232,8 +1232,104 @@ final class CameraUIModelTests: XCTestCase {
         let data = try JSONSerialization.data(withJSONObject: object)
         let grade = try JSONDecoder().decode(GradeSettings.self, from: data)
         XCTAssertEqual(grade.mist, 0)
+        XCTAssertEqual(grade.diffusionType, .off)
+        XCTAssertEqual(grade.gndEV, 0)
         XCTAssertEqual(grade.halation, 0.2)
         XCTAssertEqual(grade.grain, 0.1)
+    }
+
+    func testOpticalFiltersDefaultOff() {
+        let grade = GradeSettings()
+        XCTAssertEqual(grade.diffusionType, .off)
+        XCTAssertEqual(grade.gndEV, 0)
+        XCTAssertNil(grade.legacyMistOverride)
+        XCTAssertEqual(grade.resolvedDiffusionStrength, 0)
+    }
+
+    @MainActor func testDiffusionTypesAreMutuallyExclusiveAndCombineWithGND() throws {
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: try directory())
+        XCTAssertEqual(model.grade.diffusionType, .off)
+        XCTAssertEqual(model.grade.gndEV, 0)
+        for type in [DiffusionFilterType.blackMist, .whiteMist, .pearlescent] {
+            model.setDiffusionType(type)
+            XCTAssertEqual(model.grade.diffusionType, type)
+            for ev in [1.0, 2.0, 3.0] {
+                model.setGNDEV(ev)
+                XCTAssertEqual(model.grade.diffusionType, type)
+                XCTAssertEqual(model.grade.gndEV, ev)
+            }
+        }
+        model.setDiffusionType(.whiteMist)
+        XCTAssertEqual(model.grade.diffusionType, .whiteMist)
+        XCTAssertEqual(model.grade.gndEV, 3)
+        model.setDiffusionType(.off)
+        XCTAssertEqual(model.grade.diffusionType, .off)
+        XCTAssertEqual(model.grade.gndEV, 3)
+    }
+
+    @MainActor func testLegacyMistRecipeMigratesToBlackMistAndClearsOverrideOnGradeChange() throws {
+        var original = GradeSettings()
+        original.halation = 0.2
+        let encoded = try JSONEncoder().encode(original)
+        var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+        object["mist"] = 0.45
+        object.removeValue(forKey: "diffusionType")
+        object.removeValue(forKey: "diffusionGrade")
+        object.removeValue(forKey: "legacyMistOverride")
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(GradeSettings.self, from: data)
+        XCTAssertEqual(decoded.diffusionType, .blackMist)
+        XCTAssertEqual(decoded.legacyMistOverride ?? -1, 0.45, accuracy: 1e-9)
+        XCTAssertEqual(decoded.resolvedDiffusionStrength, 0.45, accuracy: 1e-9)
+
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: try directory())
+        model.applyRecipe(CameraRecipe(name: "legacy-mist", grade: decoded))
+        XCTAssertEqual(model.grade.diffusionType, .blackMist)
+        XCTAssertEqual(model.grade.legacyMistOverride ?? -1, 0.45, accuracy: 1e-9)
+        model.setDiffusionGrade(.half)
+        XCTAssertNil(model.grade.legacyMistOverride)
+        XCTAssertEqual(model.grade.diffusionGrade, .half)
+        XCTAssertEqual(model.grade.resolvedDiffusionStrength, DiffusionFilterGrade.half.perceptualStrength, accuracy: 1e-9)
+    }
+
+    @MainActor func testGNDEditCancelCommitFlipLevelAndRecordingExit() throws {
+        let model = CameraUIModel(transport: TestCameraTransport(), storageDirectory: try directory())
+        model.setGNDEV(2)
+        model.setGNDAngleDeg(18)
+        model.setGNDCenter(x: 0.42, y: 0.28)
+        model.setGNDWidth(0.22)
+        let beforeEdit = model.grade
+        model.beginGNDEdit()
+        XCTAssertTrue(model.isEditingGND)
+        model.flipGND()
+        XCTAssertTrue(model.grade.gndFlipped)
+        model.levelGND()
+        XCTAssertEqual(model.grade.gndAngleDeg, 0)
+        model.resetGNDGeometry()
+        XCTAssertEqual(model.grade.gndCenterX, 0.5)
+        XCTAssertEqual(model.grade.gndCenterY, 0.33)
+        XCTAssertEqual(model.grade.gndAngleDeg, 0)
+        XCTAssertEqual(model.grade.gndWidth, 0.35)
+        XCTAssertFalse(model.grade.gndFlipped)
+        model.cancelGNDEdit()
+        XCTAssertFalse(model.isEditingGND)
+        XCTAssertEqual(model.grade, beforeEdit)
+
+        model.beginGNDEdit()
+        model.flipGND()
+        model.setGNDAngleDeg(-12)
+        model.commitGNDEdit()
+        XCTAssertFalse(model.isEditingGND)
+        XCTAssertTrue(model.grade.gndFlipped)
+        XCTAssertEqual(model.grade.gndAngleDeg, -12)
+
+        model.beginGNDEdit()
+        XCTAssertTrue(model.isEditingGND)
+        model.toggleRecording()
+        XCTAssertFalse(model.isEditingGND)
+        XCTAssertEqual(model.phase, .starting)
+        XCTAssertTrue(model.grade.gndFlipped)
+        XCTAssertEqual(model.grade.gndAngleDeg, -12)
     }
 
     @MainActor func testUpdateLUTCameraIconPersistsAndRejectsInvalidID() async throws {

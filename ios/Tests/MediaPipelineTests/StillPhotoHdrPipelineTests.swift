@@ -84,6 +84,35 @@ final class StillPhotoHdrPipelineTests: XCTestCase {
         }
     }
 
+    func testStillPhotoBlackMistAndGND2EVStayFiniteAndDarkenSky() throws {
+        let device = try metalDevice()
+        let pipeline = try StillPhotoMetalPipeline(device: device)
+        let ring = try neutralAppleLogRing(device: device)
+        let image = try solidDisplayP3(width: 256, height: 192, code: 0.55)
+        let off = try pipeline.render(
+            primaryCGImage: image, inputGainMap: nil,
+            inGainMinLog2: 0, inGainMaxLog2: 0, inGamma: 1,
+            lutRing: ring, xpan: false, hdrEnabled: true,
+            opticalParams: neutralOptical())
+        var filteredOptical = neutralOptical()
+        filteredOptical.opticalFilter = OpticalFilterState(
+            diffusionKind: .blackMist, diffusionStrength: 0.45,
+            gndStops: 2, gndCenterX: 0.5, gndCenterY: 0.33,
+            gndAngleDeg: 0, gndWidth: 0.35, gndFlipped: false)
+        let filtered = try pipeline.render(
+            primaryCGImage: image, inputGainMap: nil,
+            inGainMinLog2: 0, inGainMaxLog2: 0, inGamma: 1,
+            lutRing: ring, xpan: false, hdrEnabled: true,
+            opticalParams: filteredOptical)
+        assertFiniteSDR(off.sdr)
+        assertFiniteSDR(filtered.sdr)
+        let offTop = meanLinearLumaBand(off.sdr, y0: 0, y1Ratio: 0.22)
+        let onTop = meanLinearLumaBand(filtered.sdr, y0: 0, y1Ratio: 0.22)
+        XCTAssertGreaterThan(offTop, 0.02)
+        XCTAssertLessThan(onTop, offTop * 0.72)
+        XCTAssertTrue(onTop.isFinite && offTop.isFinite)
+    }
+
     func testXpan24MPCropExactGeometry() throws {
         let geo = PhotoCropGeometry24MP.make(srcWidth: 5712, srcHeight: 4284, xpan: true)
         let aligned = StillPhotoEncoder.cropSizeAlignedTo4(width: 5712, height: 4284, xpan: true)
@@ -246,6 +275,36 @@ final class StillPhotoHdrPipelineTests: XCTestCase {
                 }
             }
             return sum / count
+        }
+    }
+
+    private func meanLinearLumaBand(_ buffer: CVPixelBuffer, y0: Int, y1Ratio: Double) -> Double {
+        withLockedBase(buffer) { base, width, height, bpr in
+            var sum = 0.0
+            var count = 0.0
+            let y1 = max(y0 + 1, min(height, Int((Double(height) * y1Ratio).rounded())))
+            for y in y0..<y1 {
+                for x in 0..<width {
+                    sum += linearLuma(bgra(base, x, y, bpr))
+                    count += 1
+                }
+            }
+            return sum / count
+        }
+    }
+
+    private func assertFiniteSDR(_ buffer: CVPixelBuffer) {
+        withLockedBase(buffer) { base, width, height, bpr in
+            XCTAssertGreaterThan(width, 0)
+            XCTAssertGreaterThan(height, 0)
+            for y in 0..<height {
+                for x in 0..<width {
+                    let p = bgra(base, x, y, bpr)
+                    XCTAssertTrue(p.r.isFinite && p.g.isFinite && p.b.isFinite)
+                    XCTAssertGreaterThanOrEqual(p.r, 0)
+                    XCTAssertLessThanOrEqual(p.r, 1)
+                }
+            }
         }
     }
 
