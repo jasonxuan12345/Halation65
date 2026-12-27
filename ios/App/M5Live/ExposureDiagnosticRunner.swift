@@ -201,10 +201,10 @@ final class ExposureDiagnosticRunner {
                       lockAE: nil, lockWB: nil, fps: 60, effectsOn: false, waitAWB: true),
             GroupSpec(id: "N5", title: "松下标准 · 锁 N4 · 特效开", lumix: true, nativeAE: false, nativeWB: false,
                       lockAE: nil, lockWB: nil, fps: 60, effectsOn: true, waitAWB: false),
-            GroupSpec(id: "N6", title: "松下标准 · 自研 AE/AWB · 30fps", lumix: true, nativeAE: false, nativeWB: false,
-                      lockAE: nil, lockWB: nil, fps: 30, effectsOn: false, waitAWB: false),
             GroupSpec(id: "N7", title: "松下标准 · 60fps 硬锁 1/100s", lumix: true, nativeAE: false, nativeWB: false,
-                      lockAE: nil, lockWB: nil, fps: 60, effectsOn: false, waitAWB: false)
+                      lockAE: nil, lockWB: nil, fps: 60, effectsOn: false, waitAWB: false),
+            GroupSpec(id: "N6", title: "松下标准 · 自研 AE/AWB · 30fps", lumix: true, nativeAE: false, nativeWB: false,
+                      lockAE: nil, lockWB: nil, fps: 30, effectsOn: false, waitAWB: false)
         ]
     }
 

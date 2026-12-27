@@ -416,11 +416,42 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             queue.async {
                 do {
                     guard let d = self.device else { throw SetupError.unavailableSelection }
-                    let frameDuration = CMTime(value: 1, timescale: Int32(fps))
+                    let ranges = d.activeFormat.videoSupportedFrameRateRanges
+                    guard ranges.contains(where: { $0.minFrameRate <= Double(fps) && $0.maxFrameRate >= Double(fps) }) else {
+                        throw SetupError.unavailableSelection
+                    }
+                    let targetDuration = CMTime(value: 1, timescale: Int32(fps))
                     try d.lockForConfiguration()
                     defer { d.unlockForConfiguration() }
-                    d.activeVideoMinFrameDuration = frameDuration
-                    d.activeVideoMaxFrameDuration = frameDuration
+                    if d.exposureMode == .custom, d.exposureDuration.isNumeric,
+                       CMTimeCompare(d.exposureDuration, targetDuration) > 0 {
+                        let clampedDuration = CMTimeMaximum(d.activeFormat.minExposureDuration,
+                            CMTimeMinimum(d.exposureDuration, targetDuration))
+                        let iso = CameraControlLimits.clamp(d.iso, lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)
+                        d.setExposureModeCustom(duration: clampedDuration, iso: iso, completionHandler: nil)
+                    }
+                    let maxDuration = d.activeVideoMaxFrameDuration
+                    let lowering = maxDuration.isValid && CMTimeCompare(targetDuration, maxDuration) > 0
+                    if lowering {
+                        d.activeVideoMaxFrameDuration = targetDuration
+                        d.activeVideoMinFrameDuration = targetDuration
+                    } else {
+                        d.activeVideoMinFrameDuration = targetDuration
+                        d.activeVideoMaxFrameDuration = targetDuration
+                    }
+                    if let selection = self.selection {
+                        self.selection = CaptureSelection(deviceID: selection.deviceID, formatIndex: selection.formatIndex,
+                            fps: fps, tier: selection.tier, forceTierBMock: selection.forceTierBMock, resolution: selection.resolution)
+                        let limits = AEHardwareLimits(minISO: Double(d.activeFormat.minISO), maxISO: Double(d.activeFormat.maxISO),
+                            minSeconds: d.activeFormat.minExposureDuration.seconds,
+                            maxSeconds: min(d.activeFormat.maxExposureDuration.seconds, targetDuration.seconds))
+                        let seconds = d.exposureDuration.isNumeric ? d.exposureDuration.seconds : limits.minSeconds
+                        let initial = AEExposure(seconds: min(limits.maxSeconds, max(limits.minSeconds, seconds)),
+                            iso: Double(CameraControlLimits.clamp(Float(d.iso), lower: d.activeFormat.minISO, upper: d.activeFormat.maxISO)))
+                        self.frames.sync { self.admission.fps = fps }
+                        self.exposureAE.configure(mode: AEInputMode(rawValue: selection.tier.idtMode)!, fps: fps,
+                            limits: limits, initial: initial)
+                    }
                     c.resume()
                 } catch { c.resume(throwing: error) }
             }
