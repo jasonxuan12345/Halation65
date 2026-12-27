@@ -223,7 +223,9 @@ struct GalleryMediaDetailView: View {
                 shareItems = GalleryShareItems(items: [url])
                 return
             }
-            if let image = photoImage ?? (await Self.loadFullImage(for: item)) {
+            var shareImage = photoImage
+            if shareImage == nil { shareImage = await Self.loadFullImage(for: item) }
+            if let image = shareImage {
                 shareItems = GalleryShareItems(items: [image])
                 return
             }
