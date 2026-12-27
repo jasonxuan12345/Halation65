@@ -4,8 +4,9 @@ struct AdjustmentPanel: View {
     @Bindable var model: CameraUIModel
     var landscape: Bool
     var bottomSafeArea: CGFloat = 0
+    var onHandleDragChanged: ((CGFloat) -> Void)? = nil
+    var onHandleDragEnded: ((CGFloat, CGFloat) -> Void)? = nil
     @Namespace private var tabNamespace
-    @State private var colorRowsVisible = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var tabAnimation: Animation? {
@@ -37,10 +38,6 @@ struct AdjustmentPanel: View {
         .disabled(!model.canAdjust)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("panel.adjustments")
-        .onAppear { revealColorRows() }
-        .onChange(of: model.adjustmentTab) { _, tab in
-            if tab == .color { revealColorRows() }
-        }
     }
 
     private var grabber: some View {
@@ -48,7 +45,13 @@ struct AdjustmentPanel: View {
             .fill(CameraUITheme.muted.opacity(0.4))
             .frame(width: 36, height: 4)
             .padding(.top, landscape ? 0 : 6)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: landscape ? 12 : 44)
+            .contentShape(Rectangle())
+            .modifier(AdjustmentHandleDragModifier(
+                enabled: !landscape && (onHandleDragChanged != nil || onHandleDragEnded != nil),
+                onChanged: onHandleDragChanged,
+                onEnded: onHandleDragEnded
+            ))
             .accessibilityHidden(true)
     }
 
@@ -171,14 +174,12 @@ struct AdjustmentPanel: View {
             lutColorRow(
                 title: L10n.tr("底色 · 相机"),
                 slot: .base,
-                stagger: 0,
                 strength: model.gradeBinding(\.baseStrength),
                 selectedID: model.grade.baseID
             )
             lutColorRow(
                 title: L10n.tr("氛围 · 胶卷"),
                 slot: .look,
-                stagger: 1,
                 strength: model.gradeBinding(\.lookStrength),
                 selectedID: model.grade.lookID
             )
@@ -188,11 +189,9 @@ struct AdjustmentPanel: View {
     private func lutColorRow(
         title: String,
         slot: LUTSlot,
-        stagger: Int,
         strength: Binding<Double>,
         selectedID: String
     ) -> some View {
-        let delay = stagger == 0 ? 0.14 : 0.22
         let selectedLookReason = slot == .look
             ? Self.recommendedLookReason(baseID: model.grade.baseID, lookID: selectedID)
             : nil
@@ -240,9 +239,6 @@ struct AdjustmentPanel: View {
             )
             .disabled(selectedID == LUTEntry.noneID)
         }
-        .opacity(colorRowsVisible ? 1 : 0)
-        .offset(y: colorRowsVisible ? 0 : 10)
-        .animation(reduceMotion ? nil : .spring(duration: 0.38, bounce: 0.04).delay(delay), value: colorRowsVisible)
     }
 
     private var textureControls: some View {
@@ -480,18 +476,6 @@ struct AdjustmentPanel: View {
         }
     }
 
-    private func revealColorRows() {
-        colorRowsVisible = false
-        guard !reduceMotion else {
-            colorRowsVisible = true
-            return
-        }
-        Task {
-            try? await Task.sleep(for: .milliseconds(30))
-            colorRowsVisible = true
-        }
-    }
-
     private func monoLUTName(_ id: String) -> String {
         id == LUTEntry.noneID ? "无" : model.lutName(id).uppercased()
     }
@@ -539,6 +523,28 @@ struct AdjustmentPanel: View {
 
     fileprivate static func recommendedLookReason(baseID: String, lookID: String) -> String? {
         recommendedLooksByBase[baseID]?[lookID]
+    }
+}
+
+private struct AdjustmentHandleDragModifier: ViewModifier {
+    var enabled: Bool
+    var onChanged: ((CGFloat) -> Void)?
+    var onEnded: ((CGFloat, CGFloat) -> Void)?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled {
+            content.highPriorityGesture(
+                DragGesture(minimumDistance: 2)
+                    .onChanged { value in
+                        onChanged?(value.translation.height)
+                    }
+                    .onEnded { value in
+                        onEnded?(value.translation.height, value.predictedEndTranslation.height)
+                    }
+            )
+        } else {
+            content
+        }
     }
 }
 

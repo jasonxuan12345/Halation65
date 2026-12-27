@@ -6,6 +6,7 @@ struct CameraViewfinder: View {
     var preview: AnyView
     var topOverlayInset: CGFloat = 0
     var bottomOverlayInset: CGFloat = 0
+    var drawerProgress: CGFloat = 0
     @Binding var lensesExpanded: Bool
     var dismissLenses: () -> Void = {}
     @GestureState private var compareHeld = false
@@ -43,6 +44,10 @@ struct CameraViewfinder: View {
 
     private var shootingChromeVisible: Bool {
         model.panel == nil || model.panel == .settings
+    }
+
+    private var drawerChrome: CGFloat {
+        landscape ? 0 : min(1, max(0, drawerProgress))
     }
 
     private func resolvedCenterY(viewHeight: CGFloat, containerHeight: CGFloat, windowHeight: CGFloat) -> CGFloat {
@@ -181,11 +186,13 @@ struct CameraViewfinder: View {
                             }
                         }.padding(.top, model.preferences.aspect == .xpan ? 0 : topClearance)
                         Spacer()
-                        if model.panel == .adjustments && !model.isEditingGND {
+                        if drawerChrome > 0.001 && !model.isEditingGND {
                             HStack {
                                 Spacer()
                                 compareControl
                             }
+                            .opacity(drawerChrome)
+                            .allowsHitTesting(drawerChrome > 0.85)
                         }
                         }
                     }
@@ -251,6 +258,14 @@ struct CameraViewfinder: View {
         }
         .onChange(of: scenePhase) { _, value in if value != .active { model.setComparing(false) } }
         .onDisappear { model.setComparing(false) }
+        .padding(.horizontal, 8 * drawerChrome)
+        .padding(.top, 12 * drawerChrome)
+        .clipShape(RoundedRectangle(cornerRadius: 8 * drawerChrome, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8 * drawerChrome, style: .continuous)
+                .stroke(Color.white.opacity(0.10 * drawerChrome), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
     }
 
     private func cropCornerMarks(topInset: CGFloat, bottomInset: CGFloat) -> some View {
