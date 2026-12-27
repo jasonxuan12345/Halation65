@@ -135,9 +135,9 @@ struct CameraRootView: View {
             ZStack(alignment: .bottom) {
                 CameraViewfinder(model: model, landscape: false, preview: preview,
                                  topOverlayInset: topSafeArea + (isAdjustments ? 56 : portraitTopInset),
-                                 bottomOverlayInset: (isAdjustments
-                                    ? min(420, max(300, size.height * 0.46))
-                                    : portraitBottomInset) + bottomSafeArea,
+                                 bottomOverlayInset: isAdjustments
+                                    ? min(420, max(300, size.height * 0.46)) + bottomSafeArea
+                                    : portraitBottomInset,
                                  lensesExpanded: $lensesExpanded, dismissLenses: { lensesExpanded = false })
                     .padding(.horizontal, isAdjustments ? 32 : 0)
                     .padding(.top, isAdjustments ? 12 : 0)
@@ -150,14 +150,13 @@ struct CameraRootView: View {
                     }
                     .shadow(color: isAdjustments ? .black.opacity(0.8) : .clear, radius: isAdjustments ? 16 : 0, y: isAdjustments ? 12 : 0)
                     .animation(reduceMotion ? nil : lutDrawerAnimation, value: model.panel)
-                    .ignoresSafeArea(.container, edges: [.top, .bottom])
                 VStack(spacing: 0) {
                     Group {
                         if showsViewfinderTopBar {
                             if isAdjustments {
-                                CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
+                                CameraTopBar(model: model).padding(.horizontal, 16)
                             } else {
-                                CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
+                                CameraTopBar(model: model).padding(.horizontal, 16)
                                     .contentShape(Rectangle())
                                     .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
                                     .background {
@@ -169,29 +168,30 @@ struct CameraRootView: View {
                         }
                     }
                     Spacer(minLength: 0).allowsHitTesting(false)
-                    if !isAdjustments {
-                        VStack(spacing: 0) {
-                            PortraitControlDeck(model: model, bottomSafeArea: bottomSafeArea) {
-                                withAnimation(reduceMotion ? nil : CameraUITheme.overlayAnimation) {
-                                    showingGallery = true
-                                }
-                            }
-                            .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, topSafeArea + 4)
+                if !isAdjustments {
+                    PortraitControlDeck(model: model, bottomSafeArea: bottomSafeArea) {
+                        withAnimation(reduceMotion ? nil : CameraUITheme.overlayAnimation) {
+                            showingGallery = true
                         }
-                        .ignoresSafeArea(.container, edges: .bottom)
-                        .background {
-                            GeometryReader { geometry in
-                                Color.clear.preference(key: PortraitOverlayHeights.self, value: ["bottom": max(0, geometry.size.height - bottomSafeArea)])
-                            }
+                    }
+                    .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
+                    .background {
+                        GeometryReader { geometry in
+                            Color.clear.preference(key: PortraitOverlayHeights.self, value: ["bottom": geometry.size.height])
                         }
                     }
                 }
                 if isAdjustments {
                     panel(landscape: false)
                         .frame(maxHeight: min(460, size.height * 0.56))
+                        .padding(.bottom, bottomSafeArea)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .ignoresSafeArea(.container, edges: [.top, .bottom])
             .onPreferenceChange(PortraitOverlayHeights.self) { heights in
                 if let top = heights["top"] { portraitTopInset = top }
                 if let bottom = heights["bottom"] { portraitBottomInset = bottom }
@@ -384,10 +384,16 @@ private struct PortraitControlDeck: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.top, 12)
         .padding(.horizontal, 12)
-        .padding(.bottom, max(12, bottomSafeArea))
+        .padding(.bottom, max(16, bottomSafeArea))
         .frame(maxWidth: .infinity)
         .background(CameraUITheme.panel.opacity(0.96), in: deckShape)
-        .overlay { deckShape.stroke(Color.white.opacity(0.08), lineWidth: 1).allowsHitTesting(false) }
+        .overlay {
+            deckShape.stroke(Color.white.opacity(0.08), lineWidth: 1)
+                .padding(.bottom, -1.5)
+                .padding(.horizontal, -1.5)
+                .clipShape(deckShape)
+                .allowsHitTesting(false)
+        }
     }
 
     private var lutDeckButton: some View {

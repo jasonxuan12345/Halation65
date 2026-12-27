@@ -70,6 +70,12 @@ struct CameraViewfinder: View {
                 viewHeight: height,
                 containerHeight: geometry.size.height,
                 windowHeight: windowHeight)
+            let previewTopY = centerY - height / 2
+            let previewBottomY = centerY + height / 2
+            let topClearance = (!landscape && model.preferences.aspect != .xpan)
+                ? max(0, topOverlayInset - previewTopY) : 0
+            let bottomClearance = (!landscape && model.preferences.aspect != .xpan && bottomOverlayInset > 0)
+                ? max(0, previewBottomY - (geometry.size.height - bottomOverlayInset)) : 0
             ZStack {
                 CameraUITheme.surface
                 ZStack {
@@ -98,7 +104,7 @@ struct CameraViewfinder: View {
                                 .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
                                 .allowsHitTesting(false)
                         }
-                        cropCornerMarks
+                        cropCornerMarks(topInset: topClearance, bottomInset: bottomClearance)
                             .opacity(shootingChromeVisible ? 1 : 0)
                             .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: shootingChromeVisible)
                     }
@@ -167,7 +173,7 @@ struct CameraViewfinder: View {
                                         .cameraControlRotation(model: model, reduceMotion: reduceMotion)
                                 }
                             }
-                        }.padding(.top, model.preferences.aspect == .xpan ? 0 : topOverlayInset)
+                        }.padding(.top, model.preferences.aspect == .xpan ? 0 : topClearance)
                         Spacer()
                         if model.panel == .adjustments {
                             HStack {
@@ -240,13 +246,13 @@ struct CameraViewfinder: View {
         .onDisappear { model.setComparing(false) }
     }
 
-    private var cropCornerMarks: some View {
+    private func cropCornerMarks(topInset: CGFloat, bottomInset: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             Color.clear
             CornerMarkShape(corner: .topLeading)
                 .stroke(Color.white.opacity(0.75), lineWidth: 1)
                 .frame(width: 14, height: 14)
-                .padding(.top, 14)
+                .padding(.top, 14 + topInset)
                 .padding(.leading, 12)
                 .padding(.bottom, 12)
                 .padding(.trailing, 12)
@@ -254,19 +260,23 @@ struct CameraViewfinder: View {
                 .stroke(Color.white.opacity(0.75), lineWidth: 1)
                 .frame(width: 14, height: 14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .padding(.top, 14)
+                .padding(.top, 14 + topInset)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
             CornerMarkShape(corner: .bottomLeading)
                 .stroke(Color.white.opacity(0.75), lineWidth: 1)
                 .frame(width: 14, height: 14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .padding(12)
+                .padding(.top, 12)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12 + bottomInset)
             CornerMarkShape(corner: .bottomTrailing)
                 .stroke(Color.white.opacity(0.75), lineWidth: 1)
                 .frame(width: 14, height: 14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(12)
+                .padding(.top, 12)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12 + bottomInset)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
