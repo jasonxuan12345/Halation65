@@ -475,6 +475,7 @@ final class ExposureAEController: @unchecked Sendable {
     private var lutMounted = false
     private var hardwareApplyInFlight = false
     private var hardwareApplyStartedAt: Double?
+    private var lastProDiag: AEProStepDiagnostics?
 
     var frameContext: Context? { controlEpoch.withLock { $0.context } }
     var recordingToken: UInt64? { controlEpoch.withLock { $0.recordingToken } }
@@ -678,7 +679,7 @@ final class ExposureAEController: @unchecked Sendable {
                    faceSkin: FaceSkinTelemetry, hwEV100: Double,
                    spotMean: Double? = nil, matrixLogY: Double? = nil,
                    faceLogY: Double? = nil, faceWeight: Double = 0,
-                   meteringFrameProduct: Double? = nil) -> (step: Float, pullDown: Float, effective: Float, diagnostics: AEProStepDiagnostics) {
+                   meteringFrameProduct: Double? = nil) -> (step: Float, pullDown: Float, effective: Float) {
         func logL(_ value: Double) -> Double { log2(max(value, 1e-12)) }
         let rawKey = matrixKeyErrorEV(l: l, spotMean: spotMean, matrixLogY: matrixLogY,
                                       faceLogY: faceLogY, faceWeight: faceWeight)
@@ -753,10 +754,10 @@ final class ExposureAEController: @unchecked Sendable {
         exposureHistory.append((pts, frameProduct, pullDown))
         trimExposureHistory()
         self.desiredKeyProduct = desiredKeyProduct
-        let diagnostics = AEProStepDiagnostics(rawKey: rawKey, evCeil95: evCeil95, evCeil98: evCeil98, evCeil: evCeil,
+        lastProDiag = AEProStepDiagnostics(rawKey: rawKey, evCeil95: evCeil95, evCeil98: evCeil98, evCeil: evCeil,
             sceneEffective: sceneEffective, finalTargetEV: biasedEffective, commandedProduct: commandedProduct,
             desiredKeyProduct: desiredKeyProduct)
-        return (step, pullDown, biasedEffective, diagnostics)
+        return (step, pullDown, biasedEffective)
     }
 
     private static func encodedPercentiles(_ counts: [UInt32]) -> (p25: Double, p50: Double, p75: Double, p95: Double, p98: Double, p99: Double)? {
@@ -1074,9 +1075,9 @@ final class ExposureAEController: @unchecked Sendable {
             }
             let target = self.exposureForProduct(commandedProduct, limits: limits, lP50: l.p50, hwEV100: hwEV100)
             self.lastMeterTime = now
-            if self.onDiagnosticSample != nil {
+            if self.onDiagnosticSample != nil, let diag = self.lastProDiag {
                 self.emitDiagnosticSample(counts: counts, pts: pts.seconds, l: l, grid: grid,
-                    matrixLogY: mat?.matrixLogY, pro: pro.diagnostics, frameProduct: frameProduct,
+                    matrixLogY: mat?.matrixLogY, pro: diag, frameProduct: frameProduct,
                     commandedProduct: commandedProduct, target: target, limits: limits)
             }
             let encoded = counts.withUnsafeBufferPointer { HistogramStatistics.evaluate($0) }
