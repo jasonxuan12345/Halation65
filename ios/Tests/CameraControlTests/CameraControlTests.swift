@@ -1175,8 +1175,20 @@ final class CameraControlTests: XCTestCase {
                 wallEffective = pro.effective
             }
         }
-        XCTAssertGreaterThan(wallEffective, 0.05)
-        XCTAssertLessThanOrEqual(wallEffective, 1.0 + 1e-4)
+        let aeWallBase = ExposureAEController()
+        _ = aeWallBase.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 200))
+        aeWallBase.controlQueue.sync {}
+        let wallBaseline: Float = aeWallBase.controlQueue.sync {
+            var baseline: Float = 0
+            for i in 0..<120 {
+                let pro = aeWallBase.proStepEV(l: whiteWall, pts: Double(i) / 30.0, recording: false, dt: 1 / 30,
+                    faceSkin: FaceSkinTelemetry(), hwEV100: 10.0, brightCoverage: 0, neutralRatio: 0)
+                baseline = pro.effective
+            }
+            return baseline
+        }
+        XCTAssertGreaterThan(wallEffective - wallBaseline, 0.70)
+        XCTAssertLessThanOrEqual(wallEffective - wallBaseline, 1.0 + 1e-4)
 
         let hotCeil = AELinearPercentiles(p25: 0.20, p50: 0.35, p75: 0.65, p95: 0.95, p98: 1.05, p99: 1.20)
         let rawHot = ae.controlQueue.sync {
@@ -1215,23 +1227,25 @@ final class CameraControlTests: XCTestCase {
             l: darkScene, sceneEV100: 1.5, brightCoverage: brightCoverage, neutralRatio: neutralRatio, faceWeight: 0), 0,
             accuracy: 1e-6)
 
-        let videoBaseline = ae.controlQueue.sync {
-            ae.proStepEV(l: whiteWall, pts: 20.0, recording: false, dt: 1 / 30,
+        let aePhoto = ExposureAEController()
+        _ = aePhoto.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 200))
+        aePhoto.controlQueue.sync {}
+        let videoBaseline = aePhoto.controlQueue.sync {
+            aePhoto.proStepEV(l: whiteWall, pts: 20.0, recording: false, dt: 1 / 30,
                 faceSkin: FaceSkinTelemetry(), hwEV100: 10.0, brightCoverage: 0, neutralRatio: 0).effective
         }
-        ae.setPhotoMode(true)
-        ae.controlQueue.sync {}
-        let photoEffective = ae.controlQueue.sync {
+        aePhoto.setPhotoMode(true)
+        aePhoto.controlQueue.sync {}
+        let photoEffective = aePhoto.controlQueue.sync {
             for i in 0..<30 {
-                _ = ae.proStepEV(l: whiteWall, pts: 20.0 + Double(i) / 30.0, recording: false, dt: 1 / 30,
+                _ = aePhoto.proStepEV(l: whiteWall, pts: 20.0 + Double(i) / 30.0, recording: false, dt: 1 / 30,
                     faceSkin: FaceSkinTelemetry(), hwEV100: 10.0,
                     brightCoverage: brightCoverage, neutralRatio: neutralRatio)
             }
-            return ae.proStepEV(l: whiteWall, pts: 22.0, recording: false, dt: 1 / 30,
+            return aePhoto.proStepEV(l: whiteWall, pts: 22.0, recording: false, dt: 1 / 30,
                 faceSkin: FaceSkinTelemetry(), hwEV100: 10.0,
                 brightCoverage: brightCoverage, neutralRatio: neutralRatio).effective
         }
-        ae.setPhotoMode(false)
         XCTAssertEqual(photoEffective, videoBaseline, accuracy: 1e-4, "photoMode disables high-key path")
 
         ae.controlQueue.sync {}
@@ -1240,10 +1254,11 @@ final class CameraControlTests: XCTestCase {
                 faceSkin: FaceSkinTelemetry(), hwEV100: 10.0, spotMean: 0.45,
                 brightCoverage: brightCoverage, neutralRatio: neutralRatio).effective
         }
-        let globalPro = ae.controlQueue.sync {
+        let spotNoHighKey = ae.controlQueue.sync {
             ae.proStepEV(l: whiteWall, pts: 2.0, recording: false, dt: 1 / 30,
-                faceSkin: FaceSkinTelemetry(), hwEV100: 10.0, brightCoverage: 0, neutralRatio: 0).effective
+                faceSkin: FaceSkinTelemetry(), hwEV100: 10.0, spotMean: 0.45,
+                brightCoverage: 0, neutralRatio: 0).effective
         }
-        XCTAssertEqual(spotPro, globalPro, accuracy: 1e-4, "spot metering disables high-key bonus")
+        XCTAssertEqual(spotPro, spotNoHighKey, accuracy: 1e-4, "spot metering disables high-key bonus")
     }
 }
