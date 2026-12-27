@@ -9,7 +9,7 @@ struct AdjustmentPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var tabAnimation: Animation? {
-        reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.3)
+        reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.12)
     }
 
     var body: some View {
@@ -233,7 +233,7 @@ struct AdjustmentPanel: View {
         }
         .opacity(colorRowsVisible ? 1 : 0)
         .offset(y: colorRowsVisible ? 0 : 10)
-        .animation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1).delay(delay), value: colorRowsVisible)
+        .animation(reduceMotion ? nil : .spring(duration: 0.38, bounce: 0.04).delay(delay), value: colorRowsVisible)
     }
 
     private var textureControls: some View {
@@ -400,7 +400,7 @@ private struct FilmLUTCarousel: View {
 
     private func beginProgrammaticScroll(to id: String) {
         scrollDrivenSelectionEnabled = false
-        withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.26)) {
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.06)) {
             scrollCenterID = id
         }
     }

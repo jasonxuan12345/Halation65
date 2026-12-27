@@ -15,12 +15,12 @@ enum CameraUITheme {
     static let accent = Color(hex: 0xFFFFFF)
     static let record = Color(hex: 0xE53935)
 
-    static let detentAnimation = Animation.easeOut(duration: 0.09)
-    static let shutterPressAnimation = Animation.timingCurve(0.2, 0, 0, 1, duration: 0.12)
-    static let shutterMorphAnimation = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.34)
-    static let drawerAnimation = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.42)
-    static let overlayAnimation = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.44)
-    static let sheetAnimation = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)
+    static let detentAnimation = Animation.spring(duration: 0.32, bounce: 0.14)
+    static let shutterPressAnimation = Animation.spring(duration: 0.24, bounce: 0.12)
+    static let shutterMorphAnimation = Animation.spring(duration: 0.42, bounce: 0.14)
+    static let drawerAnimation = Animation.spring(duration: 0.48, bounce: 0.04)
+    static let overlayAnimation = Animation.spring(duration: 0.50, bounce: 0.03)
+    static let sheetAnimation = Animation.spring(duration: 0.44, bounce: 0.04)
 
     static func numeric(_ size: CGFloat = 12, weight: Font.Weight = .medium) -> Font {
         .system(size: size, weight: weight)
@@ -191,8 +191,8 @@ private struct CinemaSwitchToggle: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 0).updating($isPressed) { _, state, _ in state = true }
         )
-        .animation(reduceMotion ? nil : .timingCurve(0.22, 1.12, 0.36, 1, duration: 0.26), value: configuration.isOn)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isPressed)
+        .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.16), value: configuration.isOn)
+        .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.10), value: isPressed)
     }
 }
 

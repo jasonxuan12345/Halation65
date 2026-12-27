@@ -10,6 +10,7 @@ struct CameraRootView: View {
     @State private var lensesExpanded = false
     @State private var showingGallery = false
     @State private var galleryExpanded = false
+    @State private var viewfinderPauseTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -35,7 +36,7 @@ struct CameraRootView: View {
             }
             .scaleEffect(cameraRecessScale)
             .offset(x: settingsOverlayActive && !reduceMotion ? -16 : 0)
-            .opacity(settingsOverlayActive || galleryExpanded ? 0 : 1)
+            .opacity(settingsOverlayActive || galleryExpanded ? 0.28 : 1)
             .allowsHitTesting(!model.isDimmed && !settingsOverlayActive && !galleryBackdropActive)
             .animation(reduceMotion ? nil : CameraUITheme.overlayAnimation, value: settingsOverlayActive)
             .animation(reduceMotion ? nil : CameraUITheme.overlayAnimation, value: galleryBackdropActive)
@@ -88,10 +89,14 @@ struct CameraRootView: View {
         .onAppear {
             model.sceneActive(scenePhase != .background)
         }
-        .onDisappear { model.sceneActive(false) }
+        .onDisappear {
+            viewfinderPauseTask?.cancel()
+            viewfinderPauseTask = nil
+            model.sceneActive(false)
+        }
         .onChange(of: model.panel) { _, panel in
             if panel != nil { lensesExpanded = false }
-            model.transport.submit(.setViewfinderActive(!showingGallery && panel != .settings, pauseCaptureStream: true))
+            syncViewfinderActive(active: !showingGallery && panel != .settings)
         }
         .onChange(of: model.canAdjust) { _, canAdjust in if !canAdjust { lensesExpanded = false } }
         .onChange(of: model.isSystemOverlayActive) { _, active in if active { lensesExpanded = false } }
@@ -108,7 +113,22 @@ struct CameraRootView: View {
             } else {
                 galleryExpanded = false
             }
-            model.transport.submit(.setViewfinderActive(!showing && model.panel != .settings, pauseCaptureStream: true))
+            syncViewfinderActive(active: !showing && model.panel != .settings)
+        }
+    }
+
+    private func syncViewfinderActive(active: Bool) {
+        viewfinderPauseTask?.cancel()
+        viewfinderPauseTask = nil
+        if active {
+            model.transport.submit(.setViewfinderActive(true, pauseCaptureStream: true))
+        } else {
+            viewfinderPauseTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(450))
+                guard !Task.isCancelled else { return }
+                guard showingGallery || model.panel == .settings else { return }
+                model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: true))
+            }
         }
     }
 
@@ -118,8 +138,9 @@ struct CameraRootView: View {
             showingGallery = false
             return
         }
-        withAnimation(CameraUITheme.overlayAnimation) { galleryExpanded = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.44) {
+        withAnimation(CameraUITheme.overlayAnimation, completionCriteria: .logicallyComplete) {
+            galleryExpanded = false
+        } completion: {
             if !galleryExpanded { showingGallery = false }
         }
     }

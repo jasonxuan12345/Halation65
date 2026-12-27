@@ -776,7 +776,7 @@ private struct CinemaGalleryPreviewModal: View {
     @State private var closeRequested = false
     @State private var dragOffset: CGSize = .zero
 
-    private var expandSpring: Animation { .spring(response: 0.34, dampingFraction: 0.86) }
+    private var expandSpring: Animation { .spring(duration: 0.46, bounce: 0.05) }
 
     var body: some View {
         GeometryReader { geometry in
@@ -908,31 +908,35 @@ private struct CinemaGalleryPreviewModal: View {
                 guard isExpanded, !closeRequested else { return }
                 guard value.translation.height < 0,
                       abs(value.translation.height) > abs(value.translation.width) else { return }
-                dragOffset = CGSize(width: value.translation.width * 0.6, height: value.translation.height)
+                withAnimation(.interactiveSpring(response: 0.18, dampingFraction: 0.92)) {
+                    dragOffset = CGSize(width: value.translation.width * 0.6, height: value.translation.height)
+                }
             }
             .onEnded { value in
                 guard isExpanded, !closeRequested else { return }
+                let momentum = abs(value.predictedEndTranslation.height - value.translation.height)
+                let settleSpring = Animation.spring(duration: momentum > 80 ? 0.34 : 0.46, bounce: 0.02)
                 let dismissUp = value.translation.height < -72 || value.predictedEndTranslation.height < -140
                 if dismissUp, value.translation.height < 0 {
-                    requestClose()
+                    requestClose(animation: settleSpring)
                 } else {
-                    withAnimation(expandSpring) { dragOffset = .zero }
+                    withAnimation(settleSpring) { dragOffset = .zero }
                 }
             }
     }
 
-    private func requestClose() {
+    private func requestClose(animation: Animation? = nil) {
         guard !closeRequested else { return }
         closeRequested = true
         if reduceMotion {
             dismiss()
             return
         }
-        withAnimation(expandSpring) {
-            dragOffset = .zero
+        let anim = animation ?? expandSpring
+        withAnimation(anim, completionCriteria: .logicallyComplete) {
             isExpanded = false
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
+            dragOffset = .zero
+        } completion: {
             if !isExpanded { dismiss() }
         }
     }

@@ -329,7 +329,7 @@ struct CameraSettingsView: View {
         content()
             .opacity(cardsVisible ? 1 : 0)
             .offset(y: cardsVisible ? 0 : 12)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.22).delay(delay), value: cardsVisible)
+            .animation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.04).delay(delay), value: cardsVisible)
     }
 
     private func optionRow(icon: String, title: String, value: String, keywords: [String], action: @escaping () -> Void) -> some View {

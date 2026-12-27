@@ -24,11 +24,11 @@ struct LUTLibrarySheet: View {
     @State private var isSettling = false
 
     private var shelfRecedeAnimation: Animation? {
-        reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.26)
+        reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.04)
     }
 
     private var cartridgeSettleAnimation: Animation? {
-        reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.42)
+        reduceMotion ? nil : .spring(duration: 0.48, bounce: 0.10)
     }
 
     var body: some View {

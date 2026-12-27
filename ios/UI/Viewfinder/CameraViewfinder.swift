@@ -191,7 +191,7 @@ struct CameraViewfinder: View {
                 .accessibilityIdentifier("camera.viewfinder")
                 .position(x: geometry.size.width / 2, y: centerY)
                 .animation(
-                    reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86),
+                    reduceMotion ? nil : .spring(duration: 0.46, bounce: 0.04),
                     value: viewfinderAnimationKey)
                 if model.panel == nil, model.phase == .idle {
                     let focalRailOuterBottom: CGFloat = {
@@ -216,7 +216,7 @@ struct CameraViewfinder: View {
                     .allowsHitTesting(shootingChromeVisible)
                     .zIndex(5)
                     .animation(
-                        reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86),
+                        reduceMotion ? nil : .spring(duration: 0.46, bounce: 0.04),
                         value: viewfinderAnimationKey)
                 }
             }.frame(width: geometry.size.width, height: geometry.size.height)
