@@ -1,6 +1,31 @@
 import Foundation
 import simd
 
+enum OpticalDiffusionKind: UInt32, Codable, Equatable, CaseIterable {
+    case off = 0, blackMist = 1, whiteMist = 2, pearlescent = 3
+}
+
+struct OpticalFilterState: Codable, Equatable {
+    var diffusionKind: OpticalDiffusionKind
+    var diffusionStrength: Float
+    var gndStops: Float
+    var gndCenterX: Float
+    var gndCenterY: Float
+    var gndAngleDeg: Float
+    var gndWidth: Float
+    var gndFlipped: Bool
+
+    static let off = OpticalFilterState(
+        diffusionKind: .off,
+        diffusionStrength: 0,
+        gndStops: 0,
+        gndCenterX: 0.5,
+        gndCenterY: 0.5,
+        gndAngleDeg: 0,
+        gndWidth: 0.08,
+        gndFlipped: false)
+}
+
 struct OpticalControlParams: Codable, Equatable {
     var desharpStrength: Float
     var invLtmStrength: Float
@@ -12,6 +37,17 @@ struct OpticalControlParams: Codable, Equatable {
     var previewGrainCompGain: Float
     var chromaOffsetScale: Float
     var seriousThermal1Tap: Bool
+    var opticalFilter: OpticalFilterState = .off
+
+    var resolvedOpticalFilter: OpticalFilterState {
+        if opticalFilter.diffusionKind == .off && mistStrength > 0 {
+            var fallback = opticalFilter
+            fallback.diffusionKind = .blackMist
+            fallback.diffusionStrength = min(max(mistStrength, 0), 1)
+            return fallback
+        }
+        return opticalFilter
+    }
 
     static func defaults(for tier: CaptureTier) -> OpticalControlParams {
         switch tier {
@@ -148,10 +184,6 @@ final class OpticalModulator {
             ? SIMD2<Float>(-0.25 / chromaW * params.chromaOffsetScale,
                            -0.25 / chromaH * params.chromaOffsetScale)
             : SIMD2<Float>(0.0, 0.0)
-        // histRingSlotIndex: low 24b = histogram ring slot; high 8b = mist strength (0–255).
-        let normMist = min(max(params.mistStrength, 0.0), 1.0)
-        let mistInHistHigh = UInt32(UInt8(clamping: Int((normMist * 255.0).rounded()))) << 24
-        let histRingSlotIndex = (histSlot & 0x00FFFFFF) | mistInHistHigh
         return FrameUniforms(
             invSource4KSize: SIMD2<Float>(1.0 / Float(sourceWidth), 1.0 / Float(sourceHeight)),
             invChromaSize: SIMD2<Float>(2.0 / Float(sourceWidth), 2.0 / Float(sourceHeight)),
@@ -172,12 +204,157 @@ final class OpticalModulator {
             cropGateMinUV: SIMD2<Float>(0.0, 0.0),
             cropGateMaxUV: SIMD2<Float>(1.0, 1.0),
             rotationQuadrants: rotationQuadrants,
-            histRingSlotIndex: histRingSlotIndex,
+            histRingSlotIndex: histSlot,
             frameSequenceId: frameSeq,
             shadowLiftParam: debugViewMode != 0 ? Float(bitPattern: debugViewMode) : shadowLiftParam,
             chromaTnrStrength: chromaTnrStrength,
             chromaTnrMotionThresh: chromaTnrMotionThresh,
             chromaTnrReset: chromaTnrReset,
             m6Reserved0: nightOpticsPacked)
+    }
+
+    static func makeOpticalFilterUniforms(
+        state: OpticalFilterState,
+        cropOriginUV: SIMD2<Float> = SIMD2<Float>(0, 0),
+        cropSpanUV: SIMD2<Float> = SIMD2<Float>(1, 1),
+        rotationQuadrants: UInt32 = 0,
+        mirrored: Bool = false,
+        displayAspect: Float = 9.0 / 16.0
+    ) -> OpticalFilterUniforms {
+        var uniforms = OpticalFilterUniforms()
+        let strength = min(max(state.diffusionStrength, 0), 1)
+        let gndStops = min(max(state.gndStops, 0), 3)
+        if state.diffusionKind != .off && strength > 1e-5 {
+            uniforms.diffusionType = state.diffusionKind.rawValue
+            uniforms.diffusionStrength = strength
+            switch state.diffusionKind {
+            case .off:
+                break
+            case .blackMist:
+                uniforms.highlightGain = 0.55
+                uniforms.midWeight = 0.35
+                uniforms.wideWeight = 0.65
+                uniforms.midtoneScatter = 0.025
+                uniforms.textureSoften = 0.12
+                uniforms.shadowProtect = 0.90
+                uniforms.edgeProtect = 0.55
+                uniforms.chromaPreserve = 0.72
+                uniforms.warmTint = 0.00
+                uniforms.highlightDampK = 1.6
+            case .whiteMist:
+                uniforms.highlightGain = 0.65
+                uniforms.midWeight = 0.25
+                uniforms.wideWeight = 0.75
+                uniforms.midtoneScatter = 0.110
+                uniforms.textureSoften = 0.22
+                uniforms.shadowProtect = 0.20
+                uniforms.edgeProtect = 0.45
+                uniforms.chromaPreserve = 0.40
+                uniforms.warmTint = 0.00
+                uniforms.highlightDampK = 1.1
+            case .pearlescent:
+                uniforms.highlightGain = 0.28
+                uniforms.midWeight = 0.70
+                uniforms.wideWeight = 0.30
+                uniforms.midtoneScatter = 0.035
+                uniforms.textureSoften = 0.28
+                uniforms.shadowProtect = 0.80
+                uniforms.edgeProtect = 0.88
+                uniforms.chromaPreserve = 0.65
+                uniforms.warmTint = 0.04
+                uniforms.highlightDampK = 1.8
+            }
+        }
+        uniforms.gndStops = gndStops
+        if gndStops > 1e-4 {
+            let plane = gndAffinePlane(
+                state: state,
+                cropOriginUV: cropOriginUV,
+                cropSpanUV: cropSpanUV,
+                rotationQuadrants: rotationQuadrants,
+                mirrored: mirrored,
+                displayAspect: displayAspect)
+            uniforms.gndAx = plane.x
+            uniforms.gndAy = plane.y
+            uniforms.gndB = plane.z
+        }
+        return uniforms
+    }
+
+    private static func mapShaderUVToDisplay(
+        _ uv: SIMD2<Float>,
+        cropOriginUV: SIMD2<Float>,
+        cropSpanUV: SIMD2<Float>,
+        rotationQuadrants: UInt32,
+        mirrored: Bool
+    ) -> SIMD2<Float> {
+        let span = SIMD2<Float>(max(cropSpanUV.x, 1e-6), max(cropSpanUV.y, 1e-6))
+        var p = (uv - cropOriginUV) / span
+        switch rotationQuadrants & 3 {
+        case 1: p = SIMD2(1 - p.y, p.x)
+        case 2: p = SIMD2(1 - p.x, 1 - p.y)
+        case 3: p = SIMD2(p.y, 1 - p.x)
+        default: break
+        }
+        if mirrored || (rotationQuadrants & 4) != 0 {
+            p.x = 1 - p.x
+        }
+        return p
+    }
+
+    private static func isotropicDisplay(_ p: SIMD2<Float>, aspect: Float) -> SIMD2<Float> {
+        let a = max(aspect, 1e-6)
+        if a >= 1 {
+            return SIMD2(p.x * a, p.y)
+        }
+        return SIMD2(p.x, p.y / a)
+    }
+
+    private static func gndPlaneValue(
+        uv: SIMD2<Float>,
+        state: OpticalFilterState,
+        cropOriginUV: SIMD2<Float>,
+        cropSpanUV: SIMD2<Float>,
+        rotationQuadrants: UInt32,
+        mirrored: Bool,
+        displayAspect: Float
+    ) -> Float {
+        let pDisp = mapShaderUVToDisplay(
+            uv,
+            cropOriginUV: cropOriginUV,
+            cropSpanUV: cropSpanUV,
+            rotationQuadrants: rotationQuadrants,
+            mirrored: mirrored)
+        let pIso = isotropicDisplay(pDisp, aspect: displayAspect)
+        let centerIso = isotropicDisplay(
+            SIMD2(state.gndCenterX, state.gndCenterY),
+            aspect: displayAspect)
+        let theta = state.gndAngleDeg * Float.pi / 180
+        var normal = SIMD2(sin(theta), -cos(theta))
+        if state.gndFlipped {
+            normal = -normal
+        }
+        let width = min(max(state.gndWidth, 0.02), 1)
+        return simd_dot(pIso - centerIso, normal) / width
+    }
+
+    private static func gndAffinePlane(
+        state: OpticalFilterState,
+        cropOriginUV: SIMD2<Float>,
+        cropSpanUV: SIMD2<Float>,
+        rotationQuadrants: UInt32,
+        mirrored: Bool,
+        displayAspect: Float
+    ) -> SIMD3<Float> {
+        let s00 = gndPlaneValue(
+            uv: SIMD2(0, 0), state: state, cropOriginUV: cropOriginUV, cropSpanUV: cropSpanUV,
+            rotationQuadrants: rotationQuadrants, mirrored: mirrored, displayAspect: displayAspect)
+        let s10 = gndPlaneValue(
+            uv: SIMD2(1, 0), state: state, cropOriginUV: cropOriginUV, cropSpanUV: cropSpanUV,
+            rotationQuadrants: rotationQuadrants, mirrored: mirrored, displayAspect: displayAspect)
+        let s01 = gndPlaneValue(
+            uv: SIMD2(0, 1), state: state, cropOriginUV: cropOriginUV, cropSpanUV: cropSpanUV,
+            rotationQuadrants: rotationQuadrants, mirrored: mirrored, displayAspect: displayAspect)
+        return SIMD3(s10 - s00, s01 - s00, s00)
     }
 }

@@ -1,6 +1,7 @@
 #include "CommonUniforms.h"
 #include "LutBrightnessGrain.h"
 #include "M0QuadReduction.h"
+#include "OpticalFilters.h"
 #include "SDRDisplayFinish.h"
 #include "S9PanasonicBackend.h"
 
@@ -170,19 +171,6 @@ static inline half halationAmount(half hEnergy, half damp, constant FrameUniform
     return hEnergy * half(uniforms.halationStrength) * damp * 0.62h;
 }
 
-static inline half neutralMistAmount(half hEnergy, half damp, float mistStrength) {
-    return hEnergy * half(mistStrength) * damp * 0.62h;
-}
-
-static inline float unpackHistRingMistStrength(uint32_t histRingSlotIndex) {
-    return float((histRingSlotIndex >> 24) & 0xFFu) / 255.0f;
-}
-
-static inline half softMistMidtoneAmount(half blurLuma, half damp, float mistStrength) {
-    half gate = smoothstep(0.08h, 0.30h, blurLuma) * (1.0h - smoothstep(0.50h, 0.80h, blurLuma));
-    return blurLuma * gate * half(mistStrength) * damp * 0.62h;
-}
-
 static inline void writeRecordingValues(
     float yNorm, float2 uvAvg, half3 rgbPreview, uint2 gid, bool writesPreview,
     texture2d<float, access::write> texOutY, texture2d<float, access::write> texOutUV,
@@ -255,7 +243,6 @@ kernel void pass1MainOptical(
     uint                             quad           [[quadgroup_index_in_threadgroup]],
     uint                             lane           [[thread_index_in_quadgroup]])
 {
-    (void)opticalFilters;
     // Give each actual hardware quad its own logical 2x2 pixels. Never assume
     // thread_position_in_grid neighbours share a quad (the M0 test disproved it).
     // Fifteen quads per pair of rows cover valid (1...30) columns; the last
@@ -317,7 +304,12 @@ kernel void pass1MainOptical(
     }
 
     half3 pyrB = texPyr0B.sample(linearClamp, uvNorm).rgb;
-    half halC  = texPyr0C.sample(linearClamp, uvNorm).r;
+    half2 pyrC = texPyr0C.sample(linearClamp, uvNorm).rg;
+    half halC  = pyrC.r;
+    const float pyrMMid = float(pyrB.r * pyrB.r * 16.0h);
+    const float pyrMWide = float(pyrC.g * pyrC.g * 16.0h);
+    const float pyrHMid = float(pyrB.b);
+    const float pyrHWide = float(pyrC.r);
 
     half2 chroma = decodeChromaCentered(texCamUV.sample(linearClamp, uvC).rg);
     if (uniforms.chromaTnrStrength > 0.0f) {
@@ -413,7 +405,6 @@ kernel void pass1MainOptical(
             ? decode_tier_s_apple_log(float3(rgbCam))
             : decode_tier_a_hlg_to_aligned_linear_bt2020(float3(rgbCam));
         const float2 nightOptics = unpack_s9_night_optics(uniforms.m6Reserved0);
-        const float liveMistS9 = unpackHistRingMistStrength(uniforms.histRingSlotIndex);
         sceneLin = apply_s9_soft_black_toe(sceneLin, nightOptics.y);
         const float fMax = (activeTier == TIER_A_HLG_10BIT) ? 0.00015f : 0.00005f;
         const float isoGate = clamp(nightOptics.y / fMax, 0.0f, 1.0f);
@@ -422,18 +413,17 @@ kernel void pass1MainOptical(
         if (uniforms.vignetteStrength > 0.0f) {
             sceneLin *= vignetteFactor(uvGate, gateAspect, uniforms);
         }
-        if (uniforms.halationStrength > 0.0f || liveMistS9 > 0.0f) {
+        float gndGainS9 = 1.0f;
+        if (optical_filters_active(opticalFilters)) {
+            sceneLin = optical_apply_filters_linear(
+                sceneLin, float3(0.2627f, 0.6780f, 0.0593f),
+                pyrMMid, pyrMWide, pyrHMid, pyrHWide, uvNorm, opticalFilters, gndGainS9);
+        }
+        if (uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
             half damp = fast::exp2(-half(uniforms.halationDampRate) * yFull * yFull);
-            if (uniforms.halationStrength > 0.0f) {
-                half hAmt = halationAmount(hEnergy, damp, uniforms);
-                sceneLin += float3(float(hAmt), float(hAmt) * 0.28f, 0.0f);
-            }
-            if (liveMistS9 > 0.0f) {
-                half mAmt = neutralMistAmount(hEnergy, damp, liveMistS9)
-                    + 0.1h * softMistMidtoneAmount(pyrB.r, damp, liveMistS9);
-                sceneLin += float3(float(mAmt), float(mAmt), float(mAmt));
-            }
+            half hAmt = halationAmount(hEnergy, damp, uniforms) * half(gndGainS9);
+            sceneLin += float3(float(hAmt), float(hAmt) * 0.28f, 0.0f);
         }
         rgbClean = half3(render_s9_vlog_lut_from_scene_linear_bt2020(
             sceneLin, texVLogLut, linearClamp));
@@ -452,19 +442,17 @@ kernel void pass1MainOptical(
         float ySafe = max(yDisp, 0.002f);
         float yFlat = 0.18f * pow(ySafe * (1.0f / 0.18f), 0.82f);
         float3 rgbFlatP3 = rgbDispP3 * (yFlat / ySafe);
-        const float liveMist = unpackHistRingMistStrength(uniforms.histRingSlotIndex);
-        if (uniforms.halationStrength > 0.0f || liveMist > 0.0f) {
+        float gndGainP3 = 1.0f;
+        if (optical_filters_active(opticalFilters)) {
+            rgbFlatP3 = optical_apply_filters_linear(
+                rgbFlatP3, float3(0.2290f, 0.6917f, 0.0793f),
+                pyrMMid, pyrMWide, pyrHMid, pyrHWide, uvNorm, opticalFilters, gndGainP3);
+        }
+        if (uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
             half damp = fast::exp2(-half(uniforms.halationDampRate) * yFull * yFull);
-            if (uniforms.halationStrength > 0.0f) {
-                half hAmt = halationAmount(hEnergy, damp, uniforms);
-                rgbFlatP3 += float3(float(hAmt), float(hAmt) * 0.28f, 0.0f);
-            }
-            if (liveMist > 0.0f) {
-                half mAmt = neutralMistAmount(hEnergy, damp, liveMist)
-                    + 0.1h * softMistMidtoneAmount(pyrB.r, damp, liveMist);
-                rgbFlatP3 += float3(float(mAmt), float(mAmt), float(mAmt));
-            }
+            half hAmt = halationAmount(hEnergy, damp, uniforms) * half(gndGainP3);
+            rgbFlatP3 += float3(float(hAmt), float(hAmt) * 0.28f, 0.0f);
         }
         float3 rgbScene2020 = float3(
             dot(rgbFlatP3, float3( 0.753833f, 0.198597f, 0.047570f)),
@@ -481,26 +469,28 @@ kernel void pass1MainOptical(
         rgbClean = sampleTetrahedral33(texLut, rgbCam);
     } else if (!isPhotoPreviewP3()
                && (uniforms.vignetteStrength > 0.0f || uniforms.halationStrength > 0.0f
-                   || unpackHistRingMistStrength(uniforms.histRingSlotIndex) > 0.0f)) {
-        const float liveMistLegacy = unpackHistRingMistStrength(uniforms.histRingSlotIndex);
+                   || optical_filters_active(opticalFilters))) {
         half3 linCam = approxSignalToLinear3(rgbCam);
         if (uniforms.vignetteStrength > 0.0f) {
             linCam *= half(vignetteFactor(uvGate, gateAspect, uniforms));
         }
-        if (uniforms.halationStrength > 0.0f || liveMistLegacy > 0.0f) {
+        float3 linCamF = float3(linCam);
+        float gndGainLegacy = 1.0f;
+        if (optical_filters_active(opticalFilters)) {
+            const float3 legacyLuma = (kBaseplateMode == 1u)
+                ? float3(0.2126f, 0.7152f, 0.0722f)
+                : float3(0.2627f, 0.6780f, 0.0593f);
+            linCamF = optical_apply_filters_linear(
+                linCamF, legacyLuma,
+                pyrMMid, pyrMWide, pyrHMid, pyrHWide, uvNorm, opticalFilters, gndGainLegacy);
+        }
+        if (uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
             half damp = fast::exp2(-half(uniforms.halationDampRate) * yFull * yFull);
-            if (uniforms.halationStrength > 0.0f) {
-                half hAmt = halationAmount(hEnergy, damp, uniforms);
-                linCam += half3(hAmt, hAmt * 0.28h, 0.0h);
-            }
-            if (liveMistLegacy > 0.0f) {
-                half mAmt = neutralMistAmount(hEnergy, damp, liveMistLegacy)
-                    + 0.1h * softMistMidtoneAmount(pyrB.r, damp, liveMistLegacy);
-                linCam += half3(mAmt, mAmt, mAmt);
-            }
+            half hAmt = halationAmount(hEnergy, damp, uniforms) * half(gndGainLegacy);
+            linCamF += float3(float(hAmt), float(hAmt) * 0.28f, 0.0f);
         }
-        rgbCam = approxLinearToSignal3(linCam);
+        rgbCam = approxLinearToSignal3(half3(linCamF));
         rgbClean = sampleTetrahedral33(texLut, rgbCam);
     } else {
         rgbClean = sampleTetrahedral33(texLut, rgbCam);

@@ -1,5 +1,6 @@
 #include <metal_stdlib>
 #include "CommonUniforms.h"
+#include "OpticalFilters.h"
 #include "S9MicroContrastAndChromaClean.h"
 #include "S9PanasonicBackend.h"
 using namespace metal;
@@ -27,7 +28,7 @@ kernel void s9MergedPass3ColorFinish(
     constant OpticalFilterUniforms& opticalFilters [[buffer(1)]],
     uint2 gid [[thread_position_in_grid]]
 ) {
-    (void)opticalFilters;
+    (void)params.mistStrength;
     const uint w = gradedCroppedTex.get_width();
     const uint h = gradedCroppedTex.get_height();
     if (gid.x >= w || gid.y >= h) {
@@ -40,7 +41,8 @@ kernel void s9MergedPass3ColorFinish(
     const float2 uv = (float2(gid) + 0.5f) / float2(w, h);
     const half4 halationMid = mediumAndHalationTex.sample(pyramidSampler, uv);
     const float hMid = float(halationMid.g);
-    const float hWide = float(halationWideTex.sample(pyramidSampler, uv).r);
+    const half2 halWide = halationWideTex.sample(pyramidSampler, uv).rg;
+    const float hWide = float(halWide.r);
 
     const float3 centerLinear = float3(croppedLinearTex.read(gid).rgb);
     const float fineY = float(fineLumaTex.read(gid).r);
@@ -61,29 +63,33 @@ kernel void s9MergedPass3ColorFinish(
         float cos2 = 1.0f / (1.0f + dot(d, d));
         cleanRGB *= mix(1.0f, cos2 * cos2, clamp(params.vignetteStrength, 0.0f, 1.0f));
     }
-    const float mist = clamp(params.mistStrength, 0.0f, 1.0f);
-    const float microContrast = params.microContrastAmount * (1.0f - 0.4f * mist);
     cleanRGB = apply_camera_optics_micro_contrast_and_chroma_clean(
         cleanRGB,
         fineY,
         mediumY,
         filteredCoCg,
-        microContrast,
+        params.microContrastAmount,
         params.isoGate);
 
     cleanRGB = apply_s9_dual_illuminant_dark_wb(
         cleanRGB, mediumY, params.retainedWarmMired, params.isoGate);
 
+    const float hMidNorm = hMid / (1.0f + 0.125f * hMid);
+    const float hWideNorm = hWide / (1.0f + 0.125f * hWide);
+    float gndGain = 1.0f;
+    if (optical_filters_active(opticalFilters)) {
+        cleanRGB = optical_apply_filters_linear(
+            cleanRGB, kBt2020LumaMicro,
+            mediumY, float(halWide.g), hMidNorm, hWideNorm,
+            uv, opticalFilters, gndGain);
+    }
+
     const float yClean = max(dot(cleanRGB, kBt2020LumaMicro), 1.0e-5f);
     const float hEnergy = 0.45f * hMid + 0.55f * hWide;
     const float wDamp = exp2(-max(params.halationDampRate, 0.0f) * min(yClean, 2.0f));
-    const float3 halationScatter = hEnergy * wDamp * float3(1.00f, 0.26f, 0.04f);
+    const float3 halationScatter = hEnergy * wDamp * gndGain * float3(1.00f, 0.26f, 0.04f);
     cleanRGB = apply_linear_exposure_and_halation(
         cleanRGB, 1.0f, halationScatter, params.halationStrength);
-    if (mist > 0.0f) {
-        const float3 mistScatter = hEnergy * wDamp * float3(1.0f, 1.0f, 1.0f);
-        cleanRGB = apply_linear_exposure_and_halation(cleanRGB, 1.0f, mistScatter, mist);
-    }
 
     const float3 linearVGamut = linear_bt2020_to_panasonic_vgamut(cleanRGB);
     float3 vlogRGB = encode_linear_vgamut_to_vlog(linearVGamut);

@@ -1,5 +1,6 @@
 #include <metal_stdlib>
 #include "CommonUniforms.h"
+#include "OpticalFilters.h"
 using namespace metal;
 
 inline float3 srgbToLinear3(float3 c) {
@@ -173,7 +174,6 @@ kernel void kernelStillPhoto24MPDualOut(
     uint                             quad         [[quadgroup_index_in_threadgroup]],
     uint                             lane         [[thread_index_in_quadgroup]])
 {
-    (void)opticalFilters;
     // Hardware quads are not thread_position_in_grid neighbours. Map each quad
     // onto a true 2x2 so quad_shuffle_xor(1/2) averages that pixel quad.
     uint2 gid = group * 16u + uint2((quad % 8u) * 2u + (lane & 1u), (quad / 8u) * 2u + (lane >> 1u));
@@ -238,17 +238,20 @@ kernel void kernelStillPhoto24MPDualOut(
     float vigFactor = mix(1.0f, cosTheta * cosTheta * cosTheta * cosTheta, u.vignetteStrength);
     rgbSceneP3 *= vigFactor;
 
-    const float mistStrength = clamp(u._pad0, 0.0f, 1.0f);
-    if (u.halationStrength > 1e-4f || mistStrength > 1e-4f) {
-        half hMid  = texPyr0B.sample(linClamp, srcUV).b;
-        half hWide = texPyr0C.sample(linClamp, srcUV).r;
-        float hEnergy = float(0.45h * hMid + 0.55h * hWide);
-        float wDamp   = exp2(-6.0f * min(ySceneLin, 2.0f));
-        if (u.halationStrength > 1e-4f) {
-            rgbSceneP3 += u.halationStrength * hEnergy * wDamp * float3(1.00f, 0.26f, 0.04f);
+    float gndGain = 1.0f;
+    if (optical_filters_active(opticalFilters) || u.halationStrength > 1e-4f) {
+        const half3 pyrB = texPyr0B.sample(linClamp, srcUV).rgb;
+        const half2 pyrC = texPyr0C.sample(linClamp, srcUV).rg;
+        if (optical_filters_active(opticalFilters)) {
+            rgbSceneP3 = optical_apply_filters_linear(
+                rgbSceneP3, kLumaP3,
+                float(pyrB.r), float(pyrC.g), float(pyrB.b), float(pyrC.r),
+                gateUV, opticalFilters, gndGain);
         }
-        if (mistStrength > 1e-4f) {
-            rgbSceneP3 += mistStrength * hEnergy * wDamp * float3(1.0f, 1.0f, 1.0f);
+        if (u.halationStrength > 1e-4f) {
+            float hEnergy = float(0.45h * pyrB.b + 0.55h * pyrC.r);
+            float wDamp   = exp2(-6.0f * min(ySceneLin, 2.0f));
+            rgbSceneP3 += u.halationStrength * hEnergy * wDamp * gndGain * float3(1.00f, 0.26f, 0.04f);
         }
     }
 

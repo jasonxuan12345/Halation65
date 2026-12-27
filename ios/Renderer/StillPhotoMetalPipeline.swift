@@ -65,7 +65,7 @@ struct PhotoCropGeometry24MP {
             vignetteStrength: optical.vignetteStrength,
             grainSigma: optical.grainSigma,
             filmMaxHeadroomLog2: hdrEnabled ? log2f(2.45) : 0,
-            _pad0: optical.mistStrength,
+            _pad0: 0,
             grainPhaseOffset: grainPhase)
     }
 }
@@ -173,13 +173,21 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
         var uniforms = geometry.uniforms(hasGainMap: inputGainMap != nil, inGainMinLog2: inGainMinLog2,
                                          inGainMaxLog2: inGainMaxLog2, inGamma: inGamma, hdrEnabled: hdrEnabled,
                                          optical: opticalParams, grainPhase: nextGrainPhase())
+        let builtFilters = OpticalModulator.makeOpticalFilterUniforms(
+            state: opticalParams.resolvedOpticalFilter,
+            cropOriginUV: SIMD2<Float>(0, 0),
+            cropSpanUV: SIMD2<Float>(1, 1),
+            rotationQuadrants: 0,
+            mirrored: false,
+            displayAspect: Float(geometry.outWidth) / Float(max(geometry.outHeight, 1)))
 
         guard let command = commandQueue.makeCommandBuffer(),
               let encoder = command.makeComputeCommandEncoder() else {
             throw Self.failure("无法创建照片命令缓冲")
         }
         encoder.setBytes(&uniforms, length: MemoryLayout<StillPhotoUniforms>.stride, index: 0)
-        var filters = opticalFilters
+        var filters = (opticalFilters.diffusionType != 0 || opticalFilters.gndStops > 1e-4)
+            ? opticalFilters : builtFilters
         encoder.setBytes(&filters, length: MemoryLayout<OpticalFilterUniforms>.stride, index: 1)
         encoder.setTexture(photo, index: 0)
         encoder.setTexture(gain, index: 1)

@@ -929,6 +929,16 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         let ncw = self.exposureAE?.currentNightContrastWeight ?? 0
                         let effectiveHalation = OpticalModulator.computeEffectiveHalationStrength(
                             base: halationStrength, nightContrastWeight: ncw)
+                        var s9Optical = self.opticalParams
+                        if s9Optical.opticalFilter.diffusionKind == .off && mistStrength > 0 {
+                            s9Optical.mistStrength = mistStrength
+                        }
+                        let s9Filters = self.makeLiveOpticalFilterUniforms(
+                            params: s9Optical,
+                            sourceWidth: linear.width,
+                            sourceHeight: linear.height,
+                            cropOriginUV: SIMD2<Float>(0, 0),
+                            cropSpanUV: SIMD2<Float>(1, 1))
                         let graded = try pass3.encode(
                             croppedLinearTex: linear,
                             pyramidOutputs: pyramidOut,
@@ -941,6 +951,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                             vignetteAspect: Float(linear.width) / Float(linear.height),
                             retainedWarmMired: retainedWarmMired,
                             isoGate: isoGate,
+                            opticalFilters: s9Filters,
                             commandBuffer: cmd)
                         let grainPhase = self.modulator.nextGrainPhase()
                         finalTexture = try pass4.encode(
@@ -1264,6 +1275,12 @@ final class M0ProbeRenderer: @unchecked Sendable {
             nightContrastWeight: ncw)
         let nightOpticsPacked = OpticalModulator.packNightOptics(
             retainedWarmMired: retainedWarmMired, softToeF: softToeF)
+        let opticalFilters = makeLiveOpticalFilterUniforms(
+            params: previewOpticalParams,
+            sourceWidth: mapped.luma.width,
+            sourceHeight: mapped.luma.height,
+            cropOriginUV: cropMin,
+            cropSpanUV: cropMax - cropMin)
         var uniforms = modulator.makeUniforms(
             tier: tier,
             topLeftChroma: topLeft,
@@ -1367,7 +1384,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 vLogLut: lease.vlogTexture,
                 filmGrainTexture: pyramid.texFilmGrain,
                 lutGrainTexture: pyramid.texLutGrain,
-                chromaTnrTexture: chromaTnrStrength > 0 ? pyramid.texChromaHistCurr : nil)
+                chromaTnrTexture: chromaTnrStrength > 0 ? pyramid.texChromaHistCurr : nil,
+                opticalFilters: opticalFilters)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
                        pendingStill: stillTexture == nil ? nil : captureRequest)
@@ -1397,7 +1415,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     vLogLut: lease.vlogTexture,
                     filmGrainTexture: pyramid.texFilmGrain,
                     lutGrainTexture: pyramid.texLutGrain,
-                    chromaTnrTexture: chromaTnrStrength > 0 ? pyramid.texChromaHistCurr : nil)
+                    chromaTnrTexture: chromaTnrStrength > 0 ? pyramid.texChromaHistCurr : nil,
+                    opticalFilters: opticalFilters)
                 try encodePhotoSDR(command: command, destination: stillTexture, source: stillSource,
                     mapped: mapped, uniforms: uniforms)
             } catch {
@@ -1921,6 +1940,25 @@ final class M0ProbeRenderer: @unchecked Sendable {
         encoder.setFragmentTexture(assistLut, index: 7)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+
+    private func makeLiveOpticalFilterUniforms(
+        params: OpticalControlParams,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        cropOriginUV: SIMD2<Float>,
+        cropSpanUV: SIMD2<Float>
+    ) -> OpticalFilterUniforms {
+        let srcAspect = Float(sourceWidth) / Float(max(sourceHeight, 1))
+        let croppedAspect = srcAspect * cropSpanUV.x / max(cropSpanUV.y, 1e-6)
+        let displayAspect = (rotationQuadrants & 1) != 0 ? (1 / croppedAspect) : croppedAspect
+        return OpticalModulator.makeOpticalFilterUniforms(
+            state: params.resolvedOpticalFilter,
+            cropOriginUV: cropOriginUV,
+            cropSpanUV: cropSpanUV,
+            rotationQuadrants: rotationQuadrants,
+            mirrored: (rotationQuadrants & 4) != 0,
+            displayAspect: displayAspect)
     }
 
     // Stills and Live Photos share Pass2's SDR finish, without monitor dimming,
