@@ -101,6 +101,26 @@ typedef struct H65_ALIGN16 StillPhotoUniforms {
     h65_float2  grainPhaseOffset;    // offset 88
 } StillPhotoUniforms;
 
+// 64-byte optical-filter contract shared by video, 24MP still, and S9 burst kernels.
+typedef struct H65_ALIGN16 OpticalFilterUniforms {
+    uint32_t diffusionType;      // offset 0:  0=off, 1=blackMist, 2=whiteMist, 3=pearlescent
+    float    diffusionStrength;  // offset 4:  perceptual strength [0, 1]
+    float    highlightGain;      // offset 8
+    float    midWeight;          // offset 12
+    float    wideWeight;         // offset 16
+    float    midtoneScatter;     // offset 20
+    float    textureSoften;      // offset 24
+    float    shadowProtect;      // offset 28
+    float    edgeProtect;        // offset 32
+    float    chromaPreserve;     // offset 36
+    float    warmTint;           // offset 40
+    float    highlightDampK;     // offset 44
+    float    gndAx;              // offset 48: affine plane dot(uv, (gndAx,gndAy)) + gndB
+    float    gndAy;              // offset 52
+    float    gndB;               // offset 56
+    float    gndStops;           // offset 60: 0, 1, 2, 3 EV
+} OpticalFilterUniforms;
+
 // Compile this contract wherever the host header is included, not only in tests.
 #if defined(__cplusplus) && !defined(__METAL_VERSION__)
 #include <stddef.h>
@@ -161,6 +181,27 @@ H65_CHECK_STILL(filmMaxHeadroomLog2, 80);
 H65_CHECK_STILL(_pad0, 84);
 H65_CHECK_STILL(grainPhaseOffset, 88);
 #undef H65_CHECK_STILL
+static_assert(sizeof(OpticalFilterUniforms) == 64, "OpticalFilterUniforms size changed");
+static_assert(alignof(OpticalFilterUniforms) == 16, "OpticalFilterUniforms alignment changed");
+#define H65_CHECK_OPTICAL(field, offset) \
+    static_assert(offsetof(OpticalFilterUniforms, field) == offset, "OpticalFilterUniforms offset: " #field)
+H65_CHECK_OPTICAL(diffusionType, 0);
+H65_CHECK_OPTICAL(diffusionStrength, 4);
+H65_CHECK_OPTICAL(highlightGain, 8);
+H65_CHECK_OPTICAL(midWeight, 12);
+H65_CHECK_OPTICAL(wideWeight, 16);
+H65_CHECK_OPTICAL(midtoneScatter, 20);
+H65_CHECK_OPTICAL(textureSoften, 24);
+H65_CHECK_OPTICAL(shadowProtect, 28);
+H65_CHECK_OPTICAL(edgeProtect, 32);
+H65_CHECK_OPTICAL(chromaPreserve, 36);
+H65_CHECK_OPTICAL(warmTint, 40);
+H65_CHECK_OPTICAL(highlightDampK, 44);
+H65_CHECK_OPTICAL(gndAx, 48);
+H65_CHECK_OPTICAL(gndAy, 52);
+H65_CHECK_OPTICAL(gndB, 56);
+H65_CHECK_OPTICAL(gndStops, 60);
+#undef H65_CHECK_OPTICAL
 #endif
 
 typedef struct H65_ALIGN16 PyramidAuditResult {

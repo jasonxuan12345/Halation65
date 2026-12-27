@@ -122,18 +122,20 @@ kernel void pass0CHalationBlur(
     const float2 stepUV = float2(1.5f / 320.0f, 1.5f / 180.0f);
 
     // 9-tap circular Gaussian filter (4K equivalent ~45-55px wide halation radius)
-    half acc = texPyr0B.sample(linearClamp, uv).b * 0.227027h;
-    acc += texPyr0B.sample(linearClamp, uv + float2( stepUV.x,  0.0f)).b * 0.121622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2(-stepUV.x,  0.0f)).b * 0.121622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2( 0.0f,  stepUV.y)).b * 0.121622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2( 0.0f, -stepUV.y)).b * 0.121622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2( stepUV.x,  stepUV.y)).b * 0.071622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2(-stepUV.x,  stepUV.y)).b * 0.071622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2( stepUV.x, -stepUV.y)).b * 0.071622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2(-stepUV.x, -stepUV.y)).b * 0.071622h;
+    // One texPyr0B.rb sample per tap: .b -> wide highlight, .r -> wide local luma.
+    half2 acc = texPyr0B.sample(linearClamp, uv).rb * 0.227027h;
+    acc += texPyr0B.sample(linearClamp, uv + float2( stepUV.x,  0.0f)).rb * 0.121622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2(-stepUV.x,  0.0f)).rb * 0.121622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2( 0.0f,  stepUV.y)).rb * 0.121622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2( 0.0f, -stepUV.y)).rb * 0.121622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2( stepUV.x,  stepUV.y)).rb * 0.071622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2(-stepUV.x,  stepUV.y)).rb * 0.071622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2( stepUV.x, -stepUV.y)).rb * 0.071622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2(-stepUV.x, -stepUV.y)).rb * 0.071622h;
 
-    half out = isfinite(acc) ? clamp(acc, 0.0h, 32.0h) : 0.0h;
-    texPyr0C.write(half4(out, 0.0h, 0.0h, 0.0h), gid);
+    half outH = isfinite(acc.y) ? clamp(acc.y, 0.0h, 32.0h) : 0.0h;
+    half outWideMuY = isfinite(acc.x) ? clamp(acc.x, 0.0h, 32.0h) : 0.0h;
+    texPyr0C.write(half4(outH, outWideMuY, 0.0h, 0.0h), gid);
 }
 
 static inline void auditHalfValue(
@@ -178,6 +180,7 @@ kernel void m0AuditPyramid(
     for (uint i = lane; i < 160u * 90u; i += 256u) {
         half4 v = texPyr0C.read(uint2(i % 160u, i / 160u));
         auditHalfValue(v.r, outCounts, true);
+        auditHalfValue(v.g, outCounts, false);
     }
 }
 

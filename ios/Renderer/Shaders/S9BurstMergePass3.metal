@@ -1,4 +1,5 @@
 #include <metal_stdlib>
+#include "CommonUniforms.h"
 #include "S9MicroContrastAndChromaClean.h"
 #include "S9PanasonicBackend.h"
 using namespace metal;
@@ -23,8 +24,10 @@ kernel void s9MergedPass3ColorFinish(
     texture3d<half, access::sample> nativeLumixCubeLUT [[texture(4)]],
     texture2d<half, access::write> gradedCroppedTex [[texture(5)]],
     constant S9MergedPass3Params& params [[buffer(0)]],
+    constant OpticalFilterUniforms& opticalFilters [[buffer(1)]],
     uint2 gid [[thread_position_in_grid]]
 ) {
+    (void)opticalFilters;
     const uint w = gradedCroppedTex.get_width();
     const uint h = gradedCroppedTex.get_height();
     if (gid.x >= w || gid.y >= h) {
@@ -36,12 +39,12 @@ kernel void s9MergedPass3ColorFinish(
 
     const float2 uv = (float2(gid) + 0.5f) / float2(w, h);
     const half4 halationMid = mediumAndHalationTex.sample(pyramidSampler, uv);
-    const float hMid = halationMid.g;
+    const float hMid = float(halationMid.g);
     const float hWide = float(halationWideTex.sample(pyramidSampler, uv).r);
 
     const float3 centerLinear = float3(croppedLinearTex.read(gid).rgb);
     const float fineY = float(fineLumaTex.read(gid).r);
-    const float mediumY = hMid;
+    const float mediumY = float(halationMid.r);
 
     const float2 filteredCoCg = filter_ycocg_chroma_bilateral(
         croppedLinearTex,

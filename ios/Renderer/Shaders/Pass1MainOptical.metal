@@ -249,11 +249,13 @@ kernel void pass1MainOptical(
     texture2d<float, access::write>  texOutUV       [[texture(8)]],
     texture2d<half, access::sample>  texChromaHistCurr [[texture(11)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]],
+    constant OpticalFilterUniforms&  opticalFilters [[buffer(1)]],
     uint2                            grid           [[thread_position_in_grid]],
     uint2                            group          [[threadgroup_position_in_grid]],
     uint                             quad           [[quadgroup_index_in_threadgroup]],
     uint                             lane           [[thread_index_in_quadgroup]])
 {
+    (void)opticalFilters;
     // Give each actual hardware quad its own logical 2x2 pixels. Never assume
     // thread_position_in_grid neighbours share a quad (the M0 test disproved it).
     // Fifteen quads per pair of rows cover valid (1...30) columns; the last

@@ -76,14 +76,17 @@ kernel void s9Pass25DownsampleHalf(
     const uint2 srcBase = gid * 2u;
 
     float highlightSum = 0.0f;
+    float lumaSum = 0.0f;
     for (int dy = 0; dy < 2; ++dy) {
         for (int dx = 0; dx < 2; ++dx) {
             const uint sx = min(srcBase.x + uint(dx), srcW - 1u);
             const uint sy = min(srcBase.y + uint(dy), srcH - 1u);
-            highlightSum += float(srcTex.read(uint2(sx, sy)).g);
+            const half2 sampleRG = srcTex.read(uint2(sx, sy)).rg;
+            lumaSum += float(sampleRG.r);
+            highlightSum += float(sampleRG.g);
         }
     }
-    dstTex.write(half4(half(highlightSum * 0.25f), 0.0h, 0.0h, 0.0h), gid);
+    dstTex.write(half4(half(highlightSum * 0.25f), half(lumaSum * 0.25f), 0.0h, 0.0h), gid);
 }
 
 static inline half4 s9Pass25SeparableAccumulateH(

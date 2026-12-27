@@ -68,6 +68,7 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
         vignetteAspect: Float = 1.0,
         retainedWarmMired: Float = 0.0,
         isoGate: Float = 0.0,
+        opticalFilters: OpticalFilterUniforms = OpticalFilterUniforms(),
         commandBuffer: MTLCommandBuffer
     ) throws -> MTLTexture {
         let dstTex = try acquireGradedCroppedTexture(
@@ -97,6 +98,8 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
             retainedWarmMired: retainedWarmMired,
             isoGate: isoGate)
         encoder.setBytes(&params, length: MemoryLayout<S9MergedPass3Params>.stride, index: 0)
+        var filters = opticalFilters
+        encoder.setBytes(&filters, length: MemoryLayout<OpticalFilterUniforms>.stride, index: 1)
 
         let width = dstTex.width
         let height = dstTex.height

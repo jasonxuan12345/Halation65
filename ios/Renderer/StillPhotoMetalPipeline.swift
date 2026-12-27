@@ -98,6 +98,12 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
               MemoryLayout<StillPhotoUniforms>.offset(of: \StillPhotoUniforms.grainPhaseOffset) == Optional(88) else {
             throw Self.failure("StillPhotoUniforms ABI 不是 96 字节")
         }
+        guard MemoryLayout<OpticalFilterUniforms>.size == 64,
+              MemoryLayout<OpticalFilterUniforms>.alignment == 16,
+              MemoryLayout<OpticalFilterUniforms>.offset(of: \OpticalFilterUniforms.gndAx) == Optional(48),
+              MemoryLayout<OpticalFilterUniforms>.offset(of: \OpticalFilterUniforms.gndStops) == Optional(60) else {
+            throw Self.failure("OpticalFilterUniforms ABI 不是 64 字节")
+        }
         guard let queue = device.makeCommandQueue(),
               let library = device.makeDefaultLibrary() else {
             throw Self.failure("Metal 初始化失败")
@@ -114,18 +120,20 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
 
     func render(primaryCGImage: CGImage, inputGainMap: CGImage?, inGainMinLog2: Float, inGainMaxLog2: Float,
                 inGamma: Float, lutRing: LutTextureRing, xpan: Bool, hdrEnabled: Bool,
-                opticalParams: OpticalControlParams) throws -> RenderedStillPhotoBuffers {
+                opticalParams: OpticalControlParams,
+                opticalFilters: OpticalFilterUniforms = OpticalFilterUniforms()) throws -> RenderedStillPhotoBuffers {
         guard let lease = lutRing.acquire() else { throw Self.failure("LUT 槽不可用") }
         defer { lutRing.release(lease) }
         return try render(primaryCGImage: primaryCGImage, inputGainMap: inputGainMap,
                           inGainMinLog2: inGainMinLog2, inGainMaxLog2: inGainMaxLog2, inGamma: inGamma,
                           lutTexture: lease.texture, xpan: xpan, hdrEnabled: hdrEnabled,
-                          opticalParams: opticalParams)
+                          opticalParams: opticalParams, opticalFilters: opticalFilters)
     }
 
     func render(primaryCGImage: CGImage, inputGainMap: CGImage?, inGainMinLog2: Float, inGainMaxLog2: Float,
                 inGamma: Float, lutTexture: MTLTexture, xpan: Bool, hdrEnabled: Bool,
-                opticalParams: OpticalControlParams) throws -> RenderedStillPhotoBuffers {
+                opticalParams: OpticalControlParams,
+                opticalFilters: OpticalFilterUniforms = OpticalFilterUniforms()) throws -> RenderedStillPhotoBuffers {
         guard primaryCGImage.width >= 4, primaryCGImage.height >= 4 else {
             throw Self.failure("照片尺寸不足 4 像素")
         }
@@ -155,7 +163,7 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
         }
         let pyrA = try makePrivate(format: .rg11b10Float, width: 960, height: 720)
         let pyrB = try makePrivate(format: .rg11b10Float, width: 480, height: 360)
-        let pyrC = try makePrivate(format: .r16Float, width: 240, height: 180)
+        let pyrC = try makePrivate(format: .rg16Float, width: 240, height: 180)
         let sdrBuffer = try makePixelBuffer(width: geometry.outWidth, height: geometry.outHeight,
                                             format: kCVPixelFormatType_32BGRA)
         let gainBuffer = try makePixelBuffer(width: geometry.outWidth / 2, height: geometry.outHeight / 2,
@@ -171,6 +179,8 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
             throw Self.failure("无法创建照片命令缓冲")
         }
         encoder.setBytes(&uniforms, length: MemoryLayout<StillPhotoUniforms>.stride, index: 0)
+        var filters = opticalFilters
+        encoder.setBytes(&filters, length: MemoryLayout<OpticalFilterUniforms>.stride, index: 1)
         encoder.setTexture(photo, index: 0)
         encoder.setTexture(gain, index: 1)
         encoder.setTexture(pyrA, index: 2)

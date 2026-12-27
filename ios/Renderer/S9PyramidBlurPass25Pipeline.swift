@@ -148,9 +148,9 @@ final class S9PyramidBlurPass25Pipeline: @unchecked Sendable {
             quarterSeedTex = try makeTexture(format: .rg16Float, width: quarterW, height: quarterH)
             quarterTempTex = try makeTexture(format: .rg16Float, width: quarterW, height: quarterH)
             mediumAndHalationTex = try makeTexture(format: .rg16Float, width: quarterW, height: quarterH)
-            eighthSeedTex = try makeTexture(format: .r16Float, width: eighthW, height: eighthH)
-            eighthTempTex = try makeTexture(format: .r16Float, width: eighthW, height: eighthH)
-            halationWideTex = try makeTexture(format: .r16Float, width: eighthW, height: eighthH)
+            eighthSeedTex = try makeTexture(format: .rg16Float, width: eighthW, height: eighthH)
+            eighthTempTex = try makeTexture(format: .rg16Float, width: eighthW, height: eighthH)
+            halationWideTex = try makeTexture(format: .rg16Float, width: eighthW, height: eighthH)
             cachedWidth = width
             cachedHeight = height
         }

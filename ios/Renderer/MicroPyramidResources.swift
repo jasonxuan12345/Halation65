@@ -69,7 +69,7 @@ final class MicroPyramidResources {
         texPyr0B = try makePrivateTexture(
             format: .rg11b10Float, width: Self.pyramid1Width, height: Self.pyramid1Height, label: "Pass0B Pyramid")
         texPyr0C = try makePrivateTexture(
-            format: .r16Float, width: Self.pyramid2Width, height: Self.pyramid2Height, label: "Pass0C Halation")
+            format: .rg16Float, width: Self.pyramid2Width, height: Self.pyramid2Height, label: "Pass0C Halation")
         texPreview1080p = try makePrivateTexture(
             format: .bgr10a2Unorm, width: Self.previewWidth, height: Self.previewHeight, label: "SLC Preview 1080p")
         texPreviewPhoto4x3 = try makePrivateTexture(

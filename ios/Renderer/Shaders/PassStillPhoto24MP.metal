@@ -143,18 +143,19 @@ kernel void kernelStillPhotoPyr0C(
     const float2 uv = (float2(gid) + 0.5f) * float2(1.0f / 240.0f, 1.0f / 180.0f);
     const float2 stepUV = float2(1.5f / 480.0f, 1.5f / 360.0f);
 
-    half acc = texPyr0B.sample(linearClamp, uv).b * 0.227027h;
-    acc += texPyr0B.sample(linearClamp, uv + float2( stepUV.x,  0.0f)).b * 0.121622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2(-stepUV.x,  0.0f)).b * 0.121622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2( 0.0f,  stepUV.y)).b * 0.121622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2( 0.0f, -stepUV.y)).b * 0.121622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2( stepUV.x,  stepUV.y)).b * 0.071622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2(-stepUV.x,  stepUV.y)).b * 0.071622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2( stepUV.x, -stepUV.y)).b * 0.071622h;
-    acc += texPyr0B.sample(linearClamp, uv + float2(-stepUV.x, -stepUV.y)).b * 0.071622h;
+    half2 acc = texPyr0B.sample(linearClamp, uv).rb * 0.227027h;
+    acc += texPyr0B.sample(linearClamp, uv + float2( stepUV.x,  0.0f)).rb * 0.121622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2(-stepUV.x,  0.0f)).rb * 0.121622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2( 0.0f,  stepUV.y)).rb * 0.121622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2( 0.0f, -stepUV.y)).rb * 0.121622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2( stepUV.x,  stepUV.y)).rb * 0.071622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2(-stepUV.x,  stepUV.y)).rb * 0.071622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2( stepUV.x, -stepUV.y)).rb * 0.071622h;
+    acc += texPyr0B.sample(linearClamp, uv + float2(-stepUV.x, -stepUV.y)).rb * 0.071622h;
 
-    half out = isfinite(acc) ? clamp(acc, 0.0h, 32.0h) : 0.0h;
-    texPyr0C.write(half4(out, 0.0h, 0.0h, 0.0h), gid);
+    half outH = isfinite(acc.y) ? clamp(acc.y, 0.0h, 32.0h) : 0.0h;
+    half outWideMuY = isfinite(acc.x) ? clamp(acc.x, 0.0h, 32.0h) : 0.0h;
+    texPyr0C.write(half4(outH, outWideMuY, 0.0h, 0.0h), gid);
 }
 
 kernel void kernelStillPhoto24MPDualOut(
@@ -167,10 +168,12 @@ kernel void kernelStillPhoto24MPDualOut(
     texture2d<half,  access::write>  texSdrOut    [[texture(6)]],
     texture2d<half,  access::write>  texGainOut   [[texture(7)]],
     constant StillPhotoUniforms&     u            [[buffer(0)]],
+    constant OpticalFilterUniforms&  opticalFilters [[buffer(1)]],
     uint2                            group        [[threadgroup_position_in_grid]],
     uint                             quad         [[quadgroup_index_in_threadgroup]],
     uint                             lane         [[thread_index_in_quadgroup]])
 {
+    (void)opticalFilters;
     // Hardware quads are not thread_position_in_grid neighbours. Map each quad
     // onto a true 2x2 so quad_shuffle_xor(1/2) averages that pixel quad.
     uint2 gid = group * 16u + uint2((quad % 8u) * 2u + (lane & 1u), (quad / 8u) * 2u + (lane >> 1u));
