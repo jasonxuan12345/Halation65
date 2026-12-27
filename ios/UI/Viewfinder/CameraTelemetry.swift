@@ -211,7 +211,6 @@ private struct EVThumbwheelPointerTriangle: Shape {
 
 struct ViewfinderShutterOverlayButton: View {
     var model: CameraUIModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var shutterText: String {
         "1/\(model.isDemo ? model.exposure.shutter : Int(model.telemetry.actualShutter.rounded()))"
@@ -339,11 +338,12 @@ struct RecordTrigger: View {
             .frame(width: outerSize, height: outerSize)
             .contentShape(Circle())
             .scaleEffect(model.isCapturingPhoto ? 0.92 : 1)
-            .animation(reduceMotion ? nil : CameraUITheme.shutterMorphAnimation, value: model.captureMode)
-            .animation(reduceMotion ? nil : CameraUITheme.shutterMorphAnimation, value: model.phase)
-            .animation(reduceMotion ? nil : CameraUITheme.shutterMorphAnimation, value: model.isCapturingPhoto)
+            .animation(reduceMotion ? nil : CameraUITheme.morphAnimation, value: model.captureMode)
+            .animation(reduceMotion ? nil : CameraUITheme.morphAnimation, value: model.isRecording)
+            .animation(reduceMotion ? nil : CameraUITheme.morphAnimation, value: model.phase)
+            .animation(reduceMotion ? nil : CameraUITheme.releaseAnimation, value: model.isCapturingPhoto)
         }
-        .buttonStyle(RecordShutterPressStyle())
+        .buttonStyle(RecordShutterPressStyle(forcePressed: model.isBurstCapturing))
         .disabled((model.isCapturingPhoto && !model.isBurstCapturing) || model.isImporting || (model.phase == .idle && (!model.isReady || model.thermal == .critical)))
         .modifier(RecordBurstLongPressModifier(photo: photo, model: model))
         .accessibilityLabel(model.captureMode == .photo ? "拍照" : (model.phase == .starting ? "取消开始录制" : (model.isRecording ? "停止录制" : "开始录制")))
@@ -371,12 +371,17 @@ struct RecordTrigger: View {
 }
 
 private struct RecordShutterPressStyle: ButtonStyle {
+    var forcePressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed || forcePressed
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.88 : 1)
-            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.62), value: configuration.isPressed)
+            .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
+            .animation(
+                reduceMotion ? nil : (pressed ? CameraUITheme.pressAnimation : CameraUITheme.releaseAnimation),
+                value: pressed
+            )
     }
 }
 

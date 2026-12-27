@@ -12,6 +12,9 @@ struct CameraViewfinder: View {
     @GestureState private var compareHeld = false
     @State private var shutterFlash = false
     @Namespace private var focalNamespace
+    @State private var visibleFocusPoint: FocusPoint?
+    @State private var focusReticleScale: CGFloat = 1
+    @State private var focusReticleOpacity: Double = 0
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -98,17 +101,7 @@ struct CameraViewfinder: View {
                         if model.preferences.grid { grid }
                         if model.captureMode == .video && model.isDemo && model.preferences.zebra { zebra }
                         if model.captureMode == .video && model.isDemo && model.preferences.focusPeaking { peaking }
-                        if let focus = model.focusPoint {
-                            RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.text, lineWidth: 1)
-                                .frame(width: 44, height: 44)
-                                .background(Color.black.opacity(0.001))
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityAddTraits(.isImage)
-                                .accessibilityLabel(L10n.tr("对焦点"))
-                                .accessibilityIdentifier("camera.focusPoint")
-                                .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
-                                .allowsHitTesting(false)
-                        }
+                        focusReticle(width: width, height: height)
                         cropCornerMarks(topInset: topClearance, bottomInset: bottomClearance)
                             .opacity(shootingChromeVisible && !model.isEditingGND ? 1 : 0)
                             .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: shootingChromeVisible)
@@ -248,6 +241,10 @@ struct CameraViewfinder: View {
                     Color.black.opacity(shutterFlash ? 1 : 0).allowsHitTesting(false)
                 }
         }
+        .onAppear { updateFocusReticle(model.focusPoint) }
+        .onChange(of: model.focusPoint) { _, point in
+            updateFocusReticle(point)
+        }
         .onChange(of: model.photoFlashCount) { _, count in
             guard count > 0 else { return }
             shutterFlash = true
@@ -358,7 +355,7 @@ struct CameraViewfinder: View {
                 ForEach(model.capabilities.lenses) { lens in
                     Button { model.selectLens(lens) } label: {
                         Text("\(lens.focalLengthMM)")
-                            .cameraNumericFont(11, weight: model.lens == lens ? .semibold : .medium)
+                            .cameraNumericFont(11, weight: .medium)
                             .foregroundStyle(model.lens == lens ? CameraUITheme.text : Color.white.opacity(0.75))
                             .frame(minWidth: 34, minHeight: 34)
                             .contentShape(Capsule())
@@ -384,6 +381,7 @@ struct CameraViewfinder: View {
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
             .frame(height: 38)
+            .animation(reduceMotion ? nil : CameraUITheme.selectionAnimation, value: model.lens)
 
             if #available(iOS 26.0, *) {
                 rail.glassEffect(.regular.interactive(), in: .capsule)
@@ -396,6 +394,52 @@ struct CameraViewfinder: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.tr("焦段"))
         .accessibilityIdentifier("camera.lenses")
+    }
+
+    @ViewBuilder
+    private func focusReticle(width: CGFloat, height: CGFloat) -> some View {
+        if let focus = visibleFocusPoint {
+            RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.text, lineWidth: 1)
+                .frame(width: 44, height: 44)
+                .scaleEffect(focusReticleScale)
+                .opacity(focusReticleOpacity)
+                .background(Color.black.opacity(0.001))
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isImage)
+                .accessibilityLabel(L10n.tr("对焦点"))
+                .accessibilityIdentifier("camera.focusPoint")
+                .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
+                .animation(nil, value: focus)
+                .animation(reduceMotion ? nil : CameraUITheme.pressAnimation, value: focusReticleScale)
+                .animation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation, value: focusReticleOpacity)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func updateFocusReticle(_ point: FocusPoint?) {
+        if let point {
+            visibleFocusPoint = point
+            focusReticleOpacity = 1
+            var jump = Transaction()
+            jump.disablesAnimations = true
+            withTransaction(jump) {
+                focusReticleScale = reduceMotion ? 1 : 1.18
+            }
+            withAnimation(reduceMotion ? nil : CameraUITheme.pressAnimation) {
+                focusReticleScale = 1
+            }
+        } else if visibleFocusPoint != nil {
+            withAnimation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation) {
+                focusReticleOpacity = 0
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(120))
+                if model.focusPoint == nil {
+                    visibleFocusPoint = nil
+                    focusReticleScale = 1
+                }
+            }
+        }
     }
 
     private var compareControl: some View {

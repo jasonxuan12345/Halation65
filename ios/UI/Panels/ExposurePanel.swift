@@ -3,6 +3,8 @@ import SwiftUI
 struct ExposurePanel: View {
     @Bindable var model: CameraUIModel
     var landscape: Bool
+    @Namespace private var tabNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var shutters: [Int] { ExposureSettings.shutters.filter { $0 >= model.preferences.frameRate } }
 
     var body: some View {
@@ -33,6 +35,7 @@ struct ExposurePanel: View {
                 }
                 .padding(.vertical, 16)
                 .padding(.bottom, landscape ? 20 : 28)
+                .animation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation, value: model.exposureTab)
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
@@ -82,14 +85,21 @@ struct ExposurePanel: View {
     private var exposureTabBar: some View {
         HStack(spacing: 24) {
             ForEach(ExposureTab.allCases) { tab in
-                Button { model.exposureTab = tab } label: {
+                Button {
+                    withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
+                        model.exposureTab = tab
+                    }
+                } label: {
                     Text(tab.localizedTitle)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(model.exposureTab == tab ? CameraUITheme.text : CameraUITheme.muted)
                         .frame(minWidth: 44, minHeight: 36)
                         .overlay(alignment: .bottom) {
                             if model.exposureTab == tab {
-                                Rectangle().fill(CameraUITheme.text).frame(height: 1)
+                                Rectangle()
+                                    .fill(CameraUITheme.text)
+                                    .frame(height: 1)
+                                    .matchedGeometryEffect(id: "exposure-tab-underline", in: tabNamespace)
                             }
                         }
                 }

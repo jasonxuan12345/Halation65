@@ -61,9 +61,9 @@ struct LiveMetalPreview: View {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
-                .blur(radius: 10)
+                .blur(radius: 5)
                 .opacity(transport.isTransitioningModality ? 1 : 0)
-                .animation(.easeOut(duration: 0.18), value: transport.isTransitioningModality)
+                .animation(CameraUITheme.crossfadeAnimation, value: transport.isTransitioningModality)
                 .allowsHitTesting(false)
         }
     }

@@ -677,16 +677,13 @@ final class LiveCameraTransport: CameraUITransport {
             isPhotoMode = captureMode == .photo
             isNativePhotoPreview = captureMode == .photo && useNativePhoto
             updateMonitor()
+            let modalityFrameBaseline = isTransitioningModality
+                ? await renderer.displaySnapshot().presentedFrames : 0
             await renderer.setSleeping(false)
             try await camera.configureUIExposure(exposure)
             ready = true; preparing = false; status = "相机已就绪"
             if isTransitioningModality {
-                Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(120))
-                    self?.isTransitioningModality = false
-                    try? await Task.sleep(for: .milliseconds(180))
-                    self?.modalityTransitionSnapshot = nil
-                }
+                await finishModalityTransition(since: modalityFrameBaseline)
             }
             publishCapabilities(route)
             onEvent?(.preferencesApplied(preferences, lens: selectedLens))
@@ -919,13 +916,23 @@ final class LiveCameraTransport: CameraUITransport {
                 self.syncLivePhotoState()
                 self.onEvent?(.failure(error.localizedDescription))
             }
+            let modalityFrameBaseline = await self.renderer?.displaySnapshot().presentedFrames ?? 0
             await self.renderer?.setSleeping(false)
-            try? await Task.sleep(for: .milliseconds(120))
-            self.isTransitioningModality = false
-            try? await Task.sleep(for: .milliseconds(180))
-            self.modalityTransitionSnapshot = nil
+            await self.finishModalityTransition(since: modalityFrameBaseline)
         }
         await modalityTask?.value
+    }
+
+    private func finishModalityTransition(since baseline: Int) async {
+        let deadline = CACurrentMediaTime() + 0.9
+        while CACurrentMediaTime() < deadline {
+            let frames = await renderer?.displaySnapshot().presentedFrames ?? (baseline + 1)
+            if frames > baseline { break }
+            do { try await Task.sleep(for: .milliseconds(16)) } catch { break }
+        }
+        isTransitioningModality = false
+        do { try await Task.sleep(for: .milliseconds(120)) } catch { }
+        modalityTransitionSnapshot = nil
     }
 
     private func logStartupTimingIfReady() {

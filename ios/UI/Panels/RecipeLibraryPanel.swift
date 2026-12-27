@@ -25,50 +25,53 @@ struct RecipeLibraryPanel: View {
     @State private var exportName = "Halation65-Recipe"
 
     var body: some View {
-        VStack(spacing: 0) {
-            PanelHeader(title: L10n.tr("我的预设"), landscape: landscape) {
-                if let onDismiss {
-                    onDismiss()
-                } else {
-                    model.show(nil)
-                }
-            }
-            HStack {
-                Text("\(model.recipes.count) 份预设").font(.system(size: 10, weight: .medium)).foregroundStyle(CameraUITheme.muted)
-                Spacer()
-                CameraIconButton(symbol: "square.and.arrow.down", label: L10n.tr("导入预设")) { importing = true }
-                Button(L10n.tr("管理 LUT")) { model.showingLUTManager = true }
-                    .font(.system(size: 13, weight: .medium)).frame(minHeight: 44)
-                    .accessibilityIdentifier("管理 LUT")
-            }
-            List {
-                ForEach(model.recipes) { recipe in
-                    recipeRow(recipe)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(CameraUITheme.panel)
-                        .listRowSeparatorTint(CameraUITheme.subtle)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            if !recipe.isBuiltIn {
-                                Button(L10n.tr("删除"), role: .destructive) { deleting = recipe }
-                            }
-                        }
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            HStack {
-                CameraTextButton(title: L10n.tr("新建预设")) {
-                    if model.isRecipeModified {
-                        model.recipeNamePrompt = .save
+        NavigationStack {
+            VStack(spacing: 0) {
+                PanelHeader(title: L10n.tr("我的预设"), landscape: landscape) {
+                    if let onDismiss {
+                        onDismiss()
                     } else {
-                        model.newRecipe()
+                        model.show(nil)
                     }
                 }
-                Spacer()
-                CameraTextButton(title: L10n.tr("调节当前"), prominent: true) { model.show(.adjustments) }
-            }.padding(.bottom, landscape ? 4 : 12)
+                HStack {
+                    Text("\(model.recipes.count) 份预设").font(.system(size: 10, weight: .medium)).foregroundStyle(CameraUITheme.muted)
+                    Spacer()
+                    CameraIconButton(symbol: "square.and.arrow.down", label: L10n.tr("导入预设")) { importing = true }
+                    Button(L10n.tr("管理 LUT")) { model.showingLUTManager = true }
+                        .font(.system(size: 13, weight: .medium)).frame(minHeight: 44)
+                        .accessibilityIdentifier("管理 LUT")
+                }
+                List {
+                    ForEach(model.recipes) { recipe in
+                        recipeRow(recipe)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(model.selectedRecipeID == recipe.id ? CameraUITheme.elevated : CameraUITheme.panel)
+                            .listRowSeparatorTint(CameraUITheme.subtle)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                if !recipe.isBuiltIn {
+                                    Button(L10n.tr("删除"), role: .destructive) { deleting = recipe }
+                                }
+                            }
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                HStack {
+                    CameraTextButton(title: L10n.tr("新建预设")) {
+                        if model.isRecipeModified {
+                            model.recipeNamePrompt = .save
+                        } else {
+                            model.newRecipe()
+                        }
+                    }
+                    Spacer()
+                    CameraTextButton(title: L10n.tr("调节当前"), prominent: true) { model.show(.adjustments) }
+                }.padding(.bottom, landscape ? 4 : 12)
+            }
+            .padding(.horizontal, landscape ? 12 : 16).background(CameraUITheme.panel)
+            .toolbar(.hidden, for: .navigationBar)
         }
-        .padding(.horizontal, landscape ? 12 : 16).background(CameraUITheme.panel)
         .disabled(!model.canAdjust)
         .confirmationDialog(L10n.tr("删除这份预设？"), isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
@@ -112,7 +115,7 @@ struct RecipeLibraryPanel: View {
             Button { model.applyRecipe(recipe) } label: {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(recipe.name).font(.system(size: 14))
+                        Text(recipe.name).font(.system(size: 14, weight: model.selectedRecipeID == recipe.id ? .semibold : .regular))
                             .foregroundStyle(CameraUITheme.text)
                             .accessibilityIdentifier(recipe.name)
                         Text(recipeSubtitle(for: recipe))
@@ -120,7 +123,7 @@ struct RecipeLibraryPanel: View {
                     }
                     Spacer(minLength: 0)
                     if model.selectedRecipeID == recipe.id {
-                        Image(systemName: "checkmark").font(.system(size: 12)).foregroundStyle(CameraUITheme.text)
+                        Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(CameraUITheme.text)
                     }
                 }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityAddTraits(model.selectedRecipeID == recipe.id ? [.isSelected] : [])

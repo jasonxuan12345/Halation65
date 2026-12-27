@@ -164,9 +164,14 @@ struct OpticalRulerSlider: View {
     @Binding var value: Double
     var range: ClosedRange<Double> = 0...1
     var step: Double = 0.01
+    var defaultValue: Double = 0
     var haptics = true
     @Environment(\.isEnabled) private var isEnabled
-    #if !canImport(UIKit)
+    #if canImport(UIKit)
+    @State private var selectionGenerator = UISelectionFeedbackGenerator()
+    @State private var lastHapticBucket: Int?
+    @State private var lastHapticTime: TimeInterval = 0
+    #else
     @GestureState private var horizontalDrag: Bool?
     #endif
 
@@ -245,14 +250,17 @@ struct OpticalRulerSlider: View {
             .contentShape(Rectangle())
             #if canImport(UIKit)
             .overlay {
-                OpticalRulerTouchOverlay(isEnabled: isEnabled) { x, width in
+                OpticalRulerTouchOverlay(isEnabled: isEnabled, onLocation: { x, width in
                     updateValue(at: x, width: width)
-                }
+                }, onDoubleTap: {
+                    restoreDefault()
+                })
             }
             #else
             .gesture(SpatialTapGesture().onEnded { tap in
                 updateValue(at: tap.location.x, width: trackWidth)
             })
+            .simultaneousGesture(TapGesture(count: 2).onEnded { restoreDefault() })
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8)
                     .updating($horizontalDrag) { drag, state, _ in
@@ -274,12 +282,11 @@ struct OpticalRulerSlider: View {
         .accessibilityAdjustableAction { direction in
             guard isEnabled else { return }
             switch direction {
-            case .increment: value = min(range.upperBound, value + step)
-            case .decrement: value = max(range.lowerBound, value - step)
+            case .increment: setValue(min(range.upperBound, value + step))
+            case .decrement: setValue(max(range.lowerBound, value - step))
             @unknown default: break
             }
         }
-        .sensoryFeedback(.selection, trigger: Int((value / max(step, 0.05)).rounded())) { _, _ in haptics && isEnabled }
     }
 
     private func updateValue(at x: CGFloat, width: CGFloat) {
@@ -287,7 +294,31 @@ struct OpticalRulerSlider: View {
         let inset: CGFloat = 5
         let progress = min(1, max(0, (x - inset) / max(1, width - inset * 2)))
         let next = range.lowerBound + Double(progress) * (range.upperBound - range.lowerBound)
-        value = min(range.upperBound, max(range.lowerBound, (next / step).rounded() * step))
+        setValue(min(range.upperBound, max(range.lowerBound, (next / step).rounded() * step)))
+    }
+
+    private func restoreDefault() {
+        guard isEnabled else { return }
+        setValue(min(range.upperBound, max(range.lowerBound, defaultValue)))
+    }
+
+    private func setValue(_ next: Double) {
+        value = next
+        emitSelectionHapticIfNeeded(for: next)
+    }
+
+    private func emitSelectionHapticIfNeeded(for newValue: Double) {
+        #if canImport(UIKit)
+        guard haptics, isEnabled else { return }
+        let bucket = Int((newValue / max(step, 0.05)).rounded())
+        let now = ProcessInfo.processInfo.systemUptime
+        guard lastHapticBucket != bucket else { return }
+        lastHapticBucket = bucket
+        guard now - lastHapticTime >= 0.06 else { return }
+        lastHapticTime = now
+        selectionGenerator.prepare()
+        selectionGenerator.selectionChanged()
+        #endif
     }
 }
 
@@ -295,18 +326,22 @@ struct OpticalRulerSlider: View {
 private struct OpticalRulerTouchOverlay: UIViewRepresentable {
     var isEnabled: Bool
     var onLocation: (CGFloat, CGFloat) -> Void
+    var onDoubleTap: () -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onLocation: onLocation) }
+    func makeCoordinator() -> Coordinator { Coordinator(onLocation: onLocation, onDoubleTap: onDoubleTap) }
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.backgroundColor = .clear
         view.isUserInteractionEnabled = isEnabled
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
         let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
         pan.maximumNumberOfTouches = 1
         pan.delegate = context.coordinator
         view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(doubleTap)
         view.addGestureRecognizer(pan)
         return view
     }
@@ -314,15 +349,25 @@ private struct OpticalRulerTouchOverlay: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {
         uiView.isUserInteractionEnabled = isEnabled
         context.coordinator.onLocation = onLocation
+        context.coordinator.onDoubleTap = onDoubleTap
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onLocation: (CGFloat, CGFloat) -> Void
-        init(onLocation: @escaping (CGFloat, CGFloat) -> Void) { self.onLocation = onLocation }
+        var onDoubleTap: () -> Void
+        init(onLocation: @escaping (CGFloat, CGFloat) -> Void, onDoubleTap: @escaping () -> Void) {
+            self.onLocation = onLocation
+            self.onDoubleTap = onDoubleTap
+        }
 
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
             guard recognizer.state == .ended, let view = recognizer.view else { return }
             onLocation(recognizer.location(in: view).x, view.bounds.width)
+        }
+
+        @objc func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended else { return }
+            onDoubleTap()
         }
 
         @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {

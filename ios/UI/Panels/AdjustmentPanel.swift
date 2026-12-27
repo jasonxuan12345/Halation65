@@ -10,7 +10,7 @@ struct AdjustmentPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var tabAnimation: Animation? {
-        reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.12)
+        reduceMotion ? nil : CameraUITheme.selectionAnimation
     }
 
     var body: some View {
@@ -121,43 +121,28 @@ struct AdjustmentPanel: View {
         .accessibilityIdentifier("adjustments.tabs")
     }
 
-    @ViewBuilder private var tabBody: some View {
-        switch model.adjustmentTab {
-        case .color:
-            ScrollView {
-                colorControls
-                    .padding(.bottom, landscape ? 20 : 28)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .accessibilityIdentifier("adjustments.scroll")
-        case .texture:
-            ScrollView {
-                textureControls
-                    .padding(.bottom, 20)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: landscape ? nil : 280)
-            .accessibilityIdentifier("adjustments.scroll")
-        case .optical:
-            ScrollView {
-                opticalControls
-                    .padding(.bottom, landscape ? 20 : 28)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: landscape ? nil : 320)
-            .accessibilityIdentifier("adjustments.scroll")
-        case .whiteBalance:
-            ScrollView {
-                WhiteBalanceControls(model: model)
-                    .padding(.bottom, landscape ? 20 : 28)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .accessibilityIdentifier("adjustments.scroll")
+    private var tabBody: some View {
+        ZStack {
+            tabScroll(.color) { colorControls.padding(.bottom, landscape ? 20 : 28) }
+            tabScroll(.texture) { textureControls.padding(.bottom, 20) }
+            tabScroll(.optical) { opticalControls.padding(.bottom, landscape ? 20 : 28) }
+            tabScroll(.whiteBalance) { WhiteBalanceControls(model: model).padding(.bottom, landscape ? 20 : 28) }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation, value: model.adjustmentTab)
+    }
+
+    private func tabScroll<Content: View>(_ tab: AdjustmentTab, @ViewBuilder content: () -> Content) -> some View {
+        let visible = model.adjustmentTab == tab
+        return ScrollView {
+            content()
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .opacity(visible ? 1 : 0)
+        .allowsHitTesting(visible)
+        .accessibilityHidden(!visible)
+        .accessibilityIdentifier(visible ? "adjustments.scroll" : "adjustments.scroll.\(tab.rawValue)")
     }
 
     private var homeIndicator: some View {
@@ -283,20 +268,29 @@ struct AdjustmentPanel: View {
             }
             .frame(maxWidth: .infinity)
 
-            if model.grade.diffusionType != .off {
-                VStack(spacing: 8) {
-                    Text(diffusionEnglishName(model.grade.diffusionType))
-                        .font(.system(size: 10, weight: .semibold))
-                        .tracking(1.2)
-                        .foregroundStyle(CameraUITheme.muted)
-                    HStack(spacing: 8) {
-                        ForEach(DiffusionFilterGrade.allCases) { grade in
-                            diffusionGradeCapsule(grade)
-                        }
+            VStack(spacing: 8) {
+                Text(diffusionEnglishName(model.grade.diffusionType == .off ? .blackMist : model.grade.diffusionType))
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(1.2)
+                    .foregroundStyle(CameraUITheme.muted)
+                    .opacity(model.grade.diffusionType == .off ? 0 : 1)
+                Picker(L10n.tr("柔光强度"), selection: Binding(
+                    get: { model.grade.diffusionGrade },
+                    set: { model.setDiffusionGrade($0) }
+                )) {
+                    ForEach(DiffusionFilterGrade.allCases) { grade in
+                        Text(diffusionGradeTitle(grade)).tag(grade)
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .pickerStyle(.segmented)
+                .disabled(!model.canAdjust || model.grade.diffusionType == .off)
+                .opacity(model.grade.diffusionType == .off ? 0.35 : 1)
+                .accessibilityIdentifier("optical.grade.picker")
             }
+            .frame(minHeight: 56)
+            .opacity(model.grade.diffusionType == .off ? 0 : 1)
+            .allowsHitTesting(model.grade.diffusionType != .off)
+            .accessibilityHidden(model.grade.diffusionType == .off)
 
             Rectangle()
                 .fill(CameraUITheme.outline)
@@ -314,7 +308,7 @@ struct AdjustmentPanel: View {
                 gndEVCapsule(3, title: "3EV")
             }
 
-            if model.grade.gndEV > 0 {
+            VStack(alignment: .leading, spacing: 8) {
                 Button { model.beginGNDEdit() } label: {
                     Text(L10n.tr("在取景器中调整"))
                         .font(.system(size: 13, weight: .semibold))
@@ -331,9 +325,14 @@ struct AdjustmentPanel: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(CameraUITheme.muted)
             }
+            .opacity(model.grade.gndEV > 0 ? 1 : 0)
+            .frame(maxHeight: model.grade.gndEV > 0 ? nil : 0, alignment: .top)
+            .clipped()
+            .allowsHitTesting(model.grade.gndEV > 0)
+            .accessibilityHidden(model.grade.gndEV <= 0)
         }
-        .animation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.12), value: model.grade.diffusionType)
-        .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.10), value: model.grade.gndEV)
+        .animation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation, value: model.grade.diffusionType)
+        .animation(reduceMotion ? nil : CameraUITheme.selectionAnimation, value: model.grade.gndEV)
     }
 
     private var gndSummary: String {
@@ -382,24 +381,6 @@ struct AdjustmentPanel: View {
         .buttonStyle(CameraPressStyle())
         .disabled(!model.canAdjust)
         .accessibilityIdentifier("optical.diffusion.\(type.rawValue)")
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-
-    private func diffusionGradeCapsule(_ grade: DiffusionFilterGrade) -> some View {
-        let selected = model.grade.diffusionGrade == grade && model.grade.legacyMistOverride == nil
-        return Button {
-            model.setDiffusionGrade(grade)
-        } label: {
-            Text(diffusionGradeTitle(grade))
-                .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
-                .frame(maxWidth: .infinity, minHeight: 36)
-                .background(selected ? CameraUITheme.elevated : CameraUITheme.recessed, in: Capsule())
-                .recessedWell(cornerRadius: 18)
-        }
-        .buttonStyle(CameraPressStyle())
-        .disabled(!model.canAdjust)
-        .accessibilityIdentifier("optical.grade.\(grade.rawValue)")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
@@ -561,6 +542,7 @@ private struct FilmLUTCarousel: View {
 
     @State private var scrollCenterID: String?
     @State private var scrollDrivenSelectionEnabled = false
+    @State private var userDragging = false
     @State private var selectionHapticTick = 0
     @State private var workshopEntry: LUTEntry?
     @State private var initialCenterPending = true
@@ -598,7 +580,11 @@ private struct FilmLUTCarousel: View {
                 DragGesture(minimumDistance: 8)
                     .onChanged { value in
                         guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        userDragging = true
                         scrollDrivenSelectionEnabled = true
+                    }
+                    .onEnded { _ in
+                        userDragging = false
                     }
             )
             .onChange(of: scrollCenterID) { _, newID in
@@ -608,6 +594,7 @@ private struct FilmLUTCarousel: View {
                 if model.preferences.haptics { selectionHapticTick += 1 }
             }
             .onChange(of: selectedID) { _, newID in
+                guard !userDragging else { return }
                 guard scrollCenterID != newID else { return }
                 beginProgrammaticScroll(to: newID)
             }
@@ -621,7 +608,7 @@ private struct FilmLUTCarousel: View {
 
     private func beginProgrammaticScroll(to id: String) {
         scrollDrivenSelectionEnabled = false
-        withAnimation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.06)) {
+        withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
             scrollCenterID = id
         }
     }
@@ -683,7 +670,7 @@ private struct FilmLUTCarousel: View {
                         }
                     }
                     .frame(height: cardHeight - 22)
-                    .scaleEffect(1.16 - absNorm * 0.32)
+                    .scaleEffect(1.04 - absNorm * 0.08)
                     .shadow(color: .black.opacity(0.45), radius: 6, y: 4)
                     .overlay(alignment: .topTrailing) {
                         if recommendationReason != nil {
@@ -715,7 +702,7 @@ private struct FilmLUTCarousel: View {
                     }
                 }
             }
-            .opacity(1.0 - absNorm * 0.42)
+            .opacity(1.0 - absNorm * 0.18)
         }
         .frame(width: cardWidth, height: cardHeight)
     }
@@ -735,8 +722,12 @@ private struct FilmLUTCarousel: View {
 
     private func tapSelect(_ id: String) {
         let changed = id != selectedID
-        beginProgrammaticScroll(to: id)
+        userDragging = false
+        scrollDrivenSelectionEnabled = false
         select(id)
+        if scrollCenterID != id {
+            beginProgrammaticScroll(to: id)
+        }
         if changed, model.preferences.haptics { selectionHapticTick += 1 }
     }
 
@@ -765,56 +756,12 @@ private struct LUTStrengthSlider: View {
     private var fraction: Double { min(1, max(0, value)) }
 
     var body: some View {
-        GeometryReader { geometry in
-            let thumbX = 12 + max(0, geometry.size.width - 24) * CGFloat(fraction)
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(CameraUITheme.recessed)
-                    .recessedWell(cornerRadius: 8)
-                Canvas { context, size in
-                    for index in 0...20 {
-                        let x = 12 + (size.width - 24) * CGFloat(index) / 20
-                        let tickHeight: CGFloat = index.isMultiple(of: 5) ? 12 : 7
-                        var path = Path()
-                        path.move(to: CGPoint(x: x, y: (size.height - tickHeight) / 2))
-                        path.addLine(to: CGPoint(x: x, y: (size.height + tickHeight) / 2))
-                        context.stroke(
-                            path,
-                            with: .color(index.isMultiple(of: 5) ? CameraUITheme.muted.opacity(0.6) : CameraUITheme.outline),
-                            lineWidth: 1
-                        )
-                    }
-                }
-                Rectangle()
-                    .fill(Color.white)
-                    .frame(width: 2.5)
-                    .shadow(color: .black.opacity(0.85), radius: 3, y: 1)
-                    .offset(x: thumbX - 1.25)
-            }
-            .frame(height: 32)
-            .contentShape(Rectangle())
-            .gesture(SpatialTapGesture().onEnded { tap in
-                updateValue(at: tap.location.x, width: geometry.size.width)
-            })
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
-                        updateValue(at: drag.location.x, width: geometry.size.width)
-                    }
-            )
-        }
-        .frame(height: 32)
-        .opacity(isEnabled ? 1 : 0.45)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue("\(Int((fraction * 100).rounded()))%")
-        .sensoryFeedback(.selection, trigger: Int((value / 0.05).rounded())) { _, _ in haptics && isEnabled }
-    }
-
-    private func updateValue(at x: CGFloat, width: CGFloat) {
-        guard isEnabled else { return }
-        let progress = min(1, max(0, (x - 12) / max(1, width - 24)))
-        value = (progress * 20).rounded() / 20
+        Slider(value: $value, in: 0...1)
+            .tint(CameraUITheme.text)
+            .opacity(isEnabled ? 1 : 0.45)
+            .accessibilityLabel(label)
+            .accessibilityValue("\(Int((fraction * 100).rounded()))%")
+            .sensoryFeedback(.selection, trigger: Int((value / 0.05).rounded())) { _, _ in haptics && isEnabled }
     }
 }
 
