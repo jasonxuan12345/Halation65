@@ -64,22 +64,26 @@ struct AdjustmentPanel: View {
             HStack(spacing: 8) {
                 Button { model.resetAdjustment() } label: {
                     Text(L10n.tr("重置"))
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CameraUITheme.muted)
                         .padding(.horizontal, 12)
                         .frame(height: 28)
                         .background(CameraUITheme.recessed, in: Capsule())
                         .recessedWell(cornerRadius: 14)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(CameraPressStyle())
                 Button { model.show(nil) } label: {
                     Text(L10n.tr("完成"))
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CameraUITheme.text)
                         .padding(.horizontal, 12)
                         .frame(height: 28)
                         .background(CameraUITheme.elevated, in: Capsule())
                         .tactileCap(cornerRadius: 14)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(CameraPressStyle())
             }
@@ -96,7 +100,8 @@ struct AdjustmentPanel: View {
                     Text(tab.rawValue)
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(model.adjustmentTab == tab ? CameraUITheme.text : CameraUITheme.muted)
-                        .frame(minHeight: 40, alignment: .bottom)
+                        .frame(minHeight: 44, alignment: .bottom)
+                        .contentShape(Rectangle())
                         .padding(.bottom, 10)
                         .overlay(alignment: .bottom) {
                             if model.adjustmentTab == tab {
@@ -189,7 +194,7 @@ struct AdjustmentPanel: View {
                         .fixedSize()
                     if let selectedLookReason {
                         Image(systemName: "star.fill")
-                            .font(.system(size: 9))
+                            .font(.system(size: 11))
                             .foregroundStyle(Self.recommendationGold)
                             .accessibilityHidden(true)
                         Text(selectedLookReason)
@@ -198,7 +203,7 @@ struct AdjustmentPanel: View {
                             .fixedSize()
                     }
                     Text(monoLUTName(selectedID))
-                        .font(CameraUITheme.filmName(11, weight: .medium))
+                        .font(CameraUITheme.filmName(12, weight: .medium))
                         .foregroundStyle(CameraUITheme.muted)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -206,7 +211,7 @@ struct AdjustmentPanel: View {
                 }
                 Spacer(minLength: 4)
                 Text("\(Int((strength.wrappedValue * 100).rounded()))%")
-                    .cameraNumericFont(11)
+                    .cameraNumericFont(12)
                     .foregroundStyle(CameraUITheme.text)
                     .fixedSize()
             }
@@ -245,12 +250,14 @@ struct AdjustmentPanel: View {
                 Spacer()
                 Button { model.resetOpticalFilters() } label: {
                     Text(L10n.tr("重置"))
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CameraUITheme.muted)
                         .padding(.horizontal, 12)
                         .frame(height: 28)
                         .background(CameraUITheme.recessed, in: Capsule())
                         .recessedWell(cornerRadius: 14)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(CameraPressStyle())
                 .disabled(!model.canAdjust)
@@ -270,7 +277,7 @@ struct AdjustmentPanel: View {
 
             VStack(spacing: 8) {
                 Text(diffusionEnglishName(model.grade.diffusionType == .off ? .blackMist : model.grade.diffusionType))
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .tracking(1.2)
                     .foregroundStyle(CameraUITheme.muted)
                     .opacity(model.grade.diffusionType == .off ? 0 : 1)
@@ -392,7 +399,8 @@ struct AdjustmentPanel: View {
             Text(title)
                 .font(.system(size: 12, weight: selected ? .semibold : .medium))
                 .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
-                .frame(maxWidth: .infinity, minHeight: 36)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
                 .background(selected ? CameraUITheme.elevated : CameraUITheme.recessed, in: Capsule())
                 .recessedWell(cornerRadius: 18)
         }
@@ -447,7 +455,7 @@ struct AdjustmentPanel: View {
                     .foregroundStyle(CameraUITheme.text)
                 Spacer()
                 Text("\(Int((binding.wrappedValue * 100).rounded()))%")
-                    .cameraNumericFont(11)
+                    .cameraNumericFont(12)
                     .foregroundStyle(CameraUITheme.text)
                     .frame(minWidth: 36, alignment: .trailing)
             }
@@ -675,7 +683,7 @@ private struct FilmLUTCarousel: View {
                     .overlay(alignment: .topTrailing) {
                         if recommendationReason != nil {
                             Image(systemName: "star.fill")
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                                 .foregroundStyle(AdjustmentPanel.recommendationGold)
                                 .shadow(color: .black.opacity(0.55), radius: 1, y: 1)
                                 .padding(5)

@@ -12,9 +12,6 @@ struct CameraViewfinder: View {
     @GestureState private var compareHeld = false
     @State private var shutterFlash = false
     @Namespace private var focalNamespace
-    @State private var visibleFocusPoint: FocusPoint?
-    @State private var focusReticleScale: CGFloat = 1
-    @State private var focusReticleOpacity: Double = 0
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -101,7 +98,7 @@ struct CameraViewfinder: View {
                         if model.preferences.grid { grid }
                         if model.captureMode == .video && model.isDemo && model.preferences.zebra { zebra }
                         if model.captureMode == .video && model.isDemo && model.preferences.focusPeaking { peaking }
-                        focusReticle(width: width, height: height)
+                        ViewfinderFocusReticle(model: model, width: width, height: height)
                         cropCornerMarks(topInset: topClearance, bottomInset: bottomClearance)
                             .opacity(shootingChromeVisible && !model.isEditingGND ? 1 : 0)
                             .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: shootingChromeVisible)
@@ -132,7 +129,7 @@ struct CameraViewfinder: View {
                                     ViewfinderShutterOverlayButton(model: model)
                                 }
                                 if model.isDemo {
-                                    Text(L10n.tr("演示")).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.85)
+                                    Text(L10n.tr("演示")).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.85)
                                         .padding(.horizontal, 8).padding(.vertical, 5)
                                         .background(CameraUITheme.surface.opacity(0.85), in: Capsule())
                                         .contextMenu {
@@ -173,7 +170,7 @@ struct CameraViewfinder: View {
                                 if shootingChromeVisible,
                                    model.captureMode == .video, model.preferences.histogram,
                                    model.isDemo || model.phase == .idle {
-                                    histogram
+                                    ViewfinderHistogram(model: model)
                                         .cameraControlRotation(model: model, reduceMotion: reduceMotion)
                                 }
                             }
@@ -240,10 +237,6 @@ struct CameraViewfinder: View {
                 .overlay {
                     Color.black.opacity(shutterFlash ? 1 : 0).allowsHitTesting(false)
                 }
-        }
-        .onAppear { updateFocusReticle(model.focusPoint) }
-        .onChange(of: model.focusPoint) { _, point in
-            updateFocusReticle(point)
         }
         .onChange(of: model.photoFlashCount) { _, count in
             guard count > 0 else { return }
@@ -326,7 +319,7 @@ struct CameraViewfinder: View {
 
     private var thermalCapsule: some View {
         Text(model.thermal == .fair ? "VF 30p ECO" : model.thermal == .serious ? "高温 · 节能监看" : "过热保护")
-            .font(.system(size: 9, weight: .medium))
+            .font(.system(size: 11, weight: .medium))
             .foregroundStyle(CameraUITheme.record)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
@@ -341,6 +334,7 @@ struct CameraViewfinder: View {
                 .foregroundStyle(model.preferences.livePhoto ? CameraUITheme.text : CameraUITheme.muted)
                 .frame(width: 44, height: 44)
                 .iosGlassButton()
+                .contentShape(Rectangle())
         }
         .buttonStyle(CameraPressStyle())
         .disabled(!model.canAdjust)
@@ -396,52 +390,6 @@ struct CameraViewfinder: View {
         .accessibilityIdentifier("camera.lenses")
     }
 
-    @ViewBuilder
-    private func focusReticle(width: CGFloat, height: CGFloat) -> some View {
-        if let focus = visibleFocusPoint {
-            RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.text, lineWidth: 1)
-                .frame(width: 44, height: 44)
-                .scaleEffect(focusReticleScale)
-                .opacity(focusReticleOpacity)
-                .background(Color.black.opacity(0.001))
-                .accessibilityElement(children: .ignore)
-                .accessibilityAddTraits(.isImage)
-                .accessibilityLabel(L10n.tr("对焦点"))
-                .accessibilityIdentifier("camera.focusPoint")
-                .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
-                .animation(nil, value: focus)
-                .animation(reduceMotion ? nil : CameraUITheme.pressAnimation, value: focusReticleScale)
-                .animation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation, value: focusReticleOpacity)
-                .allowsHitTesting(false)
-        }
-    }
-
-    private func updateFocusReticle(_ point: FocusPoint?) {
-        if let point {
-            visibleFocusPoint = point
-            focusReticleOpacity = 1
-            var jump = Transaction()
-            jump.disablesAnimations = true
-            withTransaction(jump) {
-                focusReticleScale = reduceMotion ? 1 : 1.18
-            }
-            withAnimation(reduceMotion ? nil : CameraUITheme.pressAnimation) {
-                focusReticleScale = 1
-            }
-        } else if visibleFocusPoint != nil {
-            withAnimation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation) {
-                focusReticleOpacity = 0
-            }
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(120))
-                if model.focusPoint == nil {
-                    visibleFocusPoint = nil
-                    focusReticleScale = 1
-                }
-            }
-        }
-    }
-
     private var compareControl: some View {
         HStack(spacing: 7) {
             Image(systemName: "square.lefthalf.filled")
@@ -449,7 +397,8 @@ struct CameraViewfinder: View {
         }
         .font(.system(size: 12))
         .padding(.horizontal, 12)
-        .frame(minHeight: 44)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
         .foregroundStyle(CameraUITheme.text)
         .background {
             Capsule()
@@ -502,7 +451,73 @@ struct CameraViewfinder: View {
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 
-    private var histogram: some View {
+}
+
+private struct ViewfinderFocusReticle: View {
+    var model: CameraUIModel
+    var width: CGFloat
+    var height: CGFloat
+    @State private var visibleFocusPoint: FocusPoint?
+    @State private var focusReticleScale: CGFloat = 1
+    @State private var focusReticleOpacity: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if let focus = visibleFocusPoint {
+                RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.text, lineWidth: 1)
+                    .frame(width: 44, height: 44)
+                    .scaleEffect(focusReticleScale)
+                    .opacity(focusReticleOpacity)
+                    .background(Color.black.opacity(0.001))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isImage)
+                    .accessibilityLabel(L10n.tr("对焦点"))
+                    .accessibilityIdentifier("camera.focusPoint")
+                    .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
+                    .animation(nil, value: focus)
+                    .animation(reduceMotion ? nil : CameraUITheme.pressAnimation, value: focusReticleScale)
+                    .animation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation, value: focusReticleOpacity)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onAppear { updateFocusReticle(model.focusPoint) }
+        .onChange(of: model.focusPoint) { _, point in
+            updateFocusReticle(point)
+        }
+    }
+
+    private func updateFocusReticle(_ point: FocusPoint?) {
+        if let point {
+            visibleFocusPoint = point
+            focusReticleOpacity = 1
+            var jump = Transaction()
+            jump.disablesAnimations = true
+            withTransaction(jump) {
+                focusReticleScale = reduceMotion ? 1 : 1.18
+            }
+            withAnimation(reduceMotion ? nil : CameraUITheme.pressAnimation) {
+                focusReticleScale = 1
+            }
+        } else if visibleFocusPoint != nil {
+            withAnimation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation) {
+                focusReticleOpacity = 0
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(120))
+                if model.focusPoint == nil {
+                    visibleFocusPoint = nil
+                    focusReticleScale = 1
+                }
+            }
+        }
+    }
+}
+
+private struct ViewfinderHistogram: View {
+    var model: CameraUIModel
+
+    var body: some View {
         Canvas { context, size in
             let bins = model.isDemo ? (0..<32).map { index -> Double in
                 let x = Double(index) / 31

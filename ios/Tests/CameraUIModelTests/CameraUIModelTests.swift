@@ -1459,6 +1459,61 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertNil(model.fullScreenDestination)
     }
 
+    @MainActor func testTwentySettingsRoundTripsLeaveNoPausedViewfinder() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        for _ in 0..<20 {
+            model.show(.settings)
+            XCTAssertEqual(model.panel, .settings)
+            XCTAssertEqual(model.navigationPath, [.settings])
+            XCTAssertNil(model.fullScreenDestination)
+            XCTAssertFalse(model.isCameraVisible)
+            XCTAssertFalse(model.isComparing)
+            model.show(nil)
+            XCTAssertNil(model.panel)
+            XCTAssertTrue(model.navigationPath.isEmpty)
+            XCTAssertTrue(model.isCameraVisible)
+        }
+        XCTAssertEqual(transport.viewfinderActive.last, true)
+        XCTAssertEqual(transport.viewfinderPauseStream.last, false)
+    }
+
+    @MainActor func testTwentyGalleryRoundTripsLeaveNoPausedViewfinder() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        for _ in 0..<20 {
+            model.openGallery()
+            XCTAssertEqual(model.fullScreenDestination, .gallery)
+            XCTAssertTrue(model.navigationPath.isEmpty)
+            XCTAssertNil(model.panel)
+            XCTAssertFalse(model.isCameraVisible)
+            XCTAssertFalse(model.isComparing)
+            model.closeGallery()
+            XCTAssertNil(model.fullScreenDestination)
+            XCTAssertTrue(model.isCameraVisible)
+        }
+        XCTAssertEqual(transport.viewfinderActive.last, true)
+        XCTAssertEqual(transport.viewfinderPauseStream.last, false)
+    }
+
+    @MainActor func testTwentyLUTPanelTogglesLeaveNoPausedViewfinder() throws {
+        let transport = TestCameraTransport()
+        let model = CameraUIModel(transport: transport, storageDirectory: try directory())
+        for _ in 0..<20 {
+            model.show(.adjustments)
+            XCTAssertEqual(model.panel, .adjustments)
+            XCTAssertTrue(model.navigationPath.isEmpty)
+            XCTAssertNil(model.fullScreenDestination)
+            XCTAssertTrue(model.isCameraVisible)
+            XCTAssertFalse(model.isComparing)
+            model.show(nil)
+            XCTAssertNil(model.panel)
+            XCTAssertTrue(model.isCameraVisible)
+        }
+        XCTAssertEqual(transport.viewfinderActive.last, true)
+        XCTAssertEqual(transport.viewfinderPauseStream.last, false)
+    }
+
     private func identityCubeText(size: Int = 17) -> String {
         var lines = ["LUT_3D_SIZE \(size)", "DOMAIN_MIN 0 0 0", "DOMAIN_MAX 1 1 1"]
         let denom = Double(size - 1)

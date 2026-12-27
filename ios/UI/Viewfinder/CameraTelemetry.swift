@@ -227,6 +227,8 @@ struct ViewfinderShutterOverlayButton: View {
                 .padding(.vertical, 7)
                 .background(Color.black.opacity(0.42), in: Capsule())
                 .overlay { Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1) }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(CameraPressStyle())
         .disabled(!model.canAdjust && model.panel != .exposure)
@@ -264,7 +266,8 @@ struct ExposureReadout: View {
             }
             .foregroundStyle(CameraUITheme.text)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 32)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!model.canAdjust && model.panel != .exposure)

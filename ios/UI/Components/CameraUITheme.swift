@@ -38,7 +38,7 @@ enum CameraUITheme {
         .system(size: size, weight: weight)
     }
 
-    static func microLabel(_ size: CGFloat = 10.5, weight: Font.Weight = .semibold) -> Font {
+    static func microLabel(_ size: CGFloat = 11, weight: Font.Weight = .semibold) -> Font {
         .system(size: size, weight: weight)
     }
 }
@@ -126,7 +126,7 @@ extension View {
             .monospacedDigit()
     }
 
-    func cameraMicroLabelStyle(_ size: CGFloat = 10.5, weight: Font.Weight = .semibold) -> some View {
+    func cameraMicroLabelStyle(_ size: CGFloat = 11, weight: Font.Weight = .semibold) -> some View {
         font(CameraUITheme.microLabel(size, weight: weight))
             .tracking(1.3)
             .foregroundStyle(Color.white.opacity(0.6))
@@ -657,7 +657,7 @@ struct WhiteBalancePad: View {
                     HStack { Text(L10n.tr("冷")); Spacer(); Text(L10n.tr("暖")) }.foregroundStyle(CameraUITheme.muted)
                     Spacer()
                     Text("G").foregroundStyle(CameraUITheme.muted)
-                }.font(.system(size: 10, weight: .medium)).padding(8)
+                }.font(.system(size: 11, weight: .medium)).padding(8)
                 Circle().stroke(CameraUITheme.text, lineWidth: 1.5).frame(width: 20, height: 20)
                     .overlay { Circle().fill(CameraUITheme.text).frame(width: 3, height: 3) }
                     .position(x: 14 + (geometry.size.width - 28) * CGFloat((temperature - 2000) / 8000),

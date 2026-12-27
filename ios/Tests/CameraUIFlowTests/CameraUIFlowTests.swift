@@ -40,7 +40,7 @@ final class CameraUIFlowTests: XCTestCase {
         settings.tap()
         XCTAssertTrue(app.staticTexts["视频格式"].waitForExistence(timeout: 3))
         tapExposureOverlaySwitchOn(app: app)
-        app.buttons["返回取景"].tap()
+        tapSettingsBack(app: app)
         XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
         XCTAssertTrue(shutterReadoutButton(app: app).waitForExistence(timeout: 3))
     }
@@ -116,10 +116,24 @@ final class CameraUIFlowTests: XCTestCase {
             .waitForExistence(timeout: 3))
     }
 
+    private func settingsBackButton(app: XCUIApplication) -> XCUIElement {
+        if app.buttons["返回取景"].exists { return app.buttons["返回取景"] }
+        let bar = app.navigationBars.firstMatch
+        if bar.buttons["返回"].exists { return bar.buttons["返回"] }
+        if bar.buttons["Back"].exists { return bar.buttons["Back"] }
+        return bar.buttons.element(boundBy: 0)
+    }
+
+    private func tapSettingsBack(app: XCUIApplication) {
+        let back = settingsBackButton(app: app)
+        XCTAssertTrue(back.waitForExistence(timeout: 3))
+        back.tap()
+    }
+
     private func dismissRecipeLibrarySheet(app: XCUIApplication) {
         app.buttons["收起面板"].tap()
-        XCTAssertTrue(app.buttons["返回取景"].waitForExistence(timeout: 3))
-        app.buttons["返回取景"].tap()
+        XCTAssertTrue(settingsBackButton(app: app).waitForExistence(timeout: 3))
+        tapSettingsBack(app: app)
         XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
     }
 
@@ -373,7 +387,7 @@ final class CameraUIFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["视频格式"].waitForExistence(timeout: 3))
         tapExposureOverlaySwitchOn(app: app)
         capture("07-landscape-settings", app: app)
-        app.buttons["返回取景"].tap()
+        tapSettingsBack(app: app)
         XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
         XCTAssertTrue(shutterReadoutButton(app: app).waitForExistence(timeout: 3))
         XCUIDevice.shared.orientation = .portrait
@@ -386,6 +400,37 @@ final class CameraUIFlowTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "dial.快门速度").firstMatch
             .waitForExistence(timeout: 3))
         capture("05-portrait-exposure", app: app)
+    }
+
+    func testNativeSettingsNavigationGalleryAndLUTDrawerCycles() {
+        let app = launch()
+        let settings = app.buttons["设置"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 3))
+        settings.tap()
+        XCTAssertTrue(app.staticTexts["视频格式"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "panel.settings").firstMatch
+            .waitForExistence(timeout: 3))
+        XCTAssertTrue(app.switches["settings.exposureOverlay"].firstMatch.exists
+                      || app.switches.firstMatch.exists)
+        tapSettingsBack(app: app)
+        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
+
+        app.descendants(matching: .any).matching(identifier: "camera.lastPhoto").firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "camera.gallery").firstMatch
+            .waitForExistence(timeout: 3))
+        app.buttons.matching(identifier: "camera.gallery.close").firstMatch.tap()
+        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "camera.gallery").firstMatch.exists)
+
+        for _ in 0..<3 {
+            openAdjustments(app: app)
+            XCTAssertTrue(app.staticTexts["双 LUT 调色"].waitForExistence(timeout: 3))
+            closeAdjustments(app: app)
+            XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 3))
+            XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "panel.adjustments").firstMatch.exists)
+        }
+        capture("19-native-settings-gallery-lut-cycles", app: app)
     }
 
     private func shutterReadoutButton(app: XCUIApplication) -> XCUIElement {

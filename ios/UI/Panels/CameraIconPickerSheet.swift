@@ -31,7 +31,7 @@ struct CameraIconPickerSheet: View {
                                         }
                                     }
                                 Text(option.displayName)
-                                    .font(.system(size: 10))
+                                    .font(.system(size: 11))
                                     .foregroundStyle(CameraUITheme.muted)
                                     .lineLimit(2)
                                     .multilineTextAlignment(.center)

@@ -35,7 +35,7 @@ struct RecipeLibraryPanel: View {
                     }
                 }
                 HStack {
-                    Text("\(model.recipes.count) 份预设").font(.system(size: 10, weight: .medium)).foregroundStyle(CameraUITheme.muted)
+                    Text("\(model.recipes.count) 份预设").font(.caption).foregroundStyle(CameraUITheme.muted)
                     Spacer()
                     CameraIconButton(symbol: "square.and.arrow.down", label: L10n.tr("导入预设")) { importing = true }
                     Button(L10n.tr("管理 LUT")) { model.showingLUTManager = true }
@@ -119,7 +119,7 @@ struct RecipeLibraryPanel: View {
                             .foregroundStyle(CameraUITheme.text)
                             .accessibilityIdentifier(recipe.name)
                         Text(recipeSubtitle(for: recipe))
-                            .font(CameraUITheme.filmName(10, weight: .medium)).foregroundStyle(CameraUITheme.muted).lineLimit(1)
+                            .font(CameraUITheme.filmName(11, weight: .medium)).foregroundStyle(CameraUITheme.muted).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     if model.selectedRecipeID == recipe.id {

@@ -1003,4 +1003,48 @@ final class LiveIntegrationTests: XCTestCase {
         XCTAssertEqual(RecordingOrientation.portrait.matrix(mirrored: true),
                        [0, 1, 1, 0, 0, 0])
     }
+
+    @MainActor func testPreviewPauseResumeAndCaptureModeRemainConsistent() throws {
+        let storage = FileManager.default.temporaryDirectory.appendingPathComponent("H65-live-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: storage) }
+        let model = CameraUIModel(transport: MockCameraTransport(), storageDirectory: storage)
+        XCTAssertTrue(model.isCameraVisible)
+        XCTAssertEqual(model.captureMode, .video)
+
+        model.setCaptureMode(.photo)
+        XCTAssertEqual(model.captureMode, .photo)
+        XCTAssertEqual(model.phase, .idle)
+
+        model.openGallery()
+        XCTAssertEqual(model.fullScreenDestination, .gallery)
+        XCTAssertFalse(model.isCameraVisible)
+        model.closeGallery()
+        XCTAssertNil(model.fullScreenDestination)
+        XCTAssertTrue(model.isCameraVisible)
+        XCTAssertEqual(model.captureMode, .photo)
+        XCTAssertEqual(model.phase, .idle)
+
+        model.show(.settings)
+        XCTAssertEqual(model.panel, .settings)
+        XCTAssertEqual(model.navigationPath, [.settings])
+        XCTAssertFalse(model.isCameraVisible)
+        model.show(nil)
+        XCTAssertNil(model.panel)
+        XCTAssertTrue(model.navigationPath.isEmpty)
+        XCTAssertTrue(model.isCameraVisible)
+        XCTAssertEqual(model.captureMode, .photo)
+
+        model.show(.adjustments)
+        XCTAssertEqual(model.panel, .adjustments)
+        model.show(nil)
+        XCTAssertNil(model.panel)
+        XCTAssertTrue(model.isCameraVisible)
+
+        model.setCaptureMode(.video)
+        XCTAssertEqual(model.captureMode, .video)
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertTrue(model.isCameraVisible)
+        XCTAssertNil(model.fullScreenDestination)
+    }
 }

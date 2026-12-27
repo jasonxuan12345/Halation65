@@ -70,12 +70,14 @@ struct ExposurePanel: View {
             Spacer()
             Button { model.show(nil) } label: {
                 Text(L10n.tr("完成"))
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(CameraUITheme.text)
                     .padding(.horizontal, 12)
                     .frame(height: 28)
                     .background(CameraUITheme.elevated, in: Capsule())
                     .tactileCap(cornerRadius: 14)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(CameraPressStyle())
         }
@@ -93,7 +95,8 @@ struct ExposurePanel: View {
                     Text(tab.localizedTitle)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(model.exposureTab == tab ? CameraUITheme.text : CameraUITheme.muted)
-                        .frame(minWidth: 44, minHeight: 36)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                         .overlay(alignment: .bottom) {
                             if model.exposureTab == tab {
                                 Rectangle()
@@ -118,7 +121,8 @@ struct ExposurePanel: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .padding(.horizontal, prominent ? 14 : 10)
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
                 .background(prominent ? CameraUITheme.elevated : CameraUITheme.recessed, in: Capsule())
                 .overlay {
                     if prominent {
@@ -137,7 +141,7 @@ struct ExposurePanel: View {
                 Spacer()
                 Text(model.exposure.autoShutter ? "AUTO" : "MANUAL")
             }
-            .cameraMicroLabelStyle(10.5)
+            .cameraMicroLabelStyle()
             DetentDial(title: L10n.tr("快门速度"), value: Binding(
                 get: { Double(shutters.firstIndex(of: model.exposure.shutter) ?? 0) },
                 set: { value in
@@ -153,7 +157,7 @@ struct ExposurePanel: View {
                 Spacer(minLength: 0)
                 if model.exposure.locked { Image(systemName: "lock.fill") }
             }
-            .font(.system(size: 10, weight: .medium))
+            .font(.system(size: 11, weight: .medium))
             .foregroundStyle(CameraUITheme.muted)
             biasControl
         }

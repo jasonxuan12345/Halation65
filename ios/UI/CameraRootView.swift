@@ -328,6 +328,18 @@ private struct DrawerProgressScope<Content: View>: View, Animatable {
     }
 }
 
+private struct CameraTopBarAudioMeter: View {
+    var model: CameraUIModel
+    var body: some View {
+        AudioLevelMeter(
+            frequency: model.thermal.meterFrequency,
+            active: model.captureMode == .video && model.phase != .stopping,
+            demo: model.isDemo,
+            telemetry: model.telemetry
+        )
+    }
+}
+
 private struct CameraTopBar: View {
     var model: CameraUIModel
     var showsSettings = true
@@ -355,12 +367,7 @@ private struct CameraTopBar: View {
 
                 Spacer(minLength: 0).allowsHitTesting(false)
 
-                AudioLevelMeter(
-                    frequency: model.thermal.meterFrequency,
-                    active: model.captureMode == .video && model.phase != .stopping,
-                    demo: model.isDemo,
-                    telemetry: model.telemetry
-                )
+                CameraTopBarAudioMeter(model: model)
                 .allowsHitTesting(false)
 
                 Spacer(minLength: 0).allowsHitTesting(false)
@@ -372,6 +379,7 @@ private struct CameraTopBar: View {
                                 .font(.system(size: 18, weight: .medium))
                                 .foregroundStyle(CameraUITheme.text)
                                 .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                                 .rotationEffect(.degrees(model.panel == .settings ? 90 : 0))
                                 .animation(reduceMotion ? nil : CameraUITheme.detentAnimation, value: model.panel == .settings)
                         }
@@ -414,7 +422,7 @@ private struct PortraitControlDeck: View {
                     ExposureReadout(model: model)
                 }
                 .padding(.horizontal, 8)
-                .frame(height: 32)
+                .frame(height: 44)
                 .background(CameraUITheme.recessed, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -481,6 +489,7 @@ private struct PortraitControlDeck: View {
                 .frame(width: 44, height: 44)
                 .background(CameraUITheme.elevated, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .tactileCap(cornerRadius: 22)
+                .contentShape(Rectangle())
         }
         .buttonStyle(CameraPressStyle())
         .disabled(!model.canAdjust)
@@ -507,6 +516,7 @@ private struct LandscapeControlDeck: View {
             if model.phase == .idle {
                 Button { model.show(.adjustments) } label: {
                     Image(systemName: "slider.horizontal.3").font(.system(size: 18)).frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                         .overlay(alignment: .topTrailing) {
                             if model.isRecipeModified {
                                 Circle().fill(CameraUITheme.accent).frame(width: 6, height: 6).offset(x: 2, y: -2)
@@ -556,7 +566,8 @@ private struct CaptureModeSwitch: View {
                             .foregroundStyle(model.captureMode == mode ? CameraUITheme.text : Color.white.opacity(0.75))
                             .frame(width: 46, height: 32)
                     }
-                    .frame(width: 46, height: 32)
+                    .frame(width: 46, height: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!model.canAdjust)
