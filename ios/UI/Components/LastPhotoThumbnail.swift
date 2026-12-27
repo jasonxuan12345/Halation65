@@ -845,7 +845,7 @@ private struct CinemaGalleryPreviewModal: View {
                         }
                         #endif
                         Spacer()
-                        Button { requestClose() } {
+                        Button { requestClose() } label: {
                             Image(systemName: "xmark")
                                 .font(.system(size: 16, weight: .semibold))
                                 .frame(width: 44, height: 44)
