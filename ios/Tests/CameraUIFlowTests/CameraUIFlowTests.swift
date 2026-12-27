@@ -382,7 +382,7 @@ final class CameraUIFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["我的预设"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["管理 LUT"].waitForExistence(timeout: 3))
         capture("08-landscape-library", app: app)
-        app.buttons["收起面板"].tap()
+        dismissRecipeLibrarySheet(app: app)
         XCTAssertFalse(shutterReadoutButton(app: app).exists)
         app.buttons["设置"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["视频格式"].waitForExistence(timeout: 3))
