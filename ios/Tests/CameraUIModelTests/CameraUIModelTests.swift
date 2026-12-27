@@ -65,7 +65,8 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(model.grade.baseID, LUTEntry.noneID)
         XCTAssertEqual(model.grade.lookID, LUTEntry.noneID)
         for value in [model.grade.baseStrength, model.grade.lookStrength, model.grade.deSharpen,
-                      model.grade.microContrast, model.grade.vignette, model.grade.halation, model.grade.grain] {
+                      model.grade.microContrast, model.grade.vignette, model.grade.halation,
+                      model.grade.mist, model.grade.grain] {
             XCTAssertEqual(value, 0)
         }
         XCTAssertTrue(model.grade.autoWhiteBalance)
@@ -290,6 +291,7 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(lumix.grade.microContrast, 0.10)
         XCTAssertEqual(lumix.grade.vignette, 0)
         XCTAssertEqual(lumix.grade.halation, 0)
+        XCTAssertEqual(lumix.grade.mist, 0)
         XCTAssertEqual(lumix.grade.grain, 0)
         XCTAssertTrue(lumix.isBuiltIn)
         let fuji = CameraRecipe.builtIns[2]
@@ -1218,6 +1220,20 @@ final class CameraUIModelTests: XCTestCase {
         """
         let entry = try JSONDecoder().decode(LUTEntry.self, from: Data(json.utf8))
         XCTAssertNil(entry.cameraIconID)
+    }
+
+    func testLegacyGradeSettingsDecodesWithoutMist() throws {
+        var original = GradeSettings()
+        original.halation = 0.2
+        original.grain = 0.1
+        let encoded = try JSONEncoder().encode(original)
+        var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+        object.removeValue(forKey: "mist")
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let grade = try JSONDecoder().decode(GradeSettings.self, from: data)
+        XCTAssertEqual(grade.mist, 0)
+        XCTAssertEqual(grade.halation, 0.2)
+        XCTAssertEqual(grade.grain, 0.1)
     }
 
     @MainActor func testUpdateLUTCameraIconPersistsAndRejectsInvalidID() async throws {

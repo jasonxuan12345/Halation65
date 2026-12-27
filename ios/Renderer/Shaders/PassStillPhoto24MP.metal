@@ -235,12 +235,18 @@ kernel void kernelStillPhoto24MPDualOut(
     float vigFactor = mix(1.0f, cosTheta * cosTheta * cosTheta * cosTheta, u.vignetteStrength);
     rgbSceneP3 *= vigFactor;
 
-    if (u.halationStrength > 1e-4f) {
+    const float mistStrength = clamp(u._pad0, 0.0f, 1.0f);
+    if (u.halationStrength > 1e-4f || mistStrength > 1e-4f) {
         half hMid  = texPyr0B.sample(linClamp, srcUV).b;
         half hWide = texPyr0C.sample(linClamp, srcUV).r;
         float hEnergy = float(0.45h * hMid + 0.55h * hWide);
         float wDamp   = exp2(-6.0f * min(ySceneLin, 2.0f));
-        rgbSceneP3   += u.halationStrength * hEnergy * wDamp * float3(1.00f, 0.26f, 0.04f);
+        if (u.halationStrength > 1e-4f) {
+            rgbSceneP3 += u.halationStrength * hEnergy * wDamp * float3(1.00f, 0.26f, 0.04f);
+        }
+        if (mistStrength > 1e-4f) {
+            rgbSceneP3 += mistStrength * hEnergy * wDamp * float3(1.0f, 1.0f, 1.0f);
+        }
     }
 
     // 5. 精确 CIE D65 M_P3_to_BT2020 + Apple Log 编码 + 33^3 四面体双 LUT 查表

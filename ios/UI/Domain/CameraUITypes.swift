@@ -34,6 +34,7 @@ struct GradeSettings: Codable, Equatable, Sendable {
     var microContrast = 0.0
     var vignette = 0.0
     var halation = 0.0
+    var mist = 0.0
     var grain = 0.0
     var temperature = 5500.0
     var tint = 0.0
@@ -42,7 +43,7 @@ struct GradeSettings: Codable, Equatable, Sendable {
     var sanitized: Self {
         var result = self
         for path in [\Self.baseStrength, \.lookStrength, \.deSharpen, \.microContrast,
-                     \.vignette, \.halation, \.grain] {
+                     \.vignette, \.halation, \.mist, \.grain] {
             result[keyPath: path] = Self.clamp(result[keyPath: path], to: 0...1, fallback: 0)
         }
         result.temperature = Self.clamp(temperature, to: 2000...10000, fallback: 5500)
@@ -53,6 +54,47 @@ struct GradeSettings: Codable, Equatable, Sendable {
 
     static func clamp(_ value: Double, to range: ClosedRange<Double>, fallback: Double) -> Double {
         value.isFinite ? min(range.upperBound, max(range.lowerBound, value)) : fallback
+    }
+}
+
+extension GradeSettings {
+    enum CodingKeys: String, CodingKey {
+        case baseID, lookID, baseStrength, lookStrength, deSharpen, microContrast
+        case vignette, halation, mist, grain, temperature, tint, autoWhiteBalance
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        baseID = try container.decode(String.self, forKey: .baseID)
+        lookID = try container.decode(String.self, forKey: .lookID)
+        baseStrength = try container.decode(Double.self, forKey: .baseStrength)
+        lookStrength = try container.decode(Double.self, forKey: .lookStrength)
+        deSharpen = try container.decode(Double.self, forKey: .deSharpen)
+        microContrast = try container.decode(Double.self, forKey: .microContrast)
+        vignette = try container.decode(Double.self, forKey: .vignette)
+        halation = try container.decode(Double.self, forKey: .halation)
+        mist = try container.decodeIfPresent(Double.self, forKey: .mist) ?? 0.0
+        grain = try container.decode(Double.self, forKey: .grain)
+        temperature = try container.decode(Double.self, forKey: .temperature)
+        tint = try container.decode(Double.self, forKey: .tint)
+        autoWhiteBalance = try container.decode(Bool.self, forKey: .autoWhiteBalance)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(baseID, forKey: .baseID)
+        try container.encode(lookID, forKey: .lookID)
+        try container.encode(baseStrength, forKey: .baseStrength)
+        try container.encode(lookStrength, forKey: .lookStrength)
+        try container.encode(deSharpen, forKey: .deSharpen)
+        try container.encode(microContrast, forKey: .microContrast)
+        try container.encode(vignette, forKey: .vignette)
+        try container.encode(halation, forKey: .halation)
+        try container.encode(mist, forKey: .mist)
+        try container.encode(grain, forKey: .grain)
+        try container.encode(temperature, forKey: .temperature)
+        try container.encode(tint, forKey: .tint)
+        try container.encode(autoWhiteBalance, forKey: .autoWhiteBalance)
     }
 }
 

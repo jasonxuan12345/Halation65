@@ -302,7 +302,7 @@ final class LiveCameraTransport: CameraUITransport {
             let opticalOnly = gradeCoreMatches && (
                 previous.deSharpen != value.deSharpen || previous.microContrast != value.microContrast
                 || previous.vignette != value.vignette || previous.halation != value.halation
-                || previous.grain != value.grain)
+                || previous.mist != value.mist || previous.grain != value.grain)
             if ready && active && opticalOnly, let selection {
                 grade = value
                 let optical = opticalParams(for: value, tier: captureMode == .photo ? .s : selection.tier)
@@ -731,6 +731,7 @@ final class LiveCameraTransport: CameraUITransport {
         optical.invLtmStrength = comparing ? 0 : Float(value.microContrast)
         optical.vignetteStrength = comparing ? 0 : Float(value.vignette)
         optical.halationStrength = comparing ? 0 : Float(value.halation)
+        optical.mistStrength = comparing ? 0 : Float(value.mist)
         optical.halationDampRate = 4.2
         optical.grainSigma = comparing ? 0 : Float(value.grain * 0.060)
         optical.seriousThermal1Tap = currentPolicy.serious1Tap
@@ -1182,6 +1183,7 @@ final class LiveCameraTransport: CameraUITransport {
                 directory: photos,
                 grainStrength: optical.grainSigma,
                 halationStrength: optical.halationStrength,
+                mistStrength: optical.mistStrength,
                 microContrastAmount: optical.invLtmStrength,
                 assetIdentifier: assetID)
             return (.s9(pending), pending.pts)

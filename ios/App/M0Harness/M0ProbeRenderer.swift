@@ -446,6 +446,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         }
         let params = OpticalControlParams(desharpStrength: bounded(controls.desharp,0,1),
             invLtmStrength: bounded(controls.inverseLTM,0,1), halationStrength: bounded(controls.halation,0,1),
+            mistStrength: 0,
             halationDampRate: bounded(controls.halationDamping,0,16), vignetteStrength: bounded(controls.vignette,0,1),
             grainSigma: bounded(controls.grainSigma,0,0.04), previewGrainCompGain: bounded(controls.previewGrainCompensation,0.8,2),
             chromaOffsetScale: bounded(controls.chromaOffsetScale,0,2), seriousThermal1Tap: controls.seriousThermal1Tap != 0)
@@ -875,6 +876,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
         directory: URL,
         grainStrength: Float,
         halationStrength: Float,
+        mistStrength: Float,
         microContrastAmount: Float,
         assetIdentifier: String? = nil
     ) async throws -> S9StillPhotoPendingExport {
@@ -933,6 +935,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                             nativeLumixCubeLUT: lease.vlogTexture,
                             microContrastAmount: microContrastAmount,
                             halationStrength: effectiveHalation,
+                            mistStrength: mistStrength,
                             shadowLiftParam: frozen.shadowLiftParam(from: self.exposureAE),
                             vignetteStrength: self.opticalParams.vignetteStrength,
                             vignetteAspect: Float(linear.width) / Float(linear.height),
@@ -1254,12 +1257,13 @@ final class M0ProbeRenderer: @unchecked Sendable {
         chromaTnrLastTier = tier
         let softToeF = OpticalModulator.computeSoftBlackToeFactor(currentISO: currentISO, tier: tier)
         let retainedWarmMired = Float(retainedWarmMiredProvider?() ?? Double(currentRetainedWarmMired))
-        let nightOpticsPacked = OpticalModulator.packNightOptics(retainedWarmMired: retainedWarmMired, softToeF: softToeF)
         var previewOpticalParams = opticalParams
         let ncw = exposureAE?.currentNightContrastWeight ?? 0
         previewOpticalParams.halationStrength = OpticalModulator.computeEffectiveHalationStrength(
             base: opticalParams.halationStrength,
             nightContrastWeight: ncw)
+        let nightOpticsPacked = OpticalModulator.packNightOptics(
+            retainedWarmMired: retainedWarmMired, softToeF: softToeF)
         var uniforms = modulator.makeUniforms(
             tier: tier,
             topLeftChroma: topLeft,

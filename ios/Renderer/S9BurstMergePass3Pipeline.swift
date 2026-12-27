@@ -4,6 +4,7 @@ import Metal
 private struct S9MergedPass3Params {
     var microContrastAmount: Float
     var halationStrength: Float
+    var mistStrength: Float
     var halationDampRate: Float
     var shadowLiftParam: Float
     var vignetteStrength: Float
@@ -60,6 +61,7 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
         nativeLumixCubeLUT: MTLTexture,
         microContrastAmount: Float = S9BurstMergePass3Pipeline.defaultMicroContrastAmount,
         halationStrength: Float = 0.0,
+        mistStrength: Float = 0.0,
         halationDampRate: Float = S9BurstMergePass3Pipeline.defaultHalationDampRate,
         shadowLiftParam: Float = 0.0,
         vignetteStrength: Float = 0.0,
@@ -87,6 +89,7 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
         var params = S9MergedPass3Params(
             microContrastAmount: microContrastAmount,
             halationStrength: halationStrength,
+            mistStrength: mistStrength,
             halationDampRate: halationDampRate,
             shadowLiftParam: shadowLiftParam,
             vignetteStrength: vignetteStrength,

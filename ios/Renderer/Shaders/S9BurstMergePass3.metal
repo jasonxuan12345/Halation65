@@ -6,6 +6,7 @@ using namespace metal;
 struct S9MergedPass3Params {
     float microContrastAmount;
     float halationStrength;
+    float mistStrength;
     float halationDampRate;
     float shadowLiftParam;
     float vignetteStrength;
@@ -57,12 +58,14 @@ kernel void s9MergedPass3ColorFinish(
         float cos2 = 1.0f / (1.0f + dot(d, d));
         cleanRGB *= mix(1.0f, cos2 * cos2, clamp(params.vignetteStrength, 0.0f, 1.0f));
     }
+    const float mist = clamp(params.mistStrength, 0.0f, 1.0f);
+    const float microContrast = params.microContrastAmount * (1.0f - 0.4f * mist);
     cleanRGB = apply_camera_optics_micro_contrast_and_chroma_clean(
         cleanRGB,
         fineY,
         mediumY,
         filteredCoCg,
-        params.microContrastAmount,
+        microContrast,
         params.isoGate);
 
     cleanRGB = apply_s9_dual_illuminant_dark_wb(
@@ -74,6 +77,10 @@ kernel void s9MergedPass3ColorFinish(
     const float3 halationScatter = hEnergy * wDamp * float3(1.00f, 0.26f, 0.04f);
     cleanRGB = apply_linear_exposure_and_halation(
         cleanRGB, 1.0f, halationScatter, params.halationStrength);
+    if (mist > 0.0f) {
+        const float3 mistScatter = hEnergy * wDamp * float3(1.0f, 1.0f, 1.0f);
+        cleanRGB = apply_linear_exposure_and_halation(cleanRGB, 1.0f, mistScatter, mist);
+    }
 
     const float3 linearVGamut = linear_bt2020_to_panasonic_vgamut(cleanRGB);
     float3 vlogRGB = encode_linear_vgamut_to_vlog(linearVGamut);

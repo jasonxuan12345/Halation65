@@ -242,6 +242,7 @@ struct AdjustmentPanel: View {
             textureRow(L10n.tr("局部反差"), \.microContrast)
             textureRow(L10n.tr("暗角"), \.vignette)
             textureRow(L10n.tr("光晕"), \.halation)
+            textureRow(L10n.tr("柔光"), \.mist)
             textureRow(L10n.tr("颗粒"), \.grain)
         }
     }

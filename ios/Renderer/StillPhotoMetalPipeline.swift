@@ -65,7 +65,7 @@ struct PhotoCropGeometry24MP {
             vignetteStrength: optical.vignetteStrength,
             grainSigma: optical.grainSigma,
             filmMaxHeadroomLog2: hdrEnabled ? log2f(2.45) : 0,
-            _pad0: 0,
+            _pad0: optical.mistStrength,
             grainPhaseOffset: grainPhase)
     }
 }

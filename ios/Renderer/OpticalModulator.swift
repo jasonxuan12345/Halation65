@@ -5,6 +5,7 @@ struct OpticalControlParams: Codable, Equatable {
     var desharpStrength: Float
     var invLtmStrength: Float
     var halationStrength: Float
+    var mistStrength: Float
     var halationDampRate: Float
     var vignetteStrength: Float
     var grainSigma: Float
@@ -19,6 +20,7 @@ struct OpticalControlParams: Codable, Equatable {
                 desharpStrength: 0.25,
                 invLtmStrength: 0.20,
                 halationStrength: 0.35,
+                mistStrength: 0,
                 halationDampRate: 8.0,
                 vignetteStrength: 0.15,
                 grainSigma: 0.012,
@@ -30,6 +32,7 @@ struct OpticalControlParams: Codable, Equatable {
                 desharpStrength: 0.55,
                 invLtmStrength: 0.50,
                 halationStrength: 0.35,
+                mistStrength: 0,
                 halationDampRate: 8.0,
                 vignetteStrength: 0.15,
                 grainSigma: 0.012,
@@ -41,6 +44,7 @@ struct OpticalControlParams: Codable, Equatable {
                 desharpStrength: 0.65,
                 invLtmStrength: 0.55,
                 halationStrength: 0.30,
+                mistStrength: 0,
                 halationDampRate: 8.0,
                 vignetteStrength: 0.15,
                 grainSigma: 0.012,
@@ -144,6 +148,10 @@ final class OpticalModulator {
             ? SIMD2<Float>(-0.25 / chromaW * params.chromaOffsetScale,
                            -0.25 / chromaH * params.chromaOffsetScale)
             : SIMD2<Float>(0.0, 0.0)
+        // histRingSlotIndex: low 24b = histogram ring slot; high 8b = mist strength (0–255).
+        let normMist = min(max(params.mistStrength, 0.0), 1.0)
+        let mistInHistHigh = UInt32(UInt8(clamping: Int((normMist * 255.0).rounded()))) << 24
+        let histRingSlotIndex = (histSlot & 0x00FFFFFF) | mistInHistHigh
         return FrameUniforms(
             invSource4KSize: SIMD2<Float>(1.0 / Float(sourceWidth), 1.0 / Float(sourceHeight)),
             invChromaSize: SIMD2<Float>(2.0 / Float(sourceWidth), 2.0 / Float(sourceHeight)),
@@ -164,7 +172,7 @@ final class OpticalModulator {
             cropGateMinUV: SIMD2<Float>(0.0, 0.0),
             cropGateMaxUV: SIMD2<Float>(1.0, 1.0),
             rotationQuadrants: rotationQuadrants,
-            histRingSlotIndex: histSlot,
+            histRingSlotIndex: histRingSlotIndex,
             frameSequenceId: frameSeq,
             shadowLiftParam: debugViewMode != 0 ? Float(bitPattern: debugViewMode) : shadowLiftParam,
             chromaTnrStrength: chromaTnrStrength,

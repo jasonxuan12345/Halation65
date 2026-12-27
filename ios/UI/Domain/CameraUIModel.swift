@@ -669,7 +669,8 @@ final class CameraUIModel {
             grade.baseStrength = defaults.baseStrength; grade.lookStrength = defaults.lookStrength
         case .texture:
             grade.deSharpen = defaults.deSharpen; grade.microContrast = defaults.microContrast
-            grade.vignette = defaults.vignette; grade.halation = defaults.halation; grade.grain = defaults.grain
+            grade.vignette = defaults.vignette; grade.halation = defaults.halation
+            grade.mist = defaults.mist; grade.grain = defaults.grain
         case .whiteBalance:
             grade.temperature = defaults.temperature; grade.tint = defaults.tint
             grade.autoWhiteBalance = defaults.autoWhiteBalance

@@ -163,7 +163,7 @@ final class StillPhotoHdrPipelineTests: XCTestCase {
 
     private func neutralOptical() -> OpticalControlParams {
         OpticalControlParams(
-            desharpStrength: 0, invLtmStrength: 0, halationStrength: 0, halationDampRate: 8,
+            desharpStrength: 0, invLtmStrength: 0, halationStrength: 0, mistStrength: 0, halationDampRate: 8,
             vignetteStrength: 0, grainSigma: 0, previewGrainCompGain: 1, chromaOffsetScale: 1,
             seriousThermal1Tap: false)
     }

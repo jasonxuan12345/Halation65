@@ -769,6 +769,22 @@
         }
       }
     },
+    "柔光": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "柔光"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "柔光"
+          }
+        }
+      }
+    },
     "全部": {
       "localizations": {
         "zh-Hans": {
