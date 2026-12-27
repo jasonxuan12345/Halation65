@@ -117,6 +117,13 @@ add_executable(test_s9_panasonic_backend test_s9_panasonic_backend.cpp)
 target_link_libraries(test_s9_panasonic_backend PRIVATE lut_color_engine)
 add_test(NAME s9_panasonic_backend COMMAND test_s9_panasonic_backend)
 
+add_executable(test_lumix_standard_highlight_monotonicity
+    test_lumix_standard_highlight_monotonicity.cpp)
+target_link_libraries(test_lumix_standard_highlight_monotonicity PRIVATE lut_color_engine)
+target_compile_definitions(test_lumix_standard_highlight_monotonicity PRIVATE
+    LUMIX_STANDARD_CUBE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../ios/UI/Resources/LUTs/lumix-standard.cube")
+add_test(NAME lumix_standard_highlight_monotonicity COMMAND test_lumix_standard_highlight_monotonicity)
+
 add_executable(test_s9_micro_contrast test_s9_micro_contrast.cpp)
 target_link_libraries(test_s9_micro_contrast PRIVATE lut_color_engine)
 add_test(NAME s9_micro_contrast COMMAND test_s9_micro_contrast)
@@ -147,6 +154,9 @@ if(MSVC)
     target_compile_options(test_s9_panasonic_backend PRIVATE
         /W4 /permissive- /EHsc /utf-8 /wd4324
     )
+    target_compile_options(test_lumix_standard_highlight_monotonicity PRIVATE
+        /W4 /permissive- /EHsc /utf-8 /wd4324
+    )
     target_compile_options(test_s9_micro_contrast PRIVATE
         /W4 /permissive- /EHsc /utf-8 /wd4324
     )
@@ -173,6 +183,9 @@ else()
         -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
     )
     target_compile_options(test_s9_panasonic_backend PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+    )
+    target_compile_options(test_lumix_standard_highlight_monotonicity PRIVATE
         -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
     )
     target_compile_options(test_s9_micro_contrast PRIVATE
