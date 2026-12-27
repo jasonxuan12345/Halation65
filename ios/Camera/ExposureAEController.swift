@@ -838,18 +838,33 @@ final class ExposureAEController: @unchecked Sendable {
                 mains: mains, fps: fps, harmonicK: &photoHarmonicK, ultraDark: ultraDark)
         }
         let sceneEV100Median = hwEV100 + log2(max(lP50, 1e-4) / 0.18)
+        if limits.minSeconds == limits.maxSeconds {
+            let seconds = limits.minSeconds
+            let iso = min(limits.maxISO, max(limits.minISO, product / seconds))
+            return AEExposure(seconds: seconds, iso: iso)
+        }
         if mains == .hz50, sceneEV100Median < 10.8 {
             if fps >= 50 {
                 let baseSeconds = 1.0 / 100.0
                 let maxFrameShutter = min(limits.maxSeconds, 1.0 / Double(fps))
                 let seconds: Double
-                if product / baseSeconds > limits.maxISO {
+                let iso: Double
+                if product / baseSeconds < limits.minISO {
+                    seconds = max(limits.minSeconds, product / limits.minISO)
+                    iso = limits.minISO
+                } else if product / baseSeconds > limits.maxISO {
                     seconds = min(maxFrameShutter, max(baseSeconds, product / limits.maxISO))
+                    iso = min(limits.maxISO, max(limits.minISO, product / seconds))
                 } else {
                     seconds = baseSeconds
+                    iso = min(limits.maxISO, max(limits.minISO, product / seconds))
                 }
-                let iso = min(limits.maxISO, max(limits.minISO, product / seconds))
                 return AEExposure(seconds: seconds, iso: iso)
+            }
+            let bright100 = 1.0 / 100.0
+            if product / bright100 < limits.minISO {
+                let seconds = max(limits.minSeconds, product / limits.minISO)
+                return AEExposure(seconds: seconds, iso: limits.minISO)
             }
             let prodAt50 = 0.020 * (limits.minISO * 1.05)
             var seconds = abs(current.seconds - 1.0 / 100.0) < 1e-4 ? (1.0 / 100.0) : (1.0 / 50.0)

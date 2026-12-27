@@ -325,6 +325,85 @@ final class CameraControlTests: XCTestCase {
         XCTAssertEqual(at60.seconds, 1.0 / 100.0, accuracy: 1e-6)
     }
 
+    func test50HzVideoBrightContinuousFastShutterAndBoundaryContinuity() {
+        let minISO = 54.0
+        let limits = AEHardwareLimits(minISO: minISO, maxISO: 1600, minSeconds: 1 / 10000, maxSeconds: 1)
+        let ae = ExposureAEController()
+        ae.setMainsFrequency(.hz50)
+        let indoorLP50 = 0.50
+        let indoorHw = 8.5
+
+        _ = ae.configure(mode: .bt1886, fps: 60, limits: limits, initial: .init(seconds: 1 / 100, iso: 400))
+        ae.controlQueue.sync {}
+        let brightProducts = [0.45, 0.36, 0.27, 0.135]
+        var prevSeconds = Double.infinity
+        for product in brightProducts {
+            let exp: AEExposure = ae.controlQueue.sync {
+                ae.exposureForProduct(product, limits: limits, lP50: indoorLP50, hwEV100: indoorHw)
+            }
+            XCTAssertEqual(exp.iso, minISO, accuracy: 1e-6)
+            XCTAssertLessThan(exp.seconds, prevSeconds)
+            prevSeconds = exp.seconds
+        }
+
+        _ = ae.configure(mode: .bt1886, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 200))
+        ae.controlQueue.sync {}
+        prevSeconds = Double.infinity
+        for product in brightProducts {
+            let exp: AEExposure = ae.controlQueue.sync {
+                ae.exposureForProduct(product, limits: limits, lP50: indoorLP50, hwEV100: indoorHw)
+            }
+            XCTAssertEqual(exp.iso, minISO, accuracy: 1e-6)
+            XCTAssertLessThan(exp.seconds, prevSeconds)
+            prevSeconds = exp.seconds
+        }
+
+        let darkProduct = 30.0
+        _ = ae.configure(mode: .bt1886, fps: 60, limits: limits, initial: .init(seconds: 1 / 100, iso: 400))
+        ae.controlQueue.sync {}
+        let dark60: AEExposure = ae.controlQueue.sync {
+            ae.exposureForProduct(darkProduct, limits: limits, lP50: indoorLP50, hwEV100: indoorHw)
+        }
+        XCTAssertEqual(dark60.seconds, 1.0 / 60.0, accuracy: 1e-6)
+
+        _ = ae.configure(mode: .bt1886, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 200))
+        ae.controlQueue.sync {}
+        let dark30: AEExposure = ae.controlQueue.sync {
+            ae.exposureForProduct(darkProduct, limits: limits, lP50: indoorLP50, hwEV100: indoorHw)
+        }
+        XCTAssertEqual(dark30.seconds, 1.0 / 50.0, accuracy: 1e-6)
+
+        let manualLimits = AEHardwareLimits(minISO: minISO, maxISO: 1600, minSeconds: 1 / 200, maxSeconds: 1 / 200)
+        let manualAE = ExposureAEController()
+        manualAE.setMainsFrequency(.hz50)
+        _ = manualAE.configure(mode: .bt1886, fps: 30, limits: manualLimits, initial: .init(seconds: 1 / 200, iso: 400))
+        manualAE.controlQueue.sync {}
+        let manual: AEExposure = manualAE.controlQueue.sync {
+            manualAE.exposureForProduct(1.2, limits: manualLimits, lP50: indoorLP50, hwEV100: indoorHw)
+        }
+        XCTAssertEqual(manual.seconds, 1.0 / 200.0, accuracy: 1e-9)
+        XCTAssertEqual(manual.iso, min(1600.0, max(minISO, 1.2 / (1.0 / 200.0))), accuracy: 1e-6)
+
+        func medianEV100(lP50: Double, hw: Double) -> Double { hw + log2(max(lP50, 1e-4) / 0.18) }
+        let lLo = 0.18 * exp2(10.79 - 9.0)
+        let lHi = 0.18 * exp2(10.81 - 9.0)
+        XCTAssertLessThan(medianEV100(lP50: lLo, hw: 9.0), 10.8)
+        XCTAssertGreaterThan(medianEV100(lP50: lHi, hw: 9.0), 10.8)
+        let boundaryProduct = 0.32
+        let aeBoundary = ExposureAEController()
+        aeBoundary.setMainsFrequency(.hz50)
+        _ = aeBoundary.configure(mode: .bt1886, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 200))
+        aeBoundary.controlQueue.sync {}
+        let pLo: AEExposure = aeBoundary.controlQueue.sync {
+            aeBoundary.exposureForProduct(boundaryProduct, limits: limits, lP50: lLo, hwEV100: 9.0)
+        }
+        let pHi: AEExposure = aeBoundary.controlQueue.sync {
+            aeBoundary.exposureForProduct(boundaryProduct, limits: limits, lP50: lHi, hwEV100: 9.0)
+        }
+        let ratio = (pLo.seconds * pLo.iso) / (pHi.seconds * pHi.iso)
+        XCTAssertLessThan(abs(log2(ratio)), 0.01)
+    }
+
     func testWindowBacklightAndFastPreviewStep() {
         let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1 / 10000, maxSeconds: 1)
         let ae = ExposureAEController()
