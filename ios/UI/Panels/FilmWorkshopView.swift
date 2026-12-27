@@ -283,8 +283,9 @@ struct FilmWorkshopView: View {
                 }
             }
 #if canImport(PhotosUI) && canImport(UIKit)
+            let importFromAlbumTitle = L10n.tr("从相册导入")
             PhotosPicker(selection: $photoPickerItem, matching: .images, photoLibrary: .shared()) {
-                Label(L10n.tr("从相册导入"), systemImage: "photo.on.rectangle")
+                Label(importFromAlbumTitle, systemImage: "photo.on.rectangle")
                     .font(.system(size: 14, weight: .medium))
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
@@ -348,8 +349,9 @@ struct FilmWorkshopView: View {
                     }
                 }
 #if canImport(PhotosUI) && canImport(UIKit)
+                let pickFromAlbumTitle = L10n.tr("从相册选择")
                 PhotosPicker(selection: $photoPickerItem, matching: .images, photoLibrary: .shared()) {
-                    Label(L10n.tr("从相册选择"), systemImage: "photo.on.rectangle")
+                    Label(pickFromAlbumTitle, systemImage: "photo.on.rectangle")
                         .font(.system(size: 14, weight: .medium))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(CameraUITheme.panel, in: RoundedRectangle(cornerRadius: 8))
