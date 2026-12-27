@@ -150,7 +150,7 @@ struct CameraRootView: View {
     }
 
     private var showsViewfinderTopBar: Bool {
-        model.panel == nil || model.panel == .settings
+        !model.isEditingGND && (model.panel == nil || model.panel == .settings)
     }
 
     @ViewBuilder private func portrait(size: CGSize, topSafeArea: CGFloat, bottomSafeArea: CGFloat) -> some View {
@@ -158,10 +158,10 @@ struct CameraRootView: View {
             let isAdjustments = model.panel == .adjustments
             ZStack(alignment: .bottom) {
                 CameraViewfinder(model: model, landscape: false, preview: preview,
-                                 topOverlayInset: topSafeArea + (isAdjustments ? 56 : portraitTopInset),
+                                 topOverlayInset: topSafeArea + (isAdjustments ? 56 : (model.isEditingGND ? 8 : portraitTopInset)),
                                  bottomOverlayInset: isAdjustments
                                     ? min(420, max(300, size.height * 0.46)) + bottomSafeArea
-                                    : portraitBottomInset,
+                                    : (model.isEditingGND ? bottomSafeArea : portraitBottomInset),
                                  lensesExpanded: $lensesExpanded, dismissLenses: { lensesExpanded = false })
                     .padding(.horizontal, isAdjustments ? 32 : 0)
                     .padding(.top, isAdjustments ? 12 : 0)
@@ -195,7 +195,7 @@ struct CameraRootView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.top, topSafeArea + 4)
-                if !isAdjustments {
+                if !isAdjustments && !model.isEditingGND {
                     PortraitControlDeck(model: model, bottomSafeArea: bottomSafeArea) {
                         withAnimation(reduceMotion ? nil : CameraUITheme.overlayAnimation) {
                             showingGallery = true
@@ -245,14 +245,20 @@ struct CameraRootView: View {
                     }
                 }
             Group {
-                if model.panel != nil && model.panel != .settings {
+                if model.isEditingGND {
+                    EmptyView()
+                } else if model.panel != nil && model.panel != .settings {
                     panel(landscape: true).frame(width: min(310, max(260, size.width * 0.34)))
                 } else {
                     LandscapeControlDeck(model: model).frame(width: 112)
                         .contentShape(Rectangle())
                         .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
                 }
-            }.overlay(alignment: .leading) { Rectangle().fill(CameraUITheme.subtle).frame(width: 0.5) }
+            }.overlay(alignment: .leading) {
+                if !model.isEditingGND {
+                    Rectangle().fill(CameraUITheme.subtle).frame(width: 0.5)
+                }
+            }
         }
     }
 

@@ -64,6 +64,8 @@ final class CameraUIModel {
     var panel: CameraPanel?
     var adjustmentTab = AdjustmentTab.color
     var exposureTab = ExposureTab.shutter
+    private(set) var isEditingGND = false
+    @ObservationIgnored private var gndSnapshotBeforeEdit: GradeSettings?
     var isLUTPickerPresented = false
     var showingLUTManager = false
     var recipeNamePrompt: RecipeNamePrompt?
@@ -349,6 +351,7 @@ final class CameraUIModel {
 
     func setCaptureMode(_ mode: CaptureMode) {
         guard phase == .idle, !isCapturingPhoto else { return }
+        commitGNDEdit()
         captureMode = mode
         transport.submit(.setCaptureMode(mode))
         scheduleSave()
@@ -393,6 +396,7 @@ final class CameraUIModel {
 
     func beginBurstCapture() {
         guard captureMode == .photo, !burstHoldDefersPhoto else { return }
+        commitGNDEdit()
         burstHoldDefersPhoto = true
         isBurstCapturing = true
         transport.submit(.beginBurstCapture)
@@ -414,6 +418,7 @@ final class CameraUIModel {
             return
         }
         panel = nil
+        commitGNDEdit()
         setComparing(false)
         if let deferredExportNotice = pendingPhotoExportNotice {
             notice = deferredExportNotice
@@ -434,6 +439,7 @@ final class CameraUIModel {
                 return
             }
             panel = nil
+            commitGNDEdit()
             isDimmingSuppressed = false
             setComparing(false)
             phase = .starting
@@ -671,6 +677,8 @@ final class CameraUIModel {
             grade.deSharpen = defaults.deSharpen; grade.microContrast = defaults.microContrast
             grade.vignette = defaults.vignette; grade.halation = defaults.halation
             grade.mist = defaults.mist; grade.grain = defaults.grain
+        case .optical:
+            applyOpticalDefaults(from: defaults)
         case .whiteBalance:
             grade.temperature = defaults.temperature; grade.tint = defaults.tint
             grade.autoWhiteBalance = defaults.autoWhiteBalance
@@ -678,6 +686,139 @@ final class CameraUIModel {
         transport.submit(.applyGrade(grade))
         scheduleSave()
         notice = L10n.tr("已重置%@", adjustmentTab.rawValue)
+    }
+
+    func beginGNDEdit() {
+        guard canAdjust, grade.gndEV > 0 else { return }
+        gndSnapshotBeforeEdit = grade
+        setComparing(false)
+        panel = nil
+        isEditingGND = true
+        transport.submit(.setViewfinderActive(true, pauseCaptureStream: false))
+    }
+
+    func commitGNDEdit() {
+        guard isEditingGND else { return }
+        isEditingGND = false
+        gndSnapshotBeforeEdit = nil
+    }
+
+    func cancelGNDEdit() {
+        guard isEditingGND else { return }
+        if let snapshot = gndSnapshotBeforeEdit {
+            grade = snapshot.sanitized
+            transport.submit(.applyGrade(grade))
+            scheduleSave()
+        }
+        isEditingGND = false
+        gndSnapshotBeforeEdit = nil
+    }
+
+    func setDiffusionType(_ type: DiffusionFilterType) {
+        guard canAdjust else { return }
+        var next = grade
+        next.diffusionType = type
+        next.legacyMistOverride = nil
+        next.mist = next.resolvedDiffusionStrength
+        grade = next.sanitized
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
+    func setDiffusionGrade(_ grade: DiffusionFilterGrade) {
+        guard canAdjust else { return }
+        var next = self.grade
+        next.diffusionGrade = grade
+        next.legacyMistOverride = nil
+        next.mist = next.resolvedDiffusionStrength
+        self.grade = next.sanitized
+        transport.submit(.applyGrade(self.grade))
+        scheduleSave()
+    }
+
+    func setGNDEV(_ ev: Double) {
+        guard canAdjust else { return }
+        var next = grade
+        next.gndEV = ev
+        grade = next.sanitized
+        if grade.gndEV <= 0 { commitGNDEdit() }
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
+    func setGNDCenter(x: Double, y: Double) {
+        guard canAdjust || isEditingGND else { return }
+        var next = grade
+        next.gndCenterX = x
+        next.gndCenterY = y
+        grade = next.sanitized
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
+    func setGNDAngleDeg(_ degrees: Double) {
+        guard canAdjust || isEditingGND else { return }
+        var next = grade
+        next.gndAngleDeg = degrees
+        grade = next.sanitized
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
+    func setGNDWidth(_ width: Double) {
+        guard canAdjust || isEditingGND else { return }
+        var next = grade
+        next.gndWidth = width
+        grade = next.sanitized
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
+    func resetOpticalFilters() {
+        guard canAdjust else { return }
+        applyOpticalDefaults(from: GradeSettings())
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
+    func resetGNDGeometry() {
+        guard canAdjust || isEditingGND else { return }
+        var next = grade
+        next.gndCenterX = 0.5
+        next.gndCenterY = 0.33
+        next.gndAngleDeg = 0
+        next.gndWidth = 0.35
+        next.gndFlipped = false
+        grade = next.sanitized
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
+    func flipGND() {
+        guard canAdjust || isEditingGND else { return }
+        var next = grade
+        next.gndFlipped.toggle()
+        grade = next.sanitized
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
+    func levelGND() {
+        setGNDAngleDeg(0)
+    }
+
+    private func applyOpticalDefaults(from defaults: GradeSettings) {
+        grade.diffusionType = defaults.diffusionType
+        grade.diffusionGrade = defaults.diffusionGrade
+        grade.legacyMistOverride = defaults.legacyMistOverride
+        grade.mist = defaults.mist
+        grade.gndEV = defaults.gndEV
+        grade.gndCenterX = defaults.gndCenterX
+        grade.gndCenterY = defaults.gndCenterY
+        grade.gndAngleDeg = defaults.gndAngleDeg
+        grade.gndWidth = defaults.gndWidth
+        grade.gndFlipped = defaults.gndFlipped
+        grade = grade.sanitized
     }
 
     func resetPreferences() {

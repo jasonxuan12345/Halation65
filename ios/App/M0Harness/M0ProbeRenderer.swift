@@ -878,7 +878,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
         halationStrength: Float,
         mistStrength: Float,
         microContrastAmount: Float,
-        assetIdentifier: String? = nil
+        assetIdentifier: String? = nil,
+        opticalFilter: OpticalFilterState = .off,
+        mirrored: Bool = false,
+        orientation: RecordingOrientation = .portrait
     ) async throws -> S9StillPhotoPendingExport {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
@@ -929,16 +932,21 @@ final class M0ProbeRenderer: @unchecked Sendable {
                         let ncw = self.exposureAE?.currentNightContrastWeight ?? 0
                         let effectiveHalation = OpticalModulator.computeEffectiveHalationStrength(
                             base: halationStrength, nightContrastWeight: ncw)
-                        var s9Optical = self.opticalParams
-                        if s9Optical.opticalFilter.diffusionKind == .off && mistStrength > 0 {
-                            s9Optical.mistStrength = mistStrength
+                        var frozenFilter = opticalFilter
+                        if frozenFilter.diffusionKind == .off && mistStrength > 0 {
+                            frozenFilter.diffusionKind = .blackMist
+                            frozenFilter.diffusionStrength = min(max(mistStrength, 0), 1)
                         }
-                        let s9Filters = self.makeLiveOpticalFilterUniforms(
-                            params: s9Optical,
-                            sourceWidth: linear.width,
-                            sourceHeight: linear.height,
+                        let rotation = Self.s9StillRotationQuadrants(orientation: orientation, mirrored: mirrored)
+                        let srcAspect = Float(linear.width) / Float(max(linear.height, 1))
+                        let displayAspect = (rotation & 1) != 0 ? (1 / srcAspect) : srcAspect
+                        let s9Filters = OpticalModulator.makeOpticalFilterUniforms(
+                            state: frozenFilter,
                             cropOriginUV: SIMD2<Float>(0, 0),
-                            cropSpanUV: SIMD2<Float>(1, 1))
+                            cropSpanUV: SIMD2<Float>(1, 1),
+                            rotationQuadrants: rotation,
+                            mirrored: mirrored,
+                            displayAspect: displayAspect)
                         let graded = try pass3.encode(
                             croppedLinearTex: linear,
                             pyramidOutputs: pyramidOut,
@@ -1940,6 +1948,17 @@ final class M0ProbeRenderer: @unchecked Sendable {
         encoder.setFragmentTexture(assistLut, index: 7)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+
+    private static func s9StillRotationQuadrants(orientation: RecordingOrientation, mirrored: Bool) -> UInt32 {
+        let base: UInt32
+        switch orientation {
+        case .portrait: base = 1
+        case .portraitUpsideDown: base = 3
+        case .landscapeLeft: base = 0
+        case .landscapeRight: base = 2
+        }
+        return mirrored ? base | 4 : base
     }
 
     private func makeLiveOpticalFilterUniforms(

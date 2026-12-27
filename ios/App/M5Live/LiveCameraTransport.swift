@@ -302,7 +302,16 @@ final class LiveCameraTransport: CameraUITransport {
             let opticalOnly = gradeCoreMatches && (
                 previous.deSharpen != value.deSharpen || previous.microContrast != value.microContrast
                 || previous.vignette != value.vignette || previous.halation != value.halation
-                || previous.mist != value.mist || previous.grain != value.grain)
+                || previous.mist != value.mist || previous.grain != value.grain
+                || previous.diffusionType != value.diffusionType
+                || previous.diffusionGrade != value.diffusionGrade
+                || previous.legacyMistOverride != value.legacyMistOverride
+                || previous.gndEV != value.gndEV
+                || previous.gndCenterX != value.gndCenterX
+                || previous.gndCenterY != value.gndCenterY
+                || previous.gndAngleDeg != value.gndAngleDeg
+                || previous.gndWidth != value.gndWidth
+                || previous.gndFlipped != value.gndFlipped)
             if ready && active && opticalOnly, let selection {
                 grade = value
                 let optical = opticalParams(for: value, tier: captureMode == .photo ? .s : selection.tier)
@@ -735,7 +744,27 @@ final class LiveCameraTransport: CameraUITransport {
         optical.halationDampRate = 4.2
         optical.grainSigma = comparing ? 0 : Float(value.grain * 0.060)
         optical.seriousThermal1Tap = currentPolicy.serious1Tap
+        optical.opticalFilter = comparing ? .off : opticalFilterState(for: value)
         return optical
+    }
+
+    private func opticalFilterState(for value: GradeSettings) -> OpticalFilterState {
+        let kind: OpticalDiffusionKind
+        switch value.diffusionType {
+        case .off: kind = .off
+        case .blackMist: kind = .blackMist
+        case .whiteMist: kind = .whiteMist
+        case .pearlescent: kind = .pearlescent
+        }
+        return OpticalFilterState(
+            diffusionKind: kind,
+            diffusionStrength: Float(value.resolvedDiffusionStrength),
+            gndStops: Float(value.gndEV),
+            gndCenterX: Float(value.gndCenterX),
+            gndCenterY: Float(value.gndCenterY),
+            gndAngleDeg: Float(value.gndAngleDeg),
+            gndWidth: Float(value.gndWidth),
+            gndFlipped: value.gndFlipped)
     }
 
     private func applyGrade(revision: Int) async {
@@ -1048,6 +1077,7 @@ final class LiveCameraTransport: CameraUITransport {
         let captureMirrored = isFront && preferences.frontCameraMirror
         let xpan = preferences.aspect == .xpan
         let live = preferences.livePhoto
+        let opticalSnapshot = currentOptical
         if captureMode == .photo, usesNativePhotoOutput() {
             let ring = renderer.ring
             Task {
@@ -1064,7 +1094,6 @@ final class LiveCameraTransport: CameraUITransport {
                     let grabStart = CACurrentMediaTime()
                     let rawPayload = try await camera.captureHighQualityPhoto(
                         mirrored: captureMirrored, orientation: effective)
-                    let opticalSnapshot = currentOptical
                     let photos = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                         .appendingPathComponent("Photos", isDirectory: true)
                     try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
@@ -1123,7 +1152,7 @@ final class LiveCameraTransport: CameraUITransport {
                 let assetID = live ? UUID().uuidString : nil
                 let grabbed = try await self.captureLutStillOrBurst(
                     renderer: renderer, photos: photos, effective: effective, xpan: xpan,
-                    mirrored: captureMirrored, assetID: assetID)
+                    mirrored: captureMirrored, assetID: assetID, optical: opticalSnapshot)
                 let livePairTask = self.makeLivePairTask(
                     live: live, assetID: assetID, shutterPTS: grabbed.pts,
                     effective: effective, photos: photos, mirrored: captureMirrored)
@@ -1171,11 +1200,11 @@ final class LiveCameraTransport: CameraUITransport {
         effective: RecordingOrientation,
         xpan: Bool,
         mirrored: Bool,
-        assetID: String?
+        assetID: String?,
+        optical: OpticalControlParams
     ) async throws -> (grab: LutStillGrab, pts: CMTime) {
         let aspect = s9Aspect()
         let meta = s9StillMetadata(orientation: effective, xpan: xpan, mirrored: mirrored)
-        let optical = currentOptical
         do {
             let pending = try await renderer.captureS9StillBurst(
                 aspect: aspect,
@@ -1185,7 +1214,10 @@ final class LiveCameraTransport: CameraUITransport {
                 halationStrength: optical.halationStrength,
                 mistStrength: optical.mistStrength,
                 microContrastAmount: optical.invLtmStrength,
-                assetIdentifier: assetID)
+                assetIdentifier: assetID,
+                opticalFilter: optical.resolvedOpticalFilter,
+                mirrored: mirrored,
+                orientation: effective)
             return (.s9(pending), pending.pts)
         } catch S9DualPathError.noBurstFramesAvailable {
             let pending = try await renderer.captureStillPhoto(
@@ -1220,13 +1252,14 @@ final class LiveCameraTransport: CameraUITransport {
         let effective = LiveCapturePolicy.effectiveOrientation(captureOrientation, isFront: isFront)
         let captureMirrored = isFront && preferences.frontCameraMirror
         let xpan = preferences.aspect == .xpan
+        let opticalSnapshot = currentOptical
         do {
             let photos = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("Photos", isDirectory: true)
             try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
             let captured = try await captureLutStillOrBurst(
                 renderer: renderer, photos: photos, effective: effective, xpan: xpan,
-                mirrored: captureMirrored, assetID: nil)
+                mirrored: captureMirrored, assetID: nil, optical: opticalSnapshot)
             burstExportGeneration &+= 1
             let generation = burstExportGeneration
             let grab = captured.grab

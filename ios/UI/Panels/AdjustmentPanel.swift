@@ -85,7 +85,7 @@ struct AdjustmentPanel: View {
     }
 
     private var lutTabBar: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 16) {
             ForEach(AdjustmentTab.allCases) { tab in
                 Button {
                     withAnimation(tabAnimation) { model.adjustmentTab = tab }
@@ -136,6 +136,15 @@ struct AdjustmentPanel: View {
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: landscape ? nil : 280)
+            .accessibilityIdentifier("adjustments.scroll")
+        case .optical:
+            ScrollView {
+                opticalControls
+                    .padding(.bottom, landscape ? 20 : 28)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: landscape ? nil : 320)
             .accessibilityIdentifier("adjustments.scroll")
         case .whiteBalance:
             ScrollView {
@@ -242,8 +251,213 @@ struct AdjustmentPanel: View {
             textureRow(L10n.tr("局部反差"), \.microContrast)
             textureRow(L10n.tr("暗角"), \.vignette)
             textureRow(L10n.tr("光晕"), \.halation)
-            textureRow(L10n.tr("柔光"), \.mist)
             textureRow(L10n.tr("颗粒"), \.grain)
+        }
+    }
+
+    private var opticalControls: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text(L10n.tr("光学滤镜"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(CameraUITheme.text)
+                Spacer()
+                Button { model.resetOpticalFilters() } label: {
+                    Text(L10n.tr("重置"))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(CameraUITheme.muted)
+                        .padding(.horizontal, 12)
+                        .frame(height: 28)
+                        .background(CameraUITheme.recessed, in: Capsule())
+                        .recessedWell(cornerRadius: 14)
+                }
+                .buttonStyle(CameraPressStyle())
+                .disabled(!model.canAdjust)
+                .accessibilityIdentifier("optical.reset")
+            }
+
+            Text(L10n.tr("柔光滤镜"))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(CameraUITheme.text)
+
+            HStack(spacing: 12) {
+                ForEach(DiffusionFilterType.allCases) { type in
+                    diffusionLensButton(type)
+                }
+            }
+            .frame(maxWidth: .infinity)
+
+            if model.grade.diffusionType != .off {
+                VStack(spacing: 8) {
+                    Text(diffusionEnglishName(model.grade.diffusionType))
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(1.2)
+                        .foregroundStyle(CameraUITheme.muted)
+                    HStack(spacing: 8) {
+                        ForEach(DiffusionFilterGrade.allCases) { grade in
+                            diffusionGradeCapsule(grade)
+                        }
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            Rectangle()
+                .fill(CameraUITheme.outline)
+                .frame(height: 0.5)
+                .padding(.vertical, 4)
+
+            Text(L10n.tr("GND 渐变灰"))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(CameraUITheme.text)
+
+            HStack(spacing: 8) {
+                gndEVCapsule(0, title: L10n.tr("关闭"))
+                gndEVCapsule(1, title: "1EV")
+                gndEVCapsule(2, title: "2EV")
+                gndEVCapsule(3, title: "3EV")
+            }
+
+            if model.grade.gndEV > 0 {
+                Button { model.beginGNDEdit() } label: {
+                    Text(L10n.tr("在取景器中调整"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(CameraUITheme.text)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(CameraUITheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .tactileCap(cornerRadius: 12)
+                }
+                .buttonStyle(CameraPressStyle())
+                .disabled(!model.canAdjust)
+                .accessibilityIdentifier("optical.gnd.edit")
+
+                Text(gndSummary)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(CameraUITheme.muted)
+            }
+        }
+        .animation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.12), value: model.grade.diffusionType)
+        .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.10), value: model.grade.gndEV)
+    }
+
+    private var gndSummary: String {
+        let width = Int((model.grade.gndWidth * 100).rounded())
+        let flipped = model.grade.gndFlipped ? L10n.tr("已翻转") : L10n.tr("未翻转")
+        return "\(L10n.tr("宽度")) \(width)% · \(flipped)"
+    }
+
+    private func diffusionLensButton(_ type: DiffusionFilterType) -> some View {
+        let selected = model.grade.diffusionType == type
+        return Button {
+            model.setDiffusionType(type)
+        } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    Circle()
+                        .fill(diffusionLensFill(type))
+                        .frame(width: 52, height: 52)
+                        .overlay {
+                            Circle().stroke(Color.white.opacity(selected ? 0.85 : 0.18), lineWidth: selected ? 2 : 1)
+                        }
+                        .shadow(color: .black.opacity(0.45), radius: 6, y: 3)
+                    if type == .off {
+                        Image(systemName: "slash.circle")
+                            .font(.system(size: 20, weight: .light))
+                            .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
+                    } else if type == .pearlescent {
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [Color.white.opacity(0.55), Color(hex: 0xE8D7B8).opacity(0.15), .clear],
+                                    center: .topLeading,
+                                    startRadius: 2,
+                                    endRadius: 28
+                                )
+                            )
+                            .frame(width: 52, height: 52)
+                    }
+                }
+                Text(diffusionTitle(type))
+                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(CameraPressStyle())
+        .disabled(!model.canAdjust)
+        .accessibilityIdentifier("optical.diffusion.\(type.rawValue)")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    private func diffusionGradeCapsule(_ grade: DiffusionFilterGrade) -> some View {
+        let selected = model.grade.diffusionGrade == grade && model.grade.legacyMistOverride == nil
+        return Button {
+            model.setDiffusionGrade(grade)
+        } label: {
+            Text(diffusionGradeTitle(grade))
+                .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(selected ? CameraUITheme.elevated : CameraUITheme.recessed, in: Capsule())
+                .recessedWell(cornerRadius: 18)
+        }
+        .buttonStyle(CameraPressStyle())
+        .disabled(!model.canAdjust)
+        .accessibilityIdentifier("optical.grade.\(grade.rawValue)")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    private func gndEVCapsule(_ ev: Double, title: String) -> some View {
+        let selected = abs(model.grade.gndEV - ev) < 0.1
+        return Button {
+            model.setGNDEV(ev)
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(selected ? CameraUITheme.elevated : CameraUITheme.recessed, in: Capsule())
+                .recessedWell(cornerRadius: 18)
+        }
+        .buttonStyle(CameraPressStyle())
+        .disabled(!model.canAdjust)
+        .accessibilityIdentifier("optical.gnd.\(Int(ev))")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    private func diffusionTitle(_ type: DiffusionFilterType) -> String {
+        switch type {
+        case .off: L10n.tr("关闭")
+        case .blackMist: L10n.tr("黑柔")
+        case .whiteMist: L10n.tr("白柔")
+        case .pearlescent: L10n.tr("珠光")
+        }
+    }
+
+    private func diffusionEnglishName(_ type: DiffusionFilterType) -> String {
+        switch type {
+        case .off: "OFF"
+        case .blackMist: "BLACK MIST"
+        case .whiteMist: "WHITE MIST"
+        case .pearlescent: "PEARLESCENT"
+        }
+    }
+
+    private func diffusionGradeTitle(_ grade: DiffusionFilterGrade) -> String {
+        switch grade {
+        case .eighth: "1/8"
+        case .quarter: "1/4"
+        case .half: "1/2"
+        case .full: "1"
+        }
+    }
+
+    private func diffusionLensFill(_ type: DiffusionFilterType) -> Color {
+        switch type {
+        case .off: CameraUITheme.recessed
+        case .blackMist: Color(hex: 0x2A2A2E)
+        case .whiteMist: Color(hex: 0xE8E4DC)
+        case .pearlescent: Color(hex: 0xD9C7A4)
         }
     }
 

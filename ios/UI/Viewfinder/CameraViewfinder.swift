@@ -105,23 +105,29 @@ struct CameraViewfinder: View {
                                 .allowsHitTesting(false)
                         }
                         cropCornerMarks(topInset: topClearance, bottomInset: bottomClearance)
-                            .opacity(shootingChromeVisible ? 1 : 0)
+                            .opacity(shootingChromeVisible && !model.isEditingGND ? 1 : 0)
                             .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: shootingChromeVisible)
+                        if model.isEditingGND {
+                            GNDViewfinderEditor(model: model, width: width, height: height)
+                        }
                     }
                     .frame(width: width, height: height)
                     .clipped()
                     .contentShape(Rectangle())
                     .gesture(SpatialTapGesture().onEnded { tap in
-                        guard !compareHeld, model.panel != .adjustments else { return }
+                        guard !model.isEditingGND, !compareHeld, model.panel != .adjustments else { return }
                         model.focus(at: FocusPoint(x: Double(tap.location.x / max(1, width)), y: Double(tap.location.y / max(1, height))))
                     })
                     .simultaneousGesture(LongPressGesture(minimumDuration: 0.2)
                         .updating($compareHeld) { value, state, _ in
-                            state = value && model.panel == .adjustments
+                            state = value && model.panel == .adjustments && !model.isEditingGND
                         })
                     .onChange(of: compareHeld) { _, value in model.setComparing(value) }
 
                     VStack {
+                        if model.isEditingGND {
+                            EmptyView()
+                        } else {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 10) {
                                 if model.preferences.exposureOverlay, shootingChromeVisible, model.phase == .idle {
@@ -175,16 +181,17 @@ struct CameraViewfinder: View {
                             }
                         }.padding(.top, model.preferences.aspect == .xpan ? 0 : topClearance)
                         Spacer()
-                        if model.panel == .adjustments {
+                        if model.panel == .adjustments && !model.isEditingGND {
                             HStack {
                                 Spacer()
                                 compareControl
                             }
                         }
+                        }
                     }
                     .padding(isLandscapeXPAN ? 10 : 12)
                     .frame(width: width, height: height)
-                    .allowsHitTesting(true)
+                    .allowsHitTesting(!model.isEditingGND)
                     .zIndex(2)
                 }
                 .accessibilityElement(children: .contain)
@@ -193,7 +200,7 @@ struct CameraViewfinder: View {
                 .animation(
                     reduceMotion ? nil : .spring(duration: 0.46, bounce: 0.04),
                     value: viewfinderAnimationKey)
-                if model.panel == nil, model.phase == .idle {
+                if model.panel == nil, model.phase == .idle, !model.isEditingGND {
                     let focalRailOuterBottom: CGFloat = {
                         if !landscape, model.preferences.aspect == .xpan {
                             return bottomOverlayInset + 12
@@ -455,6 +462,222 @@ struct CameraViewfinder: View {
         .background(Color.black.opacity(0.42), in: Capsule())
         .overlay { Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1) }
         .accessibilityLabel(model.isDemo ? L10n.tr("演示亮度直方图") : L10n.tr("亮度直方图"))
+    }
+}
+
+private struct GNDViewfinderEditor: View {
+    @Bindable var model: CameraUIModel
+    var width: CGFloat
+    var height: CGFloat
+    @State private var snapTick = 0
+    @State private var lastSnappedAngle: Double?
+    @State private var rotationStartAngle: Double?
+
+    private var center: CGPoint {
+        CGPoint(x: CGFloat(model.grade.gndCenterX) * width, y: CGFloat(model.grade.gndCenterY) * height)
+    }
+
+    private var angleRadians: Double { model.grade.gndAngleDeg * .pi / 180 }
+
+    private var horizon: CGVector {
+        CGVector(dx: CGFloat(cos(angleRadians)), dy: CGFloat(sin(angleRadians)))
+    }
+
+    private var normal: CGVector {
+        var n = CGVector(dx: CGFloat(sin(angleRadians)), dy: CGFloat(-cos(angleRadians)))
+        if model.grade.gndFlipped {
+            n = CGVector(dx: -n.dx, dy: -n.dy)
+        }
+        return n
+    }
+
+    private var halfSpan: CGFloat { max(width, height) }
+
+    var body: some View {
+        ZStack {
+            gndGuides
+            centerHandle
+            rotationHandle(sign: -1)
+            rotationHandle(sign: 1)
+            widthHandle(sign: -1)
+            widthHandle(sign: 1)
+            VStack {
+                editorTopBar
+                Spacer()
+                editorBottomBar
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
+        }
+        .frame(width: width, height: height)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            RotationGesture()
+                .onChanged { value in
+                    if rotationStartAngle == nil { rotationStartAngle = model.grade.gndAngleDeg }
+                    applyAngle((rotationStartAngle ?? 0) + value.degrees)
+                }
+                .onEnded { _ in rotationStartAngle = nil }
+        )
+        .sensoryFeedback(.selection, trigger: snapTick) { _, _ in model.preferences.haptics }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("viewfinder.gnd.editor")
+    }
+
+    private var editorTopBar: some View {
+        HStack {
+            Button { model.cancelGNDEdit() } label: {
+                Text(L10n.tr("取消"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(CameraUITheme.text)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(Color.black.opacity(0.45), in: Capsule())
+            }
+            .buttonStyle(CameraPressStyle())
+            .accessibilityIdentifier("gnd.edit.cancel")
+            Spacer()
+            Text("GND \(Int(model.grade.gndEV.rounded()))EV")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(CameraUITheme.text)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(Color.black.opacity(0.45), in: Capsule())
+            Spacer()
+            Button { model.commitGNDEdit() } label: {
+                Text(L10n.tr("完成"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(CameraUITheme.text)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(Color.black.opacity(0.45), in: Capsule())
+            }
+            .buttonStyle(CameraPressStyle())
+            .accessibilityIdentifier("gnd.edit.done")
+        }
+    }
+
+    private var editorBottomBar: some View {
+        HStack(spacing: 10) {
+            editorChip(L10n.tr("翻转"), id: "gnd.edit.flip") { model.flipGND() }
+            editorChip(L10n.tr("水平"), id: "gnd.edit.level") { model.levelGND() }
+            editorChip(L10n.tr("重置"), id: "gnd.edit.reset") { model.resetGNDGeometry() }
+        }
+    }
+
+    private func editorChip(_ title: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(CameraUITheme.text)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(Color.black.opacity(0.45), in: Capsule())
+        }
+        .buttonStyle(CameraPressStyle())
+        .accessibilityIdentifier(id)
+    }
+
+    private var gndGuides: some View {
+        Canvas { context, size in
+            let c = CGPoint(x: CGFloat(model.grade.gndCenterX) * size.width,
+                            y: CGFloat(model.grade.gndCenterY) * size.height)
+            let dir = horizon
+            let n = normal
+            let span = max(size.width, size.height)
+            var centerLine = Path()
+            centerLine.move(to: CGPoint(x: c.x - dir.dx * span, y: c.y - dir.dy * span))
+            centerLine.addLine(to: CGPoint(x: c.x + dir.dx * span, y: c.y + dir.dy * span))
+            context.stroke(centerLine, with: .color(.white.opacity(0.55)), lineWidth: 1)
+
+            let offset = CGFloat(model.grade.gndWidth) * min(size.width, size.height) * 0.5
+            for sign in [-1.0, 1.0] {
+                let origin = CGPoint(x: c.x + n.dx * offset * CGFloat(sign),
+                                     y: c.y + n.dy * offset * CGFloat(sign))
+                var bound = Path()
+                bound.move(to: CGPoint(x: origin.x - dir.dx * span, y: origin.y - dir.dy * span))
+                bound.addLine(to: CGPoint(x: origin.x + dir.dx * span, y: origin.y + dir.dy * span))
+                context.stroke(bound, with: .color(.white.opacity(0.38)),
+                               style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var centerHandle: some View {
+        Circle()
+            .fill(Color.white)
+            .frame(width: 22, height: 22)
+            .overlay { Circle().stroke(Color.black.opacity(0.35), lineWidth: 1) }
+            .position(center)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let x = Double(min(1, max(0, drag.location.x / max(1, width))))
+                        let y = Double(min(1, max(0, drag.location.y / max(1, height))))
+                        model.setGNDCenter(x: x, y: y)
+                    }
+            )
+            .accessibilityIdentifier("gnd.edit.center")
+    }
+
+    private func rotationHandle(sign: CGFloat) -> some View {
+        let point = CGPoint(
+            x: center.x + horizon.dx * halfSpan * 0.38 * sign,
+            y: center.y + horizon.dy * halfSpan * 0.38 * sign
+        )
+        return Circle()
+            .fill(Color.white.opacity(0.92))
+            .frame(width: 16, height: 16)
+            .overlay { Circle().stroke(Color.black.opacity(0.3), lineWidth: 1) }
+            .position(point)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let dx = Double(drag.location.x - center.x)
+                        let dy = Double(drag.location.y - center.y)
+                        applyAngle(atan2(dy, dx) * 180 / .pi)
+                    }
+            )
+            .accessibilityIdentifier(sign < 0 ? "gnd.edit.rotate.leading" : "gnd.edit.rotate.trailing")
+    }
+
+    private func widthHandle(sign: CGFloat) -> some View {
+        let offset = CGFloat(model.grade.gndWidth) * min(width, height) * 0.5
+        let point = CGPoint(x: center.x + normal.dx * offset * sign, y: center.y + normal.dy * offset * sign)
+        return Capsule()
+            .fill(Color.white.opacity(0.9))
+            .frame(width: 28, height: 8)
+            .rotationEffect(.degrees(model.grade.gndAngleDeg))
+            .position(point)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let dx = drag.location.x - center.x
+                        let dy = drag.location.y - center.y
+                        let projected = abs(dx * normal.dx + dy * normal.dy)
+                        let next = Double((projected * 2) / max(1, min(width, height)))
+                        model.setGNDWidth(next)
+                    }
+            )
+            .accessibilityIdentifier(sign < 0 ? "gnd.edit.width.leading" : "gnd.edit.width.trailing")
+    }
+
+    private func applyAngle(_ raw: Double) {
+        var angle = raw.truncatingRemainder(dividingBy: 360)
+        if angle > 180 { angle -= 360 }
+        if angle < -180 { angle += 360 }
+        let targets = [0.0, 90.0, -90.0, 180.0, -180.0]
+        if let snapped = targets.first(where: { abs(angle - $0) <= 6 }) {
+            if lastSnappedAngle != snapped {
+                lastSnappedAngle = snapped
+                if model.preferences.haptics { snapTick += 1 }
+            }
+            model.setGNDAngleDeg(snapped == -180 ? 180 : snapped)
+        } else {
+            lastSnappedAngle = nil
+            model.setGNDAngleDeg(angle)
+        }
     }
 }
 

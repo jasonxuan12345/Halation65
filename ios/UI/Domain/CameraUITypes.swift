@@ -6,8 +6,28 @@ enum CameraPanel: String, CaseIterable, Identifiable {
 }
 
 enum AdjustmentTab: String, CaseIterable, Identifiable {
-    case color = "色彩", texture = "质感", whiteBalance = "白平衡"
+    case color = "色彩", texture = "质感"
+    case optical = "光学", whiteBalance = "白平衡"
     var id: String { rawValue }
+}
+
+enum DiffusionFilterType: String, Codable, CaseIterable, Identifiable, Sendable {
+    case off, blackMist, whiteMist, pearlescent
+    var id: String { rawValue }
+}
+
+enum DiffusionFilterGrade: String, Codable, CaseIterable, Identifiable, Sendable {
+    case eighth, quarter, half, full
+    var id: String { rawValue }
+
+    var perceptualStrength: Double {
+        switch self {
+        case .eighth: 0.18
+        case .quarter: 0.35
+        case .half: 0.62
+        case .full: 1.00
+        }
+    }
 }
 
 enum ExposureTab: String, CaseIterable, Identifiable {
@@ -39,6 +59,21 @@ struct GradeSettings: Codable, Equatable, Sendable {
     var temperature = 5500.0
     var tint = 0.0
     var autoWhiteBalance = true
+    var diffusionType = DiffusionFilterType.off
+    var diffusionGrade = DiffusionFilterGrade.quarter
+    var legacyMistOverride: Double? = nil
+    var gndEV = 0.0
+    var gndCenterX = 0.5
+    var gndCenterY = 0.33
+    var gndAngleDeg = 0.0
+    var gndWidth = 0.35
+    var gndFlipped = false
+
+    var resolvedDiffusionStrength: Double {
+        if let legacyMistOverride { return legacyMistOverride }
+        if diffusionType == .off { return 0 }
+        return diffusionGrade.perceptualStrength
+    }
 
     var sanitized: Self {
         var result = self
@@ -49,7 +84,22 @@ struct GradeSettings: Codable, Equatable, Sendable {
         result.temperature = Self.clamp(temperature, to: 2000...10000, fallback: 5500)
         result.tint = Self.clamp(tint, to: -100...100, fallback: 0)
         if result.baseID == "fuji-classic-neg" { result.baseID = "fuji-standard" }
+        if let override = result.legacyMistOverride {
+            result.legacyMistOverride = Self.clamp(override, to: 0...1, fallback: 0)
+        }
+        result.gndEV = Self.snapGNDEV(gndEV)
+        result.gndCenterX = Self.clamp(gndCenterX, to: 0...1, fallback: 0.5)
+        result.gndCenterY = Self.clamp(gndCenterY, to: 0...1, fallback: 0.33)
+        result.gndAngleDeg = Self.clamp(gndAngleDeg, to: -180...180, fallback: 0)
+        result.gndWidth = Self.clamp(gndWidth, to: 0.02...1.0, fallback: 0.35)
         return result
+    }
+
+    func clamped() -> Self { sanitized }
+
+    static func snapGNDEV(_ value: Double) -> Double {
+        let clamped = clamp(value, to: 0...3, fallback: 0)
+        return [0.0, 1.0, 2.0, 3.0].min(by: { abs($0 - clamped) < abs($1 - clamped) }) ?? 0
     }
 
     static func clamp(_ value: Double, to range: ClosedRange<Double>, fallback: Double) -> Double {
@@ -61,6 +111,8 @@ extension GradeSettings {
     enum CodingKeys: String, CodingKey {
         case baseID, lookID, baseStrength, lookStrength, deSharpen, microContrast
         case vignette, halation, mist, grain, temperature, tint, autoWhiteBalance
+        case diffusionType, diffusionGrade, legacyMistOverride
+        case gndEV, gndCenterX, gndCenterY, gndAngleDeg, gndWidth, gndFlipped
     }
 
     init(from decoder: Decoder) throws {
@@ -78,6 +130,21 @@ extension GradeSettings {
         temperature = try container.decode(Double.self, forKey: .temperature)
         tint = try container.decode(Double.self, forKey: .tint)
         autoWhiteBalance = try container.decode(Bool.self, forKey: .autoWhiteBalance)
+        let decodedType = try container.decodeIfPresent(DiffusionFilterType.self, forKey: .diffusionType)
+        diffusionGrade = try container.decodeIfPresent(DiffusionFilterGrade.self, forKey: .diffusionGrade) ?? .quarter
+        gndEV = try container.decodeIfPresent(Double.self, forKey: .gndEV) ?? 0
+        gndCenterX = try container.decodeIfPresent(Double.self, forKey: .gndCenterX) ?? 0.5
+        gndCenterY = try container.decodeIfPresent(Double.self, forKey: .gndCenterY) ?? 0.33
+        gndAngleDeg = try container.decodeIfPresent(Double.self, forKey: .gndAngleDeg) ?? 0
+        gndWidth = try container.decodeIfPresent(Double.self, forKey: .gndWidth) ?? 0.35
+        gndFlipped = try container.decodeIfPresent(Bool.self, forKey: .gndFlipped) ?? false
+        if decodedType == nil, mist > 1e-4 {
+            diffusionType = .blackMist
+            legacyMistOverride = mist
+        } else {
+            diffusionType = decodedType ?? .off
+            legacyMistOverride = try container.decodeIfPresent(Double.self, forKey: .legacyMistOverride)
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -95,6 +162,15 @@ extension GradeSettings {
         try container.encode(temperature, forKey: .temperature)
         try container.encode(tint, forKey: .tint)
         try container.encode(autoWhiteBalance, forKey: .autoWhiteBalance)
+        try container.encode(diffusionType, forKey: .diffusionType)
+        try container.encode(diffusionGrade, forKey: .diffusionGrade)
+        try container.encodeIfPresent(legacyMistOverride, forKey: .legacyMistOverride)
+        try container.encode(gndEV, forKey: .gndEV)
+        try container.encode(gndCenterX, forKey: .gndCenterX)
+        try container.encode(gndCenterY, forKey: .gndCenterY)
+        try container.encode(gndAngleDeg, forKey: .gndAngleDeg)
+        try container.encode(gndWidth, forKey: .gndWidth)
+        try container.encode(gndFlipped, forKey: .gndFlipped)
     }
 }
 
