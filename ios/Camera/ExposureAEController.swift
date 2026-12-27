@@ -466,6 +466,8 @@ final class ExposureAEController: @unchecked Sendable {
     private var facePriorityEnabled = true
     private var smoothedFaceWeight: Float = 0
     private var smoothedNightContrastWeight: Float = 0
+    private var smoothedHighKeyEV: Float = 0
+    private var highKeyEngaged = false
     private var pendingPullDownEV: Float = 0
     private var lastSceneLP50: Double = 0.18
     private var lastHwEV100: Double = 10
@@ -642,6 +644,8 @@ final class ExposureAEController: @unchecked Sendable {
         lastDampedStepTime = nil
         hysteresis.reset(); faceTracker.reset()
         smoothedNightContrastWeight = 0
+        smoothedHighKeyEV = 0
+        highKeyEngaged = false
         controlEpoch.withLock { $0.nightContrastWeight = 0 }
         if ndRecommended { ndRecommended = false; onNDRecommendation?(false) }
     }
@@ -655,6 +659,16 @@ final class ExposureAEController: @unchecked Sendable {
     private static func fSmoothstep(_ e0: Float, _ e1: Float, _ x: Float) -> Float {
         let t = min(1, max(0, (x - e0) / (e1 - e0)))
         return t * t * (3 - 2 * t)
+    }
+
+    static func computeHighKeyWeight(l: AELinearPercentiles, sceneEV100: Double, brightCoverage: Double,
+                                     neutralRatio: Double, faceWeight: Double) -> Double {
+        let wEV100 = AEMeter.smoothstep(5.5, 7.5, sceneEV100)
+        let wLowContrast = AEMeter.smoothstep(1.65, 1.05, log2(max(l.p95, 1e-6) / max(l.p50, 1e-6)))
+        let wCov = AEMeter.smoothstep(0.55, 0.88, brightCoverage)
+        let wNeu = AEMeter.smoothstep(0.35, 0.72, neutralRatio)
+        let fw = min(1.0, max(0.0, faceWeight))
+        return wEV100 * wLowContrast * wCov * wNeu * (1.0 - fw)
     }
 
     private func matrixKeyErrorEV(l: AELinearPercentiles, spotMean: Double?, matrixLogY: Double?,
@@ -679,31 +693,48 @@ final class ExposureAEController: @unchecked Sendable {
                    faceSkin: FaceSkinTelemetry, hwEV100: Double,
                    spotMean: Double? = nil, matrixLogY: Double? = nil,
                    faceLogY: Double? = nil, faceWeight: Double = 0,
+                   brightCoverage: Double = 0, neutralRatio: Double = 0,
                    meteringFrameProduct: Double? = nil) -> (step: Float, pullDown: Float, effective: Float) {
         func logL(_ value: Double) -> Double { log2(max(value, 1e-12)) }
         let rawKey = matrixKeyErrorEV(l: l, spotMean: spotMean, matrixLogY: matrixLogY,
                                       faceLogY: faceLogY, faceWeight: faceWeight)
+        let sceneEV100 = hwEV100 + log2(max(l.p50, 1e-4) / 0.18)
+        if !photoMode, spotMean == nil {
+            let rawW = Self.computeHighKeyWeight(l: l, sceneEV100: sceneEV100, brightCoverage: brightCoverage,
+                neutralRatio: neutralRatio, faceWeight: faceWeight)
+            if highKeyEngaged {
+                if rawW <= 0.12 { highKeyEngaged = false }
+            } else if rawW >= 0.22 {
+                highKeyEngaged = true
+            }
+            let targetBonus = highKeyEngaged ? min(1.0, max(0.0, rawW * 1.0)) : 0.0
+            let hkAlpha = Double(dt) / (0.60 + Double(dt))
+            smoothedHighKeyEV += Float(hkAlpha * (targetBonus - Double(smoothedHighKeyEV)))
+        } else {
+            highKeyEngaged = false
+            smoothedHighKeyEV = 0
+        }
+        let effectiveKey = rawKey + Double(smoothedHighKeyEV)
         let evCeil95 = log2(meter.mode.ceilP95) - logL(l.p95)
         let evCeil98 = log2(meter.mode.ceilP98) - logL(l.p98)
         let evCeil = 0.5 * (evCeil95 + evCeil98 - hypot(evCeil95 - evCeil98, 0.12))
         var sceneEffective: Float
         if evCeil < 0 {
             let capW = min(1.0, max(0.0, -evCeil / 0.12))
-            let capped = rawKey + (min(rawKey, 0.0) - rawKey) * capW
+            let capped = effectiveKey + (min(effectiveKey, 0.0) - effectiveKey) * capW
             let u = min(1.0, max(0.0, (-evCeil - 0.15) / 0.85))
             let w = u * u * (3.0 - 2.0 * u)
             sceneEffective = Float(capped + (min(capped, evCeil) - capped) * w)
         } else {
-            sceneEffective = Float(rawKey)
+            sceneEffective = Float(effectiveKey)
         }
-        sceneEffective = max(sceneEffective, Float(rawKey - meter.mode.maxPullDownEV))
+        sceneEffective = max(sceneEffective, Float(effectiveKey - meter.mode.maxPullDownEV))
 
         let rawFaceConf: Float = (facePriorityEnabled && faceSkin.isValid)
             ? Self.fSmoothstep(0.020, 0.075, faceSkin.areaRatio) * faceSkin.confidence : 0
         let faceAlpha = dt / (0.35 + dt)
         smoothedFaceWeight += faceAlpha * (rawFaceConf - smoothedFaceWeight)
 
-        let sceneEV100 = hwEV100 + log2(max(l.p50, 1e-4) / 0.18)
         let rawNCW = Float(AEMeter.nightContrastWeight(l, sceneEV100: sceneEV100))
         let ncwAlpha = dt / (0.45 + dt)
         smoothedNightContrastWeight += ncwAlpha * (rawNCW - smoothedNightContrastWeight)
@@ -742,7 +773,7 @@ final class ExposureAEController: @unchecked Sendable {
         }
 
         let frameProduct = meteringFrameProduct ?? exposureProduct(at: pts)
-        let biasedKey = Float(rawKey) + totalBias
+        let biasedKey = Float(effectiveKey) + totalBias
         let desiredKeyProduct = frameProduct * exp2(Double(biasedKey))
         let minP = limits.map { $0.minSeconds * $0.minISO } ?? frameProduct
         let maxP = limits.map { $0.maxSeconds * $0.maxISO } ?? frameProduct
@@ -1083,6 +1114,7 @@ final class ExposureAEController: @unchecked Sendable {
             let pro = self.proStepEV(l: l, pts: pts.seconds, recording: context.recording, dt: meterDt,
                 faceSkin: faceSkin, hwEV100: hwEV100, spotMean: spotMean,
                 matrixLogY: mat?.matrixLogY, faceLogY: tracked.faceLogY, faceWeight: tracked.weight,
+                brightCoverage: mat?.highKeyBrightCoverage ?? 0, neutralRatio: mat?.highKeyNeutralRatio ?? 0,
                 meteringFrameProduct: frameProduct)
             self.pendingPullDownEV = pro.pullDown
             let minProduct = limits.minSeconds * limits.minISO

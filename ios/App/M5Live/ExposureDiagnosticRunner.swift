@@ -69,6 +69,8 @@ final class ExposureDiagnosticRunner {
     private var task: Task<Void, Never>?
     private var cancelRequested = false
     private var currentSamples: [AEDiagnosticFrameSample] = []
+    private var convergenceCollecting = false
+    private var convergenceSamples: [AEDiagnosticFrameSample] = []
     private var n1Hardware: CameraSessionManager.DiagnosticHardwareSnapshot?
     private var n4Hardware: CameraSessionManager.DiagnosticHardwareSnapshot?
 
@@ -134,11 +136,17 @@ final class ExposureDiagnosticRunner {
                     n1: n1Hardware, n4: n4Hardware)
                 let convergeStart = ProcessInfo.processInfo.systemUptime
                 let converged: Bool
-                if spec.id == "N1" {
+                if spec.nativeAE {
+                    convergenceCollecting = false
                     converged = try await waitNativeHardwareStable(maxSeconds: 3.0)
                     n1Hardware = await transport.exposureDiagnosticHardwareSnapshot()
                 } else {
-                    converged = try await waitHardwareProductStable(startedAt: groupStart, timeout: 6.0)
+                    convergenceSamples = []
+                    convergenceCollecting = true
+                    transport.exposureDiagnosticAttachDiagnosticSamples()
+                    converged = try await waitForConvergence(startedAt: convergeStart, timeout: 4.5)
+                    convergenceCollecting = false
+                    transport.exposureDiagnosticDetachDiagnosticSamples()
                 }
                 let settleDuration = ProcessInfo.processInfo.systemUptime - convergeStart
                 if spec.waitAWB {
@@ -224,22 +232,36 @@ final class ExposureDiagnosticRunner {
         return false
     }
 
-    private func waitHardwareProductStable(startedAt: Double, timeout: Double) async throws -> Bool {
+    private func waitForConvergence(startedAt: Double, timeout: Double) async throws -> Bool {
         guard let transport else { return false }
-        var stableSince: Double?
-        var lastProduct: Double?
         while ProcessInfo.processInfo.systemUptime - startedAt < timeout {
             try Task.checkCancellation()
-            if let snap = await transport.exposureDiagnosticHardwareSnapshot() {
-                let product = snap.iso * snap.shutterSeconds
-                if product.isFinite, product > 0 {
-                    if let last = lastProduct, abs(log2(max(product, 1e-12) / max(last, 1e-12))) < 0.03 {
-                        stableSince = stableSince ?? ProcessInfo.processInfo.systemUptime
-                        if let stableSince, ProcessInfo.processInfo.systemUptime - stableSince > 0.45 { return true }
-                    } else { stableSince = nil }
-                    lastProduct = product
-                }
+            let samples = convergenceSamples
+            guard samples.count >= 3 else {
+                try await Task.sleep(for: .milliseconds(80))
+                continue
             }
+            guard let last = samples.last else {
+                try await Task.sleep(for: .milliseconds(80))
+                continue
+            }
+            let window = samples.filter { last.pts - $0.pts <= 0.6 }
+            let products = window.map(\.actualExposureProduct).filter { $0.isFinite && $0 > 0 }
+            guard products.count >= 2 else {
+                try await Task.sleep(for: .milliseconds(80))
+                continue
+            }
+            let spanEV = abs(log2(max(products.max()!, 1e-12) / max(products.min()!, 1e-12)))
+            guard spanEV < 0.04 else {
+                try await Task.sleep(for: .milliseconds(80))
+                continue
+            }
+            let residual = abs(last.sceneEffective)
+            var atHardwareLimit = last.isoClamped
+            if !atHardwareLimit, let snap = await transport.exposureDiagnosticHardwareSnapshot() {
+                atHardwareLimit = snap.shutterSeconds <= snap.minShutter * 1.001 && snap.iso <= snap.minISO * 1.02
+            }
+            if residual < 0.12 || atHardwareLimit { return true }
             try await Task.sleep(for: .milliseconds(80))
         }
         return false
@@ -270,6 +292,9 @@ final class ExposureDiagnosticRunner {
         ]
     }
 
-    func appendSample(_ sample: AEDiagnosticFrameSample) { currentSamples.append(sample) }
+    func appendSample(_ sample: AEDiagnosticFrameSample) {
+        if convergenceCollecting { convergenceSamples.append(sample) }
+        if !convergenceCollecting { currentSamples.append(sample) }
+    }
 }
 #endif

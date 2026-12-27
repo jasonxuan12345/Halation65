@@ -28,7 +28,13 @@ using lut_engine::color::LinearBt2020ToPanasonicVGamut;
 using lut_engine::color::OdtOutputMode;
 using lut_engine::color::ParsedCubeLut;
 using lut_engine::color::ParseCubeFromFile;
+using lut_engine::color::PrecomputeCat16WbMatrix;
 using lut_engine::color::SampleCubeLut3DTrilinear;
+using lut_engine::color::EvaluateLmtAndOdtFromSceneLinear;
+using lut_engine::color::VLogToLinear;
+using lut_engine::color::IdtTargetGamut;
+using lut_engine::color::ColorSpaceId;
+using lut_engine::color::Mat3f;
 using lut_engine::color::Vec3f;
 
 constexpr float k_luma_r = 0.2126390059f;
@@ -116,34 +122,40 @@ DualLutRecipeParams MakePureBaseRecipe() noexcept {
     return recipe;
 }
 
-} // namespace
+std::vector<Vec3f> RebakeProductionFp16Grid(const ParsedCubeLut& cube, DualLutRecipeParams recipe) {
+    recipe.base_lut = &cube;
+    recipe.look_lut = nullptr;
+    recipe.base_opacity = 1.0f;
+    recipe.look_opacity = 0.0f;
+    const Mat3f wb = PrecomputeCat16WbMatrix(0.0f, 0.0f, ColorSpaceId::kLinearVGamut);
+    const float denom = static_cast<float>(k_dim - 1);
+    std::vector<Vec3f> out;
+    out.reserve(static_cast<size_t>(k_dim) * k_dim * k_dim);
+    for (uint32_t ib = 0u; ib < static_cast<uint32_t>(k_dim); ++ib) {
+        const float vb = static_cast<float>(ib) / denom;
+        for (uint32_t ig = 0u; ig < static_cast<uint32_t>(k_dim); ++ig) {
+            const float vg = static_cast<float>(ig) / denom;
+            for (uint32_t ir = 0u; ir < static_cast<uint32_t>(k_dim); ++ir) {
+                const float vr = static_cast<float>(ir) / denom;
+                const Vec3f linear_vg(VLogToLinear(vr), VLogToLinear(vg), VLogToLinear(vb));
+                const Vec3f c_wb = wb.Apply(linear_vg);
+                const Vec3f graded = EvaluateLmtAndOdtFromSceneLinear(
+                    c_wb, IdtTargetGamut::kLinearVGamut, recipe);
+                out.push_back(QuantizeFp16(graded));
+            }
+        }
+    }
+    return out;
+}
 
-int main() {
-    std::printf("[L3 lumix-standard highlight monotonicity]\n");
-
-    ParsedCubeLut cube{};
-    const std::string cube_path = LUMIX_STANDARD_CUBE_PATH;
-    Check(ParseCubeFromFile(cube_path, cube) == lut_engine::color::CubeParseStatus::kOk, "ParseCubeFromFile lumix-standard");
-    Check(cube.dimension == static_cast<uint32_t>(k_dim), "33^3 lumix-standard dimension");
-    const bool lumix_marker = cube.header_and_name_lower.find("lumixphotostyle") != std::string::npos
-        || cube.header_and_name_lower.find("v-log") != std::string::npos;
-    Check(lumix_marker, "V-Log Lumix marker");
-
-    const std::vector<Vec3f> fp16_lut = LoadFp16QuantizedLut(cube);
-    Check(fp16_lut.size() == static_cast<size_t>(k_dim) * k_dim * k_dim, "FP16 grid size");
-
-    const DualLutRecipeParams recipe = MakePureBaseRecipe();
-    const Vec3f anchor_scene{0.18f, 0.18f, 0.18f};
-    const Vec3f anchor_odt = lut_engine::color::EvaluateLmtAndOdtFromSceneLinear(
-        anchor_scene, lut_engine::color::IdtTargetGamut::kLinearVGamut, recipe);
-    Check(std::isfinite(anchor_odt.r) && anchor_odt.r >= 0.0f, "EvaluateLmtAndOdtFromSceneLinear anchor finite");
+int RunL3MonotonicitySuite(const char* suite_label, const std::vector<Vec3f>& fp16_lut) {
+    std::printf("[%s]\n", suite_label);
 
     std::vector<float> gray_lumas;
     gray_lumas.reserve(877u);
     for (int code = 64; code <= 940; ++code) {
         const float y = static_cast<float>(code) / 1023.0f;
-        const Vec3f hlg{y, y, y};
-        gray_lumas.push_back(Luma709(PipelineHlgToSdr(hlg, fp16_lut.data())));
+        gray_lumas.push_back(Luma709(PipelineHlgToSdr(Vec3f{y, y, y}, fp16_lut.data())));
     }
     Check(MaxLumaReversal(gray_lumas) <= k_max_rev + 1e-6f, "877-step neutral HLG gray monotonicity");
 
@@ -208,6 +220,45 @@ int main() {
         }
         Check(peak_chroma > 0.002f, "highlight ray retains chroma");
     }
+    return g_failed_checks;
+}
+
+void RunProductionRebakeL3Tests(const ParsedCubeLut& cube, const DualLutRecipeParams& recipe) {
+    const int before = g_failed_checks;
+    const std::vector<Vec3f> rebaked = RebakeProductionFp16Grid(cube, recipe);
+    Check(rebaked.size() == static_cast<size_t>(k_dim) * k_dim * k_dim, "production rebake FP16 grid size");
+    const int suite_start = g_failed_checks;
+    RunL3MonotonicitySuite("L3 production rebake", rebaked);
+    if (g_failed_checks == suite_start) {
+        std::printf("  production rebake suite PASSED\n");
+    }
+    (void)before;
+}
+
+} // namespace
+
+int main() {
+    std::printf("[L3 lumix-standard highlight monotonicity]\n");
+
+    ParsedCubeLut cube{};
+    const std::string cube_path = LUMIX_STANDARD_CUBE_PATH;
+    Check(ParseCubeFromFile(cube_path, cube) == lut_engine::color::CubeParseStatus::kOk, "ParseCubeFromFile lumix-standard");
+    Check(cube.dimension == static_cast<uint32_t>(k_dim), "33^3 lumix-standard dimension");
+    const bool lumix_marker = cube.header_and_name_lower.find("lumixphotostyle") != std::string::npos
+        || cube.header_and_name_lower.find("v-log") != std::string::npos;
+    Check(lumix_marker, "V-Log Lumix marker");
+
+    const std::vector<Vec3f> fp16_lut = LoadFp16QuantizedLut(cube);
+    Check(fp16_lut.size() == static_cast<size_t>(k_dim) * k_dim * k_dim, "FP16 grid size");
+
+    const DualLutRecipeParams recipe = MakePureBaseRecipe();
+    const Vec3f anchor_scene{0.18f, 0.18f, 0.18f};
+    const Vec3f anchor_odt = EvaluateLmtAndOdtFromSceneLinear(
+        anchor_scene, IdtTargetGamut::kLinearVGamut, recipe);
+    Check(std::isfinite(anchor_odt.r) && anchor_odt.r >= 0.0f, "EvaluateLmtAndOdtFromSceneLinear anchor finite");
+
+    RunL3MonotonicitySuite("L3 raw cube FP16", fp16_lut);
+    RunProductionRebakeL3Tests(cube, recipe);
 
     std::printf("Failed checks: %d\n", g_failed_checks);
     return g_failed_checks == 0 ? 0 : 1;

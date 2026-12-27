@@ -1151,4 +1151,99 @@ final class CameraControlTests: XCTestCase {
         XCTAssertEqual(proMounted.effective - proUnmounted.effective, 0.35, accuracy: 1e-4,
                        "lutMounted skips headroomBiasEV subtraction in totalBias")
     }
+
+    func testProHighKeyExposureInvariantWhiteWallAdaptive() {
+        let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1 / 10000, maxSeconds: 1)
+        let ae = ExposureAEController()
+        _ = ae.configure(mode: .hlg, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 200))
+        ae.controlQueue.sync {}
+
+        let whiteWall = AELinearPercentiles(p25: 0.38, p50: 0.44, p75: 0.50, p95: 0.54, p98: 0.56, p99: 0.58)
+        let brightCoverage = 0.82
+        let neutralRatio = 0.78
+        let baseWeight = ExposureAEController.computeHighKeyWeight(
+            l: whiteWall, sceneEV100: 8.0, brightCoverage: brightCoverage,
+            neutralRatio: neutralRatio, faceWeight: 0)
+        XCTAssertGreaterThan(baseWeight, 0.22)
+
+        var wallEffective: Float = 0
+        ae.controlQueue.sync {
+            for i in 0..<120 {
+                let pro = ae.proStepEV(l: whiteWall, pts: Double(i) / 30.0, recording: false, dt: 1 / 30,
+                    faceSkin: FaceSkinTelemetry(), hwEV100: 10.0,
+                    brightCoverage: brightCoverage, neutralRatio: neutralRatio)
+                wallEffective = pro.effective
+            }
+        }
+        XCTAssertGreaterThan(wallEffective, 0.05)
+        XCTAssertLessThanOrEqual(wallEffective, 1.0 + 1e-4)
+
+        let hotCeil = AELinearPercentiles(p25: 0.20, p50: 0.35, p75: 0.65, p95: 0.95, p98: 1.05, p99: 1.20)
+        let rawHot = ae.controlQueue.sync {
+            ae.proStepEV(l: hotCeil, pts: 5.0, recording: false, dt: 1 / 30,
+                faceSkin: FaceSkinTelemetry(), hwEV100: 11.0, brightCoverage: 0, neutralRatio: 0).effective
+        }
+        let hotWithKey = ae.controlQueue.sync {
+            for _ in 0..<60 {
+                _ = ae.proStepEV(l: hotCeil, pts: 6.0, recording: false, dt: 1 / 30,
+                    faceSkin: FaceSkinTelemetry(), hwEV100: 11.0, brightCoverage: 0.9, neutralRatio: 0.9)
+            }
+            return ae.proStepEV(l: hotCeil, pts: 7.0, recording: false, dt: 1 / 30,
+                faceSkin: FaceSkinTelemetry(), hwEV100: 11.0, brightCoverage: 0.9, neutralRatio: 0.9).effective
+        }
+        XCTAssertLessThanOrEqual(hotWithKey, rawHot + 1.0 + 1e-4, "high-key bonus capped at +1 EV under evCeil")
+        XCTAssertLessThanOrEqual(hotWithKey, rawHot + 1e-3 + 1.0,
+                                 "evCeil limits positive key lift on clipped highlights")
+
+        let wBase = ExposureAEController.computeHighKeyWeight(
+            l: whiteWall, sceneEV100: 8.0, brightCoverage: brightCoverage, neutralRatio: neutralRatio, faceWeight: 0)
+        let scaled2x = AELinearPercentiles(p25: 0.76, p50: 0.88, p75: 1.0, p95: 1.08, p98: 1.12, p99: 1.16)
+        let w2x = ExposureAEController.computeHighKeyWeight(
+            l: scaled2x, sceneEV100: 8.0, brightCoverage: brightCoverage, neutralRatio: neutralRatio, faceWeight: 0)
+        let scaledHalf = AELinearPercentiles(p25: 0.19, p50: 0.22, p75: 0.25, p95: 0.27, p98: 0.28, p99: 0.29)
+        let wHalf = ExposureAEController.computeHighKeyWeight(
+            l: scaledHalf, sceneEV100: 8.0, brightCoverage: brightCoverage, neutralRatio: neutralRatio, faceWeight: 0)
+        XCTAssertEqual(wBase, w2x, accuracy: 1e-6)
+        XCTAssertEqual(wBase, wHalf, accuracy: 1e-6)
+
+        let backlit = AELinearPercentiles(p25: 0.04, p50: 0.10, p75: 0.55, p95: 0.72, p98: 0.85, p99: 1.0)
+        XCTAssertEqual(ExposureAEController.computeHighKeyWeight(
+            l: backlit, sceneEV100: 8.0, brightCoverage: brightCoverage, neutralRatio: neutralRatio, faceWeight: 0), 0,
+            accuracy: 1e-6)
+        let darkScene = AELinearPercentiles(p25: 0.01, p50: 0.02, p75: 0.03, p95: 0.05, p98: 0.06, p99: 0.08)
+        XCTAssertEqual(ExposureAEController.computeHighKeyWeight(
+            l: darkScene, sceneEV100: 1.5, brightCoverage: brightCoverage, neutralRatio: neutralRatio, faceWeight: 0), 0,
+            accuracy: 1e-6)
+
+        let videoBaseline = ae.controlQueue.sync {
+            ae.proStepEV(l: whiteWall, pts: 20.0, recording: false, dt: 1 / 30,
+                faceSkin: FaceSkinTelemetry(), hwEV100: 10.0, brightCoverage: 0, neutralRatio: 0).effective
+        }
+        ae.setPhotoMode(true)
+        ae.controlQueue.sync {}
+        let photoEffective = ae.controlQueue.sync {
+            for i in 0..<30 {
+                _ = ae.proStepEV(l: whiteWall, pts: 20.0 + Double(i) / 30.0, recording: false, dt: 1 / 30,
+                    faceSkin: FaceSkinTelemetry(), hwEV100: 10.0,
+                    brightCoverage: brightCoverage, neutralRatio: neutralRatio)
+            }
+            return ae.proStepEV(l: whiteWall, pts: 22.0, recording: false, dt: 1 / 30,
+                faceSkin: FaceSkinTelemetry(), hwEV100: 10.0,
+                brightCoverage: brightCoverage, neutralRatio: neutralRatio).effective
+        }
+        ae.setPhotoMode(false)
+        XCTAssertEqual(photoEffective, videoBaseline, accuracy: 1e-4, "photoMode disables high-key path")
+
+        ae.controlQueue.sync {}
+        let spotPro = ae.controlQueue.sync {
+            ae.proStepEV(l: whiteWall, pts: 1.0, recording: false, dt: 1 / 30,
+                faceSkin: FaceSkinTelemetry(), hwEV100: 10.0, spotMean: 0.45,
+                brightCoverage: brightCoverage, neutralRatio: neutralRatio).effective
+        }
+        let globalPro = ae.controlQueue.sync {
+            ae.proStepEV(l: whiteWall, pts: 2.0, recording: false, dt: 1 / 30,
+                faceSkin: FaceSkinTelemetry(), hwEV100: 10.0, brightCoverage: 0, neutralRatio: 0).effective
+        }
+        XCTAssertEqual(spotPro, globalPro, accuracy: 1e-4, "spot metering disables high-key bonus")
+    }
 }

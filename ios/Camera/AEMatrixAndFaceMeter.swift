@@ -33,6 +33,8 @@ struct AEMatrixMeter: Sendable {
         let faceWeight: Double
         let trackedFaceID: Int?
         let faceSkin: FaceSkinTelemetry
+        var highKeyBrightCoverage: Double = 0
+        var highKeyNeutralRatio: Double = 0
     }
 
     static let gridWidth = 32
@@ -77,10 +79,12 @@ struct AEMatrixMeter: Sendable {
             sumW += w
         }
         let matrixLogY = sumWLogY / max(sumW, 1e-9)
+        let highKey = highKeyMatrixStats(valid: valid)
         let invalidSkin = FaceSkinTelemetry()
 
         guard facePriorityEnabled, !faces.isEmpty else {
-            return Result(matrixLogY: matrixLogY, faceLogY: nil, faceWeight: 0, trackedFaceID: nil, faceSkin: invalidSkin)
+            return Result(matrixLogY: matrixLogY, faceLogY: nil, faceWeight: 0, trackedFaceID: nil, faceSkin: invalidSkin,
+                          highKeyBrightCoverage: highKey.coverage, highKeyNeutralRatio: highKey.neutral)
         }
 
         let eligible = faces.filter {
@@ -93,7 +97,8 @@ struct AEMatrixMeter: Sendable {
             let sr = sqrt(rhs.area) * (0.6 + 0.4 * exp(-2.0 * dr * dr)) * (rhs.id == trackedFaceID ? 1.15 : 1.0)
             return sl < sr
         }) else {
-            return Result(matrixLogY: matrixLogY, faceLogY: nil, faceWeight: 0, trackedFaceID: nil, faceSkin: invalidSkin)
+            return Result(matrixLogY: matrixLogY, faceLogY: nil, faceWeight: 0, trackedFaceID: nil, faceSkin: invalidSkin,
+                          highKeyBrightCoverage: highKey.coverage, highKeyNeutralRatio: highKey.neutral)
         }
 
         func averageLogY(in rect: (x: Double, y: Double, w: Double, h: Double)) -> Double? {
@@ -132,7 +137,27 @@ struct AEMatrixMeter: Sendable {
         let faceWeight = 0.35 + 0.43 * smooth
         let faceSkin = extractFaceSkinTelemetry(face: primary, valid: valid)
         return Result(matrixLogY: matrixLogY, faceLogY: faceLogY, faceWeight: faceWeight,
-                      trackedFaceID: primary.id, faceSkin: faceSkin)
+                      trackedFaceID: primary.id, faceSkin: faceSkin,
+                      highKeyBrightCoverage: highKey.coverage, highKeyNeutralRatio: highKey.neutral)
+    }
+
+    private static func highKeyMatrixStats(valid: [AEMatrixCell]) -> (coverage: Double, neutral: Double) {
+        let ys = valid.map { Double($0.linearY) }.sorted()
+        let p95Idx = min(ys.count - 1, Int(Double(ys.count - 1) * 0.95))
+        let p95CellY = ys[p95Idx]
+        let brightThreshold = p95CellY * exp2(-1.5)
+        var brightCount = 0
+        var neutralCount = 0
+        for cell in valid {
+            guard Double(cell.linearY) >= brightThreshold else { continue }
+            brightCount += 1
+            let mx = max(max(cell.r, cell.g), cell.b)
+            let mn = min(min(cell.r, cell.g), cell.b)
+            let sat = Double(mx - mn) / max(Double(mx), 1e-6)
+            if sat <= 0.30 { neutralCount += 1 }
+        }
+        guard brightCount > 0 else { return (0, 0) }
+        return (Double(brightCount) / Double(valid.count), Double(neutralCount) / Double(brightCount))
     }
 
     private static func extractFaceSkinTelemetry(face: AEFaceBox, valid: [AEMatrixCell]) -> FaceSkinTelemetry {
