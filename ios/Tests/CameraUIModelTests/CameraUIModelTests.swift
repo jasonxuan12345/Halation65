@@ -472,8 +472,8 @@ final class CameraUIModelTests: XCTestCase {
         XCTAssertEqual(model.exposure.bias, -3.0, accuracy: 1e-9)
         transport.onEvent?(.exposureBiasChanged(3.5))
         XCTAssertEqual(model.exposure.bias, 3.0, accuracy: 1e-9)
-        XCTAssertEqual(ExposureSettings(bias: -3.5).sanitized().bias, -3.0, accuracy: 1e-9)
-        XCTAssertEqual(ExposureSettings(bias: 3.5).sanitized().bias, 3.0, accuracy: 1e-9)
+        XCTAssertEqual(ExposureSettings(bias: -3.5).sanitized.bias, -3.0, accuracy: 1e-9)
+        XCTAssertEqual(ExposureSettings(bias: 3.5).sanitized.bias, 3.0, accuracy: 1e-9)
     }
 
     @MainActor func testCriticalThermalStopsAndBlocksRestart() throws {
