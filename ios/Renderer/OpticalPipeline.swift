@@ -96,8 +96,7 @@ final class OpticalPipeline {
         }
         let eightBit = mode == .idle1080p ? tier == .b : textures[7]?.pixelFormat == .r8Unorm
         let s9VLog = useS9VLogLut && tier != .b && !isPhotoPreviewP3
-        guard let pso = states[Self.key(tier, mode, topLeft, serious, recordingTransfer, outputChromaLeft, eightBit, isPhotoPreviewP3, s9VLog)],
-              let encoder = command.makeComputeCommandEncoder(descriptor: descriptor) else {
+        guard let pso = states[Self.key(tier, mode, topLeft, serious, recordingTransfer, outputChromaLeft, eightBit, isPhotoPreviewP3, s9VLog)] else {
             throw NSError(domain: "M2.Pass1", code: 2, userInfo: [NSLocalizedDescriptionKey: "Pass1 encoding failed"])
         }
         let diffusionOut = try diffusionPyramid.encodeVideo(
@@ -109,6 +108,9 @@ final class OpticalPipeline {
             baseplateMode: UInt32(tier.idtMode),
             seriousThermal: serious,
             commandBuffer: command)
+        guard let encoder = command.makeComputeCommandEncoder(descriptor: descriptor) else {
+            throw NSError(domain: "M2.Pass1", code: 2, userInfo: [NSLocalizedDescriptionKey: "Pass1 encoding failed"])
+        }
 
         encoder.label = "Pass1.\(mode.label)"
         encoder.setComputePipelineState(pso)

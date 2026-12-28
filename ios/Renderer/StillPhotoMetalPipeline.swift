@@ -255,7 +255,6 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
         dualEncoder.setTexture(diffusionOut.streak, index: 10)
         dispatch(dualEncoder, dualOut, width: geometry.outWidth, height: geometry.outHeight)
         dualEncoder.endEncoding()
-        encoder.endEncoding()
         command.commit()
         command.waitUntilCompleted()
         if let error = command.error { throw error }
