@@ -19,6 +19,7 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
 
     private let device: MTLDevice
     private let pipelineState: MTLComputePipelineState
+    private let diffusionPyramid: OpticalDiffusionPyramidPipeline
     private let lock = NSLock()
     private var gradedCroppedTexture: MTLTexture?
     private var cachedWidth: Int = 0
@@ -30,6 +31,7 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
             throw S9DualPathError.textureAllocationFailed
         }
         pipelineState = try device.makeComputePipelineState(function: function)
+        diffusionPyramid = try OpticalDiffusionPyramidPipeline(device: device, library: library)
     }
 
     func acquireGradedCroppedTexture(width: Int, height: Int) throws -> MTLTexture {
@@ -75,6 +77,13 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
             width: croppedLinearTex.width,
             height: croppedLinearTex.height)
 
+        let diffusionOut = try diffusionPyramid.encodeS9Linear(
+            croppedLinearTex: croppedLinearTex,
+            opticalFilters: opticalFilters,
+            vignetteStrength: vignetteStrength,
+            vignetteAspect: vignetteAspect,
+            commandBuffer: commandBuffer)
+
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw S9DualPathError.textureAllocationFailed
         }
@@ -86,6 +95,8 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
         encoder.setTexture(pyramidOutputs.halationWideTex, index: 3)
         encoder.setTexture(nativeLumixCubeLUT, index: 4)
         encoder.setTexture(dstTex, index: 5)
+        encoder.setTexture(diffusionOut.halo, index: 6)
+        encoder.setTexture(diffusionOut.veil, index: 7)
 
         var params = S9MergedPass3Params(
             microContrastAmount: microContrastAmount,

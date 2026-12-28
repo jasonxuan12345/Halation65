@@ -168,6 +168,8 @@ kernel void kernelStillPhoto24MPDualOut(
     texture2d<half,  access::sample> texBlueNoise [[texture(5)]],
     texture2d<half,  access::write>  texSdrOut    [[texture(6)]],
     texture2d<half,  access::write>  texGainOut   [[texture(7)]],
+    texture2d<half,  access::sample> texDiffHalo [[texture(8)]],
+    texture2d<half,  access::sample> texDiffVeil [[texture(9)]],
     constant StillPhotoUniforms&     u            [[buffer(0)]],
     constant OpticalFilterUniforms&  opticalFilters [[buffer(1)]],
     uint2                            group        [[threadgroup_position_in_grid]],
@@ -243,9 +245,11 @@ kernel void kernelStillPhoto24MPDualOut(
         const half3 pyrB = texPyr0B.sample(linClamp, srcUV).rgb;
         const half2 pyrC = texPyr0C.sample(linClamp, srcUV).rg;
         if (optical_filters_active(opticalFilters)) {
+            const float3 rgbHalo = float3(texDiffHalo.sample(linClamp, gateUV).rgb);
+            const float3 rgbVeil = float3(texDiffVeil.sample(linClamp, gateUV).rgb);
             rgbSceneP3 = optical_apply_filters_linear(
                 rgbSceneP3, kLumaP3,
-                float(pyrB.r), float(pyrC.g), float(pyrB.b), float(pyrC.r),
+                float(pyrB.r * pyrB.r * 16.0h), rgbHalo, rgbVeil,
                 gateUV, opticalFilters, gndGain);
         }
         if (u.halationStrength > 1e-4f) {

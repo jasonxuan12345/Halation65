@@ -2,6 +2,7 @@ import Metal
 
 // Shared PSO selection and bindings for live capture and on-device regression.
 final class OpticalPipeline {
+    private let diffusionPyramid: OpticalDiffusionPyramidPipeline
     private var states: [Int: MTLComputePipelineState] = [:]
     private static func key(_ tier: CaptureTier, _ mode: PipelineWorkMode, _ topLeft: Bool,
                             _ serious: Bool, _ transfer: Bool, _ left: Bool, _ eightBit: Bool,
@@ -9,6 +10,7 @@ final class OpticalPipeline {
         ((((((((tier.idtMode * 3 + mode.rawValue) * 2 + (topLeft ? 1 : 0)) * 2 + (serious ? 1 : 0)) * 2 + (transfer ? 1 : 0)) * 2 + (left ? 1 : 0)) * 2 + (eightBit ? 1 : 0)) * 2 + (photoPreviewP3 ? 1 : 0)) * 2 + (s9VLog ? 1 : 0))
     }
     init(device: MTLDevice, library: MTLLibrary) throws {
+        diffusionPyramid = try OpticalDiffusionPyramidPipeline(device: device, library: library)
         for tier in CaptureTier.allCases {
             for mode in PipelineWorkMode.allCases {
                 for topLeft in [false, true] {
@@ -97,9 +99,20 @@ final class OpticalPipeline {
               let encoder = command.makeComputeCommandEncoder(descriptor: descriptor) else {
             throw NSError(domain: "M2.Pass1", code: 2, userInfo: [NSLocalizedDescriptionKey: "Pass1 encoding failed"])
         }
+        let diffusionOut = try diffusionPyramid.encodeVideo(
+            texCamY: textures[0] ?? diffusionPyramid.dummyBlackTexture,
+            texCamUV: textures[1] ?? diffusionPyramid.dummyBlackTexture,
+            uniforms: uniforms,
+            opticalFilters: opticalFilters,
+            baseplateMode: UInt32(tier.idtMode),
+            seriousThermal: serious,
+            commandBuffer: command)
+
         encoder.label = "Pass1.\(mode.label)"
         encoder.setComputePipelineState(pso)
         for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
+        encoder.setTexture(diffusionOut.halo, index: 13)
+        encoder.setTexture(diffusionOut.veil, index: 14)
         encoder.setTexture(s9VLog ? (vLogLut ?? textures[2]) : textures[2], index: 9)
         encoder.setTexture(filmGrainTexture ?? textures[5], index: 10)
         encoder.setTexture(chromaTnrTexture ?? textures[1], index: 11)

@@ -236,6 +236,8 @@ kernel void pass1MainOptical(
     texture2d<float, access::write>  texOutY        [[texture(7)]],
     texture2d<float, access::write>  texOutUV       [[texture(8)]],
     texture2d<half, access::sample>  texChromaHistCurr [[texture(11)]],
+    texture2d<half, access::sample>  texDiffHalo    [[texture(13)]],
+    texture2d<half, access::sample>  texDiffVeil    [[texture(14)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]],
     constant OpticalFilterUniforms&  opticalFilters [[buffer(1)]],
     uint2                            grid           [[thread_position_in_grid]],
@@ -307,9 +309,6 @@ kernel void pass1MainOptical(
     half2 pyrC = texPyr0C.sample(linearClamp, uvNorm).rg;
     half halC  = pyrC.r;
     const float pyrMMid = float(pyrB.r * pyrB.r * 16.0h);
-    const float pyrMWide = float(pyrC.g * pyrC.g * 16.0h);
-    const float pyrHMid = float(pyrB.b);
-    const float pyrHWide = float(pyrC.r);
 
     half2 chroma = decodeChromaCentered(texCamUV.sample(linearClamp, uvC).rg);
     if (uniforms.chromaTnrStrength > 0.0f) {
@@ -415,9 +414,11 @@ kernel void pass1MainOptical(
         }
         float gndGainS9 = 1.0f;
         if (optical_filters_active(opticalFilters)) {
+            const float3 rgbHalo = float3(texDiffHalo.sample(linearClamp, uvNorm).rgb);
+            const float3 rgbVeil = float3(texDiffVeil.sample(linearClamp, uvNorm).rgb);
             sceneLin = optical_apply_filters_linear(
                 sceneLin, float3(0.2627f, 0.6780f, 0.0593f),
-                pyrMMid, pyrMWide, pyrHMid, pyrHWide, uvNorm, opticalFilters, gndGainS9);
+                pyrMMid, rgbHalo, rgbVeil, uvNorm, opticalFilters, gndGainS9);
         }
         if (uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
@@ -444,9 +445,11 @@ kernel void pass1MainOptical(
         float3 rgbFlatP3 = rgbDispP3 * (yFlat / ySafe);
         float gndGainP3 = 1.0f;
         if (optical_filters_active(opticalFilters)) {
+            const float3 rgbHalo = float3(texDiffHalo.sample(linearClamp, uvNorm).rgb);
+            const float3 rgbVeil = float3(texDiffVeil.sample(linearClamp, uvNorm).rgb);
             rgbFlatP3 = optical_apply_filters_linear(
                 rgbFlatP3, float3(0.2290f, 0.6917f, 0.0793f),
-                pyrMMid, pyrMWide, pyrHMid, pyrHWide, uvNorm, opticalFilters, gndGainP3);
+                pyrMMid, rgbHalo, rgbVeil, uvNorm, opticalFilters, gndGainP3);
         }
         if (uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
@@ -480,9 +483,11 @@ kernel void pass1MainOptical(
             const float3 legacyLuma = (kBaseplateMode == 1u)
                 ? float3(0.2126f, 0.7152f, 0.0722f)
                 : float3(0.2627f, 0.6780f, 0.0593f);
+            const float3 rgbHalo = float3(texDiffHalo.sample(linearClamp, uvNorm).rgb);
+            const float3 rgbVeil = float3(texDiffVeil.sample(linearClamp, uvNorm).rgb);
             linCamF = optical_apply_filters_linear(
                 linCamF, legacyLuma,
-                pyrMMid, pyrMWide, pyrHMid, pyrHWide, uvNorm, opticalFilters, gndGainLegacy);
+                pyrMMid, rgbHalo, rgbVeil, uvNorm, opticalFilters, gndGainLegacy);
         }
         if (uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);

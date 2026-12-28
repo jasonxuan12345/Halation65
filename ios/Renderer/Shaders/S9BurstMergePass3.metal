@@ -24,6 +24,8 @@ kernel void s9MergedPass3ColorFinish(
     texture2d<half, access::sample> halationWideTex [[texture(3)]],
     texture3d<half, access::sample> nativeLumixCubeLUT [[texture(4)]],
     texture2d<half, access::write> gradedCroppedTex [[texture(5)]],
+    texture2d<half, access::sample> texDiffHalo [[texture(6)]],
+    texture2d<half, access::sample> texDiffVeil [[texture(7)]],
     constant S9MergedPass3Params& params [[buffer(0)]],
     constant OpticalFilterUniforms& opticalFilters [[buffer(1)]],
     uint2 gid [[thread_position_in_grid]]
@@ -74,13 +76,13 @@ kernel void s9MergedPass3ColorFinish(
     cleanRGB = apply_s9_dual_illuminant_dark_wb(
         cleanRGB, mediumY, params.retainedWarmMired, params.isoGate);
 
-    const float hMidNorm = hMid / (1.0f + 0.125f * hMid);
-    const float hWideNorm = hWide / (1.0f + 0.125f * hWide);
     float gndGain = 1.0f;
     if (optical_filters_active(opticalFilters)) {
+        const float3 rgbHalo = float3(texDiffHalo.sample(pyramidSampler, uv).rgb);
+        const float3 rgbVeil = float3(texDiffVeil.sample(pyramidSampler, uv).rgb);
         cleanRGB = optical_apply_filters_linear(
             cleanRGB, kBt2020LumaMicro,
-            mediumY, float(halWide.g), hMidNorm, hWideNorm,
+            mediumY, rgbHalo, rgbVeil,
             uv, opticalFilters, gndGain);
     }
 

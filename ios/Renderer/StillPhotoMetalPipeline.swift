@@ -84,6 +84,7 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
     private let pyr0B: MTLComputePipelineState
     private let pyr0C: MTLComputePipelineState
     private let dualOut: MTLComputePipelineState
+    private let diffusionPyramid: OpticalDiffusionPyramidPipeline
     private let texBlueNoise: MTLTexture
     private let emptyGain: MTLTexture
     private let inFlight = DispatchSemaphore(value: 2)
@@ -114,6 +115,7 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
         pyr0B = try Self.pipeline(device, library, "kernelStillPhotoPyr0B")
         pyr0C = try Self.pipeline(device, library, "kernelStillPhotoPyr0C")
         dualOut = try Self.pipeline(device, library, "kernelStillPhoto24MPDualOut")
+        diffusionPyramid = try OpticalDiffusionPyramidPipeline(device: device, library: library)
         texBlueNoise = try Self.makeBlueNoise(device)
         emptyGain = try Self.makeEmptyGain(device)
     }
@@ -210,7 +212,30 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
         encoder.setTexture(texBlueNoise, index: 5)
         encoder.setTexture(sdrTex, index: 6)
         encoder.setTexture(gainTex, index: 7)
-        dispatch(encoder, dualOut, width: geometry.outWidth, height: geometry.outHeight)
+        encoder.endEncoding()
+        let diffusionOut = try diffusionPyramid.encodeStillPhoto24MP(
+            texPhotoIn: photo,
+            texGainIn: gain,
+            stillUniforms: uniforms,
+            opticalFilters: filters,
+            commandBuffer: command)
+        guard let dualEncoder = command.makeComputeCommandEncoder() else {
+            throw Self.failure("无法创建照片 dualOut 编码器")
+        }
+        dualEncoder.setBytes(&uniforms, length: MemoryLayout<StillPhotoUniforms>.stride, index: 0)
+        dualEncoder.setBytes(&filters, length: MemoryLayout<OpticalFilterUniforms>.stride, index: 1)
+        dualEncoder.setTexture(photo, index: 0)
+        dualEncoder.setTexture(gain, index: 1)
+        dualEncoder.setTexture(pyrB, index: 2)
+        dualEncoder.setTexture(pyrC, index: 3)
+        dualEncoder.setTexture(lutTexture, index: 4)
+        dualEncoder.setTexture(texBlueNoise, index: 5)
+        dualEncoder.setTexture(sdrTex, index: 6)
+        dualEncoder.setTexture(gainTex, index: 7)
+        dualEncoder.setTexture(diffusionOut.halo, index: 8)
+        dualEncoder.setTexture(diffusionOut.veil, index: 9)
+        dispatch(dualEncoder, dualOut, width: geometry.outWidth, height: geometry.outHeight)
+        dualEncoder.endEncoding()
         encoder.endEncoding()
         command.commit()
         command.waitUntilCompleted()

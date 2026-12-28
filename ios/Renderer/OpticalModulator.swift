@@ -231,38 +231,38 @@ final class OpticalModulator {
             case .off:
                 break
             case .blackMist:
-                uniforms.highlightGain = 0.55
-                uniforms.midWeight = 0.35
-                uniforms.wideWeight = 0.65
-                uniforms.midtoneScatter = 0.025
-                uniforms.textureSoften = 0.12
-                uniforms.shadowProtect = 0.90
-                uniforms.edgeProtect = 0.55
-                uniforms.chromaPreserve = 0.72
+                uniforms.highlightGain = 0.85
+                uniforms.midWeight = 0.45
+                uniforms.wideWeight = 0.55
+                uniforms.midtoneScatter = 0.00
+                uniforms.textureSoften = 0.14
+                uniforms.shadowProtect = 0.92
+                uniforms.edgeProtect = 0.62
+                uniforms.chromaPreserve = 0.88
                 uniforms.warmTint = 0.00
-                uniforms.highlightDampK = 1.6
+                uniforms.highlightDampK = 1.4
             case .whiteMist:
-                uniforms.highlightGain = 0.65
+                uniforms.highlightGain = 0.75
                 uniforms.midWeight = 0.25
                 uniforms.wideWeight = 0.75
-                uniforms.midtoneScatter = 0.110
-                uniforms.textureSoften = 0.22
-                uniforms.shadowProtect = 0.20
-                uniforms.edgeProtect = 0.45
-                uniforms.chromaPreserve = 0.40
+                uniforms.midtoneScatter = 0.16
+                uniforms.textureSoften = 0.24
+                uniforms.shadowProtect = 0.15
+                uniforms.edgeProtect = 0.48
+                uniforms.chromaPreserve = 0.42
                 uniforms.warmTint = 0.00
-                uniforms.highlightDampK = 1.1
+                uniforms.highlightDampK = 1.0
             case .pearlescent:
-                uniforms.highlightGain = 0.28
-                uniforms.midWeight = 0.70
-                uniforms.wideWeight = 0.30
-                uniforms.midtoneScatter = 0.035
-                uniforms.textureSoften = 0.28
-                uniforms.shadowProtect = 0.80
+                uniforms.highlightGain = 0.45
+                uniforms.midWeight = 0.78
+                uniforms.wideWeight = 0.22
+                uniforms.midtoneScatter = 0.02
+                uniforms.textureSoften = 0.26
+                uniforms.shadowProtect = 0.82
                 uniforms.edgeProtect = 0.88
-                uniforms.chromaPreserve = 0.65
+                uniforms.chromaPreserve = 0.75
                 uniforms.warmTint = 0.04
-                uniforms.highlightDampK = 1.8
+                uniforms.highlightDampK = 1.7
             }
         }
         uniforms.gndStops = gndStops

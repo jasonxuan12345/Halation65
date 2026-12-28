@@ -221,6 +221,45 @@ final class OpticalFiltersTests: XCTestCase {
                 previous = delta
             }
         }
+
+        var redPoint = [SIMD4<Float16>](
+            repeating: SIMD4(Float16(0.03), Float16(0.03), Float16(0.03), Float16(1)),
+            count: width * height)
+        redPoint[cy * width + cx] = SIMD4(Float16(3.5), Float16(0.08), Float16(0.06), Float16(1))
+        var redCopy = redPoint
+        let blackRed = try renderKind(.blackMist, strength: 0.35, pixels: &redCopy)
+        let haloNeighbor = (cy * width + (cx + 4)) * 3
+        XCTAssertGreaterThan(blackRed[haloNeighbor], blackRed[haloNeighbor + 2] + 0.008)
+
+        var midCopyQ = midPixels
+        let blackMidQ = try renderKind(.blackMist, strength: 0.35, pixels: &midCopyQ)
+        midCopyQ = midPixels
+        let whiteMidQ = try renderKind(.whiteMist, strength: 0.35, pixels: &midCopyQ)
+        let blackLiftQ = meanLuma(blackMidQ) - meanLuma(midOff)
+        let whiteLiftQ = meanLuma(whiteMidQ) - meanLuma(midOff)
+        XCTAssertGreaterThan(whiteLiftQ, blackLiftQ + 0.004)
+        XCTAssertGreaterThan(meanAbsDelta(whiteMidQ, midOff), meanAbsDelta(blackMidQ, midOff) + 0.003)
+
+        func s9Delta(_ kind: OpticalDiffusionKind) throws -> Float {
+            var pixels = midPixels
+            return meanAbsDelta(try renderKind(kind, strength: 0.35, pixels: &pixels), midOff)
+        }
+        func pass1Delta(_ kind: OpticalDiffusionKind) throws -> Float {
+            let filters = OpticalModulator.makeOpticalFilterUniforms(
+                state: OpticalFilterState(
+                    diffusionKind: kind, diffusionStrength: 0.35,
+                    gndStops: 0, gndCenterX: 0.5, gndCenterY: 0.33,
+                    gndAngleDeg: 0, gndWidth: 0.35, gndFlipped: false))
+            let out = try renderPass1(
+                gpu: gpu, library: library, queue: queue,
+                opticalFilters: filters, width: width, height: height)
+            return meanAbsDelta(out, midOff)
+        }
+        let s9BlackWhiteGap = try s9Delta(.whiteMist) - s9Delta(.blackMist)
+        let p1BlackWhiteGap = try pass1Delta(.whiteMist) - pass1Delta(.blackMist)
+        XCTAssertGreaterThan(s9BlackWhiteGap, 0.002)
+        XCTAssertGreaterThan(p1BlackWhiteGap, 0.002)
+        XCTAssertEqual(s9BlackWhiteGap, p1BlackWhiteGap, accuracy: 0.02)
     }
 
     func testOpticalFiltersRejectNonFiniteOutputs() throws {
