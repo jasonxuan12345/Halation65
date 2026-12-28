@@ -190,8 +190,8 @@ struct CameraRootView: View {
         if model.panel == .adjustments || model.panel == nil || model.panel == .settings {
             let closedTop = model.isEditingGND ? 8 : portraitTopInset
             let closedBottom = model.isEditingGND ? bottomSafeArea : portraitBottomInset
-            let openBottom = min(420, max(300, size.height * 0.46)) + bottomSafeArea
-            let drawerMaxHeight = min(460, size.height * 0.56)
+            let openBottom = min(500, max(300, size.height * 0.52)) + bottomSafeArea
+            let drawerMaxHeight = min(540, size.height * 0.62)
             DrawerProgressScope(progress: drawerProgress, live: drawerLiveProgress) { p in
                 ZStack(alignment: .bottom) {
                     CameraViewfinder(model: model, landscape: false, preview: preview,
@@ -588,7 +588,7 @@ private struct CaptureModeSwitch: View {
                             .foregroundStyle(model.captureMode == mode ? CameraUITheme.text : Color.white.opacity(0.75))
                             .frame(width: 46, height: 32)
                     }
-                    .frame(width: 46, height: 44)
+                    .frame(width: 46, height: 32)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -612,6 +612,7 @@ private struct CaptureModeSwitch: View {
                 }
         )
         .frame(minHeight: 44)
+        .contentShape(Rectangle())
         .fixedSize(horizontal: true, vertical: true)
         .accessibilityIdentifier("camera.captureMode")
     }

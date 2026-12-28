@@ -20,12 +20,11 @@ struct AdjustmentPanel: View {
             header
             lutTabBar.padding(.top, 4)
             tabBody
-                .padding(.top, 12)
-            homeIndicator
+                .padding(.top, 8)
         }
         .padding(.horizontal, landscape ? 12 : 16)
         .padding(.top, landscape ? 8 : 4)
-        .padding(.bottom, landscape ? 0 : max(0, bottomSafeArea - 10))
+        .padding(.bottom, landscape ? 0 : max(8, bottomSafeArea))
         .background(
             CameraUITheme.panel,
             in: UnevenRoundedRectangle(
@@ -41,28 +40,37 @@ struct AdjustmentPanel: View {
         .accessibilityIdentifier("panel.adjustments")
     }
 
+    private var handleDragModifier: AdjustmentHandleDragModifier {
+        AdjustmentHandleDragModifier(
+            enabled: !landscape && (onHandleDragChanged != nil || onHandleDragEnded != nil || onHandleDragCancelled != nil),
+            onChanged: onHandleDragChanged,
+            onEnded: onHandleDragEnded,
+            onCancelled: onHandleDragCancelled
+        )
+    }
+
     private var grabber: some View {
         Capsule()
             .fill(CameraUITheme.muted.opacity(0.4))
             .frame(width: 36, height: 4)
-            .padding(.top, landscape ? 0 : 6)
-            .frame(maxWidth: .infinity, minHeight: landscape ? 12 : 44)
+            .padding(.top, landscape ? 0 : 4)
+            .frame(maxWidth: .infinity, minHeight: landscape ? 12 : 20)
             .contentShape(Rectangle())
-            .modifier(AdjustmentHandleDragModifier(
-                enabled: !landscape && (onHandleDragChanged != nil || onHandleDragEnded != nil || onHandleDragCancelled != nil),
-                onChanged: onHandleDragChanged,
-                onEnded: onHandleDragEnded,
-                onCancelled: onHandleDragCancelled
-            ))
+            .modifier(handleDragModifier)
             .accessibilityHidden(true)
     }
 
     private var header: some View {
         HStack {
-            Text(L10n.tr("双 LUT 调色"))
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(CameraUITheme.text)
-            Spacer()
+            HStack {
+                Text(L10n.tr("双 LUT 调色"))
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(CameraUITheme.text)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+            .modifier(handleDragModifier)
+
             HStack(spacing: 8) {
                 Button { model.resetAdjustment() } label: {
                     Text(L10n.tr("重置"))
@@ -90,7 +98,7 @@ struct AdjustmentPanel: View {
                 .buttonStyle(CameraPressStyle())
             }
         }
-        .padding(.top, 8)
+        .padding(.top, 4)
     }
 
     private var lutTabBar: some View {
@@ -102,9 +110,9 @@ struct AdjustmentPanel: View {
                     Text(tab.rawValue)
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(model.adjustmentTab == tab ? CameraUITheme.text : CameraUITheme.muted)
-                        .frame(minHeight: 44, alignment: .bottom)
+                        .frame(minHeight: 36, alignment: .bottom)
                         .contentShape(Rectangle())
-                        .padding(.bottom, 10)
+                        .padding(.bottom, 6)
                         .overlay(alignment: .bottom) {
                             if model.adjustmentTab == tab {
                                 Capsule()
@@ -152,17 +160,8 @@ struct AdjustmentPanel: View {
         .accessibilityIdentifier(visible ? "adjustments.scroll" : "adjustments.scroll.\(tab.rawValue)")
     }
 
-    private var homeIndicator: some View {
-        Capsule()
-            .fill(CameraUITheme.text.opacity(0.9))
-            .frame(width: 134, height: 4)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity)
-            .accessibilityHidden(true)
-    }
-
     private var colorControls: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 12) {
             lutColorRow(
                 title: L10n.tr("底色 · 相机"),
                 slot: .base,
@@ -187,7 +186,7 @@ struct AdjustmentPanel: View {
         let selectedLookReason = slot == .look
             ? Self.recommendedLookReason(baseID: model.grade.baseID, lookID: selectedID)
             : nil
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
                 HStack(spacing: 6) {
                     Text(title)
@@ -226,6 +225,7 @@ struct AdjustmentPanel: View {
             )
             LUTStrengthSlider(
                 value: strength,
+                defaultValue: slot == .base ? 1.0 : 0.5,
                 haptics: model.preferences.haptics,
                 label: slot == .base ? "底色 LUT 强度" : "氛围 LUT 强度"
             )
@@ -244,9 +244,9 @@ struct AdjustmentPanel: View {
     }
 
     private var opticalControls: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(L10n.tr("光学滤镜"))
+                Text(L10n.tr("柔光滤镜"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(CameraUITheme.text)
                 Spacer()
@@ -266,10 +266,6 @@ struct AdjustmentPanel: View {
                 .accessibilityIdentifier("optical.reset")
             }
 
-            Text(L10n.tr("柔光滤镜"))
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(CameraUITheme.text)
-
             HStack(spacing: 12) {
                 ForEach(DiffusionFilterType.allCases) { type in
                     diffusionLensButton(type)
@@ -277,29 +273,26 @@ struct AdjustmentPanel: View {
             }
             .frame(maxWidth: .infinity)
 
-            VStack(spacing: 8) {
-                Text(diffusionEnglishName(model.grade.diffusionType == .off ? .blackMist : model.grade.diffusionType))
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(1.2)
-                    .foregroundStyle(CameraUITheme.muted)
-                    .opacity(model.grade.diffusionType == .off ? 0 : 1)
-                Picker(L10n.tr("柔光强度"), selection: Binding(
-                    get: { model.grade.diffusionGrade },
-                    set: { model.setDiffusionGrade($0) }
-                )) {
-                    ForEach(DiffusionFilterGrade.allCases) { grade in
-                        Text(diffusionGradeTitle(grade)).tag(grade)
+            if model.grade.diffusionType != .off {
+                VStack(spacing: 8) {
+                    Text(diffusionEnglishName(model.grade.diffusionType))
+                        .font(.system(size: 11, weight: .semibold))
+                        .tracking(1.2)
+                        .foregroundStyle(CameraUITheme.muted)
+                    Picker(L10n.tr("柔光强度"), selection: Binding(
+                        get: { model.grade.diffusionGrade },
+                        set: { model.setDiffusionGrade($0) }
+                    )) {
+                        ForEach(DiffusionFilterGrade.allCases) { grade in
+                            Text(diffusionGradeTitle(grade)).tag(grade)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .disabled(!model.canAdjust)
+                    .accessibilityIdentifier("optical.grade.picker")
                 }
-                .pickerStyle(.segmented)
-                .disabled(!model.canAdjust || model.grade.diffusionType == .off)
-                .opacity(model.grade.diffusionType == .off ? 0.35 : 1)
-                .accessibilityIdentifier("optical.grade.picker")
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            .frame(minHeight: 56)
-            .opacity(model.grade.diffusionType == .off ? 0 : 1)
-            .allowsHitTesting(model.grade.diffusionType != .off)
-            .accessibilityHidden(model.grade.diffusionType == .off)
 
             Rectangle()
                 .fill(CameraUITheme.outline)
@@ -564,14 +557,14 @@ private struct FilmLUTCarousel: View {
     var selectedID: String
     var baseID: String
 
-    private let cardWidth: CGFloat = 100
-    private let cardHeight: CGFloat = 98
+    private let cardWidth: CGFloat = 92
+    private let cardHeight: CGFloat = 78
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var scrollCenterID: String?
-    @State private var scrollDrivenSelectionEnabled = false
-    @State private var userDragging = false
+    @State private var programmaticTargetID: String?
+    @State private var programmaticToken = 0
     @State private var selectionHapticTick = 0
     @State private var workshopEntry: LUTEntry?
     @State private var initialCenterPending = true
@@ -593,7 +586,7 @@ private struct FilmLUTCarousel: View {
                     }
                     .scrollTargetLayout()
                 }
-                .scrollTargetBehavior(.viewAligned)
+                .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
                 .safeAreaPadding(.horizontal, sideInset)
                 .scrollPosition(id: $scrollCenterID, anchor: .center)
                 .onAppear {
@@ -605,38 +598,39 @@ private struct FilmLUTCarousel: View {
                 }
             }
             .coordinateSpace(name: "filmCarousel")
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 8)
-                    .onChanged { value in
-                        guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                        userDragging = true
-                        scrollDrivenSelectionEnabled = true
-                    }
-                    .onEnded { _ in
-                        userDragging = false
-                    }
-            )
             .onChange(of: scrollCenterID) { _, newID in
-                guard scrollDrivenSelectionEnabled else { return }
-                guard let newID, newID != selectedID else { return }
+                guard let newID else { return }
+                if let target = programmaticTargetID {
+                    if newID == target {
+                        programmaticTargetID = nil
+                    }
+                    return
+                }
+                guard newID != selectedID else { return }
                 select(newID)
                 if model.preferences.haptics { selectionHapticTick += 1 }
             }
             .onChange(of: selectedID) { _, newID in
-                guard !userDragging else { return }
                 guard scrollCenterID != newID else { return }
                 beginProgrammaticScroll(to: newID)
             }
             .sensoryFeedback(.selection, trigger: selectionHapticTick) { _, _ in model.preferences.haptics }
         }
-        .frame(height: cardHeight + 16)
+        .frame(height: cardHeight + 8)
         .fullScreenCover(item: $workshopEntry) { entry in
             FilmWorkshopView(model: model, entry: entry)
         }
     }
 
     private func beginProgrammaticScroll(to id: String) {
-        scrollDrivenSelectionEnabled = false
+        programmaticToken += 1
+        let token = programmaticToken
+        programmaticTargetID = id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            if programmaticToken == token {
+                programmaticTargetID = nil
+            }
+        }
         withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
             scrollCenterID = id
         }
@@ -646,6 +640,14 @@ private struct FilmLUTCarousel: View {
         guard viewportWidth > 0, initialCenterPending else { return }
         DispatchQueue.main.async {
             guard initialCenterPending else { return }
+            if scrollCenterID != selectedID {
+                programmaticTargetID = selectedID
+                DispatchQueue.main.async {
+                    programmaticTargetID = nil
+                }
+            } else {
+                programmaticTargetID = nil
+            }
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) {
@@ -668,12 +670,12 @@ private struct FilmLUTCarousel: View {
             let normalized = delta / max(cardWidth, 1)
             let absNorm = min(1, abs(normalized))
 
-            Button { tapSelect(id) } label: {
+            let card = Button { tapSelect(id) } label: {
                 VStack(spacing: 6) {
                     ZStack {
                         if id == LUTEntry.noneID {
                             Image(systemName: "slash.circle")
-                                .font(.system(size: 36, weight: .light))
+                                .font(.system(size: 32, weight: .light))
                                 .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
                         } else if let entry = model.allLUTs.first(where: { $0.id == id }) {
                             Group {
@@ -681,14 +683,14 @@ private struct FilmLUTCarousel: View {
                                     CameraBodyArtworkView(
                                         entry: entry,
                                         isSelected: false,
-                                        size: CGSize(width: 62, height: 56),
+                                        size: CGSize(width: 56, height: 48),
                                         showBadges: false
                                     )
                                 } else {
                                     FilmCartridgeArtworkView(
                                         entry: entry,
                                         isSelected: false,
-                                        size: CGSize(width: 60, height: 62),
+                                        size: CGSize(width: 52, height: 50),
                                         coverDirectory: model.coverDirectory,
                                         showBadges: false
                                     )
@@ -713,25 +715,28 @@ private struct FilmLUTCarousel: View {
                         }
                     }
                     Text(label(for: id))
-                        .font(CameraUITheme.filmName(13, weight: .medium))
+                        .font(CameraUITheme.filmName(12, weight: .medium))
                         .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                         .multilineTextAlignment(.center)
-                        .frame(height: 20)
+                        .frame(height: 18)
                 }
                 .frame(width: cardWidth)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(cardAccessibilityLabel(id: id, recommendationReason: recommendationReason))
-            .contextMenu {
-                if let entry = importedLookEntry(id: id) {
+            .opacity(1.0 - absNorm * 0.18)
+
+            if let entry = importedLookEntry(id: id) {
+                card.contextMenu {
                     Button(L10n.tr("编辑胶卷外观"), systemImage: "paintbrush.pointed") {
                         workshopEntry = entry
                     }
                 }
+            } else {
+                card
             }
-            .opacity(1.0 - absNorm * 0.18)
         }
         .frame(width: cardWidth, height: cardHeight)
     }
@@ -751,8 +756,6 @@ private struct FilmLUTCarousel: View {
 
     private func tapSelect(_ id: String) {
         let changed = id != selectedID
-        userDragging = false
-        scrollDrivenSelectionEnabled = false
         select(id)
         if scrollCenterID != id {
             beginProgrammaticScroll(to: id)
@@ -778,19 +781,21 @@ private struct FilmLUTCarousel: View {
 
 private struct LUTStrengthSlider: View {
     @Binding var value: Double
+    var defaultValue: Double = 0.5
     var haptics: Bool
     var label: String
     @Environment(\.isEnabled) private var isEnabled
 
-    private var fraction: Double { min(1, max(0, value)) }
-
     var body: some View {
-        Slider(value: $value, in: 0...1)
-            .tint(CameraUITheme.text)
-            .opacity(isEnabled ? 1 : 0.45)
-            .accessibilityLabel(label)
-            .accessibilityValue("\(Int((fraction * 100).rounded()))%")
-            .sensoryFeedback(.selection, trigger: Int((value / 0.05).rounded())) { _, _ in haptics && isEnabled }
+        OpticalRulerSlider(
+            value: $value,
+            range: 0...1,
+            step: 0.01,
+            defaultValue: defaultValue,
+            haptics: haptics
+        )
+        .opacity(isEnabled ? 1 : 0.45)
+        .accessibilityLabel(label)
     }
 }
 

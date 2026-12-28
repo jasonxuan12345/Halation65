@@ -98,7 +98,13 @@ struct CameraSettingsView: View {
                     LUTLibrarySheet(model: model, embeddedInNavigation: true)
                 } label: {
                     HStack {
-                        Label(L10n.tr("管理 LUT"), systemImage: "cube.transparent")
+                        Label {
+                            Text(L10n.tr("管理 LUT"))
+                                .foregroundStyle(CameraUITheme.text)
+                        } icon: {
+                            Image(systemName: "cube.transparent")
+                                .foregroundStyle(CameraUITheme.record)
+                        }
                         Spacer()
                         Text("\(model.importedLUTs.count)")
                             .foregroundStyle(CameraUITheme.muted)
@@ -110,7 +116,13 @@ struct CameraSettingsView: View {
                     showingRecipeLibrary = true
                 } label: {
                     HStack {
-                        Label(L10n.tr("管理预设"), systemImage: "slider.horizontal.3")
+                        Label {
+                            Text(L10n.tr("管理预设"))
+                                .foregroundStyle(CameraUITheme.text)
+                        } icon: {
+                            Image(systemName: "slider.horizontal.3")
+                                .foregroundStyle(CameraUITheme.record)
+                        }
                         Spacer()
                         Text("\(model.recipes.count)")
                             .foregroundStyle(CameraUITheme.muted)
@@ -160,7 +172,13 @@ struct CameraSettingsView: View {
                     model.startExposureDiagnostic()
                 } label: {
                     HStack(spacing: 12) {
-                        Label(L10n.tr("一键曝光诊断"), systemImage: "camera.metering.matrix")
+                        Label {
+                            Text(L10n.tr("一键曝光诊断"))
+                                .foregroundStyle(CameraUITheme.text)
+                        } icon: {
+                            Image(systemName: "camera.metering.matrix")
+                                .foregroundStyle(CameraUITheme.record)
+                        }
                         Spacer()
                     }
                 }
@@ -275,7 +293,13 @@ struct CameraSettingsView: View {
     private func optionRow(icon: String, title: String, value: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                Label(title, systemImage: icon)
+                Label {
+                    Text(title)
+                        .foregroundStyle(CameraUITheme.text)
+                } icon: {
+                    Image(systemName: icon)
+                        .foregroundStyle(CameraUITheme.record)
+                }
                 Spacer()
                 Text(value)
                     .foregroundStyle(CameraUITheme.muted)
