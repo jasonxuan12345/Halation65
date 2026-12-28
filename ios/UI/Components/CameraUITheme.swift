@@ -18,7 +18,15 @@ enum CameraUITheme {
     static let pressAnimation = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.10)
     static let releaseAnimation = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.16)
     static let selectionAnimation = Animation.spring(duration: 0.20, bounce: 0.06)
+    static let dialAnimation = Animation.spring(duration: 0.26, bounce: 0.04)
     static let morphAnimation = Animation.spring(duration: 0.26, bounce: 0.04)
+
+    enum Haptic {
+        static let tick: SensoryFeedback = .selection
+        static let detent: SensoryFeedback = .impact(flexibility: .rigid, intensity: 0.55)
+        static let commit: SensoryFeedback = .impact(weight: .medium)
+        static let reset: SensoryFeedback = .impact(flexibility: .soft, intensity: 0.70)
+    }
     static let rotationAnimation = Animation.spring(duration: 0.28, bounce: 0.04)
     static let reducedMotionFade = Animation.easeOut(duration: 0.15)
     static let drawerOpenAnimation = Animation.spring(duration: 0.32, bounce: 0.06)
@@ -361,7 +369,17 @@ struct OpticalRulerSlider: View {
             @unknown default: break
             }
         }
-        .sensoryFeedback(.selection, trigger: Int((value / max(step, 0.05)).rounded())) { _, _ in haptics }
+        .sensoryFeedback(trigger: stepIndex) { oldStep, newStep in
+            guard haptics else { return nil }
+            if range.lowerBound < 0, range.upperBound > 0, newStep == 0, oldStep != 0 {
+                return CameraUITheme.Haptic.detent
+            }
+            return CameraUITheme.Haptic.tick
+        }
+    }
+
+    private var stepIndex: Int {
+        Int((value / max(step, 0.05)).rounded())
     }
 
     private func updateValue(at x: CGFloat, width: CGFloat) {
@@ -659,8 +677,18 @@ struct DetentDial: View {
                 @unknown default: break
                 }
             }
-            .sensoryFeedback(.selection, trigger: Int((value / max(step, 0.05)).rounded())) { _, _ in haptics }
+            .sensoryFeedback(trigger: stepIndex) { oldStep, newStep in
+                guard haptics else { return nil }
+                if range.lowerBound < 0, range.upperBound > 0, newStep == 0, oldStep != 0 {
+                    return CameraUITheme.Haptic.detent
+                }
+                return CameraUITheme.Haptic.tick
+            }
         }.opacity(isEnabled ? 1 : 0.45)
+    }
+
+    private var stepIndex: Int {
+        Int((value / max(step, 0.05)).rounded())
     }
 
     private func updateValue(at x: CGFloat, width: CGFloat) {
@@ -778,7 +806,7 @@ struct WhiteBalancePad: View {
         }
         .frame(height: 124)
         .opacity(isEnabled ? 1 : 0.45)
-        .sensoryFeedback(.selection, trigger: hapticTrigger) { _, _ in haptics }
+        .sensoryFeedback(CameraUITheme.Haptic.tick, trigger: hapticTrigger) { _, _ in haptics }
         .accessibilityHidden(true) // The two adjustable dials expose the same values to VoiceOver.
     }
 

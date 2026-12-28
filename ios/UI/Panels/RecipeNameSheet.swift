@@ -8,10 +8,12 @@ struct RecipeNameSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
     @FocusState private var focused: Bool
+    var onSaveCommit: () -> Void = {}
 
-    init(model: CameraUIModel, prompt: RecipeNamePrompt) {
+    init(model: CameraUIModel, prompt: RecipeNamePrompt, onSaveCommit: @escaping () -> Void = {}) {
         self.model = model
         self.prompt = prompt
+        self.onSaveCommit = onSaveCommit
         switch prompt {
         case .save: _name = State(initialValue: model.selectedRecipe.map { $0.name + L10n.tr(" 副本") } ?? L10n.tr("我的预设"))
         case .rename(let recipe): _name = State(initialValue: recipe.name)
@@ -44,7 +46,8 @@ struct RecipeNameSheet: View {
                             .accessibilityIdentifier("recipe.save")
                     }
                 }
-        }.presentationDetents([.height(230)]).presentationDragIndicator(.visible)
+        }
+        .presentationDetents([.height(230)]).presentationDragIndicator(.visible)
             .tint(CameraUITheme.accent).preferredColorScheme(.dark)
             .onAppear { focused = true; model.transport.submit(.setViewfinderActive(false, pauseCaptureStream: false)) }
             .onDisappear { model.transport.submit(.setViewfinderActive(model.panel != .settings, pauseCaptureStream: false)) }
@@ -57,7 +60,9 @@ struct RecipeNameSheet: View {
     private func save() {
         guard !cleanName.isEmpty, !duplicate, model.canAdjust else { return }
         switch prompt {
-        case .save: model.saveRecipe(named: cleanName)
+        case .save:
+            model.saveRecipe(named: cleanName)
+            onSaveCommit()
         case .rename(let recipe): model.renameRecipe(recipe, to: cleanName)
         }
         dismiss()

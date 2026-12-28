@@ -110,23 +110,34 @@ rounded:
 
 ## Motion & Micro-interaction
 
-Crisp, mechanical detent response. Interactive presses and dial ticks respond immediately (`100ms`), while the LUT drawer expands smoothly with deceleration (`220ms`). No decorative looping animations.
+Crisp, mechanical detent response aligned with `CameraUITheme` SwiftUI spring tokens. Interactive presses feel immediate; dial and carousel motion shares one spring profile. No decorative looping animations.
 
 ```yaml
 motion:
-  detent:
-    duration: 100ms
-    delay: 0ms
-    timingFunction: ease-out
-  drawer-enter:
-    duration: 220ms
-    delay: 0ms
-    timingFunction: cubic-bezier(0.2, 0, 0, 1)
-  drawer-exit:
-    duration: 160ms
-    delay: 0ms
-    timingFunction: cubic-bezier(0.3, 0, 1, 1)
+  press:          # CameraUITheme.pressAnimation — timingCurve 0.23/1/0.32/1, 100ms
+  release:        # releaseAnimation — same curve, 160ms
+  selection:      # selectionAnimation — spring duration 0.20, bounce 0.06
+  dial:           # dialAnimation — spring duration 0.26, bounce 0.04 (recipe dial scroll/snap)
+  morph:          # morphAnimation — spring duration 0.26, bounce 0.04
+  rotation:       # rotationAnimation — spring duration 0.28, bounce 0.04
+  drawerOpen:     # drawerOpenAnimation — spring duration 0.32, bounce 0.06
+  drawerClose:    # drawerCloseAnimation — spring duration 0.28, bounce 0.02
+  crossfade:      # crossfadeAnimation — timingCurve 0.23/1/0.32/1, 150ms
+  reducedMotion:  # reducedMotionFade — easeOut 150ms
 ```
+
+### Haptic Ladder (`CameraUITheme.Haptic`)
+
+All haptics use iOS 17+ `.sensoryFeedback` and respect the user **haptics** preference.
+
+| Tier | Token | SensoryFeedback | Use when |
+|------|--------|-----------------|----------|
+| **tick** | `Haptic.tick` | `.selection` | Discrete steps: ruler/dial detents, EV thumbwheel steps, WB pad, recipe dial, LUT carousel selection |
+| **detent** | `Haptic.detent` | rigid impact @ 0.55 | Crossing a neutral zero: EV 0, optical ruler/dial when range spans negative and positive, GND horizontal snap (0°) |
+| **commit** | `Haptic.commit` | medium impact | Affirming capture: shutter / record phase, save recipe |
+| **reset** | `Haptic.reset` | soft impact @ 0.70 | Restoring defaults: adjustment reset, optical filter reset, GND geometry reset, delete recipe |
+
+Do not use UIKit `FeedbackGenerator` in UI code; do not use `.impact(weight: .soft)` (`.soft` is flexibility, not weight).
 
 ## Voice & Content Strategy
 

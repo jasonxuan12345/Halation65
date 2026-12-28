@@ -9,6 +9,7 @@ struct AdjustmentPanel: View {
     var onHandleDragCancelled: (() -> Void)? = nil
     @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var adjustmentResetTick = 0
 
     private var tabAnimation: Animation? {
         reduceMotion ? nil : CameraUITheme.selectionAnimation
@@ -38,6 +39,7 @@ struct AdjustmentPanel: View {
         .disabled(!model.canAdjust)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("panel.adjustments")
+        .sensoryFeedback(CameraUITheme.Haptic.reset, trigger: adjustmentResetTick) { _, _ in model.preferences.haptics }
     }
 
     private var handleDragModifier: AdjustmentHandleDragModifier {
@@ -72,7 +74,10 @@ struct AdjustmentPanel: View {
             .modifier(handleDragModifier)
 
             HStack(spacing: 8) {
-                Button { model.resetAdjustment() } label: {
+                Button {
+                    model.resetAdjustment()
+                    if model.preferences.haptics { adjustmentResetTick += 1 }
+                } label: {
                     Text(L10n.tr("重置"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CameraUITheme.muted)
@@ -323,6 +328,7 @@ private struct TextureControls: View {
 private struct OpticalControls: View {
     @Bindable var model: CameraUIModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var opticalResetTick = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -335,6 +341,7 @@ private struct OpticalControls: View {
                     withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
                         model.resetOpticalFilters()
                     }
+                    if model.preferences.haptics { opticalResetTick += 1 }
                 } label: {
                     Text(L10n.tr("重置"))
                         .font(.system(size: 12, weight: .semibold))
@@ -418,6 +425,7 @@ private struct OpticalControls: View {
                 .clipped()
             }
         }
+        .sensoryFeedback(CameraUITheme.Haptic.reset, trigger: opticalResetTick) { _, _ in model.preferences.haptics }
     }
 
     private var gndSummary: String {
@@ -664,7 +672,7 @@ private struct FilmLUTCarousel: View {
                 guard scrollCenterID != newID else { return }
                 beginProgrammaticScroll(to: newID)
             }
-            .sensoryFeedback(.selection, trigger: selectionHapticTick) { _, _ in model.preferences.haptics }
+            .sensoryFeedback(CameraUITheme.Haptic.tick, trigger: selectionHapticTick) { _, _ in model.preferences.haptics }
         }
         .frame(height: cardHeight + 8)
         .fullScreenCover(item: $workshopEntry) { entry in

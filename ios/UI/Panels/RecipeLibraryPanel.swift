@@ -23,6 +23,8 @@ struct RecipeLibraryPanel: View {
     @State private var exporting = false
     @State private var document = RecipeDocument(data: Data())
     @State private var exportName = "Halation65-Recipe"
+    @State private var deleteResetTick = 0
+    @State private var saveCommitTick = 0
 
     var body: some View {
         NavigationStack {
@@ -76,7 +78,11 @@ struct RecipeLibraryPanel: View {
         .confirmationDialog(L10n.tr("删除这份预设？"), isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             if let recipe = deleting {
-                Button("删除「\(recipe.name)」", role: .destructive) { model.deleteRecipe(recipe); deleting = nil }
+                Button("删除「\(recipe.name)」", role: .destructive) {
+                    model.deleteRecipe(recipe)
+                    deleting = nil
+                    if model.preferences.haptics { deleteResetTick += 1 }
+                }
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
@@ -94,9 +100,13 @@ struct RecipeLibraryPanel: View {
         }
         .onChange(of: importing) { _, _ in model.transport.submit(.setViewfinderActive(!importing && !exporting && !model.showingLUTManager, pauseCaptureStream: false)) }
         .onChange(of: exporting) { _, _ in model.transport.submit(.setViewfinderActive(!importing && !exporting && !model.showingLUTManager, pauseCaptureStream: false)) }
+        .sensoryFeedback(CameraUITheme.Haptic.reset, trigger: deleteResetTick) { _, _ in model.preferences.haptics }
+        .sensoryFeedback(CameraUITheme.Haptic.commit, trigger: saveCommitTick) { _, _ in model.preferences.haptics }
         .accessibilityIdentifier("panel.recipes")
         .sheet(item: $model.recipeNamePrompt) { prompt in
-            RecipeNameSheet(model: model, prompt: prompt)
+            RecipeNameSheet(model: model, prompt: prompt, onSaveCommit: {
+                if model.preferences.haptics { saveCommitTick += 1 }
+            })
         }
     }
 

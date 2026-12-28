@@ -57,7 +57,7 @@ struct RecipeDial: View {
 
             recipeTitleButton
         }
-        .sensoryFeedback(.selection, trigger: model.grade.baseID) { _, _ in model.preferences.haptics }
+        .sensoryFeedback(CameraUITheme.Haptic.tick, trigger: model.grade.baseID) { _, _ in model.preferences.haptics }
     }
 
     private var recipeTitleButton: some View {
@@ -101,7 +101,7 @@ struct RecipeDial: View {
     private func scrollToSelection(_ proxy: ScrollViewProxy, animated: Bool) {
         let id = baseOptions[model.dialBaseIndex()]
         if animated && !reduceMotion {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { proxy.scrollTo(id, anchor: .center) }
+            withAnimation(CameraUITheme.dialAnimation) { proxy.scrollTo(id, anchor: .center) }
         } else {
             proxy.scrollTo(id, anchor: .center)
         }
@@ -116,7 +116,7 @@ struct RecipeDial: View {
         let optionID = options[nextIndex]
         model.selectDialBase(optionID: optionID)
         scrollBaseID = optionID
-        withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
+        withAnimation(reduceMotion ? nil : CameraUITheme.dialAnimation) {
             proxy.scrollTo(optionID, anchor: .center)
         }
     }

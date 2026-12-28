@@ -580,6 +580,7 @@ private struct GNDViewfinderEditor: View {
     var width: CGFloat
     var height: CGFloat
     @State private var snapTick = 0
+    @State private var resetTick = 0
     @State private var lastSnappedAngle: Double?
     @State private var rotationStartAngle: Double?
     @GestureState private var draggingCenter = false
@@ -632,7 +633,8 @@ private struct GNDViewfinderEditor: View {
                 }
                 .onEnded { _ in rotationStartAngle = nil }
         )
-        .sensoryFeedback(.selection, trigger: snapTick) { _, _ in model.preferences.haptics }
+        .sensoryFeedback(CameraUITheme.Haptic.detent, trigger: snapTick) { _, _ in model.preferences.haptics }
+        .sensoryFeedback(CameraUITheme.Haptic.reset, trigger: resetTick) { _, _ in model.preferences.haptics }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("viewfinder.gnd.editor")
     }
@@ -684,6 +686,7 @@ private struct GNDViewfinderEditor: View {
             }
             editorChip(L10n.tr("重置"), id: "gnd.edit.reset") {
                 withAnimation(CameraUITheme.selectionAnimation) { model.resetGNDGeometry() }
+                if model.preferences.haptics { resetTick += 1 }
             }
         }
     }

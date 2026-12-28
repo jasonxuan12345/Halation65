@@ -66,11 +66,6 @@ struct EVThumbwheel: View {
     @Bindable var model: CameraUIModel
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    #if canImport(UIKit)
-    @State private var selectionGenerator = UISelectionFeedbackGenerator()
-    @State private var lastHapticStep: Int?
-    #endif
-
     private let range: ClosedRange<Double> = -2...2
     private let step = 0.1
 
@@ -146,9 +141,6 @@ struct EVThumbwheel: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
-                        #if canImport(UIKit)
-                        if model.preferences.haptics && isEnabled { selectionGenerator.prepare() }
-                        #endif
                         updateBias(at: drag.location.x, width: width)
                     }
             )
@@ -171,8 +163,12 @@ struct EVThumbwheel: View {
             @unknown default: break
             }
         }
-        .sensoryFeedback(.selection, trigger: Int((bias / step).rounded())) { _, _ in
-            model.preferences.haptics && isEnabled
+        .sensoryFeedback(trigger: Int((bias / step).rounded())) { oldStep, newStep in
+            guard model.preferences.haptics && isEnabled else { return nil }
+            if newStep == 0, oldStep != 0 {
+                return CameraUITheme.Haptic.detent
+            }
+            return CameraUITheme.Haptic.tick
         }
         .disabled(!model.canAdjust)
     }
@@ -186,14 +182,6 @@ struct EVThumbwheel: View {
 
     private func setBias(_ value: Double) {
         let clamped = min(range.upperBound, max(range.lowerBound, value))
-        #if canImport(UIKit)
-        let stepIndex = Int((clamped / step).rounded())
-        if model.preferences.haptics && isEnabled, lastHapticStep != stepIndex {
-            selectionGenerator.prepare()
-            selectionGenerator.selectionChanged()
-            lastHapticStep = stepIndex
-        }
-        #endif
         model.setExposure(\.bias, clamped)
     }
 }
@@ -352,8 +340,8 @@ struct RecordTrigger: View {
         .accessibilityLabel(model.captureMode == .photo ? "拍照" : (model.phase == .starting ? "取消开始录制" : (model.isRecording ? "停止录制" : "开始录制")))
         .accessibilityHint(model.isDemo ? L10n.tr("演示模式，不会生成视频文件") : "")
         .accessibilityIdentifier("camera.record")
-        .sensoryFeedback(.impact(weight: .medium), trigger: model.phase) { _, _ in model.preferences.haptics }
-        .sensoryFeedback(.impact(weight: .medium), trigger: model.photoFlashCount) { _, _ in
+        .sensoryFeedback(CameraUITheme.Haptic.commit, trigger: model.phase) { _, _ in model.preferences.haptics }
+        .sensoryFeedback(CameraUITheme.Haptic.commit, trigger: model.photoFlashCount) { _, _ in
             model.preferences.haptics && model.captureMode == .photo
         }
     }
