@@ -24,9 +24,10 @@ struct LUTLibrarySheet: View {
     @State private var cameraPickerEntry: LUTEntry?
     @State private var settledEntryID: String?
     @State private var isSettling = false
+    @State private var lensCommitTick = 0
 
     private var cartridgeSettleAnimation: Animation? {
-        reduceMotion ? nil : .spring(duration: 0.48, bounce: 0.10)
+        reduceMotion ? nil : CameraUITheme.morphAnimation
     }
 
     var body: some View {
@@ -105,6 +106,7 @@ struct LUTLibrarySheet: View {
                 ))
             }
         }
+        .sensoryFeedback(CameraUITheme.Haptic.commit, trigger: lensCommitTick) { _, _ in model.preferences.haptics }
         .sheet(item: $inspectorEntry) { entry in
             inspectorSheet(for: entry)
         }
@@ -140,15 +142,14 @@ struct LUTLibrarySheet: View {
                 isSettling = false
                 if reduceMotion {
                     isSettling = true
+                    settledEntryID = nil
                 } else {
                     withAnimation(cartridgeSettleAnimation) {
                         isSettling = true
-                    }
-                }
-                Task {
-                    try? await Task.sleep(for: .milliseconds(800))
-                    if settledEntryID == savedEntry.id {
-                        settledEntryID = nil
+                    } completion: {
+                        if settledEntryID == savedEntry.id {
+                            settledEntryID = nil
+                        }
                     }
                 }
             }
@@ -195,7 +196,9 @@ struct LUTLibrarySheet: View {
             HStack(spacing: 8) {
                 ForEach(ShelfFilter.allCases) { filter in
                     Button {
-                        shelfFilter = filter
+                        withAnimation(reduceMotion ? CameraUITheme.reducedMotionFade : CameraUITheme.crossfadeAnimation) {
+                            shelfFilter = filter
+                        }
                     } label: {
                         Text(filter.title)
                             .font(.system(size: 13, weight: filter == shelfFilter ? .medium : .regular))
@@ -204,12 +207,12 @@ struct LUTLibrarySheet: View {
                             .frame(height: 34)
                             .background(filter == shelfFilter ? CameraUITheme.elevated : CameraUITheme.panel, in: Capsule())
                             .overlay {
-                                if filter == shelfFilter {
-                                    Capsule().stroke(CameraUITheme.record, lineWidth: 1)
-                                }
+                                Capsule()
+                                    .stroke(CameraUITheme.record, lineWidth: 1)
+                                    .opacity(filter == shelfFilter ? 1 : 0)
                             }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CameraSubtlePressStyle())
                 }
             }
             .padding(.horizontal, 16)
@@ -631,6 +634,7 @@ struct LUTLibrarySheet: View {
                     VStack(spacing: 10) {
                         Button {
                             model.selectLens(profile)
+                            if model.preferences.haptics { lensCommitTick += 1 }
                         } label: {
                             Text(L10n.tr("镜头"))
                                 .font(.system(size: 14, weight: .medium))
@@ -639,6 +643,7 @@ struct LUTLibrarySheet: View {
                                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(CameraUITheme.record, lineWidth: 1))
                                 .foregroundStyle(CameraUITheme.record)
                         }
+                        .buttonStyle(CameraPressStyle())
                         .disabled(!model.canAdjust)
                     }
                     .padding(16)
@@ -821,10 +826,18 @@ private enum ShelfSlot: Hashable {
 }
 
 private struct ShelfItemButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .offset(y: configuration.isPressed ? 1 : 0)
-            .animation(CameraUITheme.detentAnimation, value: configuration.isPressed)
+            .opacity(configuration.isPressed && reduceMotion ? 0.8 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .offset(y: configuration.isPressed && !reduceMotion ? 1 : 0)
+            .animation(
+                reduceMotion
+                    ? CameraUITheme.reducedMotionFade
+                    : (configuration.isPressed ? CameraUITheme.pressAnimation : CameraUITheme.releaseAnimation),
+                value: configuration.isPressed
+            )
     }
 }

@@ -38,6 +38,7 @@ private enum LUTIconAssets {
 #endif
 
 struct CameraBodyArtworkView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let entry: LUTEntry
     var isSelected: Bool = false
     var size: CGSize = CGSize(width: 64, height: 56)
@@ -49,8 +50,8 @@ struct CameraBodyArtworkView: View {
     var body: some View {
         ZStack {
             artwork
-                .scaleEffect(isSelected ? 1.04 : 1)
-                .animation(CameraUITheme.drawerAnimation, value: isSelected)
+                .scaleEffect(isSelected && !reduceMotion ? 1.04 : 1)
+                .animation(reduceMotion ? CameraUITheme.reducedMotionFade : CameraUITheme.selectionAnimation, value: isSelected)
             if isSelected {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .stroke(CameraUITheme.record, lineWidth: 1.5)
@@ -253,6 +254,7 @@ struct CameraBodyArtworkView: View {
 }
 
 struct FilmCartridgeArtworkView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let entry: LUTEntry
     var isSelected: Bool = false
     var size: CGSize = CGSize(width: 62, height: 64)
@@ -272,8 +274,8 @@ struct FilmCartridgeArtworkView: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             cartridgeBody
-                .scaleEffect(isSelected ? 1.04 : 1)
-                .animation(CameraUITheme.drawerAnimation, value: isSelected)
+                .scaleEffect(isSelected && !reduceMotion ? 1.04 : 1)
+                .animation(reduceMotion ? CameraUITheme.reducedMotionFade : CameraUITheme.selectionAnimation, value: isSelected)
             if showBadges, entry.isImported {
                 Image(systemName: "pencil")
                     .font(.system(size: 7, weight: .bold))
@@ -334,6 +336,7 @@ struct FilmCartridgeArtworkView: View {
 }
 
 struct LensBarrelArtworkView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let profile: OpticalLensProfile
     var isSelected: Bool = false
     var compact: Bool = false
@@ -345,8 +348,8 @@ struct LensBarrelArtworkView: View {
     var body: some View {
         ZStack {
             artwork
-                .scaleEffect(isSelected ? 1.04 : 1)
-                .animation(CameraUITheme.drawerAnimation, value: isSelected)
+                .scaleEffect(isSelected && !reduceMotion ? 1.04 : 1)
+                .animation(reduceMotion ? CameraUITheme.reducedMotionFade : CameraUITheme.selectionAnimation, value: isSelected)
             if isSelected {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .stroke(CameraUITheme.record, lineWidth: 1.5)

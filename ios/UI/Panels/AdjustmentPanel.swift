@@ -267,15 +267,16 @@ private struct ColorControls: View {
                         .frame(height: 34)
                         .background(colorShelf == slot ? CameraUITheme.elevated : CameraUITheme.panel, in: Capsule())
                         .overlay {
-                            if colorShelf == slot {
-                                Capsule().stroke(CameraUITheme.record, lineWidth: 1)
-                            }
+                            Capsule()
+                                .stroke(CameraUITheme.record, lineWidth: 1)
+                                .opacity(colorShelf == slot ? 1 : 0)
                         }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CameraSubtlePressStyle())
                 .accessibilityAddTraits(colorShelf == slot ? [.isSelected] : [])
             }
         }
+        .sensoryFeedback(CameraUITheme.Haptic.tick, trigger: colorShelf) { _, _ in model.preferences.haptics }
     }
 
     private var selectedLens: OpticalLensProfile {
@@ -735,8 +736,12 @@ private struct FilmLUTCarousel: View {
             }
             .task(id: programmaticToken) {
                 guard programmaticTargetID != nil else { return }
+                if reduceMotion {
+                    programmaticTargetID = nil
+                    return
+                }
                 do {
-                    try await Task.sleep(for: .milliseconds(350))
+                    try await Task.sleep(for: .milliseconds(240))
                     programmaticTargetID = nil
                 } catch {
                     return
@@ -769,8 +774,17 @@ private struct FilmLUTCarousel: View {
     private func beginProgrammaticScroll(to id: String) {
         programmaticTargetID = id
         programmaticToken += 1
-        withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
+        if reduceMotion {
             scrollCenterID = id
+            programmaticTargetID = nil
+        } else {
+            withAnimation(CameraUITheme.selectionAnimation) {
+                scrollCenterID = id
+            } completion: {
+                if programmaticTargetID == id {
+                    programmaticTargetID = nil
+                }
+            }
         }
     }
 
@@ -972,8 +986,12 @@ private struct LensProfileCarousel: View {
             }
             .task(id: programmaticToken) {
                 guard programmaticTargetID != nil else { return }
+                if reduceMotion {
+                    programmaticTargetID = nil
+                    return
+                }
                 do {
-                    try await Task.sleep(for: .milliseconds(350))
+                    try await Task.sleep(for: .milliseconds(240))
                     programmaticTargetID = nil
                 } catch {
                     return
@@ -1003,8 +1021,17 @@ private struct LensProfileCarousel: View {
     private func beginProgrammaticScroll(to id: String) {
         programmaticTargetID = id
         programmaticToken += 1
-        withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
+        if reduceMotion {
             scrollCenterID = id
+            programmaticTargetID = nil
+        } else {
+            withAnimation(CameraUITheme.selectionAnimation) {
+                scrollCenterID = id
+            } completion: {
+                if programmaticTargetID == id {
+                    programmaticTargetID = nil
+                }
+            }
         }
     }
 
