@@ -38,7 +38,8 @@ struct AdjustmentPanel: View {
         )
         .disabled(!model.canAdjust)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("panel.adjustments")
+        .accessibilityIdentifier(model.panel == .adjustments ? "panel.adjustments" : "")
+        .accessibilityHidden(model.panel != .adjustments)
         .sensoryFeedback(CameraUITheme.Haptic.reset, trigger: adjustmentResetTick) { _, _ in model.preferences.haptics }
     }
 

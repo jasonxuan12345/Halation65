@@ -483,7 +483,10 @@ private struct ViewfinderFocusReticle: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
+        ZStack {
+            Color.clear
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             if let focus = visibleFocusPoint {
                 RoundedRectangle(cornerRadius: 2).stroke(CameraUITheme.text, lineWidth: 1)
                     .frame(width: 44, height: 44)
@@ -498,6 +501,8 @@ private struct ViewfinderFocusReticle: View {
                     .allowsHitTesting(false)
             }
         }
+        .frame(width: width, height: height)
+        .allowsHitTesting(false)
         .task(id: model.focusPoint) {
             guard let point = model.focusPoint else {
                 if visibleFocusPoint != nil {
@@ -527,22 +532,6 @@ private struct ViewfinderFocusReticle: View {
             await Task.yield()
             withAnimation(reduceMotion ? nil : CameraUITheme.detentAnimation) {
                 focusReticleScale = 1.0
-            }
-            do {
-                try await Task.sleep(for: .milliseconds(1200))
-            } catch {
-                return
-            }
-            withAnimation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation) {
-                focusReticleOpacity = 0
-            }
-            do {
-                try await Task.sleep(for: .milliseconds(200))
-            } catch {
-                return
-            }
-            if model.focusPoint == point {
-                visibleFocusPoint = nil
             }
         }
     }
