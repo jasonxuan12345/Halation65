@@ -7,11 +7,11 @@ struct CameraRootView: View {
     var preview: AnyView
     @State private var portraitTopInset: CGFloat = 48
     @State private var portraitBottomInset: CGFloat = 280
-    @State private var lensesExpanded = false
     @State private var drawerProgress: CGFloat = 0
     @State private var drawerDragOrigin: CGFloat?
     @State private var lutDrawerHeight: CGFloat = 400
     @State private var drawerLiveProgress = DrawerLiveProgress()
+    @State private var isFinishingDrag = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -96,18 +96,14 @@ struct CameraRootView: View {
             .onChange(of: model.fullScreenDestination) { _, _ in
                 model.setCameraVisible(cameraPageVisible)
             }
-            .onChange(of: model.panel) { _, panel in
-                if panel != nil { lensesExpanded = false }
-                if drawerDragOrigin == nil { syncDrawerProgress(animated: true) }
+            .onChange(of: model.panel) { _, _ in
+                if drawerDragOrigin == nil && !isFinishingDrag { syncDrawerProgress(animated: true) }
             }
             .onChange(of: model.isEditingGND) { _, editing in
                 if editing {
                     restoreDrawerAfterInterruption()
                 }
             }
-            .onChange(of: model.canAdjust) { _, canAdjust in if !canAdjust { lensesExpanded = false } }
-            .onChange(of: model.isSystemOverlayActive) { _, active in if active { lensesExpanded = false } }
-            .onChange(of: model.cameraPosition) { _, _ in lensesExpanded = false }
             .onChange(of: model.deviceOrientation) { _, _ in
                 restoreDrawerAfterInterruption()
             }
@@ -130,17 +126,22 @@ struct CameraRootView: View {
         (!model.isEditingGND && model.panel == .adjustments) ? 1 : 0
     }
 
-    private func setDrawerProgress(_ value: CGFloat, animated: Bool) {
+    private func setDrawerProgress(_ value: CGFloat, animated: Bool, velocity: Double? = nil) {
         let clamped = min(1, max(0, value))
-        drawerLiveProgress.value = clamped
         if !animated || reduceMotion {
+            drawerLiveProgress.value = clamped
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) { drawerProgress = clamped }
         } else {
-            let animation = clamped >= drawerProgress
-                ? CameraUITheme.drawerOpenAnimation
-                : CameraUITheme.drawerCloseAnimation
+            let animation: Animation
+            if let velocity {
+                animation = .interpolatingSpring(duration: 0.30, bounce: 0.04, initialVelocity: velocity)
+            } else {
+                animation = clamped > drawerProgress
+                    ? CameraUITheme.drawerOpenAnimation
+                    : CameraUITheme.drawerCloseAnimation
+            }
             withAnimation(animation) { drawerProgress = clamped }
         }
     }
@@ -157,7 +158,18 @@ struct CameraRootView: View {
         }
         let origin = drawerDragOrigin ?? drawerProgress
         let height = max(lutDrawerHeight, 1)
-        setDrawerProgress(origin - translation / height, animated: false)
+        let rawProgress = origin - translation / height
+        let progress: CGFloat
+        if rawProgress > 1 {
+            let excess = rawProgress - 1
+            progress = 1 + excess * 0.2
+        } else {
+            progress = max(0, rawProgress)
+        }
+        drawerLiveProgress.value = min(1, max(0, progress))
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { drawerProgress = progress }
     }
 
     private func handleDrawerDragEnded(_ translation: CGFloat, _ predictedEndHeight: CGFloat) {
@@ -168,13 +180,21 @@ struct CameraRootView: View {
         let predicted = min(1, max(0, origin - predictedEndHeight / height))
         let flickClose = predictedEndHeight > 180 && translation > 24
         let shouldClose = flickClose || predicted < 0.5 || current < 0.2
+
+        let deltaTranslation = predictedEndHeight - translation
+        let deltaP = -(deltaTranslation) / height
+        let rawVelocity = Double(deltaP * 3.0)
+        let velocity = min(3.0, max(-3.0, rawVelocity))
+
+        isFinishingDrag = true
         if shouldClose {
             if model.panel == .adjustments { model.show(nil) }
-            setDrawerProgress(0, animated: true)
+            setDrawerProgress(0, animated: true, velocity: velocity)
         } else {
             if model.panel != .adjustments { model.show(.adjustments) }
-            setDrawerProgress(1, animated: true)
+            setDrawerProgress(1, animated: true, velocity: velocity)
         }
+        isFinishingDrag = false
     }
 
     private func handleDrawerDragCancelled() {
@@ -187,102 +207,108 @@ struct CameraRootView: View {
     }
 
     @ViewBuilder private func portrait(size: CGSize, topSafeArea: CGFloat, bottomSafeArea: CGFloat) -> some View {
-        if model.panel == .adjustments || model.panel == nil || model.panel == .settings {
-            let closedTop = model.isEditingGND ? 8 : portraitTopInset
-            let closedBottom = model.isEditingGND ? bottomSafeArea : portraitBottomInset
-            let openBottom = min(500, max(300, size.height * 0.52)) + bottomSafeArea
-            let drawerMaxHeight = min(540, size.height * 0.62)
-            DrawerProgressScope(progress: drawerProgress, live: drawerLiveProgress) { p in
-                ZStack(alignment: .bottom) {
-                    CameraViewfinder(model: model, landscape: false, preview: preview,
-                                     topOverlayInset: topSafeArea + closedTop + (56 - closedTop) * p,
-                                     bottomOverlayInset: closedBottom + (openBottom - closedBottom) * p,
-                                     drawerProgress: p,
-                                     lensesExpanded: $lensesExpanded, dismissLenses: { lensesExpanded = false })
-                    VStack(spacing: 0) {
-                        Group {
-                            if showsPortraitTopBar {
-                                CameraTopBar(model: model).padding(.horizontal, 16)
-                                    .contentShape(Rectangle())
-                                    .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
-                                    .background {
-                                        GeometryReader { geometry in
-                                            Color.clear.preference(key: PortraitOverlayHeights.self, value: ["top": geometry.size.height])
-                                        }
-                                    }
-                                    .opacity(1 - p)
-                                    .allowsHitTesting(p < 0.35)
-                            }
-                        }
-                        Spacer(minLength: 0).allowsHitTesting(false)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.top, topSafeArea + 4)
-                    if !model.isEditingGND {
-                        PortraitControlDeck(model: model, bottomSafeArea: bottomSafeArea) {
-                            model.openGallery()
-                        }
-                        .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
-                        .background {
-                            GeometryReader { geometry in
-                                Color.clear.preference(key: PortraitOverlayHeights.self, value: ["bottom": geometry.size.height])
-                            }
-                        }
-                        .allowsHitTesting(p < 0.02 && drawerDragOrigin == nil)
-                        .accessibilityHidden(p >= 0.02)
-                    }
-                    if !model.isEditingGND && (p > 0.001 || model.panel == .adjustments) {
-                        AdjustmentPanel(
-                            model: model,
-                            landscape: false,
-                            bottomSafeArea: bottomSafeArea,
-                            onHandleDragChanged: { handleDrawerDragChanged($0) },
-                            onHandleDragEnded: { handleDrawerDragEnded($0, $1) },
-                            onHandleDragCancelled: { handleDrawerDragCancelled() }
-                        )
-                        .frame(maxHeight: drawerMaxHeight)
-                        .background {
-                            GeometryReader { geometry in
-                                Color.clear.preference(key: LUTDrawerHeightKey.self, value: geometry.size.height)
-                            }
-                        }
-                        .offset(y: (1 - p) * lutDrawerHeight)
-                        .allowsHitTesting(p > 0.02)
-                    }
-                }
-            }
-            .ignoresSafeArea(.container, edges: [.top, .bottom])
-            .onPreferenceChange(PortraitOverlayHeights.self) { heights in
-                if let top = heights["top"] { portraitTopInset = top }
-                if let bottom = heights["bottom"] { portraitBottomInset = bottom }
-            }
-            .onPreferenceChange(LUTDrawerHeightKey.self) { height in
-                if height > 1 { lutDrawerHeight = height }
-            }
-            .onAppear { syncDrawerProgress(animated: false) }
-        } else {
+        let closedTop = model.isEditingGND ? 8 : portraitTopInset
+        let closedBottom = model.isEditingGND ? bottomSafeArea : portraitBottomInset
+        let openBottom = min(500, max(300, size.height * 0.52)) + bottomSafeArea
+        let drawerMaxHeight = min(540, size.height * 0.62)
+        let nonLUTPanelHeight = min(410, max(270, size.height * 0.48))
+        let isNonLUTPanel = model.panel == .recipes || model.panel == .exposure
+
+        let currentTopInset = isNonLUTPanel
+            ? (topSafeArea + closedTop)
+            : (topSafeArea + closedTop + (56 - closedTop) * drawerProgress)
+        let currentBottomInset = isNonLUTPanel
+            ? (nonLUTPanelHeight + bottomSafeArea)
+            : (closedBottom + (openBottom - closedBottom) * drawerProgress)
+
+        ZStack(alignment: .bottom) {
+            CameraViewfinder(
+                model: model,
+                landscape: false,
+                preview: preview,
+                topOverlayInset: currentTopInset,
+                bottomOverlayInset: currentBottomInset,
+                drawerProgress: drawerProgress
+            )
+
             VStack(spacing: 0) {
-                if showsViewfinderTopBar {
-                    CameraTopBar(model: model).padding(.horizontal, 16).padding(.top, 4)
+                if showsPortraitTopBar {
+                    CameraTopBar(model: model)
+                        .padding(.horizontal, 16)
+                        .background {
+                            GeometryReader { geometry in
+                                Color.clear.preference(key: PortraitOverlayHeights.self, value: ["top": geometry.size.height])
+                            }
+                        }
+                        .opacity(isNonLUTPanel ? 1 : (1 - drawerProgress))
+                        .allowsHitTesting(model.panel != .adjustments && drawerDragOrigin == nil)
                 }
-                CameraViewfinder(model: model, landscape: false, preview: preview, lensesExpanded: $lensesExpanded)
-                panel(landscape: false)
-                    .frame(height: min(410, max(270, size.height * 0.48)))
-                    .overlay(alignment: .top) { Rectangle().fill(CameraUITheme.outline).frame(height: 0.5) }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                Spacer(minLength: 0).allowsHitTesting(false)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.top, topSafeArea + 4)
+
+            if !model.isEditingGND {
+                if isNonLUTPanel {
+                    panel(landscape: false, bottomSafeArea: bottomSafeArea)
+                        .frame(height: nonLUTPanelHeight)
+                        .overlay(alignment: .top) { Rectangle().fill(CameraUITheme.outline).frame(height: 0.5) }
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    PortraitControlDeck(model: model, bottomSafeArea: bottomSafeArea) {
+                        model.openGallery()
+                    }
+                    .background {
+                        GeometryReader { geometry in
+                            Color.clear.preference(key: PortraitOverlayHeights.self, value: ["bottom": geometry.size.height])
+                        }
+                    }
+                    .opacity(1 - drawerProgress)
+                    .allowsHitTesting(model.panel != .adjustments && drawerDragOrigin == nil)
+                    .accessibilityHidden(drawerProgress >= 0.02 || model.panel == .adjustments)
+                }
+            }
+
+            if !model.isEditingGND && (drawerProgress > 0.001 || model.panel == .adjustments) {
+                AdjustmentPanel(
+                    model: model,
+                    landscape: false,
+                    bottomSafeArea: bottomSafeArea,
+                    onHandleDragChanged: { handleDrawerDragChanged($0) },
+                    onHandleDragEnded: { handleDrawerDragEnded($0, $1) },
+                    onHandleDragCancelled: { handleDrawerDragCancelled() }
+                )
+                .frame(maxHeight: drawerMaxHeight)
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(key: LUTDrawerHeightKey.self, value: geometry.size.height)
+                    }
+                }
+                .offset(y: (1 - drawerProgress) * lutDrawerHeight)
+                .allowsHitTesting(model.panel == .adjustments || drawerDragOrigin != nil)
             }
         }
+        .background {
+            DrawerProgressTracker(progress: drawerProgress, live: drawerLiveProgress)
+        }
+        .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: model.panel)
+        .ignoresSafeArea(.container, edges: [.top, .bottom])
+        .onPreferenceChange(PortraitOverlayHeights.self) { heights in
+            if let top = heights["top"] { portraitTopInset = top }
+            if let bottom = heights["bottom"] { portraitBottomInset = bottom }
+        }
+        .onPreferenceChange(LUTDrawerHeightKey.self) { height in
+            if height > 1 { lutDrawerHeight = height }
+        }
+        .onAppear { syncDrawerProgress(animated: false) }
     }
 
     private func landscape(size: CGSize) -> some View {
         HStack(spacing: 0) {
-            CameraViewfinder(model: model, landscape: true, preview: preview,
-                             lensesExpanded: $lensesExpanded, dismissLenses: { lensesExpanded = false })
+            CameraViewfinder(model: model, landscape: true, preview: preview)
                 .overlay(alignment: .top) {
                     if showsViewfinderTopBar {
                         CameraTopBar(model: model, showsSettings: false).padding(.horizontal, 12).padding(.top, 2)
-                            .contentShape(Rectangle())
-                            .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
                     }
                 }
             Group {
@@ -292,8 +318,6 @@ struct CameraRootView: View {
                     panel(landscape: true).frame(width: min(310, max(260, size.width * 0.34)))
                 } else {
                     LandscapeControlDeck(model: model).frame(width: 112)
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(TapGesture().onEnded { if lensesExpanded { lensesExpanded = false } })
                 }
             }.overlay(alignment: .leading) {
                 if !model.isEditingGND {
@@ -332,10 +356,9 @@ private final class DrawerLiveProgress {
     var value: CGFloat = 0
 }
 
-private struct DrawerProgressScope<Content: View>: View, Animatable {
+private struct DrawerProgressTracker: View, Animatable {
     var progress: CGFloat
     var live: DrawerLiveProgress
-    @ViewBuilder var content: (CGFloat) -> Content
 
     var animatableData: CGFloat {
         get { progress }
@@ -346,7 +369,7 @@ private struct DrawerProgressScope<Content: View>: View, Animatable {
     }
 
     var body: some View {
-        content(progress)
+        Color.clear
     }
 }
 

@@ -137,30 +137,80 @@ struct AdjustmentPanel: View {
     }
 
     private var tabBody: some View {
-        ZStack {
-            tabScroll(.color) { colorControls.padding(.bottom, landscape ? 20 : 28) }
-            tabScroll(.texture) { textureControls.padding(.bottom, 20) }
-            tabScroll(.optical) { opticalControls.padding(.bottom, landscape ? 20 : 28) }
-            tabScroll(.whiteBalance) { WhiteBalanceControls(model: model).padding(.bottom, landscape ? 20 : 28) }
+        ScrollView {
+            switch model.adjustmentTab {
+            case .color:
+                ColorControls(model: model, landscape: landscape)
+                    .padding(.bottom, landscape ? 20 : 28)
+            case .texture:
+                TextureControls(model: model)
+                    .padding(.bottom, 20)
+            case .optical:
+                OpticalControls(model: model)
+                    .padding(.bottom, landscape ? 20 : 28)
+            case .whiteBalance:
+                WhiteBalanceControls(model: model)
+                    .padding(.bottom, landscape ? 20 : 28)
+            }
         }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .accessibilityIdentifier("adjustments.scroll")
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation, value: model.adjustmentTab)
     }
 
-    private func tabScroll<Content: View>(_ tab: AdjustmentTab, @ViewBuilder content: () -> Content) -> some View {
-        let visible = model.adjustmentTab == tab
-        return ScrollView {
-            content()
-        }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .opacity(visible ? 1 : 0)
-        .allowsHitTesting(visible)
-        .accessibilityHidden(!visible)
-        .accessibilityIdentifier(visible ? "adjustments.scroll" : "adjustments.scroll.\(tab.rawValue)")
+    fileprivate static func luts(for slot: LUTSlot, model: CameraUIModel) -> [LUTEntry] {
+        let imported = model.importedLUTs.filter { $0.slot == slot && (slot != .look || !$0.isTechnicalLogBase) }
+        let builtIn = LUTEntry.builtIns.filter { $0.slot == slot }
+        return builtIn + imported
     }
 
-    private var colorControls: some View {
+    fileprivate static let recommendationGold = Color(hex: 0xD9A441)
+
+    fileprivate static let recommendedLooksByBase: [String: [String: String]] = [
+        "lumix-standard": [
+            "kodak-gold-200": L10n.tr("阳光旅行"),
+            "fuji-classic-neg": L10n.tr("怀旧街景"),
+            "fuji-astia": L10n.tr("清新人像"),
+        ],
+        "fuji-standard": [
+            "fuji-classic-neg": L10n.tr("复古日常"),
+            "fuji-classic-chrome": L10n.tr("纪实街拍"),
+            "fuji-velvia": L10n.tr("鲜艳风光"),
+        ],
+        "arri-classic-709": [
+            "fuji-eterna": L10n.tr("柔和电影"),
+            "fuji-classic-chrome": L10n.tr("低饱和叙事"),
+            "kodak-portra-400": L10n.tr("暖调人像"),
+        ],
+        "hasselblad-standard": [
+            "kodak-portra-160": L10n.tr("细腻肤色"),
+            "kodak-portra-400": L10n.tr("柔和人像"),
+            "fuji-pro-neg-std": L10n.tr("棚拍人像"),
+        ],
+        "leica-classic": [
+            "kodak-trix-400": L10n.tr("黑白街拍"),
+            "kodachrome-64": L10n.tr("复古人文"),
+            "fuji-classic-chrome": L10n.tr("冷静纪实"),
+        ],
+        "olympus-om": [
+            "kodak-gold-200": L10n.tr("暖阳日常"),
+            "kodak-ektar-100": L10n.tr("明快旅行"),
+            "fuji-velvia": L10n.tr("浓郁风光"),
+        ],
+    ]
+
+    fileprivate static func recommendedLookReason(baseID: String, lookID: String) -> String? {
+        recommendedLooksByBase[baseID]?[lookID]
+    }
+}
+
+private struct ColorControls: View {
+    @Bindable var model: CameraUIModel
+    var landscape: Bool
+
+    var body: some View {
         VStack(spacing: 12) {
             lutColorRow(
                 title: L10n.tr("底色 · 相机"),
@@ -184,7 +234,7 @@ struct AdjustmentPanel: View {
         selectedID: String
     ) -> some View {
         let selectedLookReason = slot == .look
-            ? Self.recommendedLookReason(baseID: model.grade.baseID, lookID: selectedID)
+            ? AdjustmentPanel.recommendedLookReason(baseID: model.grade.baseID, lookID: selectedID)
             : nil
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
@@ -196,7 +246,7 @@ struct AdjustmentPanel: View {
                     if let selectedLookReason {
                         Image(systemName: "star.fill")
                             .font(.system(size: 11))
-                            .foregroundStyle(Self.recommendationGold)
+                            .foregroundStyle(AdjustmentPanel.recommendationGold)
                             .accessibilityHidden(true)
                         Text(selectedLookReason)
                             .font(.system(size: 11, weight: .medium))
@@ -233,7 +283,15 @@ struct AdjustmentPanel: View {
         }
     }
 
-    private var textureControls: some View {
+    private func monoLUTName(_ id: String) -> String {
+        id == LUTEntry.noneID ? "无" : model.lutName(id).uppercased()
+    }
+}
+
+private struct TextureControls: View {
+    @Bindable var model: CameraUIModel
+
+    var body: some View {
         VStack(spacing: 16) {
             textureRow(L10n.tr("细节柔化"), \.deSharpen)
             textureRow(L10n.tr("局部反差"), \.microContrast)
@@ -243,7 +301,31 @@ struct AdjustmentPanel: View {
         }
     }
 
-    private var opticalControls: some View {
+    private func textureRow(_ title: String, _ path: WritableKeyPath<GradeSettings, Double>) -> some View {
+        let binding = model.gradeBinding(path)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(CameraUITheme.text)
+                Spacer()
+                Text("\(Int((binding.wrappedValue * 100).rounded()))%")
+                    .cameraNumericFont(12)
+                    .foregroundStyle(CameraUITheme.text)
+                    .frame(minWidth: 36, alignment: .trailing)
+            }
+            OpticalRulerSlider(value: binding, haptics: model.preferences.haptics)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("dial.\(title)")
+        }
+    }
+}
+
+private struct OpticalControls: View {
+    @Bindable var model: CameraUIModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(L10n.tr("柔光滤镜"))
@@ -440,74 +522,6 @@ struct AdjustmentPanel: View {
         case .pearlescent: Color(hex: 0xD9C7A4)
         }
     }
-
-    private func textureRow(_ title: String, _ path: WritableKeyPath<GradeSettings, Double>) -> some View {
-        let binding = model.gradeBinding(path)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(CameraUITheme.text)
-                Spacer()
-                Text("\(Int((binding.wrappedValue * 100).rounded()))%")
-                    .cameraNumericFont(12)
-                    .foregroundStyle(CameraUITheme.text)
-                    .frame(minWidth: 36, alignment: .trailing)
-            }
-            OpticalRulerSlider(value: binding, haptics: model.preferences.haptics)
-                .accessibilityLabel(title)
-                .accessibilityIdentifier("dial.\(title)")
-        }
-    }
-
-    private func monoLUTName(_ id: String) -> String {
-        id == LUTEntry.noneID ? "无" : model.lutName(id).uppercased()
-    }
-
-    fileprivate static func luts(for slot: LUTSlot, model: CameraUIModel) -> [LUTEntry] {
-        let imported = model.importedLUTs.filter { $0.slot == slot && (slot != .look || !$0.isTechnicalLogBase) }
-        let builtIn = LUTEntry.builtIns.filter { $0.slot == slot }
-        return builtIn + imported
-    }
-
-    fileprivate static let recommendationGold = Color(hex: 0xD9A441)
-
-    fileprivate static let recommendedLooksByBase: [String: [String: String]] = [
-        "lumix-standard": [
-            "kodak-gold-200": L10n.tr("阳光旅行"),
-            "fuji-classic-neg": L10n.tr("怀旧街景"),
-            "fuji-astia": L10n.tr("清新人像"),
-        ],
-        "fuji-standard": [
-            "fuji-classic-neg": L10n.tr("复古日常"),
-            "fuji-classic-chrome": L10n.tr("纪实街拍"),
-            "fuji-velvia": L10n.tr("鲜艳风光"),
-        ],
-        "arri-classic-709": [
-            "fuji-eterna": L10n.tr("柔和电影"),
-            "fuji-classic-chrome": L10n.tr("低饱和叙事"),
-            "kodak-portra-400": L10n.tr("暖调人像"),
-        ],
-        "hasselblad-standard": [
-            "kodak-portra-160": L10n.tr("细腻肤色"),
-            "kodak-portra-400": L10n.tr("柔和人像"),
-            "fuji-pro-neg-std": L10n.tr("棚拍人像"),
-        ],
-        "leica-classic": [
-            "kodak-trix-400": L10n.tr("黑白街拍"),
-            "kodachrome-64": L10n.tr("复古人文"),
-            "fuji-classic-chrome": L10n.tr("冷静纪实"),
-        ],
-        "olympus-om": [
-            "kodak-gold-200": L10n.tr("暖阳日常"),
-            "kodak-ektar-100": L10n.tr("明快旅行"),
-            "fuji-velvia": L10n.tr("浓郁风光"),
-        ],
-    ]
-
-    fileprivate static func recommendedLookReason(baseID: String, lookID: String) -> String? {
-        recommendedLooksByBase[baseID]?[lookID]
-    }
 }
 
 private struct AdjustmentHandleDragModifier: ViewModifier {
@@ -517,6 +531,7 @@ private struct AdjustmentHandleDragModifier: ViewModifier {
     var onCancelled: (() -> Void)?
     @GestureState private var dragActive = false
     @State private var dragEndedSuccessfully = false
+    @State private var dragToken = 0
 
     @ViewBuilder func body(content: Content) -> some View {
         if enabled {
@@ -535,11 +550,13 @@ private struct AdjustmentHandleDragModifier: ViewModifier {
             )
             .onChange(of: dragActive) { _, active in
                 if active {
+                    dragToken += 1
                     dragEndedSuccessfully = false
                     return
                 }
+                let currentToken = dragToken
                 DispatchQueue.main.async {
-                    if !dragEndedSuccessfully {
+                    if dragToken == currentToken && !dragEndedSuccessfully {
                         onCancelled?()
                     }
                     dragEndedSuccessfully = false
@@ -549,6 +566,11 @@ private struct AdjustmentHandleDragModifier: ViewModifier {
             content
         }
     }
+}
+
+private struct FilmCarouselItem: Identifiable {
+    let id: String
+    let entry: LUTEntry?
 }
 
 private struct FilmLUTCarousel: View {
@@ -569,8 +591,11 @@ private struct FilmLUTCarousel: View {
     @State private var workshopEntry: LUTEntry?
     @State private var initialCenterPending = true
 
-    private var itemIDs: [String] {
-        [LUTEntry.noneID] + AdjustmentPanel.luts(for: slot, model: model).map(\.id)
+    private var items: [FilmCarouselItem] {
+        let availableLuts = AdjustmentPanel.luts(for: slot, model: model)
+        let noneItem = FilmCarouselItem(id: LUTEntry.noneID, entry: nil)
+        let lutItems = availableLuts.map { FilmCarouselItem(id: $0.id, entry: $0) }
+        return [noneItem] + lutItems
     }
 
     var body: some View {
@@ -578,10 +603,15 @@ private struct FilmLUTCarousel: View {
             let sideInset = max(24, (outer.size.width - cardWidth) / 2)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(itemIDs, id: \.self) { id in
-                            filmCard(id: id, viewportWidth: outer.size.width)
-                                .id(id)
+                    LazyHStack(spacing: 10) {
+                        ForEach(items) { item in
+                            filmCard(item: item)
+                                .id(item.id)
+                                .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                    content
+                                        .scaleEffect(reduceMotion ? 1.0 : (phase.isIdentity ? 1.04 : max(0.88, 1.04 - min(1.0, abs(phase.value)) * 0.08)))
+                                        .opacity(phase.isIdentity ? 1.0 : max(0.65, 1.0 - min(1.0, abs(phase.value)) * 0.18))
+                                }
                         }
                     }
                     .scrollTargetLayout()
@@ -589,6 +619,12 @@ private struct FilmLUTCarousel: View {
                 .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
                 .safeAreaPadding(.horizontal, sideInset)
                 .scrollPosition(id: $scrollCenterID, anchor: .center)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 2)
+                        .onChanged { _ in
+                            programmaticTargetID = nil
+                        }
+                )
                 .onAppear {
                     alignScrollToSelected(viewportWidth: outer.size.width, proxy: proxy)
                 }
@@ -597,7 +633,15 @@ private struct FilmLUTCarousel: View {
                     alignScrollToSelected(viewportWidth: width, proxy: proxy)
                 }
             }
-            .coordinateSpace(name: "filmCarousel")
+            .task(id: programmaticToken) {
+                guard programmaticTargetID != nil else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(350))
+                    programmaticTargetID = nil
+                } catch {
+                    return
+                }
+            }
             .onChange(of: scrollCenterID) { _, newID in
                 guard let newID else { return }
                 if let target = programmaticTargetID {
@@ -623,14 +667,8 @@ private struct FilmLUTCarousel: View {
     }
 
     private func beginProgrammaticScroll(to id: String) {
-        programmaticToken += 1
-        let token = programmaticToken
         programmaticTargetID = id
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            if programmaticToken == token {
-                programmaticTargetID = nil
-            }
-        }
+        programmaticToken += 1
         withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
             scrollCenterID = id
         }
@@ -658,77 +696,71 @@ private struct FilmLUTCarousel: View {
         }
     }
 
-    private func filmCard(id: String, viewportWidth: CGFloat) -> some View {
+    private func filmCard(item: FilmCarouselItem) -> some View {
+        let id = item.id
         let selected = id == selectedID
         let recommendationReason = slot == .look
             ? AdjustmentPanel.recommendedLookReason(baseID: baseID, lookID: id)
             : nil
-        return GeometryReader { geo in
-            let midX = geo.frame(in: .named("filmCarousel")).midX
-            let centerX = viewportWidth / 2
-            let delta = midX - centerX
-            let normalized = delta / max(cardWidth, 1)
-            let absNorm = min(1, abs(normalized))
 
-            let card = Button { tapSelect(id) } label: {
-                VStack(spacing: 6) {
-                    ZStack {
-                        if id == LUTEntry.noneID {
-                            Image(systemName: "slash.circle")
-                                .font(.system(size: 32, weight: .light))
-                                .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
-                        } else if let entry = model.allLUTs.first(where: { $0.id == id }) {
-                            Group {
-                                if slot == .base {
-                                    CameraBodyArtworkView(
-                                        entry: entry,
-                                        isSelected: false,
-                                        size: CGSize(width: 56, height: 48),
-                                        showBadges: false
-                                    )
-                                } else {
-                                    FilmCartridgeArtworkView(
-                                        entry: entry,
-                                        isSelected: false,
-                                        size: CGSize(width: 52, height: 50),
-                                        coverDirectory: model.coverDirectory,
-                                        showBadges: false
-                                    )
-                                }
+        let card = Button { tapSelect(id) } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    if id == LUTEntry.noneID {
+                        Image(systemName: "slash.circle")
+                            .font(.system(size: 32, weight: .light))
+                            .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
+                    } else if let entry = item.entry {
+                        Group {
+                            if slot == .base {
+                                CameraBodyArtworkView(
+                                    entry: entry,
+                                    isSelected: false,
+                                    size: CGSize(width: 56, height: 48),
+                                    showBadges: false
+                                )
+                            } else {
+                                FilmCartridgeArtworkView(
+                                    entry: entry,
+                                    isSelected: false,
+                                    size: CGSize(width: 52, height: 50),
+                                    coverDirectory: model.coverDirectory,
+                                    showBadges: false
+                                )
                             }
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
+                .frame(height: cardHeight - 22)
+                .shadow(color: .black.opacity(0.45), radius: 6, y: 4)
+                .overlay(alignment: .topTrailing) {
+                    if recommendationReason != nil {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(AdjustmentPanel.recommendationGold)
+                            .shadow(color: .black.opacity(0.55), radius: 1, y: 1)
+                            .padding(5)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
-                        }
                     }
-                    .frame(height: cardHeight - 22)
-                    .scaleEffect(1.04 - absNorm * 0.08)
-                    .shadow(color: .black.opacity(0.45), radius: 6, y: 4)
-                    .overlay(alignment: .topTrailing) {
-                        if recommendationReason != nil {
-                            Image(systemName: "star.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(AdjustmentPanel.recommendationGold)
-                                .shadow(color: .black.opacity(0.55), radius: 1, y: 1)
-                                .padding(5)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    Text(label(for: id))
-                        .font(CameraUITheme.filmName(12, weight: .medium))
-                        .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .multilineTextAlignment(.center)
-                        .frame(height: 18)
                 }
-                .frame(width: cardWidth)
+                Text(label(for: id))
+                    .font(CameraUITheme.filmName(12, weight: .medium))
+                    .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .multilineTextAlignment(.center)
+                    .frame(height: 18)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(cardAccessibilityLabel(id: id, recommendationReason: recommendationReason))
-            .opacity(1.0 - absNorm * 0.18)
+            .frame(width: cardWidth)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(cardAccessibilityLabel(id: id, recommendationReason: recommendationReason))
 
-            if let entry = importedLookEntry(id: id) {
+        return Group {
+            if let entry = importedLookEntry(item: item) {
                 card.contextMenu {
                     Button(L10n.tr("编辑胶卷外观"), systemImage: "paintbrush.pointed") {
                         workshopEntry = entry
@@ -771,10 +803,9 @@ private struct FilmLUTCarousel: View {
         }
     }
 
-    private func importedLookEntry(id: String) -> LUTEntry? {
-        guard id != LUTEntry.noneID else { return nil }
-        guard let entry = model.importedLUTs.first(where: { $0.id == id }) else { return nil }
-        guard entry.slot == .look, !entry.isTechnicalLogBase else { return nil }
+    private func importedLookEntry(item: FilmCarouselItem) -> LUTEntry? {
+        guard let entry = item.entry else { return nil }
+        guard entry.slot == .look, !entry.isTechnicalLogBase, entry.isImported else { return nil }
         return entry
     }
 }

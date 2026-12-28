@@ -7,10 +7,8 @@ struct CameraViewfinder: View {
     var topOverlayInset: CGFloat = 0
     var bottomOverlayInset: CGFloat = 0
     var drawerProgress: CGFloat = 0
-    @Binding var lensesExpanded: Bool
-    var dismissLenses: () -> Void = {}
     @GestureState private var compareHeld = false
-    @State private var shutterFlash = false
+    @State private var shutterFlashOpacity: Double = 0
     @Namespace private var focalNamespace
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -225,31 +223,29 @@ struct CameraViewfinder: View {
                 }
             }.frame(width: geometry.size.width, height: geometry.size.height)
                 .overlay {
-                    if lensesExpanded {
-                        Color.clear.contentShape(Rectangle())
-                            .onTapGesture { dismissLenses() }
-                            .accessibilityLabel(L10n.tr("收起焦段"))
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityAction { dismissLenses() }
-                            .accessibilityIdentifier("camera.lenses.dismiss")
-                    }
-                }
-                .overlay {
-                    Color.black.opacity(shutterFlash ? 1 : 0).allowsHitTesting(false)
+                    Color.black.opacity(shutterFlashOpacity).allowsHitTesting(false)
                 }
         }
-        .onChange(of: model.photoFlashCount) { _, count in
-            guard count > 0 else { return }
-            shutterFlash = true
-            Task {
-                try? await Task.sleep(for: .milliseconds(120))
-                shutterFlash = false
+        .task(id: model.photoFlashCount) {
+            guard model.photoFlashCount > 0 else { return }
+            var jump = Transaction()
+            jump.disablesAnimations = true
+            withTransaction(jump) {
+                shutterFlashOpacity = reduceMotion ? 0.45 : 0.85
+            }
+            do {
+                try await Task.sleep(for: .milliseconds(35))
+            } catch {
+                return
+            }
+            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.12)) {
+                shutterFlashOpacity = 0
             }
         }
         .onChange(of: scenePhase) { _, value in if value != .active { model.setComparing(false) } }
         .onDisappear { model.setComparing(false) }
-        .padding(.horizontal, 8 * drawerChrome)
-        .padding(.top, 12 * drawerChrome)
+        .scaleEffect(1 - 0.04 * drawerChrome, anchor: .top)
+        .offset(y: 12 * drawerChrome)
         .clipShape(RoundedRectangle(cornerRadius: 8 * drawerChrome, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 8 * drawerChrome, style: .continuous)
@@ -475,40 +471,54 @@ private struct ViewfinderFocusReticle: View {
                     .accessibilityLabel(L10n.tr("对焦点"))
                     .accessibilityIdentifier("camera.focusPoint")
                     .position(x: CGFloat(focus.x) * width, y: CGFloat(focus.y) * height)
-                    .animation(nil, value: focus)
-                    .animation(reduceMotion ? nil : CameraUITheme.pressAnimation, value: focusReticleScale)
-                    .animation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation, value: focusReticleOpacity)
                     .allowsHitTesting(false)
             }
         }
-        .onAppear { updateFocusReticle(model.focusPoint) }
-        .onChange(of: model.focusPoint) { _, point in
-            updateFocusReticle(point)
-        }
-    }
+        .task(id: model.focusPoint) {
+            guard let point = model.focusPoint else {
+                if visibleFocusPoint != nil {
+                    withAnimation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation) {
+                        focusReticleOpacity = 0
+                    }
+                    do {
+                        try await Task.sleep(for: .milliseconds(120))
+                    } catch {
+                        return
+                    }
+                    if model.focusPoint == nil {
+                        visibleFocusPoint = nil
+                        focusReticleScale = 1
+                    }
+                }
+                return
+            }
 
-    private func updateFocusReticle(_ point: FocusPoint?) {
-        if let point {
             visibleFocusPoint = point
-            focusReticleOpacity = 1
             var jump = Transaction()
             jump.disablesAnimations = true
             withTransaction(jump) {
                 focusReticleScale = reduceMotion ? 1 : 1.18
+                focusReticleOpacity = 1
             }
-            withAnimation(reduceMotion ? nil : CameraUITheme.pressAnimation) {
-                focusReticleScale = 1
+            await Task.yield()
+            withAnimation(reduceMotion ? nil : CameraUITheme.detentAnimation) {
+                focusReticleScale = 1.0
             }
-        } else if visibleFocusPoint != nil {
+            do {
+                try await Task.sleep(for: .milliseconds(1200))
+            } catch {
+                return
+            }
             withAnimation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation) {
                 focusReticleOpacity = 0
             }
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(120))
-                if model.focusPoint == nil {
-                    visibleFocusPoint = nil
-                    focusReticleScale = 1
-                }
+            do {
+                try await Task.sleep(for: .milliseconds(200))
+            } catch {
+                return
+            }
+            if model.focusPoint == point {
+                visibleFocusPoint = nil
             }
         }
     }
@@ -564,8 +574,6 @@ private struct GNDViewfinderEditor: View {
         }
         return n
     }
-
-    private var halfSpan: CGFloat { max(width, height) }
 
     var body: some View {
         ZStack {
@@ -696,10 +704,13 @@ private struct GNDViewfinderEditor: View {
     }
 
     private func rotationHandle(sign: CGFloat) -> some View {
-        let point = CGPoint(
-            x: center.x + horizon.dx * halfSpan * 0.38 * sign,
-            y: center.y + horizon.dy * halfSpan * 0.38 * sign
-        )
+        let radius = min(width, height) * 0.35
+        let rawX = center.x + horizon.dx * radius * sign
+        let rawY = center.y + horizon.dy * radius * sign
+        let inset: CGFloat = 16
+        let clampedX = min(max(inset, rawX), width - inset)
+        let clampedY = min(max(inset, rawY), height - inset)
+        let point = CGPoint(x: clampedX, y: clampedY)
         return Circle()
             .fill(Color.white.opacity(0.92))
             .frame(width: 16, height: 16)
@@ -708,8 +719,8 @@ private struct GNDViewfinderEditor: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
-                        let dx = Double(drag.location.x - center.x)
-                        let dy = Double(drag.location.y - center.y)
+                        let dx = Double(drag.location.x - center.x) * Double(sign)
+                        let dy = Double(drag.location.y - center.y) * Double(sign)
                         applyAngle(atan2(dy, dx) * 180 / .pi)
                     }
             )
