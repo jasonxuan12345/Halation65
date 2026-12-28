@@ -110,9 +110,8 @@ struct AdjustmentPanel: View {
                     Text(tab.rawValue)
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(model.adjustmentTab == tab ? CameraUITheme.text : CameraUITheme.muted)
-                        .frame(minHeight: 36, alignment: .bottom)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .center)
                         .contentShape(Rectangle())
-                        .padding(.bottom, 6)
                         .overlay(alignment: .bottom) {
                             if model.adjustmentTab == tab {
                                 Capsule()
@@ -122,7 +121,7 @@ struct AdjustmentPanel: View {
                             }
                         }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CameraSubtlePressStyle())
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("adjustments.tab.\(tab.rawValue)")
                 .accessibilityAddTraits(model.adjustmentTab == tab ? [.isSelected] : [])
@@ -277,14 +276,14 @@ private struct ColorControls: View {
                 value: strength,
                 defaultValue: slot == .base ? 1.0 : 0.5,
                 haptics: model.preferences.haptics,
-                label: slot == .base ? "底色 LUT 强度" : "氛围 LUT 强度"
+                label: slot == .base ? L10n.tr("底色 LUT 强度") : L10n.tr("氛围 LUT 强度")
             )
             .disabled(selectedID == LUTEntry.noneID)
         }
     }
 
     private func monoLUTName(_ id: String) -> String {
-        id == LUTEntry.noneID ? "无" : model.lutName(id).uppercased()
+        id == LUTEntry.noneID ? L10n.tr("无") : model.lutName(id).uppercased()
     }
 }
 
@@ -332,7 +331,11 @@ private struct OpticalControls: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(CameraUITheme.text)
                 Spacer()
-                Button { model.resetOpticalFilters() } label: {
+                Button {
+                    withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
+                        model.resetOpticalFilters()
+                    }
+                } label: {
                     Text(L10n.tr("重置"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CameraUITheme.muted)
@@ -373,7 +376,8 @@ private struct OpticalControls: View {
                     .disabled(!model.canAdjust)
                     .accessibilityIdentifier("optical.grade.picker")
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                .clipped()
             }
 
             Rectangle()
@@ -392,31 +396,28 @@ private struct OpticalControls: View {
                 gndEVCapsule(3, title: "3EV")
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Button { model.beginGNDEdit() } label: {
-                    Text(L10n.tr("在取景器中调整"))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(CameraUITheme.text)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(CameraUITheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .tactileCap(cornerRadius: 12)
-                }
-                .buttonStyle(CameraPressStyle())
-                .disabled(!model.canAdjust)
-                .accessibilityIdentifier("optical.gnd.edit")
+            if model.grade.gndEV > 0 {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button { model.beginGNDEdit() } label: {
+                        Text(L10n.tr("在取景器中调整"))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(CameraUITheme.text)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(CameraUITheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .tactileCap(cornerRadius: 12)
+                    }
+                    .buttonStyle(CameraPressStyle())
+                    .disabled(!model.canAdjust)
+                    .accessibilityIdentifier("optical.gnd.edit")
 
-                Text(gndSummary)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(CameraUITheme.muted)
+                    Text(gndSummary)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(CameraUITheme.muted)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                .clipped()
             }
-            .opacity(model.grade.gndEV > 0 ? 1 : 0)
-            .frame(maxHeight: model.grade.gndEV > 0 ? nil : 0, alignment: .top)
-            .clipped()
-            .allowsHitTesting(model.grade.gndEV > 0)
-            .accessibilityHidden(model.grade.gndEV <= 0)
         }
-        .animation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation, value: model.grade.diffusionType)
-        .animation(reduceMotion ? nil : CameraUITheme.selectionAnimation, value: model.grade.gndEV)
     }
 
     private var gndSummary: String {
@@ -428,7 +429,9 @@ private struct OpticalControls: View {
     private func diffusionLensButton(_ type: DiffusionFilterType) -> some View {
         let selected = model.grade.diffusionType == type
         return Button {
-            model.setDiffusionType(type)
+            withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
+                model.setDiffusionType(type)
+            }
         } label: {
             VStack(spacing: 6) {
                 ZStack {
@@ -471,7 +474,9 @@ private struct OpticalControls: View {
     private func gndEVCapsule(_ ev: Double, title: String) -> some View {
         let selected = abs(model.grade.gndEV - ev) < 0.1
         return Button {
-            model.setGNDEV(ev)
+            withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
+                model.setGNDEV(ev)
+            }
         } label: {
             Text(title)
                 .font(.system(size: 12, weight: selected ? .semibold : .medium))
@@ -602,12 +607,12 @@ private struct FilmLUTCarousel: View {
         GeometryReader { outer in
             let sideInset = max(24, (outer.size.width - cardWidth) / 2)
             ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
+                ScrollView(.horizontal) {
                     LazyHStack(spacing: 10) {
                         ForEach(items) { item in
                             filmCard(item: item)
                                 .id(item.id)
-                                .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                .scrollTransition(.interactive, axis: .horizontal) { [reduceMotion] content, phase in
                                     content
                                         .scaleEffect(reduceMotion ? 1.0 : (phase.isIdentity ? 1.04 : max(0.88, 1.04 - min(1.0, abs(phase.value)) * 0.08)))
                                         .opacity(phase.isIdentity ? 1.0 : max(0.65, 1.0 - min(1.0, abs(phase.value)) * 0.18))
@@ -616,6 +621,7 @@ private struct FilmLUTCarousel: View {
                     }
                     .scrollTargetLayout()
                 }
+                .scrollIndicators(.hidden)
                 .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
                 .safeAreaPadding(.horizontal, sideInset)
                 .scrollPosition(id: $scrollCenterID, anchor: .center)
@@ -756,8 +762,9 @@ private struct FilmLUTCarousel: View {
             }
             .frame(width: cardWidth)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CameraSubtlePressStyle())
         .accessibilityLabel(cardAccessibilityLabel(id: id, recommendationReason: recommendationReason))
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
 
         return Group {
             if let entry = importedLookEntry(item: item) {
@@ -774,14 +781,14 @@ private struct FilmLUTCarousel: View {
     }
 
     private func label(for id: String) -> String {
-        if id == LUTEntry.noneID { return "无" }
+        if id == LUTEntry.noneID { return L10n.tr("无") }
         return model.lutName(id)
     }
 
     private func cardAccessibilityLabel(id: String, recommendationReason: String?) -> String {
         let name = label(for: id)
         if let recommendationReason {
-            return "\(name)，推荐：\(recommendationReason)"
+            return "\(name)，\(L10n.tr("推荐"))：\(recommendationReason)"
         }
         return name
     }
@@ -815,7 +822,6 @@ private struct LUTStrengthSlider: View {
     var defaultValue: Double = 0.5
     var haptics: Bool
     var label: String
-    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         OpticalRulerSlider(
@@ -825,27 +831,29 @@ private struct LUTStrengthSlider: View {
             defaultValue: defaultValue,
             haptics: haptics
         )
-        .opacity(isEnabled ? 1 : 0.45)
         .accessibilityLabel(label)
     }
 }
 
 struct WhiteBalanceControls: View {
     var model: CameraUIModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 14) {
-            HStack {
-                Text(L10n.tr("自动白平衡"))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(CameraUITheme.text)
-                Spacer()
-                Toggle("", isOn: model.gradeBinding(\.autoWhiteBalance))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(CameraUITheme.record)
-                    .accessibilityIdentifier("自动白平衡")
-            }
+            Toggle(L10n.tr("自动白平衡"), isOn: Binding(
+                get: { model.grade.autoWhiteBalance },
+                set: { next in
+                    withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
+                        model.setGrade(\.autoWhiteBalance, next)
+                    }
+                }
+            ))
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(CameraUITheme.text)
+            .toggleStyle(.switch)
+            .tint(CameraUITheme.record)
+            .accessibilityIdentifier("自动白平衡")
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .background(CameraUITheme.recessed, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -855,7 +863,9 @@ struct WhiteBalanceControls: View {
                 ForEach(AWBWarmMode.allCases) { mode in
                     let selected = model.preferences.awbWarmMode == mode
                     Button {
-                        model.setPreference(\.awbWarmMode, mode)
+                        withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
+                            model.setPreference(\.awbWarmMode, mode)
+                        }
                     } label: {
                         Text(mode.rawValue)
                             .font(.system(size: 12, weight: selected ? .semibold : .medium))
@@ -868,34 +878,46 @@ struct WhiteBalanceControls: View {
                     .buttonStyle(CameraPressStyle())
                     .disabled(model.grade.autoWhiteBalance)
                     .opacity(model.grade.autoWhiteBalance ? 0.35 : 1)
+                    .accessibilityAddTraits(selected ? [.isSelected] : [])
                 }
             }
 
-            WhiteBalancePad(temperature: model.gradeBinding(\.temperature), tint: model.gradeBinding(\.tint),
-                            haptics: model.preferences.haptics)
-                .disabled(model.grade.autoWhiteBalance)
-            DetentDial(title: L10n.tr("色温"), value: model.gradeBinding(\.temperature), range: 2000...10000, step: 50,
-                       formatted: { "\(Int($0)) K" }, haptics: model.preferences.haptics)
-                .disabled(model.grade.autoWhiteBalance)
-            DetentDial(title: L10n.tr("色调 · G / M"), value: model.gradeBinding(\.tint), range: -100...100, step: 1,
-                       formatted: { String(format: "%+.0f", $0) }, haptics: model.preferences.haptics)
-                .disabled(model.grade.autoWhiteBalance)
-            HStack(spacing: 8) {
-                preset(L10n.tr("钨丝灯"), temperature: 3200)
-                preset(L10n.tr("日光"), temperature: 5500)
-                preset(L10n.tr("阴天"), temperature: 6500)
+            VStack(spacing: 14) {
+                WhiteBalancePad(temperature: model.gradeBinding(\.temperature), tint: model.gradeBinding(\.tint),
+                                haptics: model.preferences.haptics)
+                    .disabled(model.grade.autoWhiteBalance)
+                DetentDial(title: L10n.tr("色温"), value: model.gradeBinding(\.temperature), range: 2000...10000, step: 50,
+                           formatted: { "\(Int($0)) K" }, haptics: model.preferences.haptics)
+                    .disabled(model.grade.autoWhiteBalance)
+                DetentDial(title: L10n.tr("色调 · G / M"), value: model.gradeBinding(\.tint), range: -100...100, step: 1,
+                           formatted: { String(format: "%+.0f", $0) }, haptics: model.preferences.haptics)
+                    .disabled(model.grade.autoWhiteBalance)
+                HStack(spacing: 8) {
+                    preset(L10n.tr("钨丝灯"), temperature: 3200)
+                    preset(L10n.tr("日光"), temperature: 5500)
+                    preset(L10n.tr("阴天"), temperature: 6500)
+                }
             }
+            .animation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation, value: model.grade.autoWhiteBalance)
         }
     }
 
     private func preset(_ label: String, temperature: Double) -> some View {
-        Button {
-            model.setGrade(\.autoWhiteBalance, false)
-            model.setGrade(\.temperature, temperature)
-            model.setGrade(\.tint, 0)
+        let selected = !model.grade.autoWhiteBalance && abs(model.grade.temperature - temperature) < 25 && abs(model.grade.tint) < 2
+        return Button {
+            withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
+                model.setGrade(\.autoWhiteBalance, false)
+                model.setGrade(\.temperature, temperature)
+                model.setGrade(\.tint, 0)
+            }
         } label: {
-            Text(label).font(.system(size: 12)).frame(maxWidth: .infinity, minHeight: 44)
-                .background(CameraUITheme.surface, in: RoundedRectangle(cornerRadius: 6))
+            Text(label)
+                .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(selected ? CameraUITheme.elevated : CameraUITheme.surface, in: RoundedRectangle(cornerRadius: 6))
         }
+        .buttonStyle(CameraPressStyle())
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }

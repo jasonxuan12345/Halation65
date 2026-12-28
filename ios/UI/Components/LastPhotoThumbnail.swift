@@ -751,9 +751,3 @@ private extension View {
     }
 }
 
-private extension View {
-    func cameraControlRotation(model: CameraUIModel, reduceMotion: Bool) -> some View {
-        rotationEffect(.degrees(model.controlRotationDegrees))
-            .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.82), value: model.deviceOrientation)
-    }
-}

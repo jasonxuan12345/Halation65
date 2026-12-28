@@ -1,5 +1,19 @@
 import SwiftUI
 
+private enum ActiveSheet: Identifiable {
+    case recentMovie(URL)
+    case exposureDiagnostic(URL)
+    case lutManager
+
+    var id: String {
+        switch self {
+        case .recentMovie(let url): return "movie-\(url.absoluteString)"
+        case .exposureDiagnostic(let url): return "diagnostic-\(url.absoluteString)"
+        case .lutManager: return "lutManager"
+        }
+    }
+}
+
 /// The preview is injected separately from commands/events. M4 can provide a
 /// UIViewRepresentable hosting CAMetalLayer without publishing per-frame state.
 struct CameraRootView: View {
@@ -9,11 +23,43 @@ struct CameraRootView: View {
     @State private var portraitBottomInset: CGFloat = 280
     @State private var drawerProgress: CGFloat = 0
     @State private var drawerDragOrigin: CGFloat?
-    @State private var lutDrawerHeight: CGFloat = 400
+    @State private var lutDrawerHeight: CGFloat = 540
     @State private var drawerLiveProgress = DrawerLiveProgress()
-    @State private var isFinishingDrag = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var activeSheetBinding: Binding<ActiveSheet?> {
+        Binding(
+            get: {
+                if model.showingRecentMovie, let url = model.lastMovieURL {
+                    return .recentMovie(url)
+                }
+                if model.showingExposureDiagnosticShare, let url = model.exposureDiagnosticShareURL {
+                    return .exposureDiagnostic(url)
+                }
+                if model.showingLUTManager {
+                    return .lutManager
+                }
+                return nil
+            },
+            set: { next in
+                if let next {
+                    switch next {
+                    case .recentMovie:
+                        model.showingRecentMovie = true
+                    case .exposureDiagnostic:
+                        model.showingExposureDiagnosticShare = true
+                    case .lutManager:
+                        model.showingLUTManager = true
+                    }
+                } else {
+                    model.showingRecentMovie = false
+                    model.showingExposureDiagnosticShare = false
+                    model.showingLUTManager = false
+                }
+            }
+        )
+    }
 
     var body: some View {
         NavigationStack(path: $model.navigationPath) {
@@ -33,11 +79,16 @@ struct CameraRootView: View {
                     }
                 }
                 .allowsHitTesting(!model.isDimmed && model.fullScreenDestination == nil)
-                if model.isDimmed { CinemaDimOverlay(model: model).zIndex(10) }
+                if model.isDimmed {
+                    CinemaDimOverlay(model: model)
+                        .zIndex(10)
+                        .transition(.opacity)
+                }
                 if model.exposureDiagnosticProgress != nil {
                     ExposureDiagnosticOverlay(model: model).zIndex(30)
                 }
             }
+            .animation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation, value: model.isDimmed)
             .toolbar(model.navigationPath.isEmpty ? .hidden : .visible, for: .navigationBar)
             .navigationDestination(for: CameraNavigationRoute.self) { route in
                 switch route {
@@ -54,7 +105,6 @@ struct CameraRootView: View {
             .foregroundStyle(CameraUITheme.text)
             .font(.system(size: 14))
             .tint(CameraUITheme.accent)
-            .buttonStyle(CameraPressStyle())
             .preferredColorScheme(.dark)
             .statusBarHidden()
             .overlay(alignment: .bottom) { CameraNotice(model: model).padding(.bottom, 12) }
@@ -63,16 +113,13 @@ struct CameraRootView: View {
                 set: { if !$0 && !model.isLUTPickerPresented && !model.showingLUTManager && model.recipeNamePrompt == nil { model.errorMessage = nil } })) {
                 Button(L10n.tr("好"), role: .cancel) { model.errorMessage = nil }
             } message: { Text(model.errorMessage ?? "") }
-            .sheet(isPresented: $model.showingRecentMovie) {
-                if let url = model.lastMovieURL { RecentMovieSheet(url: url, model: model) }
-            }
-            .sheet(isPresented: $model.showingExposureDiagnosticShare) {
-                if let url = model.exposureDiagnosticShareURL {
+            .sheet(item: activeSheetBinding) { sheet in
+                switch sheet {
+                case .recentMovie(let url):
+                    RecentMovieSheet(url: url, model: model)
+                case .exposureDiagnostic(let url):
                     ExposureDiagnosticShareSheet(url: url)
-                }
-            }
-            .background {
-                Color.clear.sheet(isPresented: $model.showingLUTManager) {
+                case .lutManager:
                     LUTLibrarySheet(model: model)
                 }
             }
@@ -97,7 +144,7 @@ struct CameraRootView: View {
                 model.setCameraVisible(cameraPageVisible)
             }
             .onChange(of: model.panel) { _, _ in
-                if drawerDragOrigin == nil && !isFinishingDrag { syncDrawerProgress(animated: true) }
+                if drawerDragOrigin == nil { syncDrawerProgress(animated: true) }
             }
             .onChange(of: model.isEditingGND) { _, editing in
                 if editing {
@@ -147,6 +194,7 @@ struct CameraRootView: View {
     }
 
     private func syncDrawerProgress(animated: Bool) {
+        guard abs(drawerProgress - drawerTargetProgress) > 0.001 else { return }
         setDrawerProgress(drawerTargetProgress, animated: animated)
     }
 
@@ -182,11 +230,12 @@ struct CameraRootView: View {
         let shouldClose = flickClose || predicted < 0.5 || current < 0.2
 
         let deltaTranslation = predictedEndHeight - translation
-        let deltaP = -(deltaTranslation) / height
-        let rawVelocity = Double(deltaP * 3.0)
-        let velocity = min(3.0, max(-3.0, rawVelocity))
+        let target: CGFloat = shouldClose ? 0 : 1
+        let remaining = target - drawerProgress
+        let progressVelocity = Double(-deltaTranslation / height) * 3.0
+        let rawVelocity = abs(remaining) > 0.01 ? (progressVelocity / Double(remaining)) : 0
+        let velocity = min(6.0, max(-2.0, rawVelocity))
 
-        isFinishingDrag = true
         if shouldClose {
             if model.panel == .adjustments { model.show(nil) }
             setDrawerProgress(0, animated: true, velocity: velocity)
@@ -194,7 +243,6 @@ struct CameraRootView: View {
             if model.panel != .adjustments { model.show(.adjustments) }
             setDrawerProgress(1, animated: true, velocity: velocity)
         }
-        isFinishingDrag = false
     }
 
     private func handleDrawerDragCancelled() {
@@ -269,7 +317,7 @@ struct CameraRootView: View {
                 }
             }
 
-            if !model.isEditingGND && (drawerProgress > 0.001 || model.panel == .adjustments) {
+            if !model.isEditingGND {
                 AdjustmentPanel(
                     model: model,
                     landscape: false,
@@ -286,12 +334,13 @@ struct CameraRootView: View {
                 }
                 .offset(y: (1 - drawerProgress) * lutDrawerHeight)
                 .allowsHitTesting(model.panel == .adjustments || drawerDragOrigin != nil)
+                .accessibilityHidden(model.panel != .adjustments)
             }
         }
         .background {
             DrawerProgressTracker(progress: drawerProgress, live: drawerLiveProgress)
         }
-        .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: model.panel)
+        .animation(reduceMotion ? nil : CameraUITheme.drawerAnimation, value: isNonLUTPanel)
         .ignoresSafeArea(.container, edges: [.top, .bottom])
         .onPreferenceChange(PortraitOverlayHeights.self) { heights in
             if let top = heights["top"] { portraitTopInset = top }
@@ -487,6 +536,7 @@ private struct PortraitControlDeck: View {
                         Button { model.receive(.dimmed(true)) } label: {
                             Image(systemName: "moon").font(.system(size: 18)).frame(width: 44, height: 44)
                         }
+                        .buttonStyle(CameraPressStyle())
                         .accessibilityLabel(L10n.tr("节能"))
                         .accessibilityIdentifier("camera.deck.节能")
                         .cameraControlRotation(model: model, reduceMotion: reduceMotion)
@@ -568,6 +618,7 @@ private struct LandscapeControlDeck: View {
                             }
                         }
                 }
+                .buttonStyle(CameraPressStyle())
                 .accessibilityLabel(L10n.tr("调节"))
                 .accessibilityIdentifier("camera.adjustments")
                 .cameraControlRotation(model: model, reduceMotion: reduceMotion)
@@ -575,6 +626,7 @@ private struct LandscapeControlDeck: View {
                 Button { model.receive(.dimmed(true)) } label: {
                     Image(systemName: "moon").font(.system(size: 18)).frame(width: 44, height: 44)
                 }
+                .buttonStyle(CameraPressStyle())
                 .accessibilityLabel(L10n.tr("节能"))
                 .accessibilityIdentifier("camera.deck.节能")
                 .cameraControlRotation(model: model, reduceMotion: reduceMotion)
@@ -588,6 +640,7 @@ private struct CaptureModeSwitch: View {
     var model: CameraUIModel
     @Namespace private var capNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         HStack(spacing: 0) {
             ForEach(CaptureMode.allCases) { mode in
@@ -611,23 +664,32 @@ private struct CaptureModeSwitch: View {
                             .foregroundStyle(model.captureMode == mode ? CameraUITheme.text : Color.white.opacity(0.75))
                             .frame(width: 46, height: 32)
                     }
-                    .frame(width: 46, height: 32)
+                    .frame(width: 46, height: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CameraSubtlePressStyle())
                 .disabled(!model.canAdjust)
                 .accessibilityLabel(mode.localizedTitle)
                 .accessibilityAddTraits(model.captureMode == mode ? [.isSelected] : [])
             }
         }
-        .padding(3)
-        .background(CameraUITheme.recessed, in: Capsule())
-        .overlay { Capsule().stroke(Color.white.opacity(0.10), lineWidth: 0.75).allowsHitTesting(false) }
+        .padding(.horizontal, 3)
+        .background {
+            Capsule()
+                .fill(CameraUITheme.recessed)
+                .frame(height: 38)
+        }
+        .overlay {
+            Capsule()
+                .stroke(Color.white.opacity(0.10), lineWidth: 0.75)
+                .frame(height: 38)
+                .allowsHitTesting(false)
+        }
         .gesture(
             DragGesture(minimumDistance: 24)
                 .onEnded { value in
                     guard model.canAdjust, abs(value.translation.width) > abs(value.translation.height) else { return }
-                    let next: CaptureMode = value.translation.width < 0 ? .photo : .video
+                    let next: CaptureMode = value.translation.width > 0 ? .photo : .video
                     guard next != model.captureMode else { return }
                     withAnimation(reduceMotion ? nil : CameraUITheme.detentAnimation) {
                         model.setCaptureMode(next)
@@ -641,15 +703,9 @@ private struct CaptureModeSwitch: View {
     }
 }
 
-private extension View {
-    func cameraControlRotation(model: CameraUIModel, reduceMotion: Bool) -> some View {
-        rotationEffect(.degrees(model.controlRotationDegrees))
-            .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.82), value: model.deviceOrientation)
-    }
-}
-
 private struct CinemaDimOverlay: View {
     var model: CameraUIModel
+
     var body: some View {
         ZStack {
             CameraUITheme.surface.opacity(0.8).ignoresSafeArea()
@@ -667,12 +723,16 @@ private struct CinemaDimOverlay: View {
                 }.foregroundStyle(CameraUITheme.muted.opacity(0.7))
                 Spacer().frame(height: 32)
             }.allowsHitTesting(true)
-        }.accessibilityIdentifier("camera.dimmed")
+        }
+        .transition(.opacity)
+        .accessibilityIdentifier("camera.dimmed")
     }
 }
 
 private struct CameraNotice: View {
     var model: CameraUIModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         Group {
             if let message = model.notice, !model.isDimmed {
@@ -682,11 +742,19 @@ private struct CameraNotice: View {
                     .overlay { Capsule().stroke(CameraUITheme.outline, lineWidth: 0.5) }
                     .padding(.horizontal, 16).allowsHitTesting(false)
                     .accessibilityAddTraits(.updatesFrequently)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
-        }.task(id: model.notice) {
+        }
+        .animation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation, value: model.notice != nil)
+        .task(id: model.notice) {
+            guard model.notice != nil else { return }
             let expected = model.notice
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            if model.notice == expected { model.notice = nil }
+            if model.notice == expected {
+                withAnimation(reduceMotion ? nil : CameraUITheme.crossfadeAnimation) {
+                    model.notice = nil
+                }
+            }
         }
     }
 }

@@ -15,13 +15,15 @@ enum CameraUITheme {
     static let accent = Color(hex: 0xFFFFFF)
     static let record = Color(hex: 0xE53935)
 
-    static let pressAnimation = Animation.easeOut(duration: 0.08)
-    static let releaseAnimation = Animation.spring(duration: 0.18, bounce: 0.18)
-    static let selectionAnimation = Animation.spring(duration: 0.20, bounce: 0.16)
-    static let morphAnimation = Animation.spring(duration: 0.26, bounce: 0.16)
+    static let pressAnimation = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.10)
+    static let releaseAnimation = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.16)
+    static let selectionAnimation = Animation.spring(duration: 0.20, bounce: 0.06)
+    static let morphAnimation = Animation.spring(duration: 0.26, bounce: 0.04)
+    static let rotationAnimation = Animation.spring(duration: 0.28, bounce: 0.04)
+    static let reducedMotionFade = Animation.easeOut(duration: 0.15)
     static let drawerOpenAnimation = Animation.spring(duration: 0.32, bounce: 0.06)
     static let drawerCloseAnimation = Animation.spring(duration: 0.28, bounce: 0.02)
-    static let crossfadeAnimation = Animation.easeInOut(duration: 0.12)
+    static let crossfadeAnimation = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.15)
 
     static let detentAnimation = selectionAnimation
     static let shutterPressAnimation = pressAnimation
@@ -149,6 +151,15 @@ extension View {
     }
 }
 
+extension Shape {
+    func fill<F: ShapeStyle, S: ShapeStyle>(_ fillStyle: F, stroke strokeStyle: S, lineWidth: CGFloat = 1) -> some View {
+        self.fill(fillStyle)
+            .overlay {
+                self.stroke(strokeStyle, lineWidth: lineWidth)
+            }
+    }
+}
+
 struct CameraPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -156,7 +167,72 @@ struct CameraPressStyle: ButtonStyle {
         configuration.label
             .opacity(configuration.isPressed ? 0.72 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
-            .animation(reduceMotion ? nil : (configuration.isPressed ? CameraUITheme.pressAnimation : CameraUITheme.releaseAnimation), value: configuration.isPressed)
+            .animation(
+                reduceMotion
+                    ? CameraUITheme.reducedMotionFade
+                    : (configuration.isPressed ? CameraUITheme.pressAnimation : CameraUITheme.releaseAnimation),
+                value: configuration.isPressed
+            )
+    }
+}
+
+struct CameraSubtlePressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(
+                reduceMotion
+                    ? CameraUITheme.reducedMotionFade
+                    : (configuration.isPressed ? CameraUITheme.pressAnimation : CameraUITheme.releaseAnimation),
+                value: configuration.isPressed
+            )
+    }
+}
+
+struct CameraControlRotationModifier: ViewModifier {
+    var model: CameraUIModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .rotationEffect(.degrees(model.controlRotationDegrees))
+            .animation(reduceMotion ? nil : CameraUITheme.rotationAnimation, value: model.deviceOrientation)
+    }
+}
+
+extension View {
+    func cameraControlRotation(model: CameraUIModel) -> some View {
+        modifier(CameraControlRotationModifier(model: model))
+    }
+
+    func cameraControlRotation(model: CameraUIModel, reduceMotion: Bool) -> some View {
+        modifier(CameraControlRotationModifier(model: model))
+    }
+}
+
+private struct OpticalRulerTicksCanvas: View {
+    var inset: CGFloat = 5
+    var tickCount: Int = 24
+
+    var body: some View {
+        Canvas { context, size in
+            for index in 0...tickCount {
+                let x = inset + (size.width - inset * 2) * CGFloat(index) / CGFloat(tickCount)
+                let height: CGFloat = index.isMultiple(of: 6) ? 14 : 8
+                var line = Path()
+                line.move(to: CGPoint(x: x, y: (size.height - height) / 2))
+                line.addLine(to: CGPoint(x: x, y: (size.height + height) / 2))
+                context.stroke(
+                    line,
+                    with: .color(index.isMultiple(of: 6) ? CameraUITheme.muted : CameraUITheme.outline),
+                    lineWidth: 1
+                )
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -167,11 +243,9 @@ struct OpticalRulerSlider: View {
     var defaultValue: Double = 0
     var haptics = true
     @Environment(\.isEnabled) private var isEnabled
-    #if canImport(UIKit)
-    @State private var selectionGenerator = UISelectionFeedbackGenerator()
-    @State private var lastHapticBucket: Int?
-    @State private var lastHapticTime: TimeInterval = 0
-    #else
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isDragging = false
+    #if !canImport(UIKit)
     @GestureState private var horizontalDrag: Bool?
     #endif
 
@@ -194,27 +268,9 @@ struct OpticalRulerSlider: View {
                             endPoint: .bottom
                         )
                     )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(Color.white.opacity(0.09), lineWidth: 1)
-                    }
                     .recessedWell(cornerRadius: 8)
 
-                Canvas { context, size in
-                    let tickCount = 24
-                    for index in 0...tickCount {
-                        let x = inset + (size.width - inset * 2) * CGFloat(index) / CGFloat(tickCount)
-                        let height: CGFloat = index.isMultiple(of: 6) ? 14 : 8
-                        var line = Path()
-                        line.move(to: CGPoint(x: x, y: (size.height - height) / 2))
-                        line.addLine(to: CGPoint(x: x, y: (size.height + height) / 2))
-                        context.stroke(
-                            line,
-                            with: .color(index.isMultiple(of: 6) ? CameraUITheme.muted : CameraUITheme.outline),
-                            lineWidth: 1
-                        )
-                    }
-                }
+                OpticalRulerTicksCanvas(inset: inset, tickCount: 24)
 
                 Rectangle()
                     .fill(
@@ -243,24 +299,37 @@ struct OpticalRulerSlider: View {
                             .stroke(Color.black.opacity(0.35), lineWidth: 1)
                     }
                     .frame(width: 10, height: 24)
+                    .scaleEffect(isDragging && !reduceMotion ? 1.14 : 1.0)
+                    .animation(reduceMotion ? nil : CameraUITheme.selectionAnimation, value: isDragging)
                     .shadow(color: .black.opacity(0.85), radius: 3, y: 2)
                     .offset(x: thumbX)
             }
             .frame(height: 36)
+            .frame(maxHeight: .infinity, alignment: .center)
             .contentShape(Rectangle())
             #if canImport(UIKit)
             .overlay {
                 OpticalRulerTouchOverlay(isEnabled: isEnabled, onLocation: { x, width in
                     updateValue(at: x, width: width)
                 }, onDoubleTap: {
-                    restoreDefault()
+                    withAnimation(CameraUITheme.selectionAnimation) {
+                        restoreDefault()
+                    }
+                }, onDraggingChanged: { dragging in
+                    isDragging = dragging
                 })
             }
             #else
             .gesture(SpatialTapGesture().onEnded { tap in
-                updateValue(at: tap.location.x, width: trackWidth)
+                withAnimation(CameraUITheme.selectionAnimation) {
+                    updateValue(at: tap.location.x, width: trackWidth)
+                }
             })
-            .simultaneousGesture(TapGesture(count: 2).onEnded { restoreDefault() })
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                withAnimation(CameraUITheme.selectionAnimation) {
+                    restoreDefault()
+                }
+            })
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8)
                     .updating($horizontalDrag) { drag, state, _ in
@@ -270,15 +339,20 @@ struct OpticalRulerSlider: View {
                     }
                     .onChanged { drag in
                         guard horizontalDrag == true else { return }
+                        isDragging = true
                         updateValue(at: drag.location.x, width: trackWidth)
+                    }
+                    .onEnded { _ in
+                        isDragging = false
                     }
             )
             #endif
         }
-        .frame(height: 36)
+        .frame(height: 44)
+        .contentShape(Rectangle())
         .opacity(isEnabled ? 1 : 0.45)
         .accessibilityElement(children: .ignore)
-        .accessibilityValue("\(Int((fraction * 100).rounded())) percent")
+        .accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
         .accessibilityAdjustableAction { direction in
             guard isEnabled else { return }
             switch direction {
@@ -287,6 +361,7 @@ struct OpticalRulerSlider: View {
             @unknown default: break
             }
         }
+        .sensoryFeedback(.selection, trigger: Int((value / max(step, 0.05)).rounded())) { _, _ in haptics }
     }
 
     private func updateValue(at x: CGFloat, width: CGFloat) {
@@ -304,21 +379,6 @@ struct OpticalRulerSlider: View {
 
     private func setValue(_ next: Double) {
         value = next
-        emitSelectionHapticIfNeeded(for: next)
-    }
-
-    private func emitSelectionHapticIfNeeded(for newValue: Double) {
-        #if canImport(UIKit)
-        guard haptics, isEnabled else { return }
-        let bucket = Int((newValue / max(step, 0.05)).rounded())
-        let now = ProcessInfo.processInfo.systemUptime
-        guard lastHapticBucket != bucket else { return }
-        lastHapticBucket = bucket
-        guard now - lastHapticTime >= 0.06 else { return }
-        lastHapticTime = now
-        selectionGenerator.prepare()
-        selectionGenerator.selectionChanged()
-        #endif
     }
 }
 
@@ -327,8 +387,11 @@ private struct OpticalRulerTouchOverlay: UIViewRepresentable {
     var isEnabled: Bool
     var onLocation: (CGFloat, CGFloat) -> Void
     var onDoubleTap: () -> Void
+    var onDraggingChanged: (Bool) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onLocation: onLocation, onDoubleTap: onDoubleTap) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onLocation: onLocation, onDoubleTap: onDoubleTap, onDraggingChanged: onDraggingChanged)
+    }
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
@@ -350,19 +413,28 @@ private struct OpticalRulerTouchOverlay: UIViewRepresentable {
         uiView.isUserInteractionEnabled = isEnabled
         context.coordinator.onLocation = onLocation
         context.coordinator.onDoubleTap = onDoubleTap
+        context.coordinator.onDraggingChanged = onDraggingChanged
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onLocation: (CGFloat, CGFloat) -> Void
         var onDoubleTap: () -> Void
-        init(onLocation: @escaping (CGFloat, CGFloat) -> Void, onDoubleTap: @escaping () -> Void) {
+        var onDraggingChanged: (Bool) -> Void
+        init(
+            onLocation: @escaping (CGFloat, CGFloat) -> Void,
+            onDoubleTap: @escaping () -> Void,
+            onDraggingChanged: @escaping (Bool) -> Void
+        ) {
             self.onLocation = onLocation
             self.onDoubleTap = onDoubleTap
+            self.onDraggingChanged = onDraggingChanged
         }
 
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
             guard recognizer.state == .ended, let view = recognizer.view else { return }
-            onLocation(recognizer.location(in: view).x, view.bounds.width)
+            withAnimation(CameraUITheme.selectionAnimation) {
+                self.onLocation(recognizer.location(in: view).x, view.bounds.width)
+            }
         }
 
         @objc func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
@@ -373,8 +445,13 @@ private struct OpticalRulerTouchOverlay: UIViewRepresentable {
         @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
             guard let view = recognizer.view else { return }
             switch recognizer.state {
-            case .began, .changed, .ended:
+            case .began:
+                onDraggingChanged(true)
                 onLocation(recognizer.location(in: view).x, view.bounds.width)
+            case .changed:
+                onLocation(recognizer.location(in: view).x, view.bounds.width)
+            case .ended, .cancelled, .failed:
+                onDraggingChanged(false)
             default: break
             }
         }
@@ -465,21 +542,49 @@ struct CameraTabBar<Value: Hashable>: View {
     var values: [Value]
     @Binding var selection: Value
     var title: (Value) -> String
+    @Namespace private var tabNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         HStack(spacing: 24) {
             ForEach(values, id: \.self) { value in
-                Button { selection = value } label: {
+                Button {
+                    withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
+                        selection = value
+                    }
+                } label: {
                     Text(title(value)).font(.system(size: 13, weight: .medium))
                         .foregroundStyle(selection == value ? CameraUITheme.text : CameraUITheme.muted)
                         .frame(minWidth: 44, minHeight: 44)
                         .overlay(alignment: .bottom) {
-                            if selection == value { Rectangle().fill(CameraUITheme.text).frame(height: 1) }
+                            if selection == value {
+                                Rectangle()
+                                    .fill(CameraUITheme.text)
+                                    .frame(height: 1)
+                                    .matchedGeometryEffect(id: "tab_underline", in: tabNamespace)
+                            }
                         }
                 }
                 .buttonStyle(CameraPressStyle())
                 .accessibilityAddTraits(selection == value ? [.isSelected] : [])
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct DetentDialTicksCanvas: View {
+    var body: some View {
+        Canvas { context, size in
+            for index in 0...40 {
+                let x = 12 + (size.width - 24) * CGFloat(index) / 40
+                let height: CGFloat = index.isMultiple(of: 10) ? 17 : index.isMultiple(of: 5) ? 12 : 7
+                var line = Path()
+                line.move(to: CGPoint(x: x, y: (size.height - height) / 2))
+                line.addLine(to: CGPoint(x: x, y: (size.height + height) / 2))
+                context.stroke(line, with: .color(index.isMultiple(of: 5) ? CameraUITheme.muted : CameraUITheme.outline), lineWidth: 1)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -514,18 +619,8 @@ struct DetentDial: View {
             }
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 7).fill(CameraUITheme.recessed)
-                    RoundedRectangle(cornerRadius: 7).stroke(CameraUITheme.outline, lineWidth: 1)
-                    Canvas { context, size in
-                        for index in 0...40 {
-                            let x = 12 + (size.width - 24) * CGFloat(index) / 40
-                            let height: CGFloat = index.isMultiple(of: 10) ? 17 : index.isMultiple(of: 5) ? 12 : 7
-                            var line = Path()
-                            line.move(to: CGPoint(x: x, y: (size.height - height) / 2))
-                            line.addLine(to: CGPoint(x: x, y: (size.height + height) / 2))
-                            context.stroke(line, with: .color(index.isMultiple(of: 5) ? CameraUITheme.muted : CameraUITheme.outline), lineWidth: 1)
-                        }
-                    }
+                    RoundedRectangle(cornerRadius: 7).fill(CameraUITheme.recessed, stroke: CameraUITheme.outline)
+                    DetentDialTicksCanvas()
                     Rectangle().fill(CameraUITheme.text).frame(width: 2, height: 32)
                         .offset(x: 11 + max(0, geometry.size.width - 24) * CGFloat(fraction))
                 }
@@ -630,27 +725,37 @@ private struct HorizontalDialTouchOverlay: UIViewRepresentable {
 }
 #endif
 
+private struct WhiteBalanceGridCanvas: View {
+    var body: some View {
+        Canvas { context, size in
+            for index in 1..<8 {
+                var path = Path()
+                let x = size.width * CGFloat(index) / 8
+                let y = size.height * CGFloat(index) / 8
+                path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: size.height))
+                path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: size.width, y: y))
+                context.stroke(path, with: .color(CameraUITheme.outline.opacity(0.6)), lineWidth: 0.5)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 struct WhiteBalancePad: View {
     @Binding var temperature: Double
     @Binding var tint: Double
     var haptics: Bool
     @Environment(\.isEnabled) private var isEnabled
-    @GestureState private var horizontalDrag: Bool?
+
+    private var hapticTrigger: Int {
+        Int((temperature / 200).rounded()) &* 31 &+ Int((tint / 10).rounded())
+    }
+
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                RoundedRectangle(cornerRadius: 8).fill(CameraUITheme.recessed)
-                RoundedRectangle(cornerRadius: 8).stroke(CameraUITheme.outline, lineWidth: 1)
-                Canvas { context, size in
-                    for index in 1..<8 {
-                        var path = Path()
-                        let x = size.width * CGFloat(index) / 8
-                        let y = size.height * CGFloat(index) / 8
-                        path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: size.height))
-                        path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: size.width, y: y))
-                        context.stroke(path, with: .color(CameraUITheme.outline.opacity(0.6)), lineWidth: 0.5)
-                    }
-                }
+                RoundedRectangle(cornerRadius: 8).fill(CameraUITheme.recessed, stroke: CameraUITheme.outline)
+                WhiteBalanceGridCanvas()
                 VStack {
                     Text("M").foregroundStyle(CameraUITheme.muted)
                     Spacer()
@@ -664,22 +769,16 @@ struct WhiteBalancePad: View {
                               y: 14 + (geometry.size.height - 28) * CGFloat((100 - tint) / 200))
             }
             .contentShape(Rectangle())
-            .gesture(SpatialTapGesture().onEnded { tap in
-                updateValues(at: tap.location, size: geometry.size)
-            })
-            // Enter a two-axis adjustment horizontally; vertical entry scrolls
-            // the panel. GestureState also resets if scrolling cancels the drag.
-            .simultaneousGesture(DragGesture(minimumDistance: 10)
-                .updating($horizontalDrag) { drag, state, _ in
-                    if state == nil {
-                        state = abs(drag.translation.width) > abs(drag.translation.height)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        updateValues(at: drag.location, size: geometry.size)
                     }
-                }
-                .onChanged { drag in
-                    guard horizontalDrag == true else { return }
-                    updateValues(at: drag.location, size: geometry.size)
-                })
-        }.frame(height: 124).opacity(isEnabled ? 1 : 0.45)
+            )
+        }
+        .frame(height: 124)
+        .opacity(isEnabled ? 1 : 0.45)
+        .sensoryFeedback(.selection, trigger: hapticTrigger) { _, _ in haptics }
         .accessibilityHidden(true) // The two adjustable dials expose the same values to VoiceOver.
     }
 

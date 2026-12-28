@@ -7,7 +7,8 @@ struct CameraViewfinder: View {
     var topOverlayInset: CGFloat = 0
     var bottomOverlayInset: CGFloat = 0
     var drawerProgress: CGFloat = 0
-    @GestureState private var compareHeld = false
+    @GestureState private var viewfinderLongPressComparing = false
+    @GestureState private var compareControlPressed = false
     @State private var shutterFlashOpacity: Double = 0
     @Namespace private var focalNamespace
     @Environment(\.scenePhase) private var scenePhase
@@ -108,14 +109,18 @@ struct CameraViewfinder: View {
                     .clipped()
                     .contentShape(Rectangle())
                     .gesture(SpatialTapGesture().onEnded { tap in
-                        guard !model.isEditingGND, !compareHeld, model.panel != .adjustments else { return }
+                        guard !model.isEditingGND, !viewfinderLongPressComparing, !compareControlPressed, model.panel != .adjustments else { return }
                         model.focus(at: FocusPoint(x: Double(tap.location.x / max(1, width)), y: Double(tap.location.y / max(1, height))))
                     })
                     .simultaneousGesture(LongPressGesture(minimumDuration: 0.2)
-                        .updating($compareHeld) { value, state, _ in
+                        .updating($viewfinderLongPressComparing) { value, state, _ in
                             state = value && model.panel == .adjustments && !model.isEditingGND
                         })
-                    .onChange(of: compareHeld) { _, value in model.setComparing(value) }
+                    .onChange(of: viewfinderLongPressComparing) { _, value in
+                        if !compareControlPressed {
+                            model.setComparing(value)
+                        }
+                    }
 
                     VStack {
                         if model.isEditingGND {
@@ -156,7 +161,7 @@ struct CameraViewfinder: View {
                                     if model.capabilities.supportsFrontCamera {
                                         GlassCircleButton(
                                             symbol: "arrow.triangle.2.circlepath.camera",
-                                            label: model.cameraPosition == .front ? "切换至后置摄像头" : "切换至前置摄像头"
+                                            label: model.cameraPosition == .front ? L10n.tr("切换至后置摄像头") : L10n.tr("切换至前置摄像头")
                                         ) { model.toggleCameraPosition() }
                                         .disabled(!model.canAdjust)
                                         .accessibilityIdentifier("camera.switchCamera")
@@ -193,9 +198,9 @@ struct CameraViewfinder: View {
                 .accessibilityIdentifier("camera.viewfinder")
                 .position(x: geometry.size.width / 2, y: centerY)
                 .animation(
-                    reduceMotion ? nil : .spring(duration: 0.46, bounce: 0.04),
+                    reduceMotion ? nil : CameraUITheme.morphAnimation,
                     value: viewfinderAnimationKey)
-                if model.panel == nil, model.phase == .idle, !model.isEditingGND {
+                if (model.panel == nil || (!landscape && model.panel == .adjustments && drawerChrome < 0.999)), model.phase == .idle, !model.isEditingGND {
                     let focalRailOuterBottom: CGFloat = {
                         if !landscape, model.preferences.aspect == .xpan {
                             return bottomOverlayInset + 12
@@ -211,14 +216,15 @@ struct CameraViewfinder: View {
                     VStack {
                         Spacer()
                         focalGlassRail
-                            .opacity(shootingChromeVisible ? 1 : 0)
+                            .opacity(1.0 - drawerChrome)
                             .padding(.bottom, focalRailOuterBottom)
+                            .accessibilityHidden(model.panel != nil || drawerChrome >= 0.02)
                     }
                     .frame(width: geometry.size.width, height: geometry.size.height)
-                    .allowsHitTesting(shootingChromeVisible)
+                    .allowsHitTesting(shootingChromeVisible && model.panel == nil && drawerChrome < 0.05)
                     .zIndex(5)
                     .animation(
-                        reduceMotion ? nil : .spring(duration: 0.46, bounce: 0.04),
+                        reduceMotion ? nil : CameraUITheme.morphAnimation,
                         value: viewfinderAnimationKey)
                 }
             }.frame(width: geometry.size.width, height: geometry.size.height)
@@ -244,14 +250,14 @@ struct CameraViewfinder: View {
         }
         .onChange(of: scenePhase) { _, value in if value != .active { model.setComparing(false) } }
         .onDisappear { model.setComparing(false) }
-        .scaleEffect(1 - 0.04 * drawerChrome, anchor: .top)
-        .offset(y: 12 * drawerChrome)
         .clipShape(RoundedRectangle(cornerRadius: 8 * drawerChrome, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 8 * drawerChrome, style: .continuous)
                 .stroke(Color.white.opacity(0.10 * drawerChrome), lineWidth: 1)
                 .allowsHitTesting(false)
         }
+        .scaleEffect(1 - 0.04 * drawerChrome, anchor: .top)
+        .offset(y: 12 * drawerChrome)
     }
 
     private func cropCornerMarks(topInset: CGFloat, bottomInset: CGFloat) -> some View {
@@ -306,15 +312,17 @@ struct CameraViewfinder: View {
             .padding(.vertical, 7)
             .background(Color.black.opacity(0.42), in: Capsule())
             .overlay { Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1) }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(CameraPressStyle())
         .disabled(!model.canAdjust)
-        .accessibilityLabel("当前预设，\(model.recipeHUDDetail)")
+        .accessibilityLabel(L10n.tr("当前预设") + "，\(model.recipeHUDDetail)")
         .accessibilityIdentifier("camera.lut.capsule")
     }
 
     private var thermalCapsule: some View {
-        Text(model.thermal == .fair ? "VF 30p ECO" : model.thermal == .serious ? "高温 · 节能监看" : "过热保护")
+        Text(model.thermal == .fair ? "VF 30p ECO" : model.thermal == .serious ? L10n.tr("高温 · 节能监看") : L10n.tr("过热保护"))
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(CameraUITheme.record)
             .padding(.horizontal, 8)
@@ -347,7 +355,7 @@ struct CameraViewfinder: View {
                         Text("\(lens.focalLengthMM)")
                             .cameraNumericFont(11, weight: .medium)
                             .foregroundStyle(model.lens == lens ? CameraUITheme.text : Color.white.opacity(0.75))
-                            .frame(minWidth: 34, minHeight: 34)
+                            .frame(width: 34, height: 34)
                             .contentShape(Capsule())
                             .background {
                                 if model.lens == lens {
@@ -357,28 +365,37 @@ struct CameraViewfinder: View {
                                         .matchedGeometryEffect(id: "focal-droplet", in: focalNamespace)
                                 }
                             }
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CameraSubtlePressStyle())
                     .disabled(!model.canAdjust)
-                    .accessibilityLabel("\(lens.focalLengthMM) 毫米焦段")
+                    .accessibilityLabel("\(lens.focalLengthMM) " + L10n.tr("毫米焦段"))
                     .accessibilityIdentifier("camera.lens.\(lens.id)")
-                    .accessibilityValue(model.lens == lens ? "selected" : "unselected")
                     .accessibilityAddTraits(model.lens == lens ? [.isButton, .isSelected] : .isButton)
                     .accessibilityRemoveTraits(model.lens == lens ? [] : .isSelected)
                 }
             }
             .id(model.cameraPosition)
             .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .frame(height: 38)
+            .frame(height: 44)
             .animation(reduceMotion ? nil : CameraUITheme.selectionAnimation, value: model.lens)
 
             if #available(iOS 26.0, *) {
                 rail.glassEffect(.regular.interactive(), in: .capsule)
             } else {
                 rail
-                    .background(.ultraThinMaterial, in: .capsule)
-                    .overlay { Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.75) }
+                    .background {
+                        Capsule()
+                            .fill(.ultraThinMaterial)
+                            .frame(height: 38)
+                    }
+                    .overlay {
+                        Capsule()
+                            .stroke(Color.white.opacity(0.18), lineWidth: 0.75)
+                            .frame(height: 38)
+                            .allowsHitTesting(false)
+                    }
             }
         }
         .accessibilityElement(children: .contain)
@@ -402,10 +419,17 @@ struct CameraViewfinder: View {
                 .background(.ultraThinMaterial, in: Capsule())
         }
         .overlay {
-            Capsule().stroke(Color.white.opacity(model.isComparing ? 0.22 : 0.12), lineWidth: 1)
+            Capsule().stroke(Color.white.opacity(compareControlPressed || model.isComparing ? 0.35 : 0.12), lineWidth: 1)
         }
-        .gesture(DragGesture(minimumDistance: 0)
-            .updating($compareHeld) { _, state, _ in state = true })
+        .scaleEffect(compareControlPressed ? 0.95 : 1.0)
+        .animation(reduceMotion ? nil : CameraUITheme.pressAnimation, value: compareControlPressed)
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .updating($compareControlPressed) { _, state, _ in state = true }
+        )
+        .onChange(of: compareControlPressed) { _, isPressed in
+            model.setComparing(isPressed)
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(model.isComparing ? L10n.tr("显示调色画面") : L10n.tr("显示原始画面"))
         .accessibilityAddTraits(.isButton)
@@ -527,12 +551,14 @@ private struct ViewfinderFocusReticle: View {
 private struct ViewfinderHistogram: View {
     var model: CameraUIModel
 
+    private static let demoBins: [Double] = (0..<32).map { index -> Double in
+        let x = Double(index) / 31
+        return 0.12 + 0.7 * exp(-pow((x - 0.4) * 5, 2)) + 0.25 * exp(-pow((x - 0.8) * 12, 2))
+    }
+
     var body: some View {
         Canvas { context, size in
-            let bins = model.isDemo ? (0..<32).map { index -> Double in
-                let x = Double(index) / 31
-                return 0.12 + 0.7 * exp(-pow((x - 0.4) * 5, 2)) + 0.25 * exp(-pow((x - 0.8) * 12, 2))
-            } : model.telemetry.histogram
+            let bins = model.isDemo ? Self.demoBins : model.telemetry.histogram
             for (index, value) in bins.enumerated() {
                 let stride = size.width / CGFloat(max(1, bins.count))
                 context.fill(Path(CGRect(x: CGFloat(index) * stride, y: size.height * CGFloat(1 - value),
@@ -556,6 +582,11 @@ private struct GNDViewfinderEditor: View {
     @State private var snapTick = 0
     @State private var lastSnappedAngle: Double?
     @State private var rotationStartAngle: Double?
+    @GestureState private var draggingCenter = false
+    @GestureState private var draggingRotationLeading = false
+    @GestureState private var draggingRotationTrailing = false
+    @GestureState private var draggingWidthLeading = false
+    @GestureState private var draggingWidthTrailing = false
 
     private var center: CGPoint {
         CGPoint(x: CGFloat(model.grade.gndCenterX) * width, y: CGFloat(model.grade.gndCenterY) * height)
@@ -594,10 +625,10 @@ private struct GNDViewfinderEditor: View {
         .frame(width: width, height: height)
         .contentShape(Rectangle())
         .simultaneousGesture(
-            RotationGesture()
+            RotateGesture()
                 .onChanged { value in
                     if rotationStartAngle == nil { rotationStartAngle = model.grade.gndAngleDeg }
-                    applyAngle((rotationStartAngle ?? 0) + value.degrees)
+                    applyAngle((rotationStartAngle ?? 0) + value.rotation.degrees)
                 }
                 .onEnded { _ in rotationStartAngle = nil }
         )
@@ -615,6 +646,8 @@ private struct GNDViewfinderEditor: View {
                     .padding(.horizontal, 12)
                     .frame(height: 32)
                     .background(Color.black.opacity(0.45), in: Capsule())
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(CameraPressStyle())
             .accessibilityIdentifier("gnd.edit.cancel")
@@ -633,6 +666,8 @@ private struct GNDViewfinderEditor: View {
                     .padding(.horizontal, 12)
                     .frame(height: 32)
                     .background(Color.black.opacity(0.45), in: Capsule())
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(CameraPressStyle())
             .accessibilityIdentifier("gnd.edit.done")
@@ -641,9 +676,15 @@ private struct GNDViewfinderEditor: View {
 
     private var editorBottomBar: some View {
         HStack(spacing: 10) {
-            editorChip(L10n.tr("翻转"), id: "gnd.edit.flip") { model.flipGND() }
-            editorChip(L10n.tr("水平"), id: "gnd.edit.level") { model.levelGND() }
-            editorChip(L10n.tr("重置"), id: "gnd.edit.reset") { model.resetGNDGeometry() }
+            editorChip(L10n.tr("翻转"), id: "gnd.edit.flip") {
+                withAnimation(CameraUITheme.selectionAnimation) { model.flipGND() }
+            }
+            editorChip(L10n.tr("水平"), id: "gnd.edit.level") {
+                withAnimation(CameraUITheme.selectionAnimation) { model.levelGND() }
+            }
+            editorChip(L10n.tr("重置"), id: "gnd.edit.reset") {
+                withAnimation(CameraUITheme.selectionAnimation) { model.resetGNDGeometry() }
+            }
         }
     }
 
@@ -652,8 +693,9 @@ private struct GNDViewfinderEditor: View {
             Text(title)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(CameraUITheme.text)
-                .frame(maxWidth: .infinity, minHeight: 36)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Color.black.opacity(0.45), in: Capsule())
+                .contentShape(Rectangle())
         }
         .buttonStyle(CameraPressStyle())
         .accessibilityIdentifier(id)
@@ -691,15 +733,21 @@ private struct GNDViewfinderEditor: View {
             .fill(Color.white)
             .frame(width: 22, height: 22)
             .overlay { Circle().stroke(Color.black.opacity(0.35), lineWidth: 1) }
+            .scaleEffect(draggingCenter ? 1.18 : 1.0)
+            .animation(CameraUITheme.selectionAnimation, value: draggingCenter)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
             .position(center)
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($draggingCenter) { _, state, _ in state = true }
                     .onChanged { drag in
                         let x = Double(min(1, max(0, drag.location.x / max(1, width))))
                         let y = Double(min(1, max(0, drag.location.y / max(1, height))))
                         model.setGNDCenter(x: x, y: y)
                     }
             )
+            .accessibilityLabel(L10n.tr("渐变滤镜中心位置"))
             .accessibilityIdentifier("gnd.edit.center")
     }
 
@@ -711,32 +759,49 @@ private struct GNDViewfinderEditor: View {
         let clampedX = min(max(inset, rawX), width - inset)
         let clampedY = min(max(inset, rawY), height - inset)
         let point = CGPoint(x: clampedX, y: clampedY)
+        let isDragging = sign < 0 ? draggingRotationLeading : draggingRotationTrailing
         return Circle()
             .fill(Color.white.opacity(0.92))
             .frame(width: 16, height: 16)
             .overlay { Circle().stroke(Color.black.opacity(0.3), lineWidth: 1) }
+            .scaleEffect(isDragging ? 1.18 : 1.0)
+            .animation(CameraUITheme.selectionAnimation, value: isDragging)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
             .position(point)
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating(sign < 0 ? $draggingRotationLeading : $draggingRotationTrailing) { _, state, _ in
+                        state = true
+                    }
                     .onChanged { drag in
                         let dx = Double(drag.location.x - center.x) * Double(sign)
                         let dy = Double(drag.location.y - center.y) * Double(sign)
                         applyAngle(atan2(dy, dx) * 180 / .pi)
                     }
             )
+            .accessibilityLabel(sign < 0 ? L10n.tr("旋转渐变滤镜角度（左侧）") : L10n.tr("旋转渐变滤镜角度（右侧）"))
             .accessibilityIdentifier(sign < 0 ? "gnd.edit.rotate.leading" : "gnd.edit.rotate.trailing")
     }
 
     private func widthHandle(sign: CGFloat) -> some View {
         let offset = CGFloat(model.grade.gndWidth) * min(width, height) * 0.5
         let point = CGPoint(x: center.x + normal.dx * offset * sign, y: center.y + normal.dy * offset * sign)
+        let isDragging = sign < 0 ? draggingWidthLeading : draggingWidthTrailing
         return Capsule()
             .fill(Color.white.opacity(0.9))
             .frame(width: 28, height: 8)
             .rotationEffect(.degrees(model.grade.gndAngleDeg))
+            .scaleEffect(isDragging ? 1.18 : 1.0)
+            .animation(CameraUITheme.selectionAnimation, value: isDragging)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
             .position(point)
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating(sign < 0 ? $draggingWidthLeading : $draggingWidthTrailing) { _, state, _ in
+                        state = true
+                    }
                     .onChanged { drag in
                         let dx = drag.location.x - center.x
                         let dy = drag.location.y - center.y
@@ -745,6 +810,7 @@ private struct GNDViewfinderEditor: View {
                         model.setGNDWidth(next)
                     }
             )
+            .accessibilityLabel(sign < 0 ? L10n.tr("调整渐变滤镜过渡宽度（上方）") : L10n.tr("调整渐变滤镜过渡宽度（下方）"))
             .accessibilityIdentifier(sign < 0 ? "gnd.edit.width.leading" : "gnd.edit.width.trailing")
     }
 
@@ -795,12 +861,5 @@ private struct CornerMarkShape: Shape {
             path.addLine(to: CGPoint(x: rect.maxX - length, y: rect.maxY))
         }
         return path
-    }
-}
-
-private extension View {
-    func cameraControlRotation(model: CameraUIModel, reduceMotion: Bool) -> some View {
-        rotationEffect(.degrees(model.controlRotationDegrees))
-            .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.82), value: model.deviceOrientation)
     }
 }

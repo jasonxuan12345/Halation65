@@ -15,9 +15,7 @@ struct CameraSettingsView: View {
     var body: some View {
         List {
             if filteredEmpty {
-                Text(L10n.tr("未找到匹配的设置项"))
-                    .foregroundStyle(CameraUITheme.muted)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                ContentUnavailableView.search(text: query)
                     .listRowBackground(Color.clear)
             } else {
                 if showsGroup(.videoFormat) { videoFormatSection }
@@ -30,6 +28,7 @@ struct CameraSettingsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .buttonStyle(.automatic)
         .scrollContentBackground(.hidden)
         .background(CameraUITheme.surface)
         .tint(CameraUITheme.record)
@@ -162,7 +161,7 @@ struct CameraSettingsView: View {
                 }
                 if model.activeStabilizationMode != model.preferences.stabilizationMode {
                     Text(L10n.tr("实际生效：%@", model.activeStabilizationMode.localizedTitle))
-                        .font(.system(size: 12))
+                        .font(.footnote)
                         .foregroundStyle(CameraUITheme.muted)
                 }
             }
@@ -348,46 +347,57 @@ struct CameraSettingsView: View {
     private func groupKeywords(_ group: SettingsGroup) -> [String] {
         switch group {
         case .videoFormat:
-            [L10n.tr("分辨率"), L10n.tr("帧率"), L10n.tr("画质"), L10n.tr("画幅")]
+            return [L10n.tr("分辨率"), L10n.tr("帧率"), L10n.tr("画质"), L10n.tr("画幅")]
         case .assets:
-            ["lut", L10n.tr("预设"), L10n.tr("管理")]
+            return ["lut", L10n.tr("预设"), L10n.tr("管理")]
         case .capture:
-            [L10n.tr("镜像"), L10n.tr("白平衡"), L10n.tr("人脸"), L10n.tr("防抖")]
+            var words = [L10n.tr("镜像"), L10n.tr("白平衡"), L10n.tr("人脸"), L10n.tr("防抖")]
+            if !model.isDemoTransport {
+                words.append(contentsOf: [L10n.tr("曝光"), L10n.tr("诊断")])
+            }
+            return words
         case .assist:
-            [L10n.tr("网格"), L10n.tr("直方图"), L10n.tr("曝光"), L10n.tr("声音"), L10n.tr("触觉"), L10n.tr("图标"), L10n.tr("斑马"), L10n.tr("对焦")]
+            var words = [L10n.tr("网格"), L10n.tr("直方图"), L10n.tr("曝光"), L10n.tr("声音"), L10n.tr("触觉"), L10n.tr("图标")]
+            if model.capabilities.advancedMonitoring {
+                words.append(contentsOf: [L10n.tr("斑马"), L10n.tr("对焦")])
+            }
+            return words
         case .power:
-            [L10n.tr("防闪烁"), L10n.tr("三脚架"), L10n.tr("节能")]
+            return [L10n.tr("防闪烁"), L10n.tr("三脚架"), L10n.tr("节能")]
         case .status:
-            [L10n.tr("温度"), L10n.tr("系统"), L10n.tr("浮层")]
+            return [L10n.tr("温度"), L10n.tr("系统"), L10n.tr("浮层")]
         case .reset:
-            [L10n.tr("恢复"), L10n.tr("默认")]
+            return [L10n.tr("恢复"), L10n.tr("默认")]
         }
     }
 
     private func groupRows(_ group: SettingsGroup) -> [(title: String, keywords: [String])] {
         switch group {
         case .videoFormat:
-            [
+            return [
                 (L10n.tr("分辨率"), [L10n.tr("分辨率"), L10n.tr("视频")]),
                 (L10n.tr("帧率"), [L10n.tr("帧率"), "fps"]),
                 (L10n.tr("画质模式"), [L10n.tr("画质"), L10n.tr("预设"), "quality"]),
                 (L10n.tr("取景画幅"), [L10n.tr("画幅"), "xpan", L10n.tr("取景"), "aspect"]),
             ]
         case .assets:
-            [
+            return [
                 (L10n.tr("管理 LUT"), ["lut", L10n.tr("素材")]),
                 (L10n.tr("管理预设"), [L10n.tr("预设"), "recipe"]),
             ]
         case .capture:
-            [
+            var rows: [(title: String, keywords: [String])] = [
                 (L10n.tr("前置成片镜像"), [L10n.tr("镜像"), L10n.tr("前置")]),
                 (L10n.tr("自研电影白平衡"), [L10n.tr("白平衡"), "awb"]),
                 (L10n.tr("人脸优先测光"), [L10n.tr("人脸"), L10n.tr("测光")]),
                 (L10n.tr("视频防抖"), [L10n.tr("防抖"), L10n.tr("稳定"), "stabilization"]),
-                (L10n.tr("一键曝光诊断"), [L10n.tr("曝光"), L10n.tr("诊断")]),
             ]
+            if !model.isDemoTransport {
+                rows.append((L10n.tr("一键曝光诊断"), [L10n.tr("曝光"), L10n.tr("诊断")]))
+            }
+            return rows
         case .assist:
-            [
+            var rows: [(title: String, keywords: [String])] = [
                 (L10n.tr("构图网格"), [L10n.tr("网格")]),
                 (L10n.tr("直方图"), [L10n.tr("直方图")]),
                 (L10n.tr("取景曝光读数"), [L10n.tr("曝光"), L10n.tr("读数")]),
@@ -395,21 +405,24 @@ struct CameraSettingsView: View {
                 (L10n.tr("刻度触觉反馈"), [L10n.tr("触觉"), "haptic"]),
                 (L10n.tr("lang.title"), [L10n.tr("语言"), "language", "english", "中文"]),
                 (L10n.tr("应用图标"), [L10n.tr("图标"), "app", "icon"]),
-                (L10n.tr("斑马纹"), [L10n.tr("斑马")]),
-                (L10n.tr("峰值对焦"), [L10n.tr("对焦"), L10n.tr("峰值")]),
             ]
+            if model.capabilities.advancedMonitoring {
+                rows.append((L10n.tr("斑马纹"), [L10n.tr("斑马")]))
+                rows.append((L10n.tr("峰值对焦"), [L10n.tr("对焦"), L10n.tr("峰值")]))
+            }
+            return rows
         case .power:
-            [
+            return [
                 (L10n.tr("防闪烁频率"), [L10n.tr("防闪烁"), L10n.tr("频闪")]),
                 (L10n.tr("三脚架节能监看"), [L10n.tr("三脚架"), L10n.tr("节能")]),
             ]
         case .status:
-            [
+            return [
                 (L10n.tr("设备温度"), [L10n.tr("温度"), L10n.tr("发热")]),
                 (L10n.tr("系统控制浮层"), [L10n.tr("系统"), L10n.tr("浮层")]),
             ]
         case .reset:
-            [(L10n.tr("恢复默认拍摄设置"), [L10n.tr("恢复"), L10n.tr("默认")])]
+            return [(L10n.tr("恢复默认拍摄设置"), [L10n.tr("恢复"), L10n.tr("默认")])]
         }
     }
 
@@ -449,12 +462,13 @@ private struct CinemaSettingsOptionSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .buttonStyle(.automatic)
             .scrollContentBackground(.hidden)
             .background(CameraUITheme.surface)
             .navigationTitle(sheetTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.tr("完成")) { dismiss() }
                 }
             }
@@ -488,9 +502,11 @@ private struct CinemaSettingsOptionSheet: View {
                     Image(systemName: "checkmark")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(CameraUITheme.record)
+                        .accessibilityHidden(true)
                 }
             }
         }
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
     private var resolutionOptions: some View {
