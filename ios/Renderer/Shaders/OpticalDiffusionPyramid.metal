@@ -59,7 +59,7 @@ static inline float3 diffusion_octave_weights(uint diffusionType) {
     if (diffusionType == 3u) {
         return float3(0.60f, 0.40f, 0.0f);
     }
-    return float3(0.0f);
+    return float3(0.22f, 0.40f, 0.38f);
 }
 
 static inline float4 diffusion_jimenez13(
@@ -190,12 +190,68 @@ kernel void diffusionComposeHalo(
     const float2 uv = (float2(gid) + 0.5f) / float2(float(w), float(h));
     const float3 wOct = diffusion_octave_weights(u.diffusionType);
     float3 acc = float3(0.0f);
-    acc += float3(h0.sample(linClamp, uv).rgb) * (u.diffusionType == 3u ? wOct.x : 0.0f);
-    acc += float3(h1.sample(linClamp, uv).rgb) * (u.diffusionType == 1u ? wOct.x : (u.diffusionType == 3u ? wOct.y : wOct.x));
-    acc += float3(h2.sample(linClamp, uv).rgb) * (u.diffusionType == 1u ? wOct.y : (u.diffusionType == 2u ? wOct.x : 0.0f));
-    acc += float3(h3.sample(linClamp, uv).rgb) * (u.diffusionType == 1u ? wOct.z : (u.diffusionType == 2u ? wOct.y : 0.0f));
-    acc += float3(h4.sample(linClamp, uv).rgb) * (u.diffusionType == 2u ? wOct.z : 0.0f);
+    if (u.diffusionType == 0u) {
+        acc += float3(h1.sample(linClamp, uv).rgb) * wOct.x;
+        acc += float3(h2.sample(linClamp, uv).rgb) * wOct.y;
+        acc += float3(h3.sample(linClamp, uv).rgb) * wOct.z;
+    } else {
+        acc += float3(h0.sample(linClamp, uv).rgb) * (u.diffusionType == 3u ? wOct.x : 0.0f);
+        acc += float3(h1.sample(linClamp, uv).rgb) * (u.diffusionType == 1u ? wOct.x : (u.diffusionType == 3u ? wOct.y : wOct.x));
+        acc += float3(h2.sample(linClamp, uv).rgb) * (u.diffusionType == 1u ? wOct.y : (u.diffusionType == 2u ? wOct.x : 0.0f));
+        acc += float3(h3.sample(linClamp, uv).rgb) * (u.diffusionType == 1u ? wOct.z : (u.diffusionType == 2u ? wOct.y : 0.0f));
+        acc += float3(h4.sample(linClamp, uv).rgb) * (u.diffusionType == 2u ? wOct.z : 0.0f);
+    }
     outHalo.write(half4(half3(acc), 0.0h), gid);
+}
+
+struct AnamorphicStreakUniforms {
+    float2 invLevelSize;
+    float threshold;
+    float attenuation;
+    uint stride;
+    uint applyThreshold;
+    uint vertical;
+    uint pad0;
+};
+
+kernel void lensAnamorphicStreak1D(
+    texture2d<half, access::sample> srcTex [[texture(0)]],
+    texture2d<half, access::write> dstTex [[texture(1)]],
+    constant AnamorphicStreakUniforms& u [[buffer(0)]],
+    uint2 gid [[thread_position_in_grid]])
+{
+    const uint w = dstTex.get_width();
+    const uint h = dstTex.get_height();
+    if (gid.x >= w || gid.y >= h) {
+        return;
+    }
+    constexpr sampler linClamp(coord::normalized, address::clamp_to_edge, filter::linear);
+    const float2 uv = (float2(gid) + 0.5f) / float2(float(w), float(h));
+    const float2 dir = (u.vertical != 0u) ? float2(0.0f, 1.0f) : float2(1.0f, 0.0f);
+    const float2 stepUV = dir * u.invLevelSize * float(max(u.stride, 1u));
+    const float3 lumaW = float3(0.2627f, 0.6780f, 0.0593f);
+
+    auto extractIfNeeded = [&](float3 rgb) {
+        if (u.applyThreshold == 0u) {
+            return rgb;
+        }
+        const float y = max(dot(rgb, lumaW), 0.0f);
+        const float knee = 0.15f;
+        float soft = clamp(y - u.threshold + knee, 0.0f, 2.0f * knee);
+        soft = (soft * soft) / (4.0f * knee + 1e-5f);
+        const float contrib = max(y - u.threshold, soft) / max(y, 1e-4f);
+        return rgb * contrib;
+    };
+
+    float3 acc = float3(0.0f);
+    float wSum = 0.0f;
+    for (int k = -3; k <= 3; ++k) {
+        const float3 tap = extractIfNeeded(float3(srcTex.sample(linClamp, uv + stepUV * float(k)).rgb));
+        const float wk = pow(max(u.attenuation, 1e-4f), abs(float(k)) * float(max(u.stride, 1u)));
+        acc += tap * wk;
+        wSum += wk;
+    }
+    dstTex.write(half4(half3(acc / max(wSum, 1e-5f)), 0.0h), gid);
 }
 
 static inline float diffusion_vignette(float2 uvGate, float aspect, float strength) {

@@ -15,6 +15,16 @@ private struct DiffusionPyramidUniforms {
     var gateMaxUV: SIMD2<Float> = .init(1, 1)
 }
 
+private struct AnamorphicStreakUniforms {
+    var invLevelSize: SIMD2<Float> = .zero
+    var threshold: Float = 0
+    var attenuation: Float = 0.94
+    var stride: UInt32 = 1
+    var applyThreshold: UInt32 = 0
+    var vertical: UInt32 = 0
+    var pad0: UInt32 = 0
+}
+
 final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
     private let device: MTLDevice
     private let seedVideoPSO: MTLComputePipelineState
@@ -24,6 +34,7 @@ final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
     private let downsamplePSO: MTLComputePipelineState
     private let upsamplePSO: MTLComputePipelineState
     private let composeHaloPSO: MTLComputePipelineState
+    private let streakPSO: MTLComputePipelineState
     private let lock = NSLock()
 
     private var cacheKey: UInt64 = 0
@@ -39,6 +50,8 @@ final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
     private var h4: MTLTexture?
     private var outHalo: MTLTexture?
     private var outVeil: MTLTexture?
+    private var streakA: MTLTexture?
+    private var streakB: MTLTexture?
     let dummyBlackTexture: MTLTexture
 
     init(device: MTLDevice, library: MTLLibrary) throws {
@@ -50,6 +63,7 @@ final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
         downsamplePSO = try Self.pso(device, library, "diffusionDownsample13Tap")
         upsamplePSO = try Self.pso(device, library, "diffusionUpsampleTent9Tap")
         composeHaloPSO = try Self.pso(device, library, "diffusionComposeHalo")
+        streakPSO = try Self.pso(device, library, "lensAnamorphicStreak1D")
         let desc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
         desc.storageMode = .private
@@ -88,7 +102,7 @@ final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
     private func acquireChain(width: Int, height: Int) throws -> (
         l0: MTLTexture, l1: MTLTexture, l2: MTLTexture, l3: MTLTexture, l4: MTLTexture,
         h0: MTLTexture, h1: MTLTexture, h2: MTLTexture, h3: MTLTexture, h4: MTLTexture,
-        halo: MTLTexture, veil: MTLTexture) {
+        halo: MTLTexture, veil: MTLTexture, streakA: MTLTexture, streakB: MTLTexture) {
         lock.lock()
         defer { lock.unlock() }
         let key = UInt64(bitPattern: Int64(width)) << 32 | UInt64(bitPattern: Int64(height))
@@ -119,9 +133,11 @@ final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
             h4 = try level(w4, h4)
             outHalo = try level(width, height)
             outVeil = try level(w4, h4)
+            streakA = try level(w2, h2)
+            streakB = try level(w2, h2)
             cacheKey = key
         }
-        return (l0!, l1!, l2!, l3!, l4!, h0!, h1!, h2!, h3!, h4!, outHalo!, outVeil!)
+        return (l0!, l1!, l2!, l3!, l4!, h0!, h1!, h2!, h3!, h4!, outHalo!, outVeil!, streakA!, streakB!)
     }
 
     private func dispatch(_ encoder: MTLComputeCommandEncoder, pso: MTLComputePipelineState, w: Int, h: Int) {
@@ -195,17 +211,60 @@ final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
         return (tex.halo, tex.l4)
     }
 
+    private static func diffusionActive(_ opticalFilters: OpticalFilterUniforms) -> Bool {
+        opticalFilters.diffusionType != 0 && opticalFilters.diffusionStrength > 1e-5
+    }
+
+    private static func lensNeedsPyramid(_ lensOptics: LensOpticsUniforms) -> Bool {
+        lensOptics.lensType != 0 && lensOptics.strength > 1e-5
+    }
+
+    private func encodeAnamorphicStreak(
+        encoder: MTLComputeCommandEncoder,
+        lensOptics: LensOpticsUniforms,
+        srcWidth: Int,
+        srcHeight: Int,
+        seriousThermal: Bool
+    ) throws -> MTLTexture {
+        guard lensOptics.lensType == 3, lensOptics.strength > 1e-5 else {
+            return dummyBlackTexture
+        }
+        let size = Self.normalizedSize(srcWidth: srcWidth, srcHeight: srcHeight, seriousThermal: seriousThermal)
+        let tex = try acquireChain(width: size.width, height: size.height)
+        var src = tex.h2
+        var dst = tex.streakA
+        let strides: [UInt32] = [1, 4, 16]
+        for (idx, stride) in strides.enumerated() {
+            var su = AnamorphicStreakUniforms()
+            su.invLevelSize = SIMD2(1.0 / Float(max(dst.width, 1)), 1.0 / Float(max(dst.height, 1)))
+            su.threshold = lensOptics.streakThreshold
+            su.attenuation = lensOptics.streakAttenuation
+            su.stride = stride
+            su.applyThreshold = idx == 0 ? 1 : 0
+            su.vertical = (lensOptics.flags & 1) != 0 ? 1 : 0
+            encoder.setComputePipelineState(streakPSO)
+            encoder.setTexture(src, index: 0)
+            encoder.setTexture(dst, index: 1)
+            encoder.setBytes(&su, length: MemoryLayout<AnamorphicStreakUniforms>.stride, index: 0)
+            dispatch(encoder, pso: streakPSO, w: dst.width, h: dst.height)
+            src = dst
+            dst = (dst === tex.streakA) ? tex.streakB : tex.streakA
+        }
+        return src
+    }
+
     func encodeVideo(
         texCamY: MTLTexture,
         texCamUV: MTLTexture,
         uniforms: FrameUniforms,
         opticalFilters: OpticalFilterUniforms,
+        lensOptics: LensOpticsUniforms = LensOpticsUniforms(),
         baseplateMode: UInt32,
         seriousThermal: Bool,
         commandBuffer: MTLCommandBuffer
-    ) throws -> (halo: MTLTexture, veil: MTLTexture) {
-        guard opticalFilters.diffusionType != 0, opticalFilters.diffusionStrength > 1e-5 else {
-            return (dummyBlackTexture, dummyBlackTexture)
+    ) throws -> (halo: MTLTexture, veil: MTLTexture, streak: MTLTexture) {
+        guard Self.diffusionActive(opticalFilters) || Self.lensNeedsPyramid(lensOptics) else {
+            return (dummyBlackTexture, dummyBlackTexture, dummyBlackTexture)
         }
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw S9DualPathError.textureAllocationFailed
@@ -238,7 +297,10 @@ final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
             encoder.setBytes(&du, length: MemoryLayout<DiffusionPyramidUniforms>.stride, index: 2)
             dispatch(encoder, pso: seedVideoPSO, w: tex.l0.width, h: tex.l0.height)
         }
-        return outputs
+        let streak = try encodeAnamorphicStreak(
+            encoder: encoder, lensOptics: lensOptics,
+            srcWidth: srcW, srcHeight: srcH, seriousThermal: seriousThermal)
+        return (outputs.halo, outputs.veil, streak)
     }
 
     func encodeStillPhoto24MP(
@@ -246,10 +308,11 @@ final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
         texGainIn: MTLTexture,
         stillUniforms: StillPhotoUniforms,
         opticalFilters: OpticalFilterUniforms,
+        lensOptics: LensOpticsUniforms = LensOpticsUniforms(),
         commandBuffer: MTLCommandBuffer
-    ) throws -> (halo: MTLTexture, veil: MTLTexture) {
-        guard opticalFilters.diffusionType != 0, opticalFilters.diffusionStrength > 1e-5 else {
-            return (dummyBlackTexture, dummyBlackTexture)
+    ) throws -> (halo: MTLTexture, veil: MTLTexture, streak: MTLTexture) {
+        guard Self.diffusionActive(opticalFilters) || Self.lensNeedsPyramid(lensOptics) else {
+            return (dummyBlackTexture, dummyBlackTexture, dummyBlackTexture)
         }
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw S9DualPathError.textureAllocationFailed
@@ -258,7 +321,7 @@ final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
         let srcW = Int(stillUniforms.outWidth)
         let srcH = Int(stillUniforms.outHeight)
         defer { encoder.endEncoding() }
-        return try runPyramid(
+        let outputs = try runPyramid(
             encoderRef: encoder,
             opticalFilters: opticalFilters,
             seriousThermal: false,
@@ -279,17 +342,22 @@ final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
             encoder.setBytes(&du, length: MemoryLayout<DiffusionPyramidUniforms>.stride, index: 2)
             dispatch(encoder, pso: seedStillPSO, w: tex.l0.width, h: tex.l0.height)
         }
+        let streak = try encodeAnamorphicStreak(
+            encoder: encoder, lensOptics: lensOptics,
+            srcWidth: srcW, srcHeight: srcH, seriousThermal: false)
+        return (outputs.halo, outputs.veil, streak)
     }
 
     func encodeS9Linear(
         croppedLinearTex: MTLTexture,
         opticalFilters: OpticalFilterUniforms,
+        lensOptics: LensOpticsUniforms = LensOpticsUniforms(),
         vignetteStrength: Float,
         vignetteAspect: Float,
         commandBuffer: MTLCommandBuffer
-    ) throws -> (halo: MTLTexture, veil: MTLTexture) {
-        guard opticalFilters.diffusionType != 0, opticalFilters.diffusionStrength > 1e-5 else {
-            return (dummyBlackTexture, dummyBlackTexture)
+    ) throws -> (halo: MTLTexture, veil: MTLTexture, streak: MTLTexture) {
+        guard Self.diffusionActive(opticalFilters) || Self.lensNeedsPyramid(lensOptics) else {
+            return (dummyBlackTexture, dummyBlackTexture, dummyBlackTexture)
         }
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw S9DualPathError.textureAllocationFailed
@@ -298,7 +366,7 @@ final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
         let srcW = croppedLinearTex.width
         let srcH = croppedLinearTex.height
         defer { encoder.endEncoding() }
-        return try runPyramid(
+        let outputs = try runPyramid(
             encoderRef: encoder,
             opticalFilters: opticalFilters,
             seriousThermal: false,
@@ -318,5 +386,9 @@ final class OpticalDiffusionPyramidPipeline: @unchecked Sendable {
             encoder.setBytes(&du, length: MemoryLayout<DiffusionPyramidUniforms>.stride, index: 1)
             dispatch(encoder, pso: seedS9PSO, w: tex.l0.width, h: tex.l0.height)
         }
+        let streak = try encodeAnamorphicStreak(
+            encoder: encoder, lensOptics: lensOptics,
+            srcWidth: srcW, srcHeight: srcH, seriousThermal: false)
+        return (outputs.halo, outputs.veil, streak)
     }
 }

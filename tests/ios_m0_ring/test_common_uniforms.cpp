@@ -62,6 +62,29 @@ int main() {
     static_assert(offsetof(StillPhotoUniforms, _pad0) == 84);
     static_assert(offsetof(StillPhotoUniforms, grainPhaseOffset) == 88);
 
+    static_assert(sizeof(LensOpticsUniforms) == 80, "LensOpticsUniforms must be 80 bytes");
+    static_assert(alignof(LensOpticsUniforms) == 16, "LensOpticsUniforms must be 16-byte aligned");
+    static_assert(offsetof(LensOpticsUniforms, lensType) == 0);
+    static_assert(offsetof(LensOpticsUniforms, strength) == 4);
+    static_assert(offsetof(LensOpticsUniforms, aspect) == 8);
+    static_assert(offsetof(LensOpticsUniforms, apertureFStop) == 12);
+    static_assert(offsetof(LensOpticsUniforms, sphericalGlowGain) == 16);
+    static_assert(offsetof(LensOpticsUniforms, sphericalGlowKnee) == 20);
+    static_assert(offsetof(LensOpticsUniforms, veilGlareGain) == 24);
+    static_assert(offsetof(LensOpticsUniforms, microContrastGain) == 28);
+    static_assert(offsetof(LensOpticsUniforms, vignetteK) == 32);
+    static_assert(offsetof(LensOpticsUniforms, vignettePower) == 36);
+    static_assert(offsetof(LensOpticsUniforms, lateralCA) == 40);
+    static_assert(offsetof(LensOpticsUniforms, swirlStrength) == 44);
+    static_assert(offsetof(LensOpticsUniforms, swirlHighlightBoost) == 48);
+    static_assert(offsetof(LensOpticsUniforms, streakGain) == 52);
+    static_assert(offsetof(LensOpticsUniforms, streakThreshold) == 56);
+    static_assert(offsetof(LensOpticsUniforms, streakAttenuation) == 60);
+    static_assert(offsetof(LensOpticsUniforms, opticalTintR) == 64);
+    static_assert(offsetof(LensOpticsUniforms, opticalTintG) == 68);
+    static_assert(offsetof(LensOpticsUniforms, opticalTintB) == 72);
+    static_assert(offsetof(LensOpticsUniforms, flags) == 76);
+
     static_assert(sizeof(PyramidAuditResult) == 16);
     static_assert(sizeof(MockEncodeAuditResult) == 16);
     static_assert(kFC_BaseplateMode == 0);

@@ -121,6 +121,30 @@ typedef struct H65_ALIGN16 OpticalFilterUniforms {
     float    gndStops;           // offset 60: 0, 1, 2, 3 EV
 } OpticalFilterUniforms;
 
+// 80-byte scene-linear lens-optics contract shared by video, 24MP still, and S9 burst kernels.
+typedef struct H65_ALIGN16 LensOpticsUniforms {
+    uint32_t lensType;              // offset 0:  0=off, 1=noct50, 2=classic35, 3=anamorphic40, 4=helios58
+    float    strength;              // offset 4
+    float    aspect;                // offset 8
+    float    apertureFStop;         // offset 12
+    float    sphericalGlowGain;     // offset 16
+    float    sphericalGlowKnee;     // offset 20
+    float    veilGlareGain;         // offset 24
+    float    microContrastGain;     // offset 28
+    float    vignetteK;             // offset 32
+    float    vignettePower;         // offset 36
+    float    lateralCA;             // offset 40
+    float    swirlStrength;         // offset 44
+    float    swirlHighlightBoost;   // offset 48
+    float    streakGain;            // offset 52
+    float    streakThreshold;       // offset 56
+    float    streakAttenuation;     // offset 60
+    float    opticalTintR;          // offset 64
+    float    opticalTintG;          // offset 68
+    float    opticalTintB;          // offset 72
+    uint32_t flags;                 // offset 76: bit0 = streakAxisVertical
+} LensOpticsUniforms;
+
 // Compile this contract wherever the host header is included, not only in tests.
 #if defined(__cplusplus) && !defined(__METAL_VERSION__)
 #include <stddef.h>
@@ -202,6 +226,31 @@ H65_CHECK_OPTICAL(gndAy, 52);
 H65_CHECK_OPTICAL(gndB, 56);
 H65_CHECK_OPTICAL(gndStops, 60);
 #undef H65_CHECK_OPTICAL
+static_assert(sizeof(LensOpticsUniforms) == 80, "LensOpticsUniforms size changed");
+static_assert(alignof(LensOpticsUniforms) == 16, "LensOpticsUniforms alignment changed");
+#define H65_CHECK_LENS(field, offset) \
+    static_assert(offsetof(LensOpticsUniforms, field) == offset, "LensOpticsUniforms offset: " #field)
+H65_CHECK_LENS(lensType, 0);
+H65_CHECK_LENS(strength, 4);
+H65_CHECK_LENS(aspect, 8);
+H65_CHECK_LENS(apertureFStop, 12);
+H65_CHECK_LENS(sphericalGlowGain, 16);
+H65_CHECK_LENS(sphericalGlowKnee, 20);
+H65_CHECK_LENS(veilGlareGain, 24);
+H65_CHECK_LENS(microContrastGain, 28);
+H65_CHECK_LENS(vignetteK, 32);
+H65_CHECK_LENS(vignettePower, 36);
+H65_CHECK_LENS(lateralCA, 40);
+H65_CHECK_LENS(swirlStrength, 44);
+H65_CHECK_LENS(swirlHighlightBoost, 48);
+H65_CHECK_LENS(streakGain, 52);
+H65_CHECK_LENS(streakThreshold, 56);
+H65_CHECK_LENS(streakAttenuation, 60);
+H65_CHECK_LENS(opticalTintR, 64);
+H65_CHECK_LENS(opticalTintG, 68);
+H65_CHECK_LENS(opticalTintB, 72);
+H65_CHECK_LENS(flags, 76);
+#undef H65_CHECK_LENS
 #endif
 
 typedef struct H65_ALIGN16 PyramidAuditResult {

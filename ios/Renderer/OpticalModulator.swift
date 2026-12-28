@@ -5,6 +5,18 @@ enum OpticalDiffusionKind: UInt32, Codable, Equatable, CaseIterable {
     case off = 0, blackMist = 1, whiteMist = 2, pearlescent = 3
 }
 
+enum OpticalLensKind: UInt32, Codable, Equatable, CaseIterable {
+    case off = 0, noct50 = 1, classic35 = 2, anamorphic40 = 3, helios58 = 4
+}
+
+struct LensOpticsState: Codable, Equatable {
+    var kind: OpticalLensKind
+    var strength: Float
+    var apertureFStop: Float
+
+    static let off = LensOpticsState(kind: .off, strength: 0, apertureFStop: 2)
+}
+
 struct OpticalFilterState: Codable, Equatable {
     var diffusionKind: OpticalDiffusionKind
     var diffusionStrength: Float
@@ -38,6 +50,7 @@ struct OpticalControlParams: Codable, Equatable {
     var chromaOffsetScale: Float
     var seriousThermal1Tap: Bool
     var opticalFilter: OpticalFilterState = .off
+    var lensOptics: LensOpticsState = .off
 
     var resolvedOpticalFilter: OpticalFilterState {
         if opticalFilter.diffusionKind == .off && mistStrength > 0 {
@@ -277,6 +290,82 @@ final class OpticalModulator {
             uniforms.gndAx = plane.x
             uniforms.gndAy = plane.y
             uniforms.gndB = plane.z
+        }
+        return uniforms
+    }
+
+    static func makeLensOpticsUniforms(
+        state: LensOpticsState,
+        aspect: Float,
+        rotationQuadrants: UInt32
+    ) -> LensOpticsUniforms {
+        var uniforms = LensOpticsUniforms()
+        let strength = min(max(state.strength, 0), 1)
+        uniforms.aspect = max(aspect, 1e-3)
+        uniforms.apertureFStop = max(state.apertureFStop, 0.7)
+        if state.kind == .off || strength <= 1e-5 {
+            return uniforms
+        }
+        uniforms.lensType = state.kind.rawValue
+        uniforms.strength = strength
+        switch state.kind {
+        case .off:
+            break
+        case .noct50:
+            uniforms.sphericalGlowGain = 0.62
+            uniforms.sphericalGlowKnee = 0.25
+            uniforms.veilGlareGain = 0.04
+            uniforms.microContrastGain = 0.10
+            uniforms.vignetteK = 0.48
+            uniforms.vignettePower = 2.0
+            uniforms.lateralCA = 0.0012
+            uniforms.opticalTintR = 1.03
+            uniforms.opticalTintG = 0.99
+            uniforms.opticalTintB = 1.04
+            uniforms.apertureFStop = state.apertureFStop > 0 ? state.apertureFStop : 0.95
+        case .classic35:
+            uniforms.sphericalGlowGain = 0.18
+            uniforms.sphericalGlowKnee = 0.38
+            uniforms.microContrastGain = 0.28
+            uniforms.vignetteK = 0.24
+            uniforms.vignettePower = 1.8
+            uniforms.lateralCA = 0.0006
+            uniforms.swirlStrength = 0.0018
+            uniforms.swirlHighlightBoost = 0.5
+            uniforms.opticalTintR = 1
+            uniforms.opticalTintG = 1
+            uniforms.opticalTintB = 1
+        case .anamorphic40:
+            uniforms.sphericalGlowGain = 0.16
+            uniforms.sphericalGlowKnee = 0.40
+            uniforms.veilGlareGain = 0.10
+            uniforms.microContrastGain = 0.06
+            uniforms.vignetteK = 0.32
+            uniforms.vignettePower = 2.0
+            uniforms.lateralCA = 0.0018
+            uniforms.streakGain = 0.78
+            uniforms.streakThreshold = 0.72
+            uniforms.streakAttenuation = 0.94
+            uniforms.opticalTintR = 0.42
+            uniforms.opticalTintG = 0.88
+            uniforms.opticalTintB = 1.55
+        case .helios58:
+            uniforms.sphericalGlowGain = 0.22
+            uniforms.sphericalGlowKnee = 0.35
+            uniforms.veilGlareGain = 0.14
+            uniforms.microContrastGain = -0.04
+            uniforms.vignetteK = 0.58
+            uniforms.vignettePower = 2.2
+            uniforms.lateralCA = 0.0038
+            uniforms.swirlStrength = 0.0085
+            uniforms.swirlHighlightBoost = 2.4
+            uniforms.opticalTintR = 1.08
+            uniforms.opticalTintG = 1.00
+            uniforms.opticalTintB = 0.88
+        }
+        let quad = rotationQuadrants & 3
+        if quad == 1 || quad == 3 {
+            uniforms.flags |= 1
         }
         return uniforms
     }

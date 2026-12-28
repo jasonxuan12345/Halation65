@@ -2,6 +2,7 @@
 #include "LutBrightnessGrain.h"
 #include "M0QuadReduction.h"
 #include "OpticalFilters.h"
+#include "LensOptics.h"
 #include "SDRDisplayFinish.h"
 #include "S9PanasonicBackend.h"
 
@@ -161,6 +162,92 @@ static inline half applyInverseLTM(half yFull, half3 pyrB, constant FrameUniform
     return saturate(yFull + (correctedSignal - originalSignal));
 }
 
+static inline float3 pass1SampleLinearRGB(
+    texture2d<float, access::sample> texCamY,
+    texture2d<float, access::sample> texCamUV,
+    sampler s,
+    float2 uv,
+    constant FrameUniforms& uniforms,
+    bool photoP3,
+    bool s9VLog)
+{
+    const float2 uvC = uv + (kChromaSampleTopLeft ? uniforms.chromaPhaseOffset : float2(0.0f));
+    half yFull = decodeLumaFull(texCamY.sample(s, uv).r);
+    half2 chroma = decodeChromaCentered(texCamUV.sample(s, uvC).rg);
+    half3 rgbCam;
+    if (kBaseplateMode != 1u) {
+        rgbCam = half3(
+            yFull + 1.4746h * chroma.y,
+            yFull - 0.164553h * chroma.x - 0.571353h * chroma.y,
+            yFull + 1.8814h * chroma.x);
+    } else {
+        rgbCam = half3(
+            yFull + 1.5748h * chroma.y,
+            yFull - 0.187324h * chroma.x - 0.468124h * chroma.y,
+            yFull + 1.8556h * chroma.x);
+    }
+    rgbCam = saturate(rgbCam);
+    if (photoP3) {
+        float3 srgbCode = float3(rgbCam);
+        return select(
+            pow((max(srgbCode, 0.0f) + 0.055f) * (1.0f / 1.055f), 2.4f),
+            srgbCode * (1.0f / 12.92f),
+            srgbCode <= 0.04045f);
+    }
+    if (s9VLog) {
+        const int activeTier = (kBaseplateMode == 2u) ? TIER_S_APPLE_LOG_10BIT : TIER_A_HLG_10BIT;
+        return (activeTier == TIER_S_APPLE_LOG_10BIT)
+            ? decode_tier_s_apple_log(float3(rgbCam))
+            : decode_tier_a_hlg_to_aligned_linear_bt2020(float3(rgbCam));
+    }
+    return float3(approxSignalToLinear3(rgbCam));
+}
+
+static inline float3 pass1ApplyLensStage1(
+    float3 rgbLin,
+    texture2d<float, access::sample> texCamY,
+    texture2d<float, access::sample> texCamUV,
+    sampler s,
+    float2 uv,
+    float2 uvMin,
+    float2 uvMax,
+    float3 lumaWeights,
+    constant FrameUniforms& uniforms,
+    constant LensOpticsUniforms& lensOptics,
+    bool photoP3,
+    bool s9VLog)
+{
+    if (!lens_optics_active(lensOptics)) {
+        return rgbLin;
+    }
+    const LensRadialFrame frame = lens_radial_frame(uv, lensOptics.aspect);
+    if (frame.r <= 0.22f || (lensOptics.lateralCA <= 0.0f && lensOptics.swirlStrength <= 0.0f)) {
+        return rgbLin;
+    }
+    const float2 ca = lens_ca_uv_offset(frame.e_r, frame.r, lensOptics);
+    const float2 swirl = lens_swirl_uv_step(frame.e_t, frame.r, lensOptics);
+    auto sampleCA = [&](float2 uvTap) {
+        float2 clamped = clamp(uvTap, uvMin, uvMax);
+        if (lensOptics.lateralCA <= 0.0f) {
+            return pass1SampleLinearRGB(texCamY, texCamUV, s, clamped, uniforms, photoP3, s9VLog);
+        }
+        float2 uvR = clamp(clamped + ca, uvMin, uvMax);
+        float2 uvB = clamp(clamped - ca, uvMin, uvMax);
+        float3 rS = pass1SampleLinearRGB(texCamY, texCamUV, s, uvR, uniforms, photoP3, s9VLog);
+        float3 gS = pass1SampleLinearRGB(texCamY, texCamUV, s, clamped, uniforms, photoP3, s9VLog);
+        float3 bS = pass1SampleLinearRGB(texCamY, texCamUV, s, uvB, uniforms, photoP3, s9VLog);
+        return float3(rS.r, gS.g, bS.b);
+    };
+    if (lensOptics.swirlStrength <= 0.0f) {
+        return sampleCA(uv);
+    }
+    float3 taps[5];
+    for (int k = -2; k <= 2; ++k) {
+        taps[k + 2] = sampleCA(uv + swirl * float(k));
+    }
+    return lens_compose_swirl(taps, lumaWeights, lensOptics);
+}
+
 static inline float vignetteFactor(float2 uvGate, float gateAspect, constant FrameUniforms& uniforms) {
     float2 d = (uvGate - 0.5f) * float2(gateAspect, 1.0f) * 0.85f;
     float cos2 = 1.0f / (1.0f + dot(d, d));
@@ -238,8 +325,10 @@ kernel void pass1MainOptical(
     texture2d<half, access::sample>  texChromaHistCurr [[texture(11)]],
     texture2d<half, access::sample>  texDiffHalo    [[texture(13)]],
     texture2d<half, access::sample>  texDiffVeil    [[texture(14)]],
+    texture2d<half, access::sample>  texLensStreak  [[texture(15)]],
     constant FrameUniforms&          uniforms       [[buffer(0)]],
     constant OpticalFilterUniforms&  opticalFilters [[buffer(1)]],
+    constant LensOpticsUniforms&     lensOptics     [[buffer(2)]],
     uint2                            grid           [[thread_position_in_grid]],
     uint2                            group          [[threadgroup_position_in_grid]],
     uint                             quad           [[quadgroup_index_in_threadgroup]],
@@ -409,6 +498,10 @@ kernel void pass1MainOptical(
         const float isoGate = clamp(nightOptics.y / fMax, 0.0f, 1.0f);
         const float linearMuY = float(pyrB.r * pyrB.r * 16.0h);
         sceneLin = apply_s9_dual_illuminant_dark_wb(sceneLin, linearMuY, nightOptics.x, isoGate);
+        sceneLin = pass1ApplyLensStage1(
+            sceneLin, texCamY, texCamUV, linearClamp, uvNorm,
+            uniforms.cropGateMinUV, uniforms.cropGateMaxUV,
+            float3(0.2627f, 0.6780f, 0.0593f), uniforms, lensOptics, false, true);
         if (uniforms.vignetteStrength > 0.0f) {
             sceneLin *= vignetteFactor(uvGate, gateAspect, uniforms);
         }
@@ -419,6 +512,14 @@ kernel void pass1MainOptical(
             sceneLin = optical_apply_filters_linear(
                 sceneLin, float3(0.2627f, 0.6780f, 0.0593f),
                 pyrMMid, rgbHalo, rgbVeil, uvNorm, opticalFilters, gndGainS9);
+        }
+        if (lens_optics_active(lensOptics)) {
+            const float3 rgbHalo = float3(texDiffHalo.sample(linearClamp, uvNorm).rgb);
+            const float3 rgbVeil = float3(texDiffVeil.sample(linearClamp, uvNorm).rgb);
+            const float3 rgbStreak = float3(texLensStreak.sample(linearClamp, uvNorm).rgb);
+            sceneLin = lens_apply_optics_linear(
+                sceneLin, float3(0.2627f, 0.6780f, 0.0593f),
+                pyrMMid, rgbHalo, rgbVeil, rgbStreak, uvNorm, lensOptics);
         }
         if (uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
@@ -443,6 +544,10 @@ kernel void pass1MainOptical(
         float ySafe = max(yDisp, 0.002f);
         float yFlat = 0.18f * pow(ySafe * (1.0f / 0.18f), 0.82f);
         float3 rgbFlatP3 = rgbDispP3 * (yFlat / ySafe);
+        rgbFlatP3 = pass1ApplyLensStage1(
+            rgbFlatP3, texCamY, texCamUV, linearClamp, uvNorm,
+            uniforms.cropGateMinUV, uniforms.cropGateMaxUV,
+            float3(0.2290f, 0.6917f, 0.0793f), uniforms, lensOptics, true, false);
         float gndGainP3 = 1.0f;
         if (optical_filters_active(opticalFilters)) {
             const float3 rgbHalo = float3(texDiffHalo.sample(linearClamp, uvNorm).rgb);
@@ -450,6 +555,14 @@ kernel void pass1MainOptical(
             rgbFlatP3 = optical_apply_filters_linear(
                 rgbFlatP3, float3(0.2290f, 0.6917f, 0.0793f),
                 pyrMMid, rgbHalo, rgbVeil, uvNorm, opticalFilters, gndGainP3);
+        }
+        if (lens_optics_active(lensOptics)) {
+            const float3 rgbHalo = float3(texDiffHalo.sample(linearClamp, uvNorm).rgb);
+            const float3 rgbVeil = float3(texDiffVeil.sample(linearClamp, uvNorm).rgb);
+            const float3 rgbStreak = float3(texLensStreak.sample(linearClamp, uvNorm).rgb);
+            rgbFlatP3 = lens_apply_optics_linear(
+                rgbFlatP3, float3(0.2290f, 0.6917f, 0.0793f),
+                pyrMMid, rgbHalo, rgbVeil, rgbStreak, uvNorm, lensOptics);
         }
         if (uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);
@@ -472,22 +585,35 @@ kernel void pass1MainOptical(
         rgbClean = sampleTetrahedral33(texLut, rgbCam);
     } else if (!isPhotoPreviewP3()
                && (uniforms.vignetteStrength > 0.0f || uniforms.halationStrength > 0.0f
-                   || optical_filters_active(opticalFilters))) {
+                   || optical_filters_active(opticalFilters)
+                   || lens_optics_active(lensOptics))) {
         half3 linCam = approxSignalToLinear3(rgbCam);
         if (uniforms.vignetteStrength > 0.0f) {
             linCam *= half(vignetteFactor(uvGate, gateAspect, uniforms));
         }
         float3 linCamF = float3(linCam);
+        const float3 legacyLuma = (kBaseplateMode == 1u)
+            ? float3(0.2126f, 0.7152f, 0.0722f)
+            : float3(0.2627f, 0.6780f, 0.0593f);
+        linCamF = pass1ApplyLensStage1(
+            linCamF, texCamY, texCamUV, linearClamp, uvNorm,
+            uniforms.cropGateMinUV, uniforms.cropGateMaxUV,
+            legacyLuma, uniforms, lensOptics, false, false);
         float gndGainLegacy = 1.0f;
         if (optical_filters_active(opticalFilters)) {
-            const float3 legacyLuma = (kBaseplateMode == 1u)
-                ? float3(0.2126f, 0.7152f, 0.0722f)
-                : float3(0.2627f, 0.6780f, 0.0593f);
             const float3 rgbHalo = float3(texDiffHalo.sample(linearClamp, uvNorm).rgb);
             const float3 rgbVeil = float3(texDiffVeil.sample(linearClamp, uvNorm).rgb);
             linCamF = optical_apply_filters_linear(
                 linCamF, legacyLuma,
                 pyrMMid, rgbHalo, rgbVeil, uvNorm, opticalFilters, gndGainLegacy);
+        }
+        if (lens_optics_active(lensOptics)) {
+            const float3 rgbHalo = float3(texDiffHalo.sample(linearClamp, uvNorm).rgb);
+            const float3 rgbVeil = float3(texDiffVeil.sample(linearClamp, uvNorm).rgb);
+            const float3 rgbStreak = float3(texLensStreak.sample(linearClamp, uvNorm).rgb);
+            linCamF = lens_apply_optics_linear(
+                linCamF, legacyLuma,
+                pyrMMid, rgbHalo, rgbVeil, rgbStreak, uvNorm, lensOptics);
         }
         if (uniforms.halationStrength > 0.0f) {
             half hEnergy = max(pyrB.b * 0.35h + halC * 0.65h, 0.0h);

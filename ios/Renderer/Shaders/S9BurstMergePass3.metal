@@ -1,6 +1,7 @@
 #include <metal_stdlib>
 #include "CommonUniforms.h"
 #include "OpticalFilters.h"
+#include "LensOptics.h"
 #include "S9MicroContrastAndChromaClean.h"
 #include "S9PanasonicBackend.h"
 using namespace metal;
@@ -26,8 +27,10 @@ kernel void s9MergedPass3ColorFinish(
     texture2d<half, access::write> gradedCroppedTex [[texture(5)]],
     texture2d<half, access::sample> texDiffHalo [[texture(6)]],
     texture2d<half, access::sample> texDiffVeil [[texture(7)]],
+    texture2d<half, access::sample> texLensStreak [[texture(8)]],
     constant S9MergedPass3Params& params [[buffer(0)]],
     constant OpticalFilterUniforms& opticalFilters [[buffer(1)]],
+    constant LensOpticsUniforms& lensOptics [[buffer(2)]],
     uint2 gid [[thread_position_in_grid]]
 ) {
     (void)params.mistStrength;
@@ -46,7 +49,36 @@ kernel void s9MergedPass3ColorFinish(
     const half2 halWide = halationWideTex.sample(pyramidSampler, uv).rg;
     const float hWide = float(halWide.r);
 
-    const float3 centerLinear = float3(croppedLinearTex.read(gid).rgb);
+    float3 centerLinear = float3(croppedLinearTex.read(gid).rgb);
+    if (lens_optics_active(lensOptics)) {
+        const LensRadialFrame frame = lens_radial_frame(uv, lensOptics.aspect);
+        if (frame.r > 0.22f && (lensOptics.lateralCA > 0.0f || lensOptics.swirlStrength > 0.0f)) {
+            const float2 ca = lens_ca_uv_offset(frame.e_r, frame.r, lensOptics);
+            const float2 swirl = lens_swirl_uv_step(frame.e_t, frame.r, lensOptics);
+            auto sampleS9 = [&](float2 uvTap) {
+                float2 clamped = clamp(uvTap, float2(0.0f), float2(1.0f));
+                uint2 g = uint2(clamp(int2(clamped * float2(w, h)), int2(0), int2(int(w) - 1, int(h) - 1)));
+                float3 rgb = float3(croppedLinearTex.read(g).rgb);
+                if (lensOptics.lateralCA > 0.0f) {
+                    float2 uvR = clamp(clamped + ca, float2(0.0f), float2(1.0f));
+                    float2 uvB = clamp(clamped - ca, float2(0.0f), float2(1.0f));
+                    uint2 gR = uint2(clamp(int2(uvR * float2(w, h)), int2(0), int2(int(w) - 1, int(h) - 1)));
+                    uint2 gB = uint2(clamp(int2(uvB * float2(w, h)), int2(0), int2(int(w) - 1, int(h) - 1)));
+                    rgb = float3(croppedLinearTex.read(gR).r, rgb.g, croppedLinearTex.read(gB).b);
+                }
+                return rgb;
+            };
+            if (lensOptics.swirlStrength > 0.0f) {
+                float3 taps[5];
+                for (int k = -2; k <= 2; ++k) {
+                    taps[k + 2] = sampleS9(uv + swirl * float(k));
+                }
+                centerLinear = lens_compose_swirl(taps, kBt2020LumaMicro, lensOptics);
+            } else {
+                centerLinear = sampleS9(uv);
+            }
+        }
+    }
     const float fineY = float(fineLumaTex.read(gid).r);
     const float mediumY = float(halationMid.r);
 
@@ -84,6 +116,15 @@ kernel void s9MergedPass3ColorFinish(
             cleanRGB, kBt2020LumaMicro,
             mediumY, rgbHalo, rgbVeil,
             uv, opticalFilters, gndGain);
+    }
+    if (lens_optics_active(lensOptics)) {
+        const float3 rgbHalo = float3(texDiffHalo.sample(pyramidSampler, uv).rgb);
+        const float3 rgbVeil = float3(texDiffVeil.sample(pyramidSampler, uv).rgb);
+        const float3 rgbStreak = float3(texLensStreak.sample(pyramidSampler, uv).rgb);
+        cleanRGB = lens_apply_optics_linear(
+            cleanRGB, kBt2020LumaMicro,
+            mediumY, rgbHalo, rgbVeil, rgbStreak,
+            uv, lensOptics);
     }
 
     const float yClean = max(dot(cleanRGB, kBt2020LumaMicro), 1.0e-5f);

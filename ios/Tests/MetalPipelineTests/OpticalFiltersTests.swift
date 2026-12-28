@@ -18,6 +18,61 @@ final class OpticalFiltersTests: XCTestCase {
         XCTAssertEqual(MemoryLayout<OpticalFilterUniforms>.offset(of: \OpticalFilterUniforms.gndStops), Optional(60))
     }
 
+    func testLensOpticsUniformsABI() {
+        XCTAssertEqual(MemoryLayout<LensOpticsUniforms>.size, 80)
+        XCTAssertEqual(MemoryLayout<LensOpticsUniforms>.alignment, 16)
+        XCTAssertEqual(MemoryLayout<LensOpticsUniforms>.stride, 80)
+        XCTAssertEqual(MemoryLayout<LensOpticsUniforms>.offset(of: \LensOpticsUniforms.lensType), Optional(0))
+        XCTAssertEqual(MemoryLayout<LensOpticsUniforms>.offset(of: \LensOpticsUniforms.lateralCA), Optional(40))
+        XCTAssertEqual(MemoryLayout<LensOpticsUniforms>.offset(of: \LensOpticsUniforms.opticalTintR), Optional(64))
+        XCTAssertEqual(MemoryLayout<LensOpticsUniforms>.offset(of: \LensOpticsUniforms.flags), Optional(76))
+    }
+
+    func testLensOpticsBypassAndPresets() {
+        let off = OpticalModulator.makeLensOpticsUniforms(state: .off, aspect: 16.0 / 9.0, rotationQuadrants: 0)
+        XCTAssertEqual(off.lensType, 0)
+        XCTAssertEqual(off.strength, 0)
+
+        let zeroStrength = OpticalModulator.makeLensOpticsUniforms(
+            state: LensOpticsState(kind: .noct50, strength: 0, apertureFStop: 0.95),
+            aspect: 1.5, rotationQuadrants: 0)
+        XCTAssertEqual(zeroStrength.strength, 0)
+
+        let noct = OpticalModulator.makeLensOpticsUniforms(
+            state: LensOpticsState(kind: .noct50, strength: 1, apertureFStop: 0.95),
+            aspect: 1.5, rotationQuadrants: 0)
+        XCTAssertEqual(noct.lensType, 1)
+        XCTAssertEqual(noct.sphericalGlowGain, 0.62, accuracy: 1e-6)
+        XCTAssertEqual(noct.sphericalGlowKnee, 0.25, accuracy: 1e-6)
+        XCTAssertEqual(noct.microContrastGain, 0.10, accuracy: 1e-6)
+        XCTAssertEqual(noct.vignetteK, 0.48, accuracy: 1e-6)
+        XCTAssertEqual(noct.lateralCA, 0.0012, accuracy: 1e-7)
+
+        let classic = OpticalModulator.makeLensOpticsUniforms(
+            state: LensOpticsState(kind: .classic35, strength: 1, apertureFStop: 2),
+            aspect: 1.5, rotationQuadrants: 1)
+        XCTAssertEqual(classic.lensType, 2)
+        XCTAssertEqual(classic.swirlStrength, 0.0018, accuracy: 1e-7)
+        XCTAssertEqual(classic.flags & 1, 1)
+
+        let anamorphic = OpticalModulator.makeLensOpticsUniforms(
+            state: LensOpticsState(kind: .anamorphic40, strength: 1, apertureFStop: 2),
+            aspect: 1.5, rotationQuadrants: 0)
+        XCTAssertEqual(anamorphic.lensType, 3)
+        XCTAssertEqual(anamorphic.streakGain, 0.78, accuracy: 1e-6)
+        XCTAssertEqual(anamorphic.streakThreshold, 0.72, accuracy: 1e-6)
+        XCTAssertEqual(anamorphic.opticalTintB, 1.55, accuracy: 1e-6)
+        XCTAssertEqual(anamorphic.flags & 1, 0)
+
+        let helios = OpticalModulator.makeLensOpticsUniforms(
+            state: LensOpticsState(kind: .helios58, strength: 1, apertureFStop: 2),
+            aspect: 1.5, rotationQuadrants: 3)
+        XCTAssertEqual(helios.lensType, 4)
+        XCTAssertEqual(helios.swirlStrength, 0.0085, accuracy: 1e-7)
+        XCTAssertEqual(helios.microContrastGain, -0.04, accuracy: 1e-6)
+        XCTAssertEqual(helios.flags & 1, 1)
+    }
+
     func testPass1AndS9OffBypassZeroDeviation() throws {
         let gpu = try device()
         guard let library = gpu.makeDefaultLibrary() else {
@@ -46,6 +101,27 @@ final class OpticalFiltersTests: XCTestCase {
         XCTAssertTrue(pass1Off.allSatisfy(\.isFinite))
         XCTAssertEqual(pass1Off.count, pass1Built.count)
         for (a, b) in zip(pass1Off, pass1Built) {
+            XCTAssertEqual(a, b, accuracy: 1.0e-6)
+        }
+
+        let lensOff = LensOpticsUniforms()
+        let lensBuiltOff = OpticalModulator.makeLensOpticsUniforms(
+            state: .off, aspect: 1, rotationQuadrants: 0)
+        let s9LensOff = try renderS9(
+            gpu: gpu, library: library, queue: queue,
+            fill: SIMD3(repeating: 0.18), opticalFilters: zero, lensOptics: lensOff)
+        let s9LensBuilt = try renderS9(
+            gpu: gpu, library: library, queue: queue,
+            fill: SIMD3(repeating: 0.18), opticalFilters: zero, lensOptics: lensBuiltOff)
+        for (a, b) in zip(s9LensOff, s9Off) {
+            XCTAssertEqual(a, b, accuracy: 1.0e-6)
+        }
+        for (a, b) in zip(s9LensBuilt, s9Off) {
+            XCTAssertEqual(a, b, accuracy: 1.0e-6)
+        }
+        let pass1LensOff = try renderPass1(
+            gpu: gpu, library: library, queue: queue, opticalFilters: zero, lensOptics: lensOff)
+        for (a, b) in zip(pass1LensOff, pass1Off) {
             XCTAssertEqual(a, b, accuracy: 1.0e-6)
         }
     }
@@ -313,6 +389,7 @@ final class OpticalFiltersTests: XCTestCase {
         queue: MTLCommandQueue,
         fill: SIMD3<Float>,
         opticalFilters: OpticalFilterUniforms,
+        lensOptics: LensOpticsUniforms = LensOpticsUniforms(),
         width: Int = 32,
         height: Int = 32
     ) throws -> [Float] {
@@ -321,7 +398,7 @@ final class OpticalFiltersTests: XCTestCase {
             count: width * height)
         return try renderS9Pixels(
             gpu: gpu, library: library, queue: queue, pixels: &pixels,
-            opticalFilters: opticalFilters, width: width, height: height)
+            opticalFilters: opticalFilters, lensOptics: lensOptics, width: width, height: height)
     }
 
     private func renderS9Pixels(
@@ -330,6 +407,7 @@ final class OpticalFiltersTests: XCTestCase {
         queue: MTLCommandQueue,
         pixels: inout [SIMD4<Float16>],
         opticalFilters: OpticalFilterUniforms,
+        lensOptics: LensOpticsUniforms = LensOpticsUniforms(),
         width: Int,
         height: Int
     ) throws -> [Float] {
@@ -348,6 +426,7 @@ final class OpticalFiltersTests: XCTestCase {
             halationStrength: 0,
             mistStrength: 0,
             opticalFilters: opticalFilters,
+            lensOptics: lensOptics,
             commandBuffer: commandBuffer)
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
@@ -359,6 +438,7 @@ final class OpticalFiltersTests: XCTestCase {
         library: MTLLibrary,
         queue: MTLCommandQueue,
         opticalFilters: OpticalFilterUniforms,
+        lensOptics: LensOpticsUniforms = LensOpticsUniforms(),
         width: Int = 32,
         height: Int = 32
     ) throws -> [Float] {
@@ -421,7 +501,8 @@ final class OpticalFiltersTests: XCTestCase {
         try optical.encode(
             command: command, tier: .s, mode: .idle1080p, topLeft: false, serious: false,
             recordingTransfer: false, uniforms: &uniforms, textures: textures,
-            opticalFilters: opticalFilters)
+            opticalFilters: opticalFilters,
+            lensOptics: lensOptics)
         command.commit()
         command.waitUntilCompleted()
         return try readRGB16(gpu, queue: queue, texture: preview)

@@ -105,6 +105,13 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
               MemoryLayout<OpticalFilterUniforms>.offset(of: \OpticalFilterUniforms.gndStops) == Optional(60) else {
             throw Self.failure("OpticalFilterUniforms ABI 不是 64 字节")
         }
+        guard MemoryLayout<LensOpticsUniforms>.size == 80,
+              MemoryLayout<LensOpticsUniforms>.alignment == 16,
+              MemoryLayout<LensOpticsUniforms>.stride == 80,
+              MemoryLayout<LensOpticsUniforms>.offset(of: \LensOpticsUniforms.opticalTintR) == Optional(64),
+              MemoryLayout<LensOpticsUniforms>.offset(of: \LensOpticsUniforms.flags) == Optional(76) else {
+            throw Self.failure("LensOpticsUniforms ABI 不是 80 字节")
+        }
         guard let queue = device.makeCommandQueue(),
               let library = device.makeDefaultLibrary() else {
             throw Self.failure("Metal 初始化失败")
@@ -123,19 +130,22 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
     func render(primaryCGImage: CGImage, inputGainMap: CGImage?, inGainMinLog2: Float, inGainMaxLog2: Float,
                 inGamma: Float, lutRing: LutTextureRing, xpan: Bool, hdrEnabled: Bool,
                 opticalParams: OpticalControlParams,
-                opticalFilters: OpticalFilterUniforms = OpticalFilterUniforms()) throws -> RenderedStillPhotoBuffers {
+                opticalFilters: OpticalFilterUniforms = OpticalFilterUniforms(),
+                lensOptics: LensOpticsUniforms = LensOpticsUniforms()) throws -> RenderedStillPhotoBuffers {
         guard let lease = lutRing.acquire() else { throw Self.failure("LUT 槽不可用") }
         defer { lutRing.release(lease) }
         return try render(primaryCGImage: primaryCGImage, inputGainMap: inputGainMap,
                           inGainMinLog2: inGainMinLog2, inGainMaxLog2: inGainMaxLog2, inGamma: inGamma,
                           lutTexture: lease.texture, xpan: xpan, hdrEnabled: hdrEnabled,
-                          opticalParams: opticalParams, opticalFilters: opticalFilters)
+                          opticalParams: opticalParams, opticalFilters: opticalFilters,
+                          lensOptics: lensOptics)
     }
 
     func render(primaryCGImage: CGImage, inputGainMap: CGImage?, inGainMinLog2: Float, inGainMaxLog2: Float,
                 inGamma: Float, lutTexture: MTLTexture, xpan: Bool, hdrEnabled: Bool,
                 opticalParams: OpticalControlParams,
-                opticalFilters: OpticalFilterUniforms = OpticalFilterUniforms()) throws -> RenderedStillPhotoBuffers {
+                opticalFilters: OpticalFilterUniforms = OpticalFilterUniforms(),
+                lensOptics: LensOpticsUniforms = LensOpticsUniforms()) throws -> RenderedStillPhotoBuffers {
         guard primaryCGImage.width >= 4, primaryCGImage.height >= 4 else {
             throw Self.failure("照片尺寸不足 4 像素")
         }
@@ -190,6 +200,12 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
         encoder.setBytes(&uniforms, length: MemoryLayout<StillPhotoUniforms>.stride, index: 0)
         var filters = (opticalFilters.diffusionType != 0 || opticalFilters.gndStops > 1e-4)
             ? opticalFilters : builtFilters
+        var lens = (lensOptics.lensType != 0 && lensOptics.strength > 1e-5)
+            ? lensOptics
+            : OpticalModulator.makeLensOpticsUniforms(
+                state: opticalParams.lensOptics,
+                aspect: Float(geometry.outWidth) / Float(max(geometry.outHeight, 1)),
+                rotationQuadrants: 0)
         encoder.setBytes(&filters, length: MemoryLayout<OpticalFilterUniforms>.stride, index: 1)
         encoder.setTexture(photo, index: 0)
         encoder.setTexture(gain, index: 1)
@@ -218,12 +234,14 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
             texGainIn: gain,
             stillUniforms: uniforms,
             opticalFilters: filters,
+            lensOptics: lens,
             commandBuffer: command)
         guard let dualEncoder = command.makeComputeCommandEncoder() else {
             throw Self.failure("无法创建照片 dualOut 编码器")
         }
         dualEncoder.setBytes(&uniforms, length: MemoryLayout<StillPhotoUniforms>.stride, index: 0)
         dualEncoder.setBytes(&filters, length: MemoryLayout<OpticalFilterUniforms>.stride, index: 1)
+        dualEncoder.setBytes(&lens, length: MemoryLayout<LensOpticsUniforms>.stride, index: 2)
         dualEncoder.setTexture(photo, index: 0)
         dualEncoder.setTexture(gain, index: 1)
         dualEncoder.setTexture(pyrB, index: 2)
@@ -234,6 +252,7 @@ final class StillPhotoMetalPipeline: @unchecked Sendable {
         dualEncoder.setTexture(gainTex, index: 7)
         dualEncoder.setTexture(diffusionOut.halo, index: 8)
         dualEncoder.setTexture(diffusionOut.veil, index: 9)
+        dualEncoder.setTexture(diffusionOut.streak, index: 10)
         dispatch(dualEncoder, dualOut, width: geometry.outWidth, height: geometry.outHeight)
         dualEncoder.endEncoding()
         encoder.endEncoding()

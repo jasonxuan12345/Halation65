@@ -1,6 +1,7 @@
 #include <metal_stdlib>
 #include "CommonUniforms.h"
 #include "OpticalFilters.h"
+#include "LensOptics.h"
 using namespace metal;
 
 inline float3 srgbToLinear3(float3 c) {
@@ -170,8 +171,10 @@ kernel void kernelStillPhoto24MPDualOut(
     texture2d<half,  access::write>  texGainOut   [[texture(7)]],
     texture2d<half,  access::sample> texDiffHalo [[texture(8)]],
     texture2d<half,  access::sample> texDiffVeil [[texture(9)]],
+    texture2d<half,  access::sample> texLensStreak [[texture(10)]],
     constant StillPhotoUniforms&     u            [[buffer(0)]],
     constant OpticalFilterUniforms&  opticalFilters [[buffer(1)]],
+    constant LensOpticsUniforms&     lensOptics   [[buffer(2)]],
     uint2                            group        [[threadgroup_position_in_grid]],
     uint                             quad         [[quadgroup_index_in_threadgroup]],
     uint                             lane         [[thread_index_in_quadgroup]])
@@ -231,6 +234,45 @@ kernel void kernelStillPhoto24MPDualOut(
     }
     float hiBlend = smoothstep(0.65f, 0.96f, peakDisp);
     float3 rgbSceneP3 = mix(rgbFlatP3, rgbDispP3, hiBlend) * gainHdr;
+    if (lens_optics_active(lensOptics)) {
+        const LensRadialFrame frame = lens_radial_frame(gateUV, lensOptics.aspect);
+        if (frame.r > 0.22f && (lensOptics.lateralCA > 0.0f || lensOptics.swirlStrength > 0.0f)) {
+            const float2 uvMin = u.cropOriginUV;
+            const float2 uvMax = u.cropOriginUV + u.cropSpanUV;
+            const float2 ca = lens_ca_uv_offset(frame.e_r, frame.r, lensOptics);
+            const float2 swirl = lens_swirl_uv_step(frame.e_t, frame.r, lensOptics);
+            auto sampleStill = [&](float2 uvTap) {
+                float2 srcTap = clamp(uvTap, uvMin, uvMax);
+                float3 disp = srgbToLinear3(texPhotoIn.sample(linClamp, srcTap).rgb);
+                float peak = max3(disp.r, disp.g, disp.b);
+                float gain = (u.hasInputGainMap > 0.5f)
+                    ? stillInputGain(texGainIn.sample(linClamp, srcTap).r, peak, u) : 1.0f;
+                float3 rgb = disp * gain;
+                if (lensOptics.lateralCA > 0.0f) {
+                    float2 uvR = clamp(srcTap + ca, uvMin, uvMax);
+                    float2 uvB = clamp(srcTap - ca, uvMin, uvMax);
+                    float3 dR = srgbToLinear3(texPhotoIn.sample(linClamp, uvR).rgb);
+                    float3 dB = srgbToLinear3(texPhotoIn.sample(linClamp, uvB).rgb);
+                    float gR = (u.hasInputGainMap > 0.5f)
+                        ? stillInputGain(texGainIn.sample(linClamp, uvR).r, max3(dR.r, dR.g, dR.b), u) : 1.0f;
+                    float gB = (u.hasInputGainMap > 0.5f)
+                        ? stillInputGain(texGainIn.sample(linClamp, uvB).r, max3(dB.r, dB.g, dB.b), u) : 1.0f;
+                    rgb = float3(dR.r * gR, rgb.g, dB.b * gB);
+                }
+                return rgb;
+            };
+            if (lensOptics.swirlStrength > 0.0f) {
+                float3 taps[5];
+                for (int k = -2; k <= 2; ++k) {
+                    float2 gateTap = gateUV + swirl * float(k);
+                    taps[k + 2] = sampleStill(u.cropOriginUV + gateTap * u.cropSpanUV);
+                }
+                rgbSceneP3 = lens_compose_swirl(taps, kLumaP3, lensOptics);
+            } else {
+                rgbSceneP3 = sampleStill(srcUV);
+            }
+        }
+    }
     float  ySceneLin  = dot(rgbSceneP3, kLumaP3);
 
     // 4. Pre-LUT 中心光学暗角 + 960p 等比例胶片红晕 (Halation)
@@ -241,7 +283,7 @@ kernel void kernelStillPhoto24MPDualOut(
     rgbSceneP3 *= vigFactor;
 
     float gndGain = 1.0f;
-    if (optical_filters_active(opticalFilters) || u.halationStrength > 1e-4f) {
+    if (optical_filters_active(opticalFilters) || u.halationStrength > 1e-4f || lens_optics_active(lensOptics)) {
         const half3 pyrB = texPyr0B.sample(linClamp, srcUV).rgb;
         const half2 pyrC = texPyr0C.sample(linClamp, srcUV).rg;
         if (optical_filters_active(opticalFilters)) {
@@ -251,6 +293,15 @@ kernel void kernelStillPhoto24MPDualOut(
                 rgbSceneP3, kLumaP3,
                 float(pyrB.r * pyrB.r * 16.0h), rgbHalo, rgbVeil,
                 gateUV, opticalFilters, gndGain);
+        }
+        if (lens_optics_active(lensOptics)) {
+            const float3 rgbHalo = float3(texDiffHalo.sample(linClamp, gateUV).rgb);
+            const float3 rgbVeil = float3(texDiffVeil.sample(linClamp, gateUV).rgb);
+            const float3 rgbStreak = float3(texLensStreak.sample(linClamp, gateUV).rgb);
+            rgbSceneP3 = lens_apply_optics_linear(
+                rgbSceneP3, kLumaP3,
+                float(pyrB.r * pyrB.r * 16.0h), rgbHalo, rgbVeil, rgbStreak,
+                gateUV, lensOptics);
         }
         if (u.halationStrength > 1e-4f) {
             float hEnergy = float(0.45h * pyrB.b + 0.55h * pyrC.r);

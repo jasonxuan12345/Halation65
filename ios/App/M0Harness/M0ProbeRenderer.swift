@@ -947,6 +947,10 @@ final class M0ProbeRenderer: @unchecked Sendable {
                             rotationQuadrants: rotation,
                             mirrored: mirrored,
                             displayAspect: displayAspect)
+                        let s9Lens = OpticalModulator.makeLensOpticsUniforms(
+                            state: self.opticalParams.lensOptics,
+                            aspect: srcAspect,
+                            rotationQuadrants: rotation)
                         let graded = try pass3.encode(
                             croppedLinearTex: linear,
                             pyramidOutputs: pyramidOut,
@@ -960,6 +964,7 @@ final class M0ProbeRenderer: @unchecked Sendable {
                             retainedWarmMired: retainedWarmMired,
                             isoGate: isoGate,
                             opticalFilters: s9Filters,
+                            lensOptics: s9Lens,
                             commandBuffer: cmd)
                         let grainPhase = self.modulator.nextGrainPhase()
                         finalTexture = try pass4.encode(
@@ -1289,6 +1294,11 @@ final class M0ProbeRenderer: @unchecked Sendable {
             sourceHeight: mapped.luma.height,
             cropOriginUV: cropMin,
             cropSpanUV: cropMax - cropMin)
+        let lensOptics = makeLiveLensOpticsUniforms(
+            params: previewOpticalParams,
+            sourceWidth: mapped.luma.width,
+            sourceHeight: mapped.luma.height,
+            cropSpanUV: cropMax - cropMin)
         var uniforms = modulator.makeUniforms(
             tier: tier,
             topLeftChroma: topLeft,
@@ -1393,7 +1403,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                 filmGrainTexture: pyramid.texFilmGrain,
                 lutGrainTexture: pyramid.texLutGrain,
                 chromaTnrTexture: chromaTnrStrength > 0 ? pyramid.texChromaHistCurr : nil,
-                opticalFilters: opticalFilters)
+                opticalFilters: opticalFilters,
+                lensOptics: lensOptics)
         } catch {
             abortFrame(bufferIndex: bufferIndex, lease: lease, pendingScreenshot: pendingScreenshot,
                        pendingStill: stillTexture == nil ? nil : captureRequest)
@@ -1424,7 +1435,8 @@ final class M0ProbeRenderer: @unchecked Sendable {
                     filmGrainTexture: pyramid.texFilmGrain,
                     lutGrainTexture: pyramid.texLutGrain,
                     chromaTnrTexture: chromaTnrStrength > 0 ? pyramid.texChromaHistCurr : nil,
-                    opticalFilters: opticalFilters)
+                    opticalFilters: opticalFilters,
+                    lensOptics: lensOptics)
                 try encodePhotoSDR(command: command, destination: stillTexture, source: stillSource,
                     mapped: mapped, uniforms: uniforms)
             } catch {
@@ -1978,6 +1990,21 @@ final class M0ProbeRenderer: @unchecked Sendable {
             rotationQuadrants: rotationQuadrants,
             mirrored: (rotationQuadrants & 4) != 0,
             displayAspect: displayAspect)
+    }
+
+    private func makeLiveLensOpticsUniforms(
+        params: OpticalControlParams,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        cropSpanUV: SIMD2<Float>
+    ) -> LensOpticsUniforms {
+        let srcAspect = Float(sourceWidth) / Float(max(sourceHeight, 1))
+        let croppedAspect = srcAspect * cropSpanUV.x / max(cropSpanUV.y, 1e-6)
+        let displayAspect = (rotationQuadrants & 1) != 0 ? (1 / croppedAspect) : croppedAspect
+        return OpticalModulator.makeLensOpticsUniforms(
+            state: params.lensOptics,
+            aspect: displayAspect,
+            rotationQuadrants: rotationQuadrants)
     }
 
     // Stills and Live Photos share Pass2's SDR finish, without monitor dimming,

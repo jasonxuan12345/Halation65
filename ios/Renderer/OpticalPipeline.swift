@@ -76,7 +76,8 @@ final class OpticalPipeline {
                 filmGrainTexture: MTLTexture? = nil,
                 lutGrainTexture: MTLTexture? = nil,
                 chromaTnrTexture: MTLTexture? = nil,
-                opticalFilters: OpticalFilterUniforms = OpticalFilterUniforms()) throws {
+                opticalFilters: OpticalFilterUniforms = OpticalFilterUniforms(),
+                lensOptics: LensOpticsUniforms = LensOpticsUniforms()) throws {
         var outW = 1920, outH = 1080
         if mode != .idle1080p {
             guard textures.count >= 9, let luma = textures[7], let chroma = textures[8],
@@ -104,6 +105,7 @@ final class OpticalPipeline {
             texCamUV: textures[1] ?? diffusionPyramid.dummyBlackTexture,
             uniforms: uniforms,
             opticalFilters: opticalFilters,
+            lensOptics: lensOptics,
             baseplateMode: UInt32(tier.idtMode),
             seriousThermal: serious,
             commandBuffer: command)
@@ -113,6 +115,7 @@ final class OpticalPipeline {
         for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
         encoder.setTexture(diffusionOut.halo, index: 13)
         encoder.setTexture(diffusionOut.veil, index: 14)
+        encoder.setTexture(diffusionOut.streak, index: 15)
         encoder.setTexture(s9VLog ? (vLogLut ?? textures[2]) : textures[2], index: 9)
         encoder.setTexture(filmGrainTexture ?? textures[5], index: 10)
         encoder.setTexture(chromaTnrTexture ?? textures[1], index: 11)
@@ -120,6 +123,8 @@ final class OpticalPipeline {
         encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         var filters = opticalFilters
         encoder.setBytes(&filters, length: MemoryLayout<OpticalFilterUniforms>.stride, index: 1)
+        var lens = lensOptics
+        encoder.setBytes(&lens, length: MemoryLayout<LensOpticsUniforms>.stride, index: 2)
         let dstW = textures.count > 6 ? (textures[6]?.width ?? 1920) : 1920
         let dstH = textures.count > 6 ? (textures[6]?.height ?? 1080) : 1080
         let groups: MTLSize = mode == .idle1080p

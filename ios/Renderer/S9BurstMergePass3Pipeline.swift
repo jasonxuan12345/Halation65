@@ -71,6 +71,7 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
         retainedWarmMired: Float = 0.0,
         isoGate: Float = 0.0,
         opticalFilters: OpticalFilterUniforms = OpticalFilterUniforms(),
+        lensOptics: LensOpticsUniforms = LensOpticsUniforms(),
         commandBuffer: MTLCommandBuffer
     ) throws -> MTLTexture {
         let dstTex = try acquireGradedCroppedTexture(
@@ -80,6 +81,7 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
         let diffusionOut = try diffusionPyramid.encodeS9Linear(
             croppedLinearTex: croppedLinearTex,
             opticalFilters: opticalFilters,
+            lensOptics: lensOptics,
             vignetteStrength: vignetteStrength,
             vignetteAspect: vignetteAspect,
             commandBuffer: commandBuffer)
@@ -97,6 +99,7 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
         encoder.setTexture(dstTex, index: 5)
         encoder.setTexture(diffusionOut.halo, index: 6)
         encoder.setTexture(diffusionOut.veil, index: 7)
+        encoder.setTexture(diffusionOut.streak, index: 8)
 
         var params = S9MergedPass3Params(
             microContrastAmount: microContrastAmount,
@@ -111,6 +114,8 @@ final class S9BurstMergePass3Pipeline: @unchecked Sendable {
         encoder.setBytes(&params, length: MemoryLayout<S9MergedPass3Params>.stride, index: 0)
         var filters = opticalFilters
         encoder.setBytes(&filters, length: MemoryLayout<OpticalFilterUniforms>.stride, index: 1)
+        var lens = lensOptics
+        encoder.setBytes(&lens, length: MemoryLayout<LensOpticsUniforms>.stride, index: 2)
 
         let width = dstTex.width
         let height = dstTex.height
