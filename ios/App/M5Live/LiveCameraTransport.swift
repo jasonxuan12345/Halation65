@@ -313,7 +313,9 @@ final class LiveCameraTransport: CameraUITransport {
                 || previous.gndCenterY != value.gndCenterY
                 || previous.gndAngleDeg != value.gndAngleDeg
                 || previous.gndWidth != value.gndWidth
-                || previous.gndFlipped != value.gndFlipped)
+                || previous.gndFlipped != value.gndFlipped
+                || previous.lensID != value.lensID
+                || previous.lensStrength != value.lensStrength)
             if ready && active && opticalOnly, let selection {
                 grade = value
                 let optical = opticalParams(for: value, tier: captureMode == .photo ? .s : selection.tier)
@@ -757,7 +759,24 @@ final class LiveCameraTransport: CameraUITransport {
         optical.grainSigma = comparing ? 0 : Float(value.grain * 0.060)
         optical.seriousThermal1Tap = currentPolicy.serious1Tap
         optical.opticalFilter = comparing ? .off : opticalFilterState(for: value)
+        optical.lensOptics = comparing ? .off : lensOpticsState(for: value)
         return optical
+    }
+
+    private func lensOpticsState(for value: GradeSettings) -> LensOpticsState {
+        let profile = OpticalLensProfile.resolved(value.lensID)
+        let kind: OpticalLensKind
+        switch profile {
+        case .none: return .off
+        case .noct50: kind = .noct50
+        case .classic35: kind = .classic35
+        case .anamorphic40: kind = .anamorphic40
+        case .helios58: kind = .helios58
+        }
+        return LensOpticsState(
+            kind: kind,
+            strength: Float(value.lensStrength),
+            apertureFStop: Float(profile.apertureFStop(for: value.lensStrength)))
     }
 
     private func opticalFilterState(for value: GradeSettings) -> OpticalFilterState {

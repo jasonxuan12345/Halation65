@@ -323,6 +323,25 @@ final class CameraUIModel {
         transport.submit(.selectLens(value))
     }
 
+    func selectLens(_ profile: OpticalLensProfile) {
+        guard canAdjust else { return }
+        var next = grade
+        next.lensID = profile.rawValue
+        if profile != .none, next.lensStrength <= 0 { next.lensStrength = 0.78 }
+        grade = next.sanitized
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
+    func setLensStrength(_ value: Double) {
+        guard canAdjust else { return }
+        var next = grade
+        next.lensStrength = value
+        grade = next.sanitized
+        transport.submit(.applyGrade(grade))
+        scheduleSave()
+    }
+
     func setCameraPosition(_ position: CameraPosition) {
         guard canAdjust, cameraPosition != position,
               capabilities.supportsFrontCamera || position == .back else { return }
@@ -759,6 +778,7 @@ final class CameraUIModel {
         case .color:
             grade.baseID = defaults.baseID; grade.lookID = defaults.lookID
             grade.baseStrength = defaults.baseStrength; grade.lookStrength = defaults.lookStrength
+            grade.lensID = defaults.lensID; grade.lensStrength = defaults.lensStrength
         case .texture:
             grade.deSharpen = defaults.deSharpen; grade.microContrast = defaults.microContrast
             grade.vignette = defaults.vignette; grade.halation = defaults.halation

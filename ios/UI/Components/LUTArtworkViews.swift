@@ -19,6 +19,10 @@ private enum LUTIconAssets {
         entry.isImported ? nil : "film-\(entry.id)"
     }
 
+    static func lensName(for profile: OpticalLensProfile) -> String? {
+        profile == .none ? nil : profile.rawValue
+    }
+
     static func image(named name: String) -> UIImage? {
         if let asset = UIImage(named: name) { return asset }
         for subdirectory in [nil as String?, "LUTIcons", "Resources/LUTIcons"] {
@@ -327,6 +331,240 @@ struct FilmCartridgeArtworkView: View {
             .offset(y: size.height * 0.42)
     }
 
+}
+
+struct LensBarrelArtworkView: View {
+    let profile: OpticalLensProfile
+    var isSelected: Bool = false
+    var compact: Bool = false
+
+    private var size: CGSize {
+        compact ? CGSize(width: 56, height: 56) : CGSize(width: 72, height: 72)
+    }
+
+    var body: some View {
+        ZStack {
+            artwork
+                .scaleEffect(isSelected ? 1.04 : 1)
+                .animation(CameraUITheme.drawerAnimation, value: isSelected)
+            if isSelected {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(CameraUITheme.record, lineWidth: 1.5)
+                    .padding(-4)
+            }
+        }
+        .frame(width: size.width + 8, height: size.height)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var artwork: some View {
+#if canImport(UIKit)
+        if let name = LUTIconAssets.lensName(for: profile),
+           let uiImage = LUTIconAssets.image(named: name) {
+            Image(uiImage: uiImage)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size.width * 0.92, height: size.height * 0.92)
+        } else {
+            vectorArtwork
+        }
+#else
+        vectorArtwork
+#endif
+    }
+
+    private var vectorArtwork: some View {
+        Canvas { context, canvasSize in
+            let side = min(canvasSize.width, canvasSize.height)
+            let origin = CGPoint(x: (canvasSize.width - side) / 2, y: (canvasSize.height - side) / 2)
+            let rect = CGRect(origin: origin, size: CGSize(width: side, height: side))
+            drawBarrel(context: &context, in: rect)
+        }
+        .frame(width: size.width, height: size.height)
+        .shadow(color: .black.opacity(0.45), radius: 4, y: 3)
+    }
+
+    private func drawBarrel(context: inout GraphicsContext, in rect: CGRect) {
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let r = rect.width * 0.48
+        switch profile {
+        case .none:
+            drawNative(context: &context, center: c, radius: r)
+        case .noct50:
+            drawNoct(context: &context, center: c, radius: r)
+        case .classic35:
+            drawClassic(context: &context, center: c, radius: r)
+        case .anamorphic40:
+            drawAnamorphic(context: &context, center: c, radius: r)
+        case .helios58:
+            drawHelios(context: &context, center: c, radius: r)
+        }
+    }
+
+    private func fillCircle(_ context: inout GraphicsContext, center: CGPoint, radius: CGFloat, color: Color) {
+        let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+        context.fill(Path(ellipseIn: rect), with: .color(color))
+    }
+
+    private func strokeCircle(_ context: inout GraphicsContext, center: CGPoint, radius: CGFloat, color: Color, width: CGFloat) {
+        let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+        context.stroke(Path(ellipseIn: rect), with: .color(color), lineWidth: width)
+    }
+
+    private func drawNative(context: inout GraphicsContext, center: CGPoint, radius: CGFloat) {
+        fillCircle(&context, center: center, radius: radius, color: Color(hex: 0x1A1C19))
+        strokeCircle(&context, center: center, radius: radius * 0.96, color: Color(hex: 0x5A5E54), width: radius * 0.06)
+        fillCircle(&context, center: center, radius: radius * 0.62, color: Color(hex: 0x0C0D0B))
+        fillCircle(&context, center: center, radius: radius * 0.28, color: Color(hex: 0x151714))
+        fillCircle(&context, center: CGPoint(x: center.x - radius * 0.12, y: center.y - radius * 0.12),
+                   radius: radius * 0.07, color: Color.white.opacity(0.28))
+    }
+
+    private func drawNoct(context: inout GraphicsContext, center: CGPoint, radius: CGFloat) {
+        fillCircle(&context, center: center, radius: radius, color: Color(hex: 0x121311))
+        strokeCircle(&context, center: center, radius: radius * 0.97, color: Color(hex: 0x3A3C38), width: radius * 0.05)
+        for i in 0..<36 {
+            let a = CGFloat(i) / 36 * .pi * 2
+            let inner = radius * 0.90
+            let outer = radius * 0.97
+            var tick = Path()
+            tick.move(to: CGPoint(x: center.x + cos(a) * inner, y: center.y + sin(a) * inner))
+            tick.addLine(to: CGPoint(x: center.x + cos(a) * outer, y: center.y + sin(a) * outer))
+            context.stroke(tick, with: .color(Color.white.opacity(i % 3 == 0 ? 0.55 : 0.22)), lineWidth: radius * 0.018)
+        }
+        fillCircle(&context, center: center, radius: radius * 0.78, color: Color(hex: 0x0A0B0A))
+        fillCircle(&context, center: center, radius: radius * 0.70, color: Color(hex: 0x16181A))
+        context.fill(
+            Path(ellipseIn: CGRect(x: center.x - radius * 0.62, y: center.y - radius * 0.62,
+                                   width: radius * 1.24, height: radius * 1.24)),
+            with: .radialGradient(
+                Gradient(colors: [
+                    Color(hex: 0x6B3FA0).opacity(0.55),
+                    Color(hex: 0x1F8A62).opacity(0.35),
+                    Color(hex: 0x0A0C10)
+                ]),
+                center: CGPoint(x: center.x - radius * 0.12, y: center.y - radius * 0.16),
+                startRadius: 0,
+                endRadius: radius * 0.70
+            )
+        )
+        fillCircle(&context, center: center, radius: radius * 0.22, color: Color(hex: 0x050506))
+        fillCircle(&context, center: CGPoint(x: center.x - radius * 0.18, y: center.y - radius * 0.20),
+                   radius: radius * 0.08, color: Color.white.opacity(0.42))
+        fillCircle(&context, center: CGPoint(x: center.x + radius * 0.62, y: center.y - radius * 0.58),
+                   radius: radius * 0.07, color: Color(hex: 0xC62828))
+    }
+
+    private func drawClassic(context: inout GraphicsContext, center: CGPoint, radius: CGFloat) {
+        fillCircle(&context, center: center, radius: radius, color: Color(hex: 0xC5C7C2))
+        for i in 0..<48 {
+            let a = CGFloat(i) / 48 * .pi * 2
+            var knurl = Path()
+            knurl.move(to: CGPoint(x: center.x + cos(a) * radius * 0.86, y: center.y + sin(a) * radius * 0.86))
+            knurl.addLine(to: CGPoint(x: center.x + cos(a) * radius * 0.99, y: center.y + sin(a) * radius * 0.99))
+            context.stroke(knurl, with: .color(Color(hex: 0x8E918A).opacity(0.85)), lineWidth: radius * 0.028)
+        }
+        strokeCircle(&context, center: center, radius: radius * 0.84, color: Color(hex: 0xE8EAE4), width: radius * 0.03)
+        fillCircle(&context, center: center, radius: radius * 0.78, color: Color(hex: 0x2A2C28))
+        context.fill(
+            Path(ellipseIn: CGRect(x: center.x - radius * 0.58, y: center.y - radius * 0.58,
+                                   width: radius * 1.16, height: radius * 1.16)),
+            with: .radialGradient(
+                Gradient(colors: [
+                    Color(hex: 0xD4A24A).opacity(0.45),
+                    Color(hex: 0x3A8A86).opacity(0.40),
+                    Color(hex: 0x101210)
+                ]),
+                center: CGPoint(x: center.x + radius * 0.10, y: center.y - radius * 0.12),
+                startRadius: 0,
+                endRadius: radius * 0.62
+            )
+        )
+        fillCircle(&context, center: center, radius: radius * 0.20, color: Color(hex: 0x070808))
+        fillCircle(&context, center: CGPoint(x: center.x - radius * 0.14, y: center.y - radius * 0.16),
+                   radius: radius * 0.06, color: Color.white.opacity(0.38))
+        var lever = Path()
+        lever.addRoundedRect(
+            in: CGRect(x: center.x - radius * 0.16, y: center.y + radius * 0.78,
+                       width: radius * 0.32, height: radius * 0.16),
+            cornerSize: CGSize(width: radius * 0.08, height: radius * 0.08)
+        )
+        context.fill(lever, with: .color(Color(hex: 0xB8BBB4)))
+        context.stroke(lever, with: .color(Color(hex: 0x6E726A)), lineWidth: radius * 0.02)
+    }
+
+    private func drawAnamorphic(context: inout GraphicsContext, center: CGPoint, radius: CGFloat) {
+        fillCircle(&context, center: center, radius: radius, color: Color(hex: 0x161714))
+        for i in 0..<28 {
+            let a = CGFloat(i) / 28 * .pi * 2
+            var tooth = Path()
+            let inner = radius * 0.88
+            let outer = radius * 0.99
+            tooth.move(to: CGPoint(x: center.x + cos(a) * inner, y: center.y + sin(a) * inner))
+            tooth.addLine(to: CGPoint(x: center.x + cos(a + 0.04) * outer, y: center.y + sin(a + 0.04) * outer))
+            tooth.addLine(to: CGPoint(x: center.x + cos(a + 0.10) * inner, y: center.y + sin(a + 0.10) * inner))
+            context.fill(tooth, with: .color(Color(hex: 0x2C2E2A)))
+        }
+        strokeCircle(&context, center: center, radius: radius * 0.86, color: Color(hex: 0x4A4E48), width: radius * 0.04)
+        fillCircle(&context, center: center, radius: radius * 0.78, color: Color(hex: 0x0C0D0C))
+        let oval = CGRect(x: center.x - radius * 0.34, y: center.y - radius * 0.62,
+                          width: radius * 0.68, height: radius * 1.24)
+        context.fill(Path(ellipseIn: oval), with: .color(Color(hex: 0x101418)))
+        context.fill(
+            Path(ellipseIn: oval.insetBy(dx: radius * 0.04, dy: radius * 0.06)),
+            with: .radialGradient(
+                Gradient(colors: [
+                    Color(hex: 0x3EC8FF).opacity(0.55),
+                    Color(hex: 0x1A4A78).opacity(0.45),
+                    Color(hex: 0x07090C)
+                ]),
+                center: CGPoint(x: center.x, y: center.y - radius * 0.08),
+                startRadius: 0,
+                endRadius: radius * 0.62
+            )
+        )
+        var flare = Path()
+        flare.addRect(CGRect(x: center.x - radius * 0.62, y: center.y - radius * 0.035,
+                             width: radius * 1.24, height: radius * 0.07))
+        context.fill(flare, with: .color(Color(hex: 0x5AD8FF).opacity(0.55)))
+        fillCircle(&context, center: CGPoint(x: center.x - radius * 0.08, y: center.y - radius * 0.18),
+                   radius: radius * 0.06, color: Color.white.opacity(0.40))
+    }
+
+    private func drawHelios(context: inout GraphicsContext, center: CGPoint, radius: CGFloat) {
+        fillCircle(&context, center: center, radius: radius, color: Color(hex: 0x1A1A1A))
+        for i in 0..<18 {
+            let a0 = CGFloat(i) / 18 * .pi * 2
+            let a1 = a0 + .pi / 18
+            var wave = Path()
+            wave.move(to: CGPoint(x: center.x + cos(a0) * radius * 0.78, y: center.y + sin(a0) * radius * 0.78))
+            wave.addLine(to: CGPoint(x: center.x + cos(a0) * radius * 0.98, y: center.y + sin(a0) * radius * 0.98))
+            wave.addLine(to: CGPoint(x: center.x + cos(a1) * radius * 0.98, y: center.y + sin(a1) * radius * 0.98))
+            wave.addLine(to: CGPoint(x: center.x + cos(a1) * radius * 0.78, y: center.y + sin(a1) * radius * 0.78))
+            wave.closeSubpath()
+            context.fill(wave, with: .color(i.isMultiple(of: 2) ? Color(hex: 0xE8E6E0) : Color(hex: 0x1C1C1C)))
+        }
+        strokeCircle(&context, center: center, radius: radius * 0.76, color: Color(hex: 0x3A3A3A), width: radius * 0.04)
+        fillCircle(&context, center: center, radius: radius * 0.70, color: Color(hex: 0x12100C))
+        context.fill(
+            Path(ellipseIn: CGRect(x: center.x - radius * 0.54, y: center.y - radius * 0.54,
+                                   width: radius * 1.08, height: radius * 1.08)),
+            with: .radialGradient(
+                Gradient(colors: [
+                    Color(hex: 0xE0B85A).opacity(0.50),
+                    Color(hex: 0x8A6230).opacity(0.35),
+                    Color(hex: 0x0C0A08)
+                ]),
+                center: CGPoint(x: center.x - radius * 0.08, y: center.y - radius * 0.10),
+                startRadius: 0,
+                endRadius: radius * 0.56
+            )
+        )
+        fillCircle(&context, center: center, radius: radius * 0.18, color: Color(hex: 0x080706))
+        fillCircle(&context, center: CGPoint(x: center.x - radius * 0.12, y: center.y - radius * 0.14),
+                   radius: radius * 0.055, color: Color(hex: 0xF0D48A).opacity(0.55))
+    }
 }
 
 /// 135 暗盒：512×512 黑盖素坯分层合成

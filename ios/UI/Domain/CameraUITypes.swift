@@ -17,8 +17,84 @@ enum CameraFullScreenDestination: String, Identifiable {
 
 enum AdjustmentTab: String, CaseIterable, Identifiable {
     case color = "色彩", texture = "质感"
-    case optical = "光学", whiteBalance = "白平衡"
+    case optical = "镜片", whiteBalance = "白平衡"
     var id: String { rawValue }
+}
+
+enum OpticalLensProfile: String, Codable, CaseIterable, Identifiable, Sendable {
+    case none = ""
+    case noct50 = "lens-noct-50"
+    case classic35 = "lens-classic-35"
+    case anamorphic40 = "lens-anamorphic-40"
+    case helios58 = "lens-helios-58"
+
+    var id: String { rawValue.isEmpty ? LUTEntry.noneID : rawValue }
+
+    var displayName: String {
+        switch self {
+        case .none: "原生"
+        case .noct50: "Noct 50"
+        case .classic35: "Classic 35"
+        case .anamorphic40: "Anamorphic 40"
+        case .helios58: "Helios 58"
+        }
+    }
+
+    var focalBadge: String {
+        switch self {
+        case .none: ""
+        case .noct50: "f/0.95"
+        case .classic35: "f/2.0"
+        case .anamorphic40: "T2.0"
+        case .helios58: "f/2.0"
+        }
+    }
+
+    var minFStop: Double {
+        switch self {
+        case .none: 0
+        case .noct50: 0.95
+        case .classic35, .anamorphic40, .helios58: 2.0
+        }
+    }
+
+    var maxFStop: Double {
+        switch self {
+        case .none: 0
+        case .noct50: 4.0
+        case .classic35, .anamorphic40, .helios58: 8.0
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .none: "机身原生光学，不叠加镜头性格"
+        case .noct50: "大口径夜神 · 球面辉光与奶油焦外"
+        case .classic35: "人文标头 · 微反差与轻微旋焦"
+        case .anamorphic40: "变形宽银幕 · 椭圆焦外与水平拉丝"
+        case .helios58: "八羽怪 · 旋焦与暖金镀膜"
+        }
+    }
+
+    func apertureFStop(for strength: Double) -> Double {
+        guard self != .none else { return 2 }
+        let t = GradeSettings.clamp(strength, to: 0...1, fallback: 0)
+        return maxFStop + (minFStop - maxFStop) * t
+    }
+
+    func formattedAperture(for strength: Double) -> String {
+        guard self != .none else { return "—" }
+        let value = apertureFStop(for: strength)
+        let prefix = self == .anamorphic40 ? "T" : "f/"
+        if abs(value - value.rounded()) < 0.05 {
+            return "\(prefix)\(Int(value.rounded()))"
+        }
+        return String(format: "\(prefix)%.2f", value)
+    }
+
+    static func resolved(_ id: String) -> OpticalLensProfile {
+        OpticalLensProfile(rawValue: id) ?? .none
+    }
 }
 
 enum DiffusionFilterType: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -78,6 +154,8 @@ struct GradeSettings: Codable, Equatable, Sendable {
     var gndAngleDeg = 0.0
     var gndWidth = 0.35
     var gndFlipped = false
+    var lensID = ""
+    var lensStrength = 0.78
 
     var resolvedDiffusionStrength: Double {
         if let legacyMistOverride { return legacyMistOverride }
@@ -102,6 +180,7 @@ struct GradeSettings: Codable, Equatable, Sendable {
         result.gndCenterY = Self.clamp(gndCenterY, to: 0...1, fallback: 0.33)
         result.gndAngleDeg = Self.clamp(gndAngleDeg, to: -180...180, fallback: 0)
         result.gndWidth = Self.clamp(gndWidth, to: 0.02...1.0, fallback: 0.35)
+        result.lensStrength = Self.clamp(lensStrength, to: 0...1, fallback: 0.78)
         return result
     }
 
@@ -123,6 +202,7 @@ extension GradeSettings {
         case vignette, halation, mist, grain, temperature, tint, autoWhiteBalance
         case diffusionType, diffusionGrade, legacyMistOverride
         case gndEV, gndCenterX, gndCenterY, gndAngleDeg, gndWidth, gndFlipped
+        case lensID, lensStrength
     }
 
     init(from decoder: Decoder) throws {
@@ -148,6 +228,8 @@ extension GradeSettings {
         gndAngleDeg = try container.decodeIfPresent(Double.self, forKey: .gndAngleDeg) ?? 0
         gndWidth = try container.decodeIfPresent(Double.self, forKey: .gndWidth) ?? 0.35
         gndFlipped = try container.decodeIfPresent(Bool.self, forKey: .gndFlipped) ?? false
+        lensID = try container.decodeIfPresent(String.self, forKey: .lensID) ?? ""
+        lensStrength = try container.decodeIfPresent(Double.self, forKey: .lensStrength) ?? 0.78
         if decodedType == nil, mist > 1e-4 {
             diffusionType = .blackMist
             legacyMistOverride = mist
@@ -181,6 +263,8 @@ extension GradeSettings {
         try container.encode(gndAngleDeg, forKey: .gndAngleDeg)
         try container.encode(gndWidth, forKey: .gndWidth)
         try container.encode(gndFlipped, forKey: .gndFlipped)
+        try container.encode(lensID, forKey: .lensID)
+        try container.encode(lensStrength, forKey: .lensStrength)
     }
 }
 

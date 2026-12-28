@@ -112,7 +112,7 @@ struct AdjustmentPanel: View {
                 Button {
                     withAnimation(tabAnimation) { model.adjustmentTab = tab }
                 } label: {
-                    Text(tab.rawValue)
+                    Text(tab.localizedTitle)
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(model.adjustmentTab == tab ? CameraUITheme.text : CameraUITheme.muted)
                         .frame(minWidth: 44, minHeight: 44, alignment: .center)
@@ -210,24 +210,110 @@ struct AdjustmentPanel: View {
     }
 }
 
+private enum ColorShelfSlot: String, CaseIterable, Identifiable {
+    case camera, lens, film
+    var id: String { rawValue }
+    @MainActor var title: String {
+        switch self {
+        case .camera: L10n.tr("相机")
+        case .lens: L10n.tr("镜头")
+        case .film: L10n.tr("胶卷")
+        }
+    }
+}
+
 private struct ColorControls: View {
     @Bindable var model: CameraUIModel
     var landscape: Bool
+    @State private var colorShelf: ColorShelfSlot = .camera
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 12) {
-            lutColorRow(
-                title: L10n.tr("底色 · 相机"),
-                slot: .base,
-                strength: model.gradeBinding(\.baseStrength),
-                selectedID: model.grade.baseID
+            colorShelfSwitcher
+            switch colorShelf {
+            case .camera:
+                lutColorRow(
+                    title: L10n.tr("底色 · 相机"),
+                    slot: .base,
+                    strength: model.gradeBinding(\.baseStrength),
+                    selectedID: model.grade.baseID
+                )
+            case .lens:
+                lensColorRow
+            case .film:
+                lutColorRow(
+                    title: L10n.tr("氛围 · 胶卷"),
+                    slot: .look,
+                    strength: model.gradeBinding(\.lookStrength),
+                    selectedID: model.grade.lookID
+                )
+            }
+        }
+    }
+
+    private var colorShelfSwitcher: some View {
+        HStack(spacing: 8) {
+            ForEach(ColorShelfSlot.allCases) { slot in
+                Button {
+                    withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
+                        colorShelf = slot
+                    }
+                } label: {
+                    Text(slot.title)
+                        .font(.system(size: 13, weight: colorShelf == slot ? .semibold : .regular))
+                        .foregroundStyle(colorShelf == slot ? CameraUITheme.text : CameraUITheme.muted)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
+                        .background(colorShelf == slot ? CameraUITheme.elevated : CameraUITheme.panel, in: Capsule())
+                        .overlay {
+                            if colorShelf == slot {
+                                Capsule().stroke(CameraUITheme.record, lineWidth: 1)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(colorShelf == slot ? [.isSelected] : [])
+            }
+        }
+    }
+
+    private var selectedLens: OpticalLensProfile {
+        OpticalLensProfile.resolved(model.grade.lensID)
+    }
+
+    private var lensColorRow: some View {
+        let profile = selectedLens
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(L10n.tr("光学 · 镜头"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(CameraUITheme.text)
+                    .fixedSize()
+                Text(profile == .none ? L10n.tr("原生") : profile.displayName.uppercased())
+                    .font(CameraUITheme.filmName(12, weight: .medium))
+                    .foregroundStyle(CameraUITheme.muted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(-1)
+                Spacer(minLength: 4)
+                Text(profile.formattedAperture(for: model.grade.lensStrength))
+                    .cameraNumericFont(12)
+                    .foregroundStyle(CameraUITheme.text)
+                    .fixedSize()
+            }
+            .frame(minHeight: 18)
+            LensProfileCarousel(model: model, selectedID: profile.id)
+            LUTStrengthSlider(
+                value: Binding(
+                    get: { model.grade.lensStrength },
+                    set: { model.setLensStrength($0) }
+                ),
+                defaultValue: 0.78,
+                haptics: model.preferences.haptics,
+                label: L10n.tr("镜头")
             )
-            lutColorRow(
-                title: L10n.tr("氛围 · 胶卷"),
-                slot: .look,
-                strength: model.gradeBinding(\.lookStrength),
-                selectedID: model.grade.lookID
-            )
+            .disabled(profile == .none)
         }
     }
 
@@ -822,6 +908,167 @@ private struct FilmLUTCarousel: View {
         guard let entry = item.entry else { return nil }
         guard entry.slot == .look, !entry.isTechnicalLogBase, entry.isImported else { return nil }
         return entry
+    }
+}
+
+private struct LensCarouselItem: Identifiable {
+    let id: String
+    let profile: OpticalLensProfile
+}
+
+private struct LensProfileCarousel: View {
+    var model: CameraUIModel
+    var selectedID: String
+
+    private let cardWidth: CGFloat = 92
+    private let cardHeight: CGFloat = 78
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scrollCenterID: String?
+    @State private var programmaticTargetID: String?
+    @State private var programmaticToken = 0
+    @State private var selectionHapticTick = 0
+    @State private var initialCenterPending = true
+
+    private var items: [LensCarouselItem] {
+        OpticalLensProfile.allCases.map { LensCarouselItem(id: $0.id, profile: $0) }
+    }
+
+    var body: some View {
+        GeometryReader { outer in
+            let sideInset = max(24, (outer.size.width - cardWidth) / 2)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 10) {
+                        ForEach(items) { item in
+                            lensCard(item: item)
+                                .id(item.id)
+                                .scrollTransition(.interactive, axis: .horizontal) { [reduceMotion] content, phase in
+                                    content
+                                        .scaleEffect(reduceMotion ? 1.0 : (phase.isIdentity ? 1.04 : max(0.88, 1.04 - min(1.0, abs(phase.value)) * 0.08)))
+                                        .opacity(phase.isIdentity ? 1.0 : max(0.65, 1.0 - min(1.0, abs(phase.value)) * 0.18))
+                                }
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollIndicators(.hidden)
+                .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
+                .safeAreaPadding(.horizontal, sideInset)
+                .scrollPosition(id: $scrollCenterID, anchor: .center)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 2)
+                        .onChanged { _ in
+                            programmaticTargetID = nil
+                        }
+                )
+                .onAppear {
+                    alignScrollToSelected(viewportWidth: outer.size.width, proxy: proxy)
+                }
+                .onChange(of: outer.size.width) { _, width in
+                    guard initialCenterPending, width > 0 else { return }
+                    alignScrollToSelected(viewportWidth: width, proxy: proxy)
+                }
+            }
+            .task(id: programmaticToken) {
+                guard programmaticTargetID != nil else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(350))
+                    programmaticTargetID = nil
+                } catch {
+                    return
+                }
+            }
+            .onChange(of: scrollCenterID) { _, newID in
+                guard let newID else { return }
+                if let target = programmaticTargetID {
+                    if newID == target {
+                        programmaticTargetID = nil
+                    }
+                    return
+                }
+                guard newID != selectedID else { return }
+                select(newID)
+                if model.preferences.haptics { selectionHapticTick += 1 }
+            }
+            .onChange(of: selectedID) { _, newID in
+                guard scrollCenterID != newID else { return }
+                beginProgrammaticScroll(to: newID)
+            }
+            .sensoryFeedback(CameraUITheme.Haptic.tick, trigger: selectionHapticTick) { _, _ in model.preferences.haptics }
+        }
+        .frame(height: cardHeight + 8)
+    }
+
+    private func beginProgrammaticScroll(to id: String) {
+        programmaticTargetID = id
+        programmaticToken += 1
+        withAnimation(reduceMotion ? nil : CameraUITheme.selectionAnimation) {
+            scrollCenterID = id
+        }
+    }
+
+    private func alignScrollToSelected(viewportWidth: CGFloat, proxy: ScrollViewProxy) {
+        guard viewportWidth > 0, initialCenterPending else { return }
+        DispatchQueue.main.async {
+            guard initialCenterPending else { return }
+            if scrollCenterID != selectedID {
+                programmaticTargetID = selectedID
+                DispatchQueue.main.async {
+                    programmaticTargetID = nil
+                }
+            } else {
+                programmaticTargetID = nil
+            }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                scrollCenterID = selectedID
+                proxy.scrollTo(selectedID, anchor: .center)
+                initialCenterPending = false
+            }
+        }
+    }
+
+    private func lensCard(item: LensCarouselItem) -> some View {
+        let selected = item.id == selectedID
+        return Button { tapSelect(item.id) } label: {
+            VStack(spacing: 6) {
+                LensBarrelArtworkView(profile: item.profile, isSelected: false, compact: true)
+                    .allowsHitTesting(false)
+                    .frame(height: cardHeight - 22)
+                    .shadow(color: .black.opacity(0.45), radius: 6, y: 4)
+                Text(item.profile == .none ? L10n.tr("原生") : item.profile.displayName)
+                    .font(CameraUITheme.filmName(12, weight: .medium))
+                    .foregroundStyle(selected ? CameraUITheme.text : CameraUITheme.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .multilineTextAlignment(.center)
+                    .frame(height: 18)
+            }
+            .frame(width: cardWidth)
+        }
+        .buttonStyle(CameraSubtlePressStyle())
+        .accessibilityLabel(item.profile == .none ? L10n.tr("原生") : item.profile.displayName)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .frame(width: cardWidth, height: cardHeight)
+    }
+
+    private func tapSelect(_ id: String) {
+        let changed = id != selectedID
+        select(id)
+        if scrollCenterID != id {
+            beginProgrammaticScroll(to: id)
+        }
+        if changed, model.preferences.haptics { selectionHapticTick += 1 }
+    }
+
+    private func select(_ id: String) {
+        if id == LUTEntry.noneID {
+            model.selectLens(.none)
+        } else if let profile = OpticalLensProfile.allCases.first(where: { $0.id == id }) {
+            model.selectLens(profile)
+        }
     }
 }
 

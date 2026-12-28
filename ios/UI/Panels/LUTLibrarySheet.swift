@@ -12,6 +12,7 @@ struct LUTLibrarySheet: View {
 
     @State private var shelfFilter: ShelfFilter = .all
     @State private var inspectorEntry: LUTEntry?
+    @State private var inspectorLens: OpticalLensProfile?
     @State private var showingImportSheet = false
     @State private var importSlot: LUTSlot = .base
     @State private var importName = ""
@@ -107,6 +108,9 @@ struct LUTLibrarySheet: View {
         .sheet(item: $inspectorEntry) { entry in
             inspectorSheet(for: entry)
         }
+        .sheet(item: $inspectorLens) { profile in
+            lensInspectorSheet(for: profile)
+        }
         .sheet(isPresented: $showingImportSheet) {
             importSheet
         }
@@ -157,8 +161,9 @@ struct LUTLibrarySheet: View {
             readoutLine
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    if shelfFilter != .look { baseShelfSection }
-                    if shelfFilter != .base { lookShelfSection }
+                    if shelfFilter == .all || shelfFilter == .base { baseShelfSection }
+                    if shelfFilter == .all || shelfFilter == .lens { lensShelfSection }
+                    if shelfFilter == .all || shelfFilter == .look { lookShelfSection }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
@@ -238,6 +243,62 @@ struct LUTLibrarySheet: View {
         shelfSection(title: L10n.tr("氛围 · 胶卷"), tag: "LOOK · \(lookEntries.count)") {
             shelfRows(entries: lookEntries, isBase: false)
         }
+    }
+
+    private var lensShelfSection: some View {
+        let profiles = OpticalLensProfile.allCases.filter { $0 != .none }
+        return shelfSection(title: L10n.tr("光学 · 镜头"), tag: "LENS · \(profiles.count)") {
+            let rows = stride(from: 0, to: profiles.count, by: 3).map { index in
+                Array(profiles[index..<min(index + 3, profiles.count)])
+            }
+            VStack(spacing: 20) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    VStack(spacing: 6) {
+                        HStack(spacing: 12) {
+                            ForEach(0..<3, id: \.self) { column in
+                                if column < row.count {
+                                    lensShelfSlot(row[column])
+                                } else {
+                                    Color.clear.frame(maxWidth: .infinity, minHeight: 56)
+                                }
+                            }
+                        }
+                        HStack(spacing: 12) {
+                            ForEach(0..<3, id: \.self) { column in
+                                if column < row.count {
+                                    Text(row[column].displayName)
+                                        .font(CameraUITheme.filmName(13, weight: .medium))
+                                        .foregroundStyle(CameraUITheme.text)
+                                        .multilineTextAlignment(.center)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 20)
+                                } else {
+                                    Color.clear.frame(maxWidth: .infinity)
+                                }
+                            }
+                        }
+                        shelfPlank
+                    }
+                }
+            }
+        }
+    }
+
+    private func lensShelfSlot(_ profile: OpticalLensProfile) -> some View {
+        let selected = model.grade.lensID == profile.rawValue
+        return Button {
+            inspectorLens = profile
+        } label: {
+            VStack(spacing: 0) {
+                LensBarrelArtworkView(profile: profile, isSelected: selected, compact: false)
+                instrumentShadow
+            }
+        }
+        .buttonStyle(ShelfItemButtonStyle())
+        .disabled(!model.canAdjust)
+        .frame(maxWidth: .infinity)
     }
 
     private func shelfSection<Content: View>(title: String, tag: String, @ViewBuilder content: () -> Content) -> some View {
@@ -541,6 +602,62 @@ struct LUTLibrarySheet: View {
         .disabled(!model.canAdjust)
     }
 
+    private func lensInspectorSheet(for profile: OpticalLensProfile) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 0) {
+                    VStack(spacing: 10) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(CameraUITheme.panel)
+                            LensBarrelArtworkView(profile: profile, isSelected: false, compact: false)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 220)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                        Text("\(profile.displayName) · \(profile.focalBadge)")
+                            .font(CameraUITheme.filmName(11, weight: .medium))
+                            .foregroundStyle(CameraUITheme.muted)
+                            .multilineTextAlignment(.center)
+                        Text(profile.subtitle)
+                            .font(.system(size: 12))
+                            .foregroundStyle(CameraUITheme.muted)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+
+                    VStack(spacing: 10) {
+                        Button {
+                            model.selectLens(profile)
+                        } label: {
+                            Text(L10n.tr("镜头"))
+                                .font(.system(size: 14, weight: .medium))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(CameraUITheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(CameraUITheme.record, lineWidth: 1))
+                                .foregroundStyle(CameraUITheme.record)
+                        }
+                        .disabled(!model.canAdjust)
+                    }
+                    .padding(16)
+                }
+            }
+            .background(CameraUITheme.surface)
+            .navigationTitle(profile.displayName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.tr("完成")) { inspectorLens = nil }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .preferredColorScheme(.dark)
+        .tint(CameraUITheme.record)
+    }
+
     private func inspectorArtwork(for entry: LUTEntry) -> some View {
         VStack(spacing: 10) {
             ZStack {
@@ -651,10 +768,12 @@ struct LUTLibrarySheet: View {
     }
 
     private var totalReadout: String {
+        let lensCount = OpticalLensProfile.allCases.filter { $0 != .none }.count
         let count: Int
         switch shelfFilter {
-        case .all: count = baseEntries.count + lookEntries.count
+        case .all: count = baseEntries.count + lookEntries.count + lensCount
         case .base: count = baseEntries.count
+        case .lens: count = lensCount
         case .look: count = lookEntries.count
         }
         return "\(count) 个 LUT"
@@ -684,12 +803,13 @@ struct LUTLibrarySheet: View {
 }
 
 private enum ShelfFilter: String, CaseIterable, Identifiable {
-    case all, base, look
+    case all, base, lens, look
     var id: String { rawValue }
     @MainActor var title: String {
         switch self {
         case .all: return L10n.tr("全部")
         case .base: return L10n.tr("底色 · 相机")
+        case .lens: return L10n.tr("光学 · 镜头")
         case .look: return L10n.tr("氛围 · 胶卷")
         }
     }
