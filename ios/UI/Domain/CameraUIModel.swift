@@ -607,7 +607,7 @@ final class CameraUIModel {
             if temperature.isFinite { telemetry.actualTemperature = GradeSettings.clamp(temperature, to: 2000...10000, fallback: 5500) }
         case .exposureBiasChanged(let value):
             guard value.isFinite else { return }
-            exposure.bias = GradeSettings.clamp(value, to: -2...2, fallback: exposure.bias)
+            exposure.bias = GradeSettings.clamp(value, to: -3...3, fallback: exposure.bias)
             scheduleSave()
         case .movieAvailable(let url): lastMovieURL = url
         case .message(let message): notice = message

@@ -294,7 +294,7 @@ final class CameraControlTests: XCTestCase {
         _ = ae.configure(mode: .bt1886, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 320))
         ae.controlQueue.sync {}
         let scene = AELinearPercentiles(p25: 0.08, p50: 0.18, p75: 0.23, p95: 0.45, p98: 0.55, p99: 0.65)
-        for bias in stride(from: 0.0, through: -2.0, by: -0.25) {
+        for bias in stride(from: 0.0, through: -3.0, by: -0.25) {
             ae.setUserExposureBiasEV(bias)
             let pro: (step: Float, pullDown: Float, effective: Float) = ae.controlQueue.sync {
                 ae.proStepEV(l: scene, pts: 1.0, recording: false, dt: 1 / 30,
@@ -302,6 +302,27 @@ final class CameraControlTests: XCTestCase {
             }
             XCTAssertEqual(pro.pullDown, 0, accuracy: 1e-5, "bias \(bias)")
         }
+    }
+
+    func testUserExposureBiasEVClampsToPlusMinusThree() {
+        let limits = AEHardwareLimits(minISO: 50, maxISO: 1600, minSeconds: 1 / 10000, maxSeconds: 1)
+        let ae = ExposureAEController()
+        _ = ae.configure(mode: .bt1886, fps: 30, limits: limits, initial: .init(seconds: 1 / 50, iso: 320))
+        ae.controlQueue.sync {}
+        let scene = AELinearPercentiles(p25: 0.08, p50: 0.18, p75: 0.23, p95: 0.45, p98: 0.55, p99: 0.65)
+        func effectiveBias(_ bias: Double) -> Float {
+            ae.setUserExposureBiasEV(bias)
+            return ae.controlQueue.sync {
+                ae.proStepEV(l: scene, pts: 1.0, recording: false, dt: 1 / 30,
+                             faceSkin: FaceSkinTelemetry(), hwEV100: 8.0).effective
+            }
+        }
+        let atMin = effectiveBias(-3.0)
+        let atMax = effectiveBias(3.0)
+        XCTAssertNotEqual(atMin, effectiveBias(-2.0), accuracy: 1e-5)
+        XCTAssertNotEqual(atMax, effectiveBias(2.0), accuracy: 1e-5)
+        XCTAssertEqual(atMin, effectiveBias(-3.5), accuracy: 1e-5)
+        XCTAssertEqual(atMax, effectiveBias(3.5), accuracy: 1e-5)
     }
 
     func test50HzIndoorShutterIronCageAnd24FpsDefault() {

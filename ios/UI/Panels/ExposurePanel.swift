@@ -177,7 +177,7 @@ struct ExposurePanel: View {
     }
 
     private var biasControl: some View {
-        DetentDial(title: L10n.tr("曝光补偿"), value: model.exposureBinding(\.bias), range: -2...2, step: 1 / 3,
+        DetentDial(title: L10n.tr("曝光补偿"), value: model.exposureBinding(\.bias), range: -3...3, step: 1 / 3,
                    formatted: { String(format: "%+.1f EV", $0) }, haptics: model.preferences.haptics)
             .disabled(model.exposure.locked || (!model.exposure.autoISO && !model.exposure.autoShutter))
     }

@@ -188,7 +188,7 @@ final class LiveCameraTransport: CameraUITransport {
             camera.onExposureBiasChanged = { [weak self] value in
                 Task { @MainActor in
                     guard let self, value.isFinite else { return }
-                    self.exposure.bias = GradeSettings.clamp(value, to: -2...2, fallback: self.exposure.bias)
+                    self.exposure.bias = GradeSettings.clamp(value, to: -3...3, fallback: self.exposure.bias)
                     self.onEvent?(.exposureBiasChanged(self.exposure.bias))
                 }
             }

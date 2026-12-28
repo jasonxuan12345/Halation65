@@ -53,7 +53,7 @@ final class CameraControlSliderBridge: NSObject, AVCaptureSessionControlsDelegat
     func install(session: AVCaptureSession, queue: DispatchQueue) -> Bool {
         guard session.supportsControls else { return false }
         if slider != nil { return true }
-        let value = AVCaptureSlider("曝光补偿", symbolName: "plusminus", in: -2...2, step: 1.0 / 3.0)
+        let value = AVCaptureSlider("曝光补偿", symbolName: "plusminus", in: -3...3, step: 1.0 / 3.0)
         value.value = 0
         value.setActionQueue(queue) { [weak self] in self?.onEV?($0) }
         session.beginConfiguration()
@@ -65,7 +65,7 @@ final class CameraControlSliderBridge: NSObject, AVCaptureSessionControlsDelegat
     }
     func setValue(_ ev: Float) {
         guard ev.isFinite else { return }
-        slider?.value = min(2, max(-2, ev))
+        slider?.value = min(3, max(-3, ev))
     }
     func setEnabled(_ enabled: Bool) { slider?.isEnabled = enabled }
     var isEnabled: Bool? { slider?.isEnabled }

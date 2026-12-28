@@ -197,7 +197,7 @@ struct ExposureSettings: Codable, Equatable, Sendable {
         var result = self
         if !Self.shutters.contains(shutter) { result.shutter = 48 }
         result.iso = GradeSettings.clamp(iso, to: 50...6400, fallback: 100)
-        result.bias = GradeSettings.clamp(bias, to: -2...2, fallback: 0)
+        result.bias = GradeSettings.clamp(bias, to: -3...3, fallback: 0)
         return result
     }
 }

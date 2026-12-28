@@ -586,7 +586,7 @@ final class ExposureAEController: @unchecked Sendable {
     }
     func setUserExposureBiasEV(_ value: Double) {
         controlQueue.async {
-            self.bias = value.isFinite ? min(2, max(-2, value)) : 0
+            self.bias = value.isFinite ? min(3, max(-3, value)) : 0
             self.hysteresis.forceEngage()
         }
     }

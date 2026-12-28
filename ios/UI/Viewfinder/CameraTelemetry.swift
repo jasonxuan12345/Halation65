@@ -66,7 +66,7 @@ struct EVThumbwheel: View {
     @Bindable var model: CameraUIModel
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let range: ClosedRange<Double> = -2...2
+    private let range: ClosedRange<Double> = -3...3
     private let step = 0.1
 
     private var bias: Double { model.exposure.bias }
