@@ -214,6 +214,23 @@ struct AnamorphicStreakUniforms {
     uint pad0;
 };
 
+static inline float3 lensAnamorphicStreakExtractIfNeeded(
+    float3 rgb,
+    uint applyThreshold,
+    float threshold,
+    float3 lumaW)
+{
+    if (applyThreshold == 0u) {
+        return rgb;
+    }
+    const float y = max(dot(rgb, lumaW), 0.0f);
+    const float knee = 0.15f;
+    float soft = clamp(y - threshold + knee, 0.0f, 2.0f * knee);
+    soft = (soft * soft) / (4.0f * knee + 1e-5f);
+    const float contrib = max(y - threshold, soft) / max(y, 1e-4f);
+    return rgb * contrib;
+}
+
 kernel void lensAnamorphicStreak1D(
     texture2d<half, access::sample> srcTex [[texture(0)]],
     texture2d<half, access::write> dstTex [[texture(1)]],
@@ -231,22 +248,12 @@ kernel void lensAnamorphicStreak1D(
     const float2 stepUV = dir * u.invLevelSize * float(max(u.stride, 1u));
     const float3 lumaW = float3(0.2627f, 0.6780f, 0.0593f);
 
-    auto extractIfNeeded = [&](float3 rgb) {
-        if (u.applyThreshold == 0u) {
-            return rgb;
-        }
-        const float y = max(dot(rgb, lumaW), 0.0f);
-        const float knee = 0.15f;
-        float soft = clamp(y - u.threshold + knee, 0.0f, 2.0f * knee);
-        soft = (soft * soft) / (4.0f * knee + 1e-5f);
-        const float contrib = max(y - u.threshold, soft) / max(y, 1e-4f);
-        return rgb * contrib;
-    };
-
     float3 acc = float3(0.0f);
     float wSum = 0.0f;
     for (int k = -3; k <= 3; ++k) {
-        const float3 tap = extractIfNeeded(float3(srcTex.sample(linClamp, uv + stepUV * float(k)).rgb));
+        const float3 tap = lensAnamorphicStreakExtractIfNeeded(
+            float3(srcTex.sample(linClamp, uv + stepUV * float(k)).rgb),
+            u.applyThreshold, u.threshold, lumaW);
         const float wk = pow(max(u.attenuation, 1e-4f), abs(float(k)) * float(max(u.stride, 1u)));
         acc += tap * wk;
         wSum += wk;
@@ -282,6 +289,33 @@ static inline float3 diffusion_video_scene_rgb(
   return max(rgb, 0.0f);
 }
 
+static inline float4 diffusionSeedVideoTap(
+    float2 uvy,
+    texture2d<float, access::sample> texCamY,
+    texture2d<float, access::sample> texCamUV,
+    sampler linClamp,
+    uint baseplateMode)
+{
+    float yRaw = texCamY.sample(linClamp, uvy).r;
+    float yDec = (baseplateMode == 1u)
+        ? saturate(yRaw * (255.0f / 219.0f) - (16.0f / 219.0f))
+        : saturate(yRaw * (65535.0f / 56064.0f) - (4096.0f / 56064.0f));
+    half2 c = (baseplateMode == 1u)
+        ? half2(texCamUV.sample(linClamp, uvy).rg * (255.0f / 224.0f) - (128.0f / 224.0f))
+        : half2(texCamUV.sample(linClamp, uvy).rg * (65535.0f / 57344.0f) - (32768.0f / 57344.0f));
+    float3 sig = diffusion_video_scene_rgb(yDec, c, baseplateMode);
+    float3 lin = sig;
+    if (baseplateMode == 2u) {
+        lin = float3(decode_tier_s_apple_log(sig));
+    } else if (baseplateMode == 0u) {
+        lin = decode_tier_a_hlg_to_aligned_linear_bt2020(sig);
+    } else {
+        lin = select(pow((max(sig, 0.0f) + 0.055f) * (1.0f / 1.055f), 2.4f), sig * (1.0f / 12.92f), sig <= 0.04045f);
+    }
+    float yL = dot(lin, float3(0.2627f, 0.6780f, 0.0593f));
+    return float4(lin, yL);
+}
+
 kernel void diffusionSeedVideo(
     texture2d<float, access::sample> texCamY [[texture(0)]],
     texture2d<float, access::sample> texCamUV [[texture(1)]],
@@ -300,32 +334,11 @@ kernel void diffusionSeedVideo(
     const float2 uv = (float2(gid) + 0.5f) / float2(float(w), float(h));
     const float2 d = uniforms.invSource4KSize;
 
-    auto tap = [&](float2 uvy) {
-        float yRaw = texCamY.sample(linClamp, uvy).r;
-        float yDec = (du.baseplateMode == 1u)
-            ? saturate(yRaw * (255.0f / 219.0f) - (16.0f / 219.0f))
-            : saturate(yRaw * (65535.0f / 56064.0f) - (4096.0f / 56064.0f));
-        half2 c = (du.baseplateMode == 1u)
-            ? half2(texCamUV.sample(linClamp, uvy).rg * (255.0f / 224.0f) - (128.0f / 224.0f))
-            : half2(texCamUV.sample(linClamp, uvy).rg * (65535.0f / 57344.0f) - (32768.0f / 57344.0f));
-        float3 sig = diffusion_video_scene_rgb(yDec, c, du.baseplateMode);
-        float3 lin = sig;
-        if (du.baseplateMode == 2u) {
-            lin = float3(decode_tier_s_apple_log(sig));
-        } else if (du.baseplateMode == 0u) {
-            lin = decode_tier_a_hlg_to_aligned_linear_bt2020(sig);
-        } else {
-            lin = select(pow((max(sig, 0.0f) + 0.055f) * (1.0f / 1.055f), 2.4f), sig * (1.0f / 12.92f), sig <= 0.04045f);
-        }
-        float yL = dot(lin, float3(0.2627f, 0.6780f, 0.0593f));
-        return float4(lin, yL);
-    };
-
-    float4 c  = tap(uv);
-    float4 n  = tap(uv + float2(0.0f, -d.y));
-    float4 s  = tap(uv + float2(0.0f,  d.y));
-    float4 wx = tap(uv + float2(-d.x, 0.0f));
-    float4 ex = tap(uv + float2( d.x, 0.0f));
+    float4 c  = diffusionSeedVideoTap(uv, texCamY, texCamUV, linClamp, du.baseplateMode);
+    float4 n  = diffusionSeedVideoTap(uv + float2(0.0f, -d.y), texCamY, texCamUV, linClamp, du.baseplateMode);
+    float4 s  = diffusionSeedVideoTap(uv + float2(0.0f,  d.y), texCamY, texCamUV, linClamp, du.baseplateMode);
+    float4 wx = diffusionSeedVideoTap(uv + float2(-d.x, 0.0f), texCamY, texCamUV, linClamp, du.baseplateMode);
+    float4 ex = diffusionSeedVideoTap(uv + float2( d.x, 0.0f), texCamY, texCamUV, linClamp, du.baseplateMode);
     float w0 = diffusion_karis_w(c.w);
     float w1 = diffusion_karis_w(n.w) + diffusion_karis_w(s.w) + diffusion_karis_w(wx.w) + diffusion_karis_w(ex.w);
     float3 rgb = (c.rgb * w0 + n.rgb + s.rgb + wx.rgb + ex.rgb) / max(w0 + w1, 1e-5f);
@@ -338,6 +351,22 @@ kernel void diffusionSeedVideo(
     const float yCap = dot(rgb, float3(0.2627f, 0.6780f, 0.0593f));
     rgb *= diffusion_soft_shoulder(yCap) / max(yCap, 1e-5f);
     l0Out.write(half4(half3(clamp(rgb, 0.0f, 2.6f)), 0.0h), gid);
+}
+
+static inline float3 diffusionSeedStill24MPLinearTap(
+    float2 uv,
+    texture2d<float, access::sample> texPhotoIn,
+    texture2d<float, access::sample> texGainIn,
+    sampler linClamp,
+    constant StillPhotoUniforms& u)
+{
+    float3 disp = select(
+        pow((max(texPhotoIn.sample(linClamp, uv).rgb, 0.0f) + 0.055f) * (1.0f / 1.055f), 2.4f),
+        texPhotoIn.sample(linClamp, uv).rgb * (1.0f / 12.92f),
+        texPhotoIn.sample(linClamp, uv).rgb <= 0.04045f);
+    float peak = max3(disp.r, disp.g, disp.b);
+    float gain = diffusion_still_gain(texGainIn.sample(linClamp, uv).r, peak, u);
+    return disp * gain;
 }
 
 kernel void diffusionSeedStill24MP(
@@ -360,21 +389,11 @@ kernel void diffusionSeedStill24MP(
     const float2 srcUV = u.cropOriginUV + gateUV * u.cropSpanUV;
     const float2 d = float2(u.opticalScale / float(u.srcWidth), u.opticalScale / float(u.srcHeight));
 
-    auto linearTap = [&](float2 uv) {
-        float3 disp = select(
-            pow((max(texPhotoIn.sample(linClamp, uv).rgb, 0.0f) + 0.055f) * (1.0f / 1.055f), 2.4f),
-            texPhotoIn.sample(linClamp, uv).rgb * (1.0f / 12.92f),
-            texPhotoIn.sample(linClamp, uv).rgb <= 0.04045f);
-        float peak = max3(disp.r, disp.g, disp.b);
-        float gain = diffusion_still_gain(texGainIn.sample(linClamp, uv).r, peak, u);
-        return disp * gain;
-    };
-
-    float3 c = linearTap(srcUV);
-    float3 n = linearTap(srcUV + float2(0.0f, -d.y));
-    float3 s = linearTap(srcUV + float2(0.0f,  d.y));
-    float3 wx = linearTap(srcUV + float2(-d.x, 0.0f));
-    float3 ex = linearTap(srcUV + float2( d.x, 0.0f));
+    float3 c = diffusionSeedStill24MPLinearTap(srcUV, texPhotoIn, texGainIn, linClamp, u);
+    float3 n = diffusionSeedStill24MPLinearTap(srcUV + float2(0.0f, -d.y), texPhotoIn, texGainIn, linClamp, u);
+    float3 s = diffusionSeedStill24MPLinearTap(srcUV + float2(0.0f,  d.y), texPhotoIn, texGainIn, linClamp, u);
+    float3 wx = diffusionSeedStill24MPLinearTap(srcUV + float2(-d.x, 0.0f), texPhotoIn, texGainIn, linClamp, u);
+    float3 ex = diffusionSeedStill24MPLinearTap(srcUV + float2( d.x, 0.0f), texPhotoIn, texGainIn, linClamp, u);
     float wC = diffusion_karis_w(dot(c, kLumaP3));
     float wS = diffusion_karis_w(dot(n, kLumaP3)) + diffusion_karis_w(dot(s, kLumaP3))
              + diffusion_karis_w(dot(wx, kLumaP3)) + diffusion_karis_w(dot(ex, kLumaP3));
@@ -390,6 +409,16 @@ kernel void diffusionSeedStill24MP(
     float yCap = dot(rgb, kLumaP3);
     rgb *= diffusion_soft_shoulder(yCap) / max(yCap, 1e-5f);
     l0Out.write(half4(half3(clamp(rgb, 0.0f, 2.6f)), 0.0h), gid);
+}
+
+static inline float3 diffusionSeedS9LinearTap(
+    float2 u,
+    texture2d<half, access::read> linearTex,
+    uint srcW,
+    uint srcH)
+{
+    uint2 g = uint2(clamp(int2(u * float2(srcW, srcH)), int2(0), int2(srcW - 1, srcH - 1)));
+    return float3(linearTex.read(g).rgb);
 }
 
 kernel void diffusionSeedS9Linear(
@@ -410,16 +439,11 @@ kernel void diffusionSeedS9Linear(
     const uint2 srcGid = uint2(clamp(int2(uv * float2(srcW, srcH)), int2(0), int2(srcW - 1, srcH - 1)));
     const float2 srcD = float2(1.0f / float(srcW), 1.0f / float(srcH));
 
-    auto tap = [&](float2 u) {
-        uint2 g = uint2(clamp(int2(u * float2(srcW, srcH)), int2(0), int2(srcW - 1, srcH - 1)));
-        return float3(linearTex.read(g).rgb);
-    };
-
-    float3 c = tap(uv);
-    float3 n = tap(uv + float2(0.0f, -srcD.y));
-    float3 s = tap(uv + float2(0.0f,  srcD.y));
-    float3 wx = tap(uv + float2(-srcD.x, 0.0f));
-    float3 ex = tap(uv + float2( srcD.x, 0.0f));
+    float3 c = diffusionSeedS9LinearTap(uv, linearTex, srcW, srcH);
+    float3 n = diffusionSeedS9LinearTap(uv + float2(0.0f, -srcD.y), linearTex, srcW, srcH);
+    float3 s = diffusionSeedS9LinearTap(uv + float2(0.0f,  srcD.y), linearTex, srcW, srcH);
+    float3 wx = diffusionSeedS9LinearTap(uv + float2(-srcD.x, 0.0f), linearTex, srcW, srcH);
+    float3 ex = diffusionSeedS9LinearTap(uv + float2( srcD.x, 0.0f), linearTex, srcW, srcH);
     const float3 kLuma = float3(0.2627f, 0.6780f, 0.0593f);
     float wC = diffusion_karis_w(dot(c, kLuma));
     float wS = diffusion_karis_w(dot(n, kLuma)) + diffusion_karis_w(dot(s, kLuma))

@@ -89,6 +89,37 @@ static inline float stillPhotoTapLuma(texture2d<float, access::sample> texPhotoI
     return dot(disp, kLumaP3) * gain;
 }
 
+static inline float3 stillPhotoLensSampleStill(
+    float2 uvTap,
+    texture2d<float, access::sample> texPhotoIn,
+    texture2d<float, access::sample> texGainIn,
+    sampler linClamp,
+    float2 uvMin,
+    float2 uvMax,
+    float2 ca,
+    constant StillPhotoUniforms& u,
+    constant LensOpticsUniforms& lensOptics)
+{
+    float2 srcTap = clamp(uvTap, uvMin, uvMax);
+    float3 disp = srgbToLinear3(texPhotoIn.sample(linClamp, srcTap).rgb);
+    float peak = max3(disp.r, disp.g, disp.b);
+    float gain = (u.hasInputGainMap > 0.5f)
+        ? stillInputGain(texGainIn.sample(linClamp, srcTap).r, peak, u) : 1.0f;
+    float3 rgb = disp * gain;
+    if (lensOptics.lateralCA > 0.0f) {
+        float2 uvR = clamp(srcTap + ca, uvMin, uvMax);
+        float2 uvB = clamp(srcTap - ca, uvMin, uvMax);
+        float3 dR = srgbToLinear3(texPhotoIn.sample(linClamp, uvR).rgb);
+        float3 dB = srgbToLinear3(texPhotoIn.sample(linClamp, uvB).rgb);
+        float gR = (u.hasInputGainMap > 0.5f)
+            ? stillInputGain(texGainIn.sample(linClamp, uvR).r, max3(dR.r, dR.g, dR.b), u) : 1.0f;
+        float gB = (u.hasInputGainMap > 0.5f)
+            ? stillInputGain(texGainIn.sample(linClamp, uvB).r, max3(dB.r, dB.g, dB.b), u) : 1.0f;
+        rgb = float3(dR.r * gR, rgb.g, dB.b * gB);
+    }
+    return rgb;
+}
+
 // 960x720 RG11B10. .b is Karis-weighted highlight energy in linear Display P3.
 kernel void kernelStillPhotoPyr0A(
     texture2d<float, access::sample> texPhotoIn [[texture(0)]],
@@ -241,35 +272,18 @@ kernel void kernelStillPhoto24MPDualOut(
             const float2 uvMax = u.cropOriginUV + u.cropSpanUV;
             const float2 ca = lens_ca_uv_offset(frame.e_r, frame.r, lensOptics);
             const float2 swirl = lens_swirl_uv_step(frame.e_t, frame.r, lensOptics);
-            auto sampleStill = [&](float2 uvTap) {
-                float2 srcTap = clamp(uvTap, uvMin, uvMax);
-                float3 disp = srgbToLinear3(texPhotoIn.sample(linClamp, srcTap).rgb);
-                float peak = max3(disp.r, disp.g, disp.b);
-                float gain = (u.hasInputGainMap > 0.5f)
-                    ? stillInputGain(texGainIn.sample(linClamp, srcTap).r, peak, u) : 1.0f;
-                float3 rgb = disp * gain;
-                if (lensOptics.lateralCA > 0.0f) {
-                    float2 uvR = clamp(srcTap + ca, uvMin, uvMax);
-                    float2 uvB = clamp(srcTap - ca, uvMin, uvMax);
-                    float3 dR = srgbToLinear3(texPhotoIn.sample(linClamp, uvR).rgb);
-                    float3 dB = srgbToLinear3(texPhotoIn.sample(linClamp, uvB).rgb);
-                    float gR = (u.hasInputGainMap > 0.5f)
-                        ? stillInputGain(texGainIn.sample(linClamp, uvR).r, max3(dR.r, dR.g, dR.b), u) : 1.0f;
-                    float gB = (u.hasInputGainMap > 0.5f)
-                        ? stillInputGain(texGainIn.sample(linClamp, uvB).r, max3(dB.r, dB.g, dB.b), u) : 1.0f;
-                    rgb = float3(dR.r * gR, rgb.g, dB.b * gB);
-                }
-                return rgb;
-            };
             if (lensOptics.swirlStrength > 0.0f) {
                 float3 taps[5];
                 for (int k = -2; k <= 2; ++k) {
                     float2 gateTap = gateUV + swirl * float(k);
-                    taps[k + 2] = sampleStill(u.cropOriginUV + gateTap * u.cropSpanUV);
+                    taps[k + 2] = stillPhotoLensSampleStill(
+                        u.cropOriginUV + gateTap * u.cropSpanUV,
+                        texPhotoIn, texGainIn, linClamp, uvMin, uvMax, ca, u, lensOptics);
                 }
                 rgbSceneP3 = lens_compose_swirl(taps, kLumaP3, lensOptics);
             } else {
-                rgbSceneP3 = sampleStill(srcUV);
+                rgbSceneP3 = stillPhotoLensSampleStill(
+                    srcUV, texPhotoIn, texGainIn, linClamp, uvMin, uvMax, ca, u, lensOptics);
             }
         }
     }

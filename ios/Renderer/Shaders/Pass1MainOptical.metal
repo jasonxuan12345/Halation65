@@ -203,6 +203,31 @@ static inline float3 pass1SampleLinearRGB(
     return float3(approxSignalToLinear3(rgbCam));
 }
 
+static inline float3 pass1SampleCA(
+    float2 uvTap,
+    texture2d<float, access::sample> texCamY,
+    texture2d<float, access::sample> texCamUV,
+    sampler s,
+    float2 uvMin,
+    float2 uvMax,
+    float2 ca,
+    constant FrameUniforms& uniforms,
+    constant LensOpticsUniforms& lensOptics,
+    bool photoP3,
+    bool s9VLog)
+{
+    float2 clamped = clamp(uvTap, uvMin, uvMax);
+    if (lensOptics.lateralCA <= 0.0f) {
+        return pass1SampleLinearRGB(texCamY, texCamUV, s, clamped, uniforms, photoP3, s9VLog);
+    }
+    float2 uvR = clamp(clamped + ca, uvMin, uvMax);
+    float2 uvB = clamp(clamped - ca, uvMin, uvMax);
+    float3 rS = pass1SampleLinearRGB(texCamY, texCamUV, s, uvR, uniforms, photoP3, s9VLog);
+    float3 gS = pass1SampleLinearRGB(texCamY, texCamUV, s, clamped, uniforms, photoP3, s9VLog);
+    float3 bS = pass1SampleLinearRGB(texCamY, texCamUV, s, uvB, uniforms, photoP3, s9VLog);
+    return float3(rS.r, gS.g, bS.b);
+}
+
 static inline float3 pass1ApplyLensStage1(
     float3 rgbLin,
     texture2d<float, access::sample> texCamY,
@@ -226,24 +251,12 @@ static inline float3 pass1ApplyLensStage1(
     }
     const float2 ca = lens_ca_uv_offset(frame.e_r, frame.r, lensOptics);
     const float2 swirl = lens_swirl_uv_step(frame.e_t, frame.r, lensOptics);
-    auto sampleCA = [&](float2 uvTap) {
-        float2 clamped = clamp(uvTap, uvMin, uvMax);
-        if (lensOptics.lateralCA <= 0.0f) {
-            return pass1SampleLinearRGB(texCamY, texCamUV, s, clamped, uniforms, photoP3, s9VLog);
-        }
-        float2 uvR = clamp(clamped + ca, uvMin, uvMax);
-        float2 uvB = clamp(clamped - ca, uvMin, uvMax);
-        float3 rS = pass1SampleLinearRGB(texCamY, texCamUV, s, uvR, uniforms, photoP3, s9VLog);
-        float3 gS = pass1SampleLinearRGB(texCamY, texCamUV, s, clamped, uniforms, photoP3, s9VLog);
-        float3 bS = pass1SampleLinearRGB(texCamY, texCamUV, s, uvB, uniforms, photoP3, s9VLog);
-        return float3(rS.r, gS.g, bS.b);
-    };
     if (lensOptics.swirlStrength <= 0.0f) {
-        return sampleCA(uv);
+        return pass1SampleCA(uv, texCamY, texCamUV, s, uvMin, uvMax, ca, uniforms, lensOptics, photoP3, s9VLog);
     }
     float3 taps[5];
     for (int k = -2; k <= 2; ++k) {
-        taps[k + 2] = sampleCA(uv + swirl * float(k));
+        taps[k + 2] = pass1SampleCA(uv + swirl * float(k), texCamY, texCamUV, s, uvMin, uvMax, ca, uniforms, lensOptics, photoP3, s9VLog);
     }
     return lens_compose_swirl(taps, lumaWeights, lensOptics);
 }

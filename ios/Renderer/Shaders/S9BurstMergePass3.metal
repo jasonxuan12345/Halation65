@@ -18,6 +18,27 @@ struct S9MergedPass3Params {
     float isoGate;
 };
 
+static inline float3 s9MergedPass3SampleS9(
+    float2 uvTap,
+    texture2d<half, access::read> croppedLinearTex,
+    uint w,
+    uint h,
+    float2 ca,
+    constant LensOpticsUniforms& lensOptics)
+{
+    float2 clamped = clamp(uvTap, float2(0.0f), float2(1.0f));
+    uint2 g = uint2(clamp(int2(clamped * float2(w, h)), int2(0), int2(int(w) - 1, int(h) - 1)));
+    float3 rgb = float3(croppedLinearTex.read(g).rgb);
+    if (lensOptics.lateralCA > 0.0f) {
+        float2 uvR = clamp(clamped + ca, float2(0.0f), float2(1.0f));
+        float2 uvB = clamp(clamped - ca, float2(0.0f), float2(1.0f));
+        uint2 gR = uint2(clamp(int2(uvR * float2(w, h)), int2(0), int2(int(w) - 1, int(h) - 1)));
+        uint2 gB = uint2(clamp(int2(uvB * float2(w, h)), int2(0), int2(int(w) - 1, int(h) - 1)));
+        rgb = float3(croppedLinearTex.read(gR).r, rgb.g, croppedLinearTex.read(gB).b);
+    }
+    return rgb;
+}
+
 kernel void s9MergedPass3ColorFinish(
     texture2d<half, access::read> croppedLinearTex [[texture(0)]],
     texture2d<half, access::read> fineLumaTex [[texture(1)]],
@@ -55,27 +76,14 @@ kernel void s9MergedPass3ColorFinish(
         if (frame.r > 0.22f && (lensOptics.lateralCA > 0.0f || lensOptics.swirlStrength > 0.0f)) {
             const float2 ca = lens_ca_uv_offset(frame.e_r, frame.r, lensOptics);
             const float2 swirl = lens_swirl_uv_step(frame.e_t, frame.r, lensOptics);
-            auto sampleS9 = [&](float2 uvTap) {
-                float2 clamped = clamp(uvTap, float2(0.0f), float2(1.0f));
-                uint2 g = uint2(clamp(int2(clamped * float2(w, h)), int2(0), int2(int(w) - 1, int(h) - 1)));
-                float3 rgb = float3(croppedLinearTex.read(g).rgb);
-                if (lensOptics.lateralCA > 0.0f) {
-                    float2 uvR = clamp(clamped + ca, float2(0.0f), float2(1.0f));
-                    float2 uvB = clamp(clamped - ca, float2(0.0f), float2(1.0f));
-                    uint2 gR = uint2(clamp(int2(uvR * float2(w, h)), int2(0), int2(int(w) - 1, int(h) - 1)));
-                    uint2 gB = uint2(clamp(int2(uvB * float2(w, h)), int2(0), int2(int(w) - 1, int(h) - 1)));
-                    rgb = float3(croppedLinearTex.read(gR).r, rgb.g, croppedLinearTex.read(gB).b);
-                }
-                return rgb;
-            };
             if (lensOptics.swirlStrength > 0.0f) {
                 float3 taps[5];
                 for (int k = -2; k <= 2; ++k) {
-                    taps[k + 2] = sampleS9(uv + swirl * float(k));
+                    taps[k + 2] = s9MergedPass3SampleS9(uv + swirl * float(k), croppedLinearTex, w, h, ca, lensOptics);
                 }
                 centerLinear = lens_compose_swirl(taps, kBt2020LumaMicro, lensOptics);
             } else {
-                centerLinear = sampleS9(uv);
+                centerLinear = s9MergedPass3SampleS9(uv, croppedLinearTex, w, h, ca, lensOptics);
             }
         }
     }
